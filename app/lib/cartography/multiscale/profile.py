@@ -246,6 +246,14 @@ class SourceRevision(_ProfileModel):
     geometry_family: str = "unknown"
 
 
+#: 用户钉死点族去密模式的 reason code 前缀（pin_mode ∈ 渲染端可执行词表）。
+#: 只有带这个前缀的带才把去密模式投影成表达窗口模式 —— 自动去密仍由
+#: 渲染端密度裁决处理，行为不变。
+USER_PINNED_DENSITY_REASON_PREFIX = "MSP.DENSITY.USER_PIN"
+#: 可被用户钉死并投影成窗口模式的点族去密词表（与 plan._RENDERER_DENSITY_MODES 同源权威）。
+_PINNABLE_WINDOW_MODES = ("point_cluster", "visual_heatmap")
+
+
 class UserScaleOverride(_ProfileModel):
     """用户显式覆盖（D8；origin 恒可审计）。"""
 
@@ -369,15 +377,24 @@ def representation_windows_of_profile(
     - 同模式相邻带合并（v1.6 normalize 语义的预处理，减少窗口数）；
     - artifact 带（generalized/aggregate_grid）带 ``source`` 键（v1.9
       additive：窗口级源覆盖，克隆子层/导出按该 source 取数据）；
-    - raw 带不带 source 键（主层 source 语义不变）。
+    - raw 带不带 source 键（主层 source 语义不变）；
+    - 用户钉死去密模式（pin_mode=point_cluster/visual_heatmap）的 raw 带
+      → 窗口模式取该去密模式：渲染端的簇/热力子层早已可执行且有测试，
+      此前没有任何工具能写出这种窗口（视觉闭环 QA Case 6）。
     """
     bands = sorted(profile.bands, key=lambda b: b.scale.min_zoom)
     windows: List[Dict[str, Any]] = []
     for b in bands:
+        mode = b.representation_mode
+        if mode == "raw" and b.decluttering.mode in _PINNABLE_WINDOW_MODES and any(
+            code.startswith(USER_PINNED_DENSITY_REASON_PREFIX)
+            for code in b.decluttering.reason_codes
+        ):
+            mode = b.decluttering.mode
         win: Dict[str, Any] = {
             "min_zoom": b.scale.min_zoom,
             "max_zoom": b.scale.max_zoom,
-            "mode": b.representation_mode,
+            "mode": mode,
             "reason_codes": list(
                 dict.fromkeys([*b.reason_codes, *b.decluttering.reason_codes]))[:8],
         }

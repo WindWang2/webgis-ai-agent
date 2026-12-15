@@ -196,6 +196,88 @@ class TestPointDensity:
         assert world.stats.displayed_feature_count == 8000  # 原始口径不变
 
 
+class TestUserPinnedDensityWindows:
+    """pin_mode=point_cluster（视觉闭环 QA Case 6）：全市视角自动点聚合。
+
+    渲染端的簇子层早已可执行且有测试，但此前没有任何工具能写出
+    point_cluster 表达窗 —— 密度阈值（2000 点）对一座城市的学校数不成立，
+    用户点名要的「缩小自动聚合」无从落地。
+    """
+
+    def _build_points(self, n=600, **kw):
+        feats = [
+            {"type": "Feature", "id": f"s{i}", "properties": {"name": f"校{i}"},
+             "geometry": {"type": "Point", "coordinates": [104.0 + i * 0.001, 30.6]}}
+            for i in range(n)
+        ]
+        return build_scale_profile(
+            layer_id="schools",
+            feature_collection={"type": "FeatureCollection", "features": feats},
+            source=SourceRevision(
+                ref="ref:geojson:schools", feature_count=n,
+                geometry_family="point"),
+            geometry_family="point",
+            latitude_hint=30.6,
+            importance=derive_importance_model({}, {}, feature_count=n),
+            **kw,
+        )
+
+    @staticmethod
+    def _windows(profile):
+        from app.lib.cartography.multiscale.profile import (
+            representation_windows_of_profile,
+        )
+
+        return [
+            (w["min_zoom"], w["max_zoom"], w["mode"])
+            for w in representation_windows_of_profile(profile)
+        ]
+
+    def test_pinned_point_cluster_below_dense_threshold_projects_into_windows(self):
+        from app.lib.cartography.multiscale.profile import (
+            USER_PINNED_DENSITY_REASON_PREFIX,
+        )
+
+        result = self._build_points(600, user_overrides=[
+            UserScaleOverride(kind="pin_mode", value="point_cluster")])
+        by = {b.scale.tier: b for b in result.profile.bands}
+        for tier in ("world", "province", "city"):
+            assert by[tier].decluttering.mode == "point_cluster", tier
+            assert any(
+                c.startswith(USER_PINNED_DENSITY_REASON_PREFIX)
+                for c in by[tier].decluttering.reason_codes), tier
+        assert by["street"].decluttering.mode == "none"  # 街道带看原始点
+        assert result.profile.user_overrides[0].value == "point_cluster"
+        assert self._windows(result.profile) == [
+            (0.0, 14.0, "point_cluster"), (14.0, 24.0, "raw")]
+        assert any("视觉聚合" in d for d in result.profile.disclosures)
+
+    def test_pinned_density_mode_can_be_scoped_to_one_tier(self):
+        result = self._build_points(600, user_overrides=[
+            UserScaleOverride(kind="pin_mode", value="visual_heatmap",
+                              detail={"tier": "province"})])
+        by = {b.scale.tier: b for b in result.profile.bands}
+        assert by["province"].decluttering.mode == "visual_heatmap"
+        assert by["world"].decluttering.mode == "none"
+        assert by["city"].decluttering.mode == "none"
+        assert self._windows(result.profile) == [
+            (0.0, 8.0, "raw"), (8.0, 11.0, "visual_heatmap"),
+            (11.0, 24.0, "raw")]
+
+    def test_auto_decluttering_keeps_raw_windows_unchanged(self):
+        # 密度阈值触发的自动去密仍只留在 decluttering（渲染端密度裁决），
+        # 不改写窗口模式 —— 既有行为零变化。
+        result = self._build_points(8000)
+        world = result.profile.bands[0]
+        assert world.decluttering.mode in ("point_cluster", "visual_heatmap")
+        assert {mode for _, _, mode in self._windows(result.profile)} == {"raw"}
+
+    def test_unknown_pin_value_is_ignored(self):
+        result = self._build_points(600, user_overrides=[
+            UserScaleOverride(kind="pin_mode", value="proportional_symbol")])
+        assert all(b.decluttering.mode == "none" for b in result.profile.bands)
+
+
 class TestArtifactRefAttachment:
     def test_attach_refs_and_revalidate(self):
         result = _build()

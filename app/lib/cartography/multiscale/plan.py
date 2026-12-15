@@ -51,6 +51,7 @@ from app.lib.cartography.multiscale.profile import (
     ScaleRepresentationProfile,
     SemanticCheckRecord,
     SourceRevision,
+    USER_PINNED_DENSITY_REASON_PREFIX,
     UserScaleOverride,
     build_scale_range,
     profile_fingerprint,
@@ -151,6 +152,32 @@ def _tier_decluttering(
         reason_codes=[f"MSP.DENSITY.{tier.name.upper()}.NO_EXECUTABLE_CANDIDATE"])
 
 
+def _pinned_density_modes(
+    overrides: Sequence[UserScaleOverride],
+) -> Dict[str, str]:
+    """用户钉死的点族去密模式：{尺度带名: 模式}。
+
+    ``pin_mode`` 的值取渲染端可执行词表（point_cluster / visual_heatmap）
+    时生效；``detail.tier``（单个带名或带名列表）限定作用带，缺省作用于
+    除最细带（street）外的全部带 —— 「缩小自动聚合、放大看原始点」。
+    值不在词表内（如既有的 raw）→ 不属于本函数，返回空。
+    """
+    pinned: Dict[str, str] = {}
+    for o in overrides:
+        if o.kind != "pin_mode" or o.value not in _RENDERER_DENSITY_MODES:
+            continue
+        raw_tiers = (o.detail or {}).get("tier")
+        if isinstance(raw_tiers, str):
+            tier_names: List[str] = [raw_tiers]
+        elif isinstance(raw_tiers, (list, tuple)):
+            tier_names = [str(t) for t in raw_tiers]
+        else:
+            tier_names = [t.name for t in SCALE_TIERS if t.name != "street"]
+        for name in tier_names:
+            pinned[name] = o.value
+    return pinned
+
+
 def _mandatory_ids_from_overrides(
     overrides: Sequence[UserScaleOverride],
 ) -> frozenset:
@@ -177,6 +204,7 @@ def build_scale_profile(
     feature_count = source.feature_count or len(features)
     model = importance.selected if importance is not None else None
     pin_raw = any(o.kind == "pin_mode" and o.value == "raw" for o in user_overrides)
+    pinned_density = _pinned_density_modes(user_overrides)
     mandatory_ids = _mandatory_ids_from_overrides(user_overrides)
 
     bands: List[ScaleBandPlan] = []
@@ -225,6 +253,14 @@ def build_scale_profile(
                 suppress_reason_codes=["MSP.SELECT.TIER_KEEP_TOP_K"],
             )
         declutter = _tier_decluttering(family, tier, feature_count)
+        # 用户钉死的去密模式优先于密度阈值裁决（「全市视角自动点聚合」
+        # 不该被 2000 点的密集门槛否决 —— 视觉闭环 QA Case 6）。
+        if family == "point" and pinned_density.get(tier.name):
+            pinned_mode = pinned_density[tier.name]
+            declutter = DeclutteringPolicy(
+                mode=pinned_mode, threshold_feature_count=feature_count,
+                reason_codes=[f"{USER_PINNED_DENSITY_REASON_PREFIX}.{pinned_mode.upper()}"],
+            )
         selection_or_geometry_active = bool(
             sel_policy.kept_values) or geom_policy.strategy in (
             "bounded_simplify", "shared_boundary_protect")
