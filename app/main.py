@@ -1113,12 +1113,25 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             # 429 逐字段一致：code=RATE_LIMITED / category=resource_exhausted
             # / retryable=true）；v2 面与显式 x-error-envelope: detail 请求
             # 仍可回退旧体（wants_legacy_envelope）。
+            # P3-3 移交收口（12-15 波）：拒绝必须可归因 —— 模糊/压测面收到
+            # 429 时可从结构化头（桶面别）对应到服务端日志；日志以结构化
+            # extra 带桶标识与 retry_after（JSON 聚合面可直接查询）。响应头
+            # 只回显桶面别（cpu|data|general）：完整桶含 client_ip（可能来自
+            # 可信代理按拓扑转发的头），不回显进响应头。
+            logger.warning(
+                "[RateLimit] denied: %s", bucket,
+                extra={"rate_limit_bucket": bucket, "retry_after": self.window,
+                       "rate_limit_path": path},
+            )
             _rl_exc = HTTPException(status_code=429, detail=self.RATE_LIMIT_MESSAGE)
             # #1694 API-05：429 必须带 Retry-After —— 与路由内背压 429
             # （geocompute.py ClusterBackpressureError → Retry-After: 5）契约
             # 一致；缺头部时客户端只能盲重试，把限流窗口打成二次风暴。
             # 值 = 限流窗口秒数（本中间件 window_seconds，默认 60）。
-            _rl_headers = {"Retry-After": str(self.window)}
+            _rl_headers = {
+                "Retry-After": str(self.window),
+                "X-RateLimit-Bucket": bucket.split(":", 2)[1],
+            }
             if wants_legacy_envelope(request):
                 return JSONResponse(
                     status_code=429,

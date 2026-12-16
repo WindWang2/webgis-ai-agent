@@ -26,7 +26,10 @@ OUT_PATH = REPO / "docs/integration/frontend-behavior.json"
 
 _TAG_RE = re.compile(r"@behavior:([a-z0-9\-]+)")
 _MAX_FILES = 4000
-_MAX_TEST_FILES = 800
+# 2026-12-15：仓库前端测试面涨到 809 个文件，800 上限把字典序靠后的
+# tests/behavioral/ 整体截掉（再生成得 0 行为 = 销毁发布证据）。上调到
+# 1200 并保留「不静默截断」的告警语义，下一次触顶仍是显式失败面。
+_MAX_TEST_FILES = 1200
 
 
 def scan() -> dict:

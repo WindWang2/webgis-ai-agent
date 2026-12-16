@@ -234,7 +234,6 @@ async def test_fork_tree_invisible_middle_node_keeps_visible_descendants(
 
     族根行被删（meta/index 仍在 session_data）→ root 不入 members，
     但其可见分叉仍可达；请求会话兜底保证请求方自己在账。"""
-    import app.services.chat.session_fork as sf
 
     fork_sid = await _seed_family(db_factory)
     # 族根 Conversation 行删除（不可见）；fork 行在账（可见）。

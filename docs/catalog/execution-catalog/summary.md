@@ -5,7 +5,7 @@
 > ToolRegistry / RecipeRegistry（F07：docs/dev/f07-execution-catalog-design.md）。
 
 - catalog_version: 1
-- generation_fingerprint: `720e77f7a4b58a283a5e272ec6656d75`
+- generation_fingerprint: `07dd86e3ba50ff892643c2d8ef903d24`
 - 条目：capability 238 / algorithm 274 / tool 688 / recipe 166
 - deprecated 条目：0
 - provider 分布：{"core": 1366}
