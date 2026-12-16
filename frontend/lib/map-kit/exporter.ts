@@ -183,8 +183,12 @@ export async function freezeFreshRenderFrame(map: Map): Promise<HTMLCanvasElemen
       () => finish(canvas),
       CAPTURE_RENDER_FRAME_TIMEOUT_MS,
     );
-    once('render', () => finish(freezeCanvasInRenderFrame(canvas) ?? canvas));
-    triggerRepaint();
+    // 这两个是 maplibre Map / Evented 的原型方法，内部读 this（once 读
+    // this._oneTimeListeners）——必须以 map 为接收者调用。此前裸调用丢了 this，
+    // 重渲染分支（高 DPI / 纸张档 fit）的导出整笔 export_failed（视觉闭环 QA
+    // r22 Case 5：A4 横向 300 DPI）。
+    once.call(live, 'render', () => finish(freezeCanvasInRenderFrame(canvas) ?? canvas));
+    triggerRepaint.call(live);
   });
 }
 
