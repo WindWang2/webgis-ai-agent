@@ -349,7 +349,6 @@ async def test_turn_checkpoint_latest_turn_restorable(monkeypatch):
     from app.services.chat.continuation_checkpoint import (
         CHECKPOINT_INDEX_ALIAS,
         load_continuation_checkpoint_at_turn,
-        turn_checkpoint_alias,
     )
 
     store = _FakeStore()
@@ -397,7 +396,6 @@ async def test_turn_checkpoint_retention_evicts_oldest(monkeypatch):
     """情形 3（保留上限）：写入第 9 个逐 turn 检查点 → 最早的别名与 ref
     被清理（load 如实 absent），最近 8 个仍可恢复，latest 不受影响。"""
     from app.services.chat.continuation_checkpoint import (
-        MAX_RETAINED_TURN_CHECKPOINTS,
         load_continuation_checkpoint_at_turn,
         turn_checkpoint_alias,
     )

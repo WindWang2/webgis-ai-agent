@@ -1,4 +1,9 @@
 {
+ "DELETE /api/v1/atlas/jobs/{job_id}/approvals/delegations/{delegation_id}": {
+  "__model__": "AtlasDelegationResponse",
+  "delegation": "object",
+  "success": "boolean"
+ },
  "DELETE /api/v1/atlas/templates/{template_id}": {
   "__model__": "AtlasTemplateMutationResponse",
   "success": "boolean",
@@ -149,6 +154,11 @@
   "project_id": "string",
   "snapshot_id": "string"
  },
+ "DELETE /api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign/delegations/{delegation_id}": {
+  "__model__": "TemplateDelegationResponse",
+  "delegation": "object",
+  "success": "boolean"
+ },
  "DELETE /api/v1/projects/{project_id}/workflows/budgets/{budget_id}": {
   "__model__": "BudgetListResponse",
   "budgets": "array<BudgetView>",
@@ -231,6 +241,11 @@
  "GET /api/v1/atlas/jobs/{job_id}/approvals": {
   "__model__": "AtlasApprovalResponse",
   "approval": "AtlasApprovalView",
+  "success": "boolean"
+ },
+ "GET /api/v1/atlas/jobs/{job_id}/approvals/countersign": {
+  "__model__": "AtlasCountersignProgressResponse",
+  "progress": "object",
   "success": "boolean"
  },
  "GET /api/v1/atlas/jobs/{job_id}/plan-diff": {
@@ -440,6 +455,16 @@
   "source": "object",
   "success": "boolean",
   "viewbox": "array<number>|null"
+ },
+ "GET /api/v1/cartography/ramp-editor/catalog": {
+  "__model__": "RampCatalogResponse",
+  "catalog": "object",
+  "success": "boolean"
+ },
+ "GET /api/v1/cartography/ramp-editor/templates": {
+  "__model__": "RampTemplateListResponse",
+  "success": "boolean",
+  "templates": "array<RampTemplateModel>"
  },
  "GET /api/v1/chat/sessions": {
   "__model__": "SessionListResponse",
@@ -1847,6 +1872,11 @@
   "__model__": "TemplateListResponse",
   "templates": "array<WorkflowTemplateView>"
  },
+ "GET /api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign": {
+  "__model__": "TemplateCountersignProgressResponse",
+  "progress": "object",
+  "success": "boolean"
+ },
  "GET /api/v1/projects/{project_id}/workflows": {
   "__model__": "Page_WorkflowSummary_",
   "has_more": "boolean",
@@ -2151,6 +2181,50 @@
  },
  "GET /api/v1/reports/{report_id}/download": {
   "__type__": "unknown"
+ },
+ "GET /api/v1/sessions/{session_id}/python/runs": {
+  "__model__": "PythonRunHistoryResponse",
+  "items": "array<PythonRunDetailResponse>",
+  "session_id": "string",
+  "truncated": "boolean"
+ },
+ "GET /api/v1/sessions/{session_id}/python/runs/{run_id}": {
+  "__model__": "PythonRunDetailResponse",
+  "code_bytes": "integer",
+  "code_sha256": "string",
+  "correction_hint": "null|string",
+  "created_at": "null|string",
+  "duration_ms": "integer|null",
+  "error_code": "null|string",
+  "error_message": "null|string",
+  "exit_code": "integer|null",
+  "finished_at": "null|string",
+  "input_refs": "array<string>",
+  "run_id": "string",
+  "script_label": "string",
+  "session_id": "string",
+  "status": "string",
+  "stderr_summary": "null|string",
+  "stderr_truncated": "boolean",
+  "stdout_summary": "null|string",
+  "stdout_truncated": "boolean"
+ },
+ "GET /api/v1/sessions/{session_id}/python/runs/{run_id}/outputs": {
+  "__model__": "PythonRunOutputsResponse",
+  "artifacts": "array<PythonRunArtifactView>",
+  "created_files": "array<string>",
+  "geojson_refs": "array<string>",
+  "modified_files": "array<string>",
+  "run_id": "string",
+  "session_id": "string",
+  "status": "string"
+ },
+ "GET /api/v1/sessions/{session_id}/python/workspace": {
+  "__model__": "PythonWorkspaceResponse",
+  "files": "array<PythonWorkspaceFileView>",
+  "session_id": "string",
+  "total_bytes": "integer",
+  "truncated": "boolean"
  },
  "GET /api/v1/sessions/{session_id}/raster/{raster_id}.png": {
   "__type__": "unknown"
@@ -2679,6 +2753,11 @@
   "approval": "AtlasApprovalView",
   "success": "boolean"
  },
+ "POST /api/v1/atlas/jobs/{job_id}/approvals/delegations [201]": {
+  "__model__": "AtlasDelegationResponse",
+  "delegation": "object",
+  "success": "boolean"
+ },
  "POST /api/v1/atlas/jobs/{job_id}/approvals/publish": {
   "__model__": "AtlasApprovalResponse",
   "approval": "AtlasApprovalView",
@@ -3035,6 +3114,30 @@
   "revision": "integer",
   "status": "null|string",
   "success": "boolean"
+ },
+ "POST /api/v1/cartography/ramp-editor/classify": {
+  "__model__": "ClassifyResponse",
+  "result": "ClassificationResultModel",
+  "success": "boolean"
+ },
+ "POST /api/v1/cartography/ramp-editor/preview": {
+  "__model__": "app__schemas__ramp_editor_schema__PreviewResponse",
+  "colors": "array<string>",
+  "legend_spec": "object",
+  "preview": "object",
+  "success": "boolean",
+  "validation": "RampValidationModel",
+  "zero_mutation": "boolean"
+ },
+ "POST /api/v1/cartography/ramp-editor/templates [201]": {
+  "__model__": "RampTemplateCreateResponse",
+  "success": "boolean",
+  "template": "RampTemplateModel"
+ },
+ "POST /api/v1/cartography/ramp-editor/validate": {
+  "__model__": "ValidateResponse",
+  "success": "boolean",
+  "validation": "RampValidationModel"
  },
  "POST /api/v1/chat/completions": {
   "__model__": "ChatResponse",
@@ -3800,7 +3903,7 @@
   "receipt": "ReceiptSummaryOut"
  },
  "POST /api/v1/data-preparation/plan/{plan_id}/preview": {
-  "__model__": "PreviewResponse",
+  "__model__": "app__schemas__data_preparation_schema__PreviewResponse",
   "degraded": "array<string>",
   "estimated_rows_after": "integer",
   "plan_id": "string",
@@ -4784,6 +4887,21 @@
   "notification": "NotificationView",
   "success": "boolean"
  },
+ "POST /api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign": {
+  "__model__": "TemplateCountersignProgressResponse",
+  "progress": "object",
+  "success": "boolean"
+ },
+ "POST /api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign-config [201]": {
+  "__model__": "TemplateCountersignConfigResponse",
+  "config": "object",
+  "success": "boolean"
+ },
+ "POST /api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign/delegations [201]": {
+  "__model__": "TemplateDelegationResponse",
+  "delegation": "object",
+  "success": "boolean"
+ },
  "POST /api/v1/projects/{project_id}/workflow-templates/{template_id}/deprecate": {
   "__model__": "TemplateSaveResponse",
   "template": "WorkflowTemplateView"
@@ -5088,6 +5206,40 @@
   "data": "null|unknown",
   "message": "string",
   "success": "boolean"
+ },
+ "POST /api/v1/sessions/{session_id}/python/runs": {
+  "__model__": "PythonRunResultResponse",
+  "artifacts": "array<PythonRunArtifactView>",
+  "correction_hint": "null|string",
+  "created_at": "null|string",
+  "created_files": "array<string>",
+  "duration_ms": "integer|null",
+  "error_code": "null|string",
+  "error_message": "null|string",
+  "exit_code": "integer|null",
+  "finished_at": "null|string",
+  "geojson_refs": "array<string>",
+  "modified_files": "array<string>",
+  "ok": "boolean",
+  "result_data": "null|unknown",
+  "result_images": "array<unknown>",
+  "run_id": "string",
+  "script": "string",
+  "session_id": "string",
+  "staged_inputs": "array<PythonStagedInputView>",
+  "status": "string",
+  "stderr": "string",
+  "stderr_truncated": "boolean",
+  "stdout": "string",
+  "stdout_truncated": "boolean",
+  "timed_out": "boolean"
+ },
+ "POST /api/v1/sessions/{session_id}/python/runs/{run_id}/cancel": {
+  "__model__": "PythonRunCancelResponse",
+  "cancelled": "boolean",
+  "message": "string",
+  "run_id": "string",
+  "status": "string"
  },
  "POST /api/v1/skill-jobs/prepare": {
   "__model__": "SkillJobPrepareResponse",

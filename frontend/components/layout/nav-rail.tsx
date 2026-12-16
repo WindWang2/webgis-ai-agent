@@ -40,6 +40,7 @@ import {
   Workflow,
   Target,
   Layers3,
+  Braces,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
@@ -74,6 +75,8 @@ const RAIL_GROUPS: Array<Array<RailTabDef>> = [
     { key: 'tasks', icon: ListChecks },
     // 批量生产工作台（GOAL-20261130-05 WP4b）—— append-only 注册行，紧随 tasks。
     { key: 'batch', icon: Layers3 },
+    // Python 执行工作台（GOAL-20261215-P3/ADR-0345）—— append-only 注册行，居词表尾。
+    { key: 'python', icon: Braces },
     { key: 'results', icon: ClipboardList },
   ],
   [{ key: 'export_layout', icon: Printer }],

@@ -85,6 +85,11 @@ OVERRIDES: dict[tuple[str, str], str] = {
     ("/publications/preview", "POST"): "gis:read",
     # GOAL-20261201-02：readiness 投影是只读 POST（方法推导默认 write）。
     ("/dataset-readiness/preflight", "POST"): "gis:read",
+    # 色带与分级编辑器（ADR-0346）：classify/validate/preview 是纯计算
+    # 投影（零 mutation——preview 候选文档不落会话存储），只读 POST。
+    ("/cartography/ramp-editor/classify", "POST"): "gis:read",
+    ("/cartography/ramp-editor/validate", "POST"): "gis:read",
+    ("/cartography/ramp-editor/preview", "POST"): "gis:read",
 }
 
 #: 域路径规则：版本归一化路径首段 → (read, write) 或固定 scope。
@@ -120,6 +125,9 @@ DOMAIN_RULES: dict[str, tuple[str, str] | str] = {
     "export": ("gis:read", "gis:write"),
     # 批量图册发布（C15）：与 export 同域语义（地图制图产物读写）
     "atlas": ("gis:read", "gis:write"),
+    # 色带与分级编辑器（ADR-0346）：制图表达读写（classify/validate 只读
+    # 语义 POST 但按族标法同 atlas/export；templates 写面 = gis:write）
+    "cartography": ("gis:read", "gis:write"),
     "extensions": ("extensions:read", "extensions:write"),
     # ADR-0198 GeoAI promptable 平台：数据面推理（models/status/preview 读，
     # prompt-segment/embed/refine 写）——与 data-fabric 的数据面标法同款

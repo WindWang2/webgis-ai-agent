@@ -112,7 +112,8 @@ export interface CausalEntry {
 // 'survey' 为概率抽样调查与精度核查工作台追加的 rail tab（append-only，居词表尾）。
 // 'batch' 为批量生产工作台（GOAL-20261130-05 WP4b）追加的 rail tab（append-only，
 // 紧随 'tasks'；仅 analyze 模式可见，见 workbenchSlice MODE_TABS）。
-export type LeftTab = 'chat' | 'project' | 'layers' | 'components' | 'analysis' | 'exports' | 'export_layout' | 'data_sources' | 'tasks' | 'batch' | 'results' | 'lakehouse' | 'market' | 'modelops' | 'ops' | 'cockpit' | 'model' | 'survey';
+export type LeftTab = 'chat' | 'project' | 'layers' | 'components' | 'analysis' | 'exports' | 'export_layout' | 'data_sources' | 'tasks' | 'batch' | 'results' | 'lakehouse' | 'market' | 'modelops' | 'ops' | 'cockpit' | 'model' | 'survey' | 'python';
+// 'python' 为 Python 执行工作台（GOAL-20261215-P3/ADR-0345）追加的 rail tab（append-only，居词表尾）。
 export type SettingsTab = 'llm' | 'skills' | 'rag' | 'map' | 'system' | 'account';
 
 // Workspace V2（Goal C5）：dock 基座 —— 工作区 UI 状态，与语义组件状态分离。

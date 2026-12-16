@@ -281,7 +281,11 @@ async def test_catalog_visible_when_delivery_completes_between_its_two_reads(
     monkeypatch.setattr(catalog, "_pending_delivery_rows", pending_then_finish)
 
     try:
-        await _assert_job_completed_between_reads(journey_env)
+        job_id, catalog_ids = await _assert_job_completed_between_reads(journey_env)
+        # 本用例自身的直接断言（读序修复后的不变量）：目录里可见的是
+        # 已完成成员（带 :download 后缀），过期的未完成行绝不残留。
+        assert any(i.startswith(f"delivery:{job_id}:") for i in catalog_ids), catalog_ids
+        assert f"delivery:{job_id}" not in catalog_ids
     finally:
         # 断言提前失败时 runner 可能仍在飞：放行并等它收尾，不把对模块级
         # _WRITER_SEMAPHORE 的占用和在飞任务留给后面的用例。
@@ -293,7 +297,7 @@ async def test_catalog_visible_when_delivery_completes_between_its_two_reads(
             await asyncio.wait(in_flight, timeout=15)
 
 
-async def _assert_job_completed_between_reads(journey_env) -> None:
+async def _assert_job_completed_between_reads(journey_env):
     client = journey_env["client"]
     ref = await _seed_fc("sess-1")
     submit = await client.post(
@@ -314,6 +318,7 @@ async def _assert_job_completed_between_reads(journey_env) -> None:
     assert any(i.startswith(f"delivery:{job_id}:") for i in ids), ids   # 已完成成员可见
     assert f"delivery:{job_id}" not in ids                               # 未完成行已过期
     await _wait_job(job_id)
+    return job_id, ids
 
 
 async def test_j2_cancelled_delivery_never_mints_url(journey_env, monkeypatch):

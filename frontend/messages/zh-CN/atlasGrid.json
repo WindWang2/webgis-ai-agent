@@ -283,7 +283,19 @@
     "eventLine": "{action}：{from} → {to}（{actor}）",
     "errors": {
       "fallback": "审批操作失败（非法转移或门禁未过将给出具体原因）"
-    }
+    },
+    "countersignProgress": "会签进度 {done}/{required}",
+    "countersignAria": "会签批准与委派台账",
+    "approvedLine": "{reviewer} 已批准",
+    "delegatedBy": "由 {delegator} 委派",
+    "delegationLine": "{delegator} → {delegatee}",
+    "withdrawDelegation": "撤回",
+    "delegateePlaceholder": "被委派人",
+    "delegateReasonPlaceholder": "委派理由",
+    "delegate": "委派",
+    "delegated": "已委派",
+    "delegationWithdrawn": "委派已撤回",
+    "countersignRequiredAria": "会签人数（≥2）"
   },
   "qaDiff": {
     "title": "QA 报告对比（并排）",

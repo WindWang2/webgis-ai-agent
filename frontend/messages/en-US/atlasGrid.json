@@ -283,7 +283,19 @@
     "eventLine": "{action}: {from} → {to} ({actor})",
     "errors": {
       "fallback": "Approval action failed (illegal transition or gate failure will be detailed)"
-    }
+    },
+    "countersignProgress": "Countersign {done}/{required}",
+    "countersignAria": "Countersign approvals and delegations",
+    "approvedLine": "{reviewer} approved",
+    "delegatedBy": "delegated by {delegator}",
+    "delegationLine": "{delegator} → {delegatee}",
+    "withdrawDelegation": "Withdraw",
+    "delegateePlaceholder": "Delegatee",
+    "delegateReasonPlaceholder": "Reason",
+    "delegate": "Delegate",
+    "delegated": "Delegated",
+    "delegationWithdrawn": "Delegation withdrawn",
+    "countersignRequiredAria": "Countersign reviewers (≥2)"
   },
   "qaDiff": {
     "title": "QA report diff (side-by-side)",
