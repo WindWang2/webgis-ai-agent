@@ -56,7 +56,7 @@
    "content_fingerprint": "2fec602605b75bb9578f0ccd8a58abe291241fc8d4e0dd8c673198732655fde0",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "a0f4a9595e2deb17582621b2786fb5ce923a04742cc66e2da92bd632fe58bd69",
+   "input_fingerprint": "de729242e62cc840edccfe66f8c95491ee41e6175c0b3d2d60c46fc3fb55d009",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -83,7 +83,7 @@
    "content_fingerprint": "e3f00764c12520eb8ec84d159d81a45747405f0e617d8a6ed8312c8d557cc571",
    "generator": "scripts/gen_resource_certification.py",
    "generator_version": 1,
-   "input_fingerprint": "dfeaaae35bb049dbb804a3fd64c74068401c38cff41aa1a0e8efa71fe9ee13a6",
+   "input_fingerprint": "1f27faab7ff11d622e0b59063150a271d28db933de065b1289f2db35be994502",
    "inputs": [
     "app/lib/cancellation.py",
     "app/lib/quality/certification.py",
@@ -123,7 +123,7 @@
    "content_fingerprint": "70078e74b7712cbe07ad9440c6d7c12ef55e42cabe0ae52695a023f8034db52e",
    "generator": "scripts/gen_resource_certification.py",
    "generator_version": 1,
-   "input_fingerprint": "dfeaaae35bb049dbb804a3fd64c74068401c38cff41aa1a0e8efa71fe9ee13a6",
+   "input_fingerprint": "1f27faab7ff11d622e0b59063150a271d28db933de065b1289f2db35be994502",
    "inputs": [
     "app/lib/cancellation.py",
     "app/lib/quality/certification.py",
@@ -164,7 +164,7 @@
    "content_fingerprint": "ffd203c583a200fff1e9436e95c24373c7d7a5af9c1e5e1bc8807872a06ddd8a",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "a0f4a9595e2deb17582621b2786fb5ce923a04742cc66e2da92bd632fe58bd69",
+   "input_fingerprint": "de729242e62cc840edccfe66f8c95491ee41e6175c0b3d2d60c46fc3fb55d009",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
