@@ -35,7 +35,7 @@
    "content_fingerprint": "e98b39f593f4d4f09eeebc9f59a5b98f75bf931007828598bc894592727c0de1",
    "generator": "scripts/gen_frontend_behavior.py",
    "generator_version": 1,
-   "input_fingerprint": "f8e05b31482565c7cb34fd2a45602a0ef7b7f8c68ed0ed2f60e287bb3ec86dc9",
+   "input_fingerprint": "2cb99222b191f0ec6ff347343de6aad62de542eb0b3bfba553c59af15cec35d8",
    "inputs": [
     "frontend/tests/behavioral"
    ],

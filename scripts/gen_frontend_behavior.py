@@ -26,10 +26,11 @@ OUT_PATH = REPO / "docs/integration/frontend-behavior.json"
 
 _TAG_RE = re.compile(r"@behavior:([a-z0-9\-]+)")
 _MAX_FILES = 4000
-# 2026-12-15：仓库前端测试面涨到 809 个文件，800 上限把字典序靠后的
-# tests/behavioral/ 整体截掉（再生成得 0 行为 = 销毁发布证据）。上调到
-# 1200 并保留「不静默截断」的告警语义，下一次触顶仍是显式失败面。
-_MAX_TEST_FILES = 1200
+# 2026-12-16：#2445/#2446 波后 frontend *.test.ts* 跟踪数 809（扫描迭代含 2 个
+# .snap 条目共 811，800 上限把排序位 807 的 tests/behavioral @behavior 文件截断
+# → behavior_count 归零弱化产物）。p1 侧已上调 1200、p2 侧上调 1600（两处为同一
+# 修复的并行解）；合并取更宽的 1600，保留「不静默截断」告警语义。
+_MAX_TEST_FILES = 1600
 
 
 def scan() -> dict:
