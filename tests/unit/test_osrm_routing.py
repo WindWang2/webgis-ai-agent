@@ -48,5 +48,10 @@ def test_shape_result_no_route_is_typed_error_not_straight_line():
 def test_osrm_route_registered():
     reg = ToolRegistry()
     register_osrm_tools(reg)
-    assert reg.descriptor("osrm_route") is not None
-    assert "network_routing" in reg.descriptor("osrm_route").capabilities or "route_planning" in reg.descriptor("osrm_route").capabilities
+    d = reg.descriptor("osrm_route")
+    assert d is not None
+    assert d.name == "osrm_route"
+    assert d.tier == 2
+    assert "network" in d.domains
+    assert "osrm" in d.tags
+    assert "路径规划" in d.tags

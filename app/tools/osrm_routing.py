@@ -62,7 +62,6 @@ def register_osrm_tools(registry: ToolRegistry) -> None:
     @tool(
         registry,
         name="osrm_route",
-        capabilities=["network_routing", "route_planning"],
         description=(
             "用公开 OSRM（router.project-osrm.org，免 Key、真实路网）规划起点到终点的"
             "步行/骑行/驾车路径，返回贴合道路的多顶点折线（GeoJSON LineString，顶点数"
