@@ -311,6 +311,50 @@ export function loadStrictCleanSet(path = new URL("./strict-tool-manifest.json",
   }
 }
 
+// ── 可选参数的 None 样字符串（与后端 argument_normalization.coerce_none_strings
+// 同词表、同边界）────────────────────────────────────────────────────────
+// 模型常照抄签名默认值的写法，把「没有值」写成字符串 "None" / "null" / "nan"。
+// 后端注册表的归一化层会把它折成 null，但宿主在派发前先按 JSON Schema 校验
+// 参数：数值字段收到 "None" 直接被拒（视觉闭环 QA Case 10 r18：
+// update_layer_appearance 的 point_size / dash_array），后端归一化没机会运行。
+// 宿主给工具定义留了校验前的 prepareArguments 钩子，在这里做同一份归一。
+// 只动 schema 明确允许 null 的字段（Optional 参数）；"none" 可能是真实取值的
+// 必填 / 非 Optional 字段不碰，非字符串实参原样透传。
+const NONE_LIKE_STRINGS = new Set(["none", "null", "nan"]);
+
+function schemaAllowsNull(schema, depth = 0) {
+  if (!schema || typeof schema !== "object" || depth > 6) return false;
+  if (schema.type === "null") return true;
+  if (Array.isArray(schema.type) && schema.type.includes("null")) return true;
+  if (Object.prototype.hasOwnProperty.call(schema, "const") && schema.const === null) return true;
+  if (Array.isArray(schema.enum) && schema.enum.includes(null)) return true;
+  for (const keyword of ["anyOf", "oneOf"]) {
+    if (
+      Array.isArray(schema[keyword]) &&
+      schema[keyword].some((branch) => schemaAllowsNull(branch, depth + 1))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 返回归一后的参数对象（无改动时返回原对象，保持宿主「同一引用 = 未改」的判断）。 */
+export function normalizeNoneStringArgs(args, parameters) {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return args;
+  const properties = parameters?.properties;
+  if (!properties || typeof properties !== "object") return args;
+  let out = null;
+  for (const [key, value] of Object.entries(args)) {
+    if (typeof value !== "string") continue;
+    if (!NONE_LIKE_STRINGS.has(value.trim().toLowerCase())) continue;
+    if (!schemaAllowsNull(properties[key])) continue;
+    out = out ?? { ...args };
+    out[key] = null;
+  }
+  return out ?? args;
+}
+
 function routingSuffix(prompt) {
   const match = prompt.match(TURN_CONTEXT_SUFFIX_RE);
   return match ? { token: match[1], body: prompt.slice(0, match.index) } : null;
@@ -792,6 +836,10 @@ export default function webgisToolsExtension(pi) {
       description: tool.description || tool.name,
       promptSnippet: tool.promptSnippet,
       parameters: tool.parameters || { type: "object", properties: {} },
+      // 宿主按上面的 parameters 校验之前先过这一步（见 normalizeNoneStringArgs）。
+      prepareArguments(args) {
+        return normalizeNoneStringArgs(args, tool.parameters);
+      },
       async execute(toolCallId, params, _signal, _onUpdate, ctx) {
         const turnToken = currentTurnToken(ctx);
         const base = await postToBridge(toolCallId, tool.name, params || {}, turnToken, {
