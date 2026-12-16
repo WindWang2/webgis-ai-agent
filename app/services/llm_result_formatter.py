@@ -561,7 +561,7 @@ def _with_layer_labels(projected: Any, spec: Any) -> Any:
     out_layers = projected.get("layers") if isinstance(projected, dict) else None
     if not isinstance(src_layers, list) or not isinstance(out_layers, list):
         return projected
-    labels: dict[Any, dict[str, Any]] = {}
+    labels: dict[Any, dict[str, object]] = {}
     for layer in src_layers:
         label = layer.get("label") if isinstance(layer, dict) else None
         if isinstance(label, dict) and layer.get("id") is not None:
