@@ -53,6 +53,22 @@ export function featureDisplayName(feature: PoiPanelFeature, fallback: string): 
   return fallback
 }
 
+/** 所属区域类属性键（顺序即优先级）：候选列表里一眼可见「属于哪个区县」。 */
+const REGION_KEYS = [
+  'adname', 'district', 'district_name', '区县', 'county',
+  'cityname', 'city', 'pname', 'province',
+]
+
+/** 要素所属区域（区县/城市）；没有这类属性时为空串。 */
+export function featureRegion(feature: PoiPanelFeature): string {
+  const props = (feature.properties || {}) as Record<string, unknown>
+  for (const key of REGION_KEYS) {
+    const v = props[key]
+    if (typeof v === 'string' && v.trim()) return v.trim()
+  }
+  return ''
+}
+
 /** 最长前缀匹配父图层 id（与 map-panel 的 resolveParentLayerId 同语义）。 */
 function parentLayerName(
   feature: PoiPanelFeature,
@@ -142,6 +158,7 @@ export function PoiInfoPanel({
           idx: i,
           layerName: meta.name || meta.id || t('map.poi.fallbackName', { n: i + 1 }),
           title: featureDisplayName(effectiveFeature, t('map.poi.fallbackName', { n: i + 1 })),
+          region: featureRegion(effectiveFeature),
           props: effectiveProps,
           rawFeature: f,
         }
@@ -382,7 +399,7 @@ export function PoiInfoPanel({
                 {e.title}
               </span>
               <span className="block truncate font-mono text-micro text-ink-muted">
-                {e.layerName}
+                {e.region ? `${e.region} · ` : ''}{e.layerName}
               </span>
             </button>
           ))}

@@ -40,6 +40,9 @@ class BaseProvider:
 
     provider_id: str = ""
     domain: ContextDomain = ContextDomain.ENVIRONMENT
+    #: 产出控制面条目（never fenced/trimmed）的 provider：装配时用独立预算
+    #: （flags.control_plane_latency_budget_s），不走可选资料的省略语义。
+    carries_control_plane: bool = False
 
     def enabled(self, req: TurnContextRequest, facts: SharedTurnFacts) -> bool:
         return True
@@ -311,6 +314,7 @@ class ToolSurfaceProvider(BaseProvider):
 
     provider_id = "tool_surface"
     domain = ContextDomain.TOOL_SURFACE
+    carries_control_plane = True
 
     def enabled(self, req: TurnContextRequest, facts: SharedTurnFacts) -> bool:
         return bool(req.session_id) and facts.plan is not None and getattr(facts.plan, "session_id", "") == req.session_id

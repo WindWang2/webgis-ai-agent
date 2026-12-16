@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from app.core.auth import get_current_user_optional, get_owner_token
@@ -115,13 +115,20 @@ async def preview_goal_repair(
     session_id: str,
     _user: Optional[dict] = Depends(get_current_user_optional),
     owner_token: Optional[str] = Depends(get_owner_token),
-) -> GoalRepairPreviewResponse:
-    """版本化补全预览（零副作用；无计划/satisfied → typed 语义错误）。"""
+) -> GoalRepairPreviewResponse | Response:
+    """版本化补全预览（零副作用）。
+
+    完成卡 verdict 非 satisfied 时面板会挂载，但会话可能根本没有计划；
+    这是「无预览」而不是请求错误，返回 204（前端解析为 unavailable），
+    避免正常 UI 轮询制造自有 API 404。其它 typed 拒绝语义不变。
+    """
     await _owned_session(session_id, _user, owner_token)
     try:
         preview = await build_repair_preview(
             session_id, ctx=_owner_ctx(session_id, _user, owner_token))
     except GoalRepairErrorCode as exc:
+        if exc.code == "PLAN_NOT_FOUND":
+            return Response(status_code=204)
         raise _http_error(exc) from exc
     return preview
 

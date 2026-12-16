@@ -300,7 +300,13 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
             capabilities=["geometry_centroid"],
             input_artifact_types=["poi_feature_set", "point_feature_set",
                                   "line_feature_set", "polygon_feature_set"],
-            output_artifact_type="stats_table", tool_candidates=["spatial_stats", "central_feature"],
+            # polygons_to_points 是同一能力族的逐要素代表点算子（每个面一个
+            # 落在面内的点，供比例圆 / 分级圆 / 标注落点）；它声明了本能力，
+            # 不补候选就是「声明了有 producer 的能力却无算法链绑定」
+            # （live registry 审计 binding_unbacked，视觉闭环 QA r23 合并时
+            # 257 > 256）。整层中心仍是 spatial_stats / central_feature。
+            output_artifact_type="stats_table",
+            tool_candidates=["spatial_stats", "central_feature", "polygons_to_points"],
             cpu_cost="low", memory_cost="low", io_cost="low",
             preferred_execution_policy="INLINE", priority=30,
             algorithm_family="centroid_statistics",

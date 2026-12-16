@@ -316,7 +316,7 @@
 - status: native；version: 1.0
 - input: line_feature_set, poi_feature_set, point_feature_set, polygon_feature_set
 - output: stats_table
-- algorithm `geometry.center_statistics`（priority=30；scientific=EXPERIMENTAL）→ tools: spatial_stats, central_feature
+- algorithm `geometry.center_statistics`（priority=30；scientific=EXPERIMENTAL）→ tools: spatial_stats, central_feature, polygons_to_points
 
 ## geometry_clip（几何裁剪）
 - status: native；version: 1.0

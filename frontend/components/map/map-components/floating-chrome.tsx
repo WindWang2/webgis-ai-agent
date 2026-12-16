@@ -130,6 +130,8 @@ export interface FloatingChromeProps {
   topSlotOffsets?: Map<MapSpecComponent, number>;
   /** VNext：底槽堆叠索引（methodology/uncertainty 等底部面板用）。 */
   bottomSlotIndexes?: Map<MapSpecComponent, number>;
+  /** 底槽实测堆叠偏移（px）；缺席时回落索引 × 固定步长（36px，盖不住多行图例）。 */
+  bottomSlotOffsets?: Map<MapSpecComponent, number>;
   children: React.ReactNode;
 }
 
@@ -150,6 +152,7 @@ export function FloatingChrome({
   topSlotIndexes,
   topSlotOffsets,
   bottomSlotIndexes,
+  bottomSlotOffsets,
   children,
 }: FloatingChromeProps) {
   const t = useT();
@@ -468,7 +471,7 @@ export function FloatingChrome({
     : floating
       ? placementStyle(merged)
       : resolvePosition(merged).startsWith('bottom-')
-        ? stackedBottomStyle(merged, bottomSlotIndexes)
+        ? stackedBottomStyle(merged, bottomSlotIndexes, bottomSlotOffsets)
         : stackedTopStyle(merged, topSlotIndexes, topSlotOffsets);
 
   // v2(#1079)：键盘移动 —— 方向键 8px、Shift/Alt+方向键 24px；以当前

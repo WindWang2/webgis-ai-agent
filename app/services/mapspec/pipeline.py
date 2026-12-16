@@ -37,6 +37,20 @@ def process_layer_ingestion(
 ) -> Tuple[Dict[str, Any], Dict[str, Any], Optional[Dict[str, Any]]]:
     """处理图层转换与封装逻辑 (支持 GeoJSON, Raster, DataFabric 延迟/实例化源)"""
     processed_layer = dict(layer)
+    # MapSpec layer.source 必须是 source 表里的字符串 id。上游转换器/LLM
+    # 偶尔把完整 source 对象塞进来；此前直接 sources.get(dict) 抛
+    # TypeError: unhashable type，冒泡为「MapSpec 意图更新失败」。
+    # 在摄取边界归一为稳定 id（ref/source id 优先），不产生第二份数据。
+    raw_source = processed_layer.get("source", "default_source")
+    if isinstance(raw_source, dict):
+        processed_layer["source"] = str(
+            raw_source.get("id")
+            or raw_source.get("ref_id")
+            or raw_source.get("ref")
+            or f"{processed_layer.get('id') or 'layer'}-source"
+        )
+    elif not isinstance(raw_source, str) or not raw_source:
+        raise ValueError("layer.source 必须是字符串 source id 或含 id/ref 的 source 对象")
     processed_source_data = source_data
     # result_ref already present on the caller's layer describes the previous
     # generation (a converter may overwrite it with this ingestion's own ref).

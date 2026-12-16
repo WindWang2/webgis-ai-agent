@@ -372,3 +372,113 @@ def cache_stats() -> Dict[str, int]:
         "hits": _stats_cache.hits,
         "misses": _stats_cache.misses,
     }
+
+
+# ─── 类成员摘要 ──────────────────────────────────────────────────────────
+
+#: 取作要素名称的属性键（顺序即优先级），都缺席时退回首个短字符串属性。
+_NAME_KEYS = ("name", "NAME", "Name", "名称", "county", "adname", "district", "title", "label")
+_NAME_MAX_CHARS = 48
+
+
+def feature_label(feature: Any, index: int) -> str:
+    """要素的人读名称：常见名称键 → 首个短字符串属性 → 要素 id / 序号。"""
+    if isinstance(feature, dict):
+        props = feature.get("properties")
+        if isinstance(props, dict):
+            for key in _NAME_KEYS:
+                value = props.get(key)
+                if isinstance(value, str) and value.strip():
+                    return value.strip()[:_NAME_MAX_CHARS]
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    return str(value)
+            for value in props.values():
+                if isinstance(value, str) and 0 < len(value.strip()) <= _NAME_MAX_CHARS:
+                    return value.strip()
+        feature_id = feature.get("id")
+        if feature_id is not None and not isinstance(feature_id, (dict, list)):
+            return str(feature_id)[:_NAME_MAX_CHARS]
+    return f"#{index}"
+
+
+def _category_key(raw: Any) -> str:
+    if isinstance(raw, bool):
+        return "true" if raw else "false"
+    if isinstance(raw, (int, float)):
+        try:
+            number = float(raw)
+        except OverflowError:
+            return str(raw)
+        return str(int(number)) if number.is_integer() else repr(number)
+    return str(raw)
+
+
+def _brief(value: float) -> float:
+    return float(f"{value:.6g}")
+
+
+def class_members(
+    features: Sequence[Any], field: str, legend_spec: Dict[str, object], *,
+    per_class: int = 3,
+) -> List[Dict[str, object]]:
+    """每类的要素数与按值靠前的要素（名称 + 值）——有界的类成员摘要。
+
+    类表只给断点与计数；「最高一档是哪几个区」此前只能靠模型画完图再去读
+    表（视觉闭环 QA Case 10 r7：成图后连读 11 次表）。分级按与渲染同源的
+    step 求值器（``assign_class``）归类；类别按规范化键归类；连续/发散色域
+    给全体的前若干名。
+    """
+    breaks = legend_spec.get("breaks") if isinstance(legend_spec, dict) else None
+    categories = legend_spec.get("categories") if isinstance(legend_spec, dict) else None
+    if isinstance(breaks, list) and len(breaks) >= 2 and all(
+        isinstance(b, (int, float)) and not isinstance(b, bool) for b in breaks
+    ):
+        buckets: List[List[Tuple[float, str]]] = [[] for _ in range(len(breaks) - 1)]
+        for index, feature in enumerate(features):
+            props = feature.get("properties") if isinstance(feature, dict) else None
+            if not isinstance(props, dict) or _classify_invalid(props.get(field)) is not None:
+                continue
+            value = float(props[field])
+            buckets[assign_class(value, breaks)].append((value, feature_label(feature, index)))
+        out: List[Dict[str, object]] = []
+        for i, members in enumerate(buckets):
+            members.sort(key=lambda item: (-item[0], item[1]))
+            out.append({
+                "index": i, "count": len(members),
+                "top": [{"name": name, "value": _brief(value)} for value, name in members[:per_class]],
+            })
+        return out
+
+    if isinstance(categories, list) and categories:
+        wanted = [c for c in categories if isinstance(c, dict) and c.get("key") is not None]
+        keys = {_category_key(c["key"]) for c in wanted}
+        groups: Dict[str, List[str]] = {key: [] for key in keys}
+        other: List[str] = []
+        for index, feature in enumerate(features):
+            props = feature.get("properties") if isinstance(feature, dict) else None
+            if not isinstance(props, dict) or props.get(field) is None:
+                continue
+            key = _category_key(props[field])
+            label = feature_label(feature, index)
+            (groups[key] if key in groups else other).append(label)
+        out = [{
+            "key": c["key"], "label": c.get("label") or c["key"],
+            "count": len(groups[_category_key(c["key"])]),
+            "top": groups[_category_key(c["key"])][:per_class],
+        } for c in wanted]
+        if other:
+            out.append({"key": "__other__", "label": "other", "count": len(other),
+                        "top": other[:per_class]})
+        return out
+
+    ranked: List[Tuple[float, str]] = []
+    for index, feature in enumerate(features):
+        props = feature.get("properties") if isinstance(feature, dict) else None
+        if not isinstance(props, dict) or _classify_invalid(props.get(field)) is not None:
+            continue
+        ranked.append((float(props[field]), feature_label(feature, index)))
+    ranked.sort(key=lambda item: (-item[0], item[1]))
+    return [{
+        "index": None, "count": len(ranked),
+        "top": [{"name": name, "value": _brief(value)} for value, name in ranked[: per_class * 2]],
+    }]

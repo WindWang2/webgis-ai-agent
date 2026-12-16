@@ -70,6 +70,12 @@ class FlowProductConfig(BaseModel):
     weight_unit: str = ""
     value_semantics: Literal["auto", "flow", "cost"] = "auto"
 
+    # OD 行自带的端点名称列（可选，列不存在即忽略）：没有单独节点表时，
+    # 节点标注用行内名称，而不是回落成业务 id（视觉闭环 QA Case 9 r17：
+    # 节点顶着一串 POI id）。显式节点表的 name 恒优先。
+    origin_name_field: Optional[str] = "origin_name"
+    destination_name_field: Optional[str] = "destination_name"
+
     node_table_ref: Optional[str] = None
     node_id_field: str = "node_id"
     node_lng_field: str = "node_lng"

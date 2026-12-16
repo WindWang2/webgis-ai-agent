@@ -68,3 +68,21 @@ describe('fetchRefViaApi（#2144 H1：If-None-Match 条件请求）', () => {
     });
   });
 });
+
+describe('ingest pipeline vector envelope', () => {
+  it('{"geojson": fc} 上传 ref 解包后按 FeatureCollection 接收', async () => {
+    const fc = {
+      type: 'FeatureCollection',
+      features: [{ type: 'Feature', properties: { risk_level: '高' }, geometry: null }],
+    };
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ geojson: fc }), {
+      status: 200, headers: { 'Content-Type': 'application/json', ETag: 'W/"od"' },
+    }));
+    const out = await fetchRefViaApi(req(), new AbortController().signal);
+    expect(out).not.toBe('not-modified');
+    if (out !== 'not-modified') {
+      expect(out.fc).toEqual(fc);
+      expect(out.etag).toBe('W/"od"');
+    }
+  });
+});

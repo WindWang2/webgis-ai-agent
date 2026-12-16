@@ -176,7 +176,11 @@ def build_map_fragment(product: Dict[str, Any], config: FlowProductConfig) -> Di
         })
     sources = {edge_source: {"type": "geojson", "ref_id": edge_ref}}
     if config.show_nodes and node_ref:
-        max_radius = max((n["radius_value"] for n in product.get("query_index", {}).get("nodes", {}).values()), default=1.0)
+        node_props = list((product.get("query_index") or {}).get("nodes", {}).values())
+        max_radius = max((n["radius_value"] for n in node_props), default=1.0)
+        # 节点圆：radius_value = sqrt(流入+流出合计)（builder 同式）→ 圆面积 ∝ 合计。
+        max_total = max((float(n.get("total") or 0.0) for n in node_props), default=0.0)
+        node_unit = config.weight_unit or "count"
         layers.append({
             "id": f"flow-{family_id}-nodes",
             "type": "circle",
@@ -190,6 +194,23 @@ def build_map_fragment(product: Dict[str, Any], config: FlowProductConfig) -> Di
                 "circle-opacity": 0.78,
                 "circle-stroke-color": "#ffffff",
                 "circle-stroke-width": 1.0,
+            },
+            # 视觉闭环 QA Case 9：节点层此前没有 legend_spec —— 复合图例只列出
+            # 携带 legend_spec 的层，「节点大小区分核心汇入区」无从读起。尺寸
+            # 通道是编码字段（radius_value），真实值域随 source_domain 一并给出。
+            "legend_spec": {
+                "type": "continuous",
+                "field": "radius_value",
+                "source_field": config.weight_field,
+                "transform": "sqrt",
+                "source_domain": [0.0, round(max_total, 6)],
+                "min": 0.0,
+                "max": max(1.0, max_radius),
+                "palette_colors": ["#2563eb"],
+                "title": f"节点：流入+流出合计（{node_unit}）",
+                "unit": node_unit,
+                "note": f"圆面积 ∝ 合计；合计口径 {config.node_totals_scope}",
+                "node_totals_scope": config.node_totals_scope,
             },
             "label": {"field": "name", "size": 11},
             "metadata": {"flow_family_id": family_id, "flow_part": "nodes"},

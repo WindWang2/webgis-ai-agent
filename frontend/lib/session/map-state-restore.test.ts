@@ -5,6 +5,12 @@ import { ApiError } from '@/lib/api/transport';
 import { devOnly } from '@/lib/utils/logger';
 import { getCommittedMapSpec, setMapSpecSessionCursor } from '@/lib/mapspec/session-cursor';
 import {
+  currentTurn,
+  nextTurn,
+  noteAgentDisplayed,
+  resetTurnFocusForTests,
+} from '@/lib/chat/turn-focus';
+import {
   getLatestRenderWork,
   resetRenderWorkStore,
 } from '@/lib/render-protocol/render-work';
@@ -183,6 +189,96 @@ describe('syncSpecLayersToStore（product-* 直写图层镜像）', () => {
       visible: true,
     });
     expect(rows[0]._tileUrl).toContain('/tiles/{z}/{x}/{y}.mvt?session_id=sid-1');
+  });
+
+  it('Agent 轮内新落 committed 层的镜像行记下落图轮次，无挂载行时不随同轮展示收起', () => {
+    resetTurnFocusForTests();
+    // 旧轮层：上一轮落下的 committed 层（第 1 轮）。
+    nextTurn();
+    syncSpecLayersToStore({
+      version: '1.0',
+      sources: { s2: { type: 'geojson', ref_id: 'ref:old' } },
+      layers: [{ id: 'stale-b', source: 's2', type: 'circle', name: '旧轮层' }],
+    } as any, 'sid-1', { committedTurn: currentTurn() });
+    // 本轮：新落 committed 层（第 2 轮）——flow 产品这类只走镜像行、没有挂载行。
+    nextTurn();
+    syncSpecLayersToStore({
+      version: '1.0',
+      sources: {
+        s1: { type: 'geojson', ref_id: 'ref:edges' },
+        s2: { type: 'geojson', ref_id: 'ref:old' },
+      },
+      layers: [
+        { id: 'flow-a-edges', source: 's1', type: 'line', name: '流向' },
+        { id: 'stale-b', source: 's2', type: 'circle', name: '旧轮层' },
+      ],
+    } as any, 'sid-1', { committedTurn: currentTurn() });
+    const marked = useHudStore.getState().layers;
+    expect(marked.find((l) => l.id === 'flow-a-edges')?._specCommittedTurn).toBe(currentTurn());
+    // 既有行不被重标（仍是第 1 轮）；_displayTurn 不受影响。
+    expect(marked.find((l) => l.id === 'stale-b')?._specCommittedTurn).toBe(1);
+    expect(marked.find((l) => l.id === 'flow-a-edges')?._displayTurn).toBeUndefined();
+    // 同轮稍后展示别的图层：旧轮层让位，本轮无挂载行的镜像层保持可见。
+    noteAgentDisplayed('stale-b');
+    const after = useHudStore.getState().layers;
+    expect(after.find((l) => l.id === 'flow-a-edges')?.visible).toBe(true);
+  });
+
+  it('同轮镜像行另有可用挂载行时仍被收起（镜像与挂载同时可见 = 画两遍）', () => {
+    resetTurnFocusForTests();
+    nextTurn();
+    // step_result 的 mapspec 先到：镜像行先落（本轮回合标记）。
+    syncSpecLayersToStore({
+      version: '1.0',
+      sources: { s1: { type: 'geojson', ref_id: 'ref:geojson-thematic' } },
+      layers: [{ id: 'result-thematic', source: 's1', type: 'circle', name: '专题层' }],
+    } as any, 'sid-1', { committedTurn: currentTurn() });
+    // SSE addLayer 随后建了带载荷的 ref 挂载行并绑定同一 spec 层。
+    useHudStore.getState().addLayer({
+      id: 'ref:geojson-thematic',
+      name: '专题层',
+      type: 'vector',
+      visible: true,
+      opacity: 1,
+      group: 'analysis',
+      source: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [0, 0] } }] } as any,
+      _refId: 'ref:geojson-thematic',
+      _mapspecLayerId: 'result-thematic',
+    } as any);
+    noteAgentDisplayed('ref:geojson-thematic');
+    const rows = useHudStore.getState().layers;
+    expect(rows.find((l) => l.id === 'ref:geojson-thematic')?.visible).toBe(true);
+    expect(rows.find((l) => l.id === 'result-thematic')?.visible).toBe(false);
+  });
+
+  it('挂载行尚未拉回载荷（空占位）时，镜像行同样被收起', () => {
+    resetTurnFocusForTests();
+    nextTurn();
+    syncSpecLayersToStore({
+      version: '1.0',
+      sources: { s1: { type: 'geojson', ref_id: 'ref:geojson-thematic' } },
+      layers: [{ id: 'result-thematic', source: 's1', type: 'circle', name: '专题层' }],
+    } as any, 'sid-1', { committedTurn: currentTurn() });
+    useHudStore.getState().addLayer({
+      id: 'ref:geojson-thematic',
+      name: '专题层',
+      type: 'vector',
+      visible: true,
+      opacity: 1,
+      group: 'analysis',
+      source: { type: 'FeatureCollection', features: [], metadata: { ref_id: 'ref:geojson-thematic' } } as any,
+      _refId: 'ref:geojson-thematic',
+      _mapspecLayerId: 'result-thematic',
+    } as any);
+    noteAgentDisplayed('ref:geojson-thematic');
+    expect(useHudStore.getState().layers.find((l) => l.id === 'result-thematic')?.visible).toBe(false);
+  });
+
+  it('会话恢复路径不标轮次：镜像行保持无标记（视为第 0 轮）', () => {
+    syncSpecLayersToStore(productSpec as any, 'sid-1');
+    const row = useHudStore.getState().layers[0];
+    expect(row._specCommittedTurn).toBeUndefined();
+    expect(row._displayTurn).toBeUndefined();
   });
 
   it('无 spec 名时按 命名链 兜底（legend 标题 → 算法语义名）', () => {

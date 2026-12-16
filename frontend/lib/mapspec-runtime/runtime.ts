@@ -83,6 +83,7 @@ import {
   type LabelStrategySpec,
   type TopLabelSelection,
 } from "@/lib/mapspec-runtime/label-layout";
+import { polygonLabelAnchors } from "@/lib/mapspec-runtime/label-anchor";
 
 /**
  * MapSpecRuntime — the deep module that reconciles a declarative MapSpec
@@ -659,8 +660,14 @@ export class MapSpecRuntime {
     this.repClusterBySource.clear();
     if (!spec?.layers) return;
     const consumers = new Map<string, number>();
-    for (const l of spec.layers) consumers.set(l.source, (consumers.get(l.source) ?? 0) + 1);
     for (const l of spec.layers) {
+      // 仅标注覆盖层是几何层的投影，不是独立数据消费者；计入共享源会把
+      // ref 挂载层的 point_cluster 误判成 shared-source 而降级。
+      if (l.id.endsWith("__label_overlay")) continue;
+      consumers.set(l.source, (consumers.get(l.source) ?? 0) + 1);
+    }
+    for (const l of spec.layers) {
+      if (l.id.endsWith("__label_overlay")) continue;
       if (l.type !== "circle") continue;
       const src = spec.sources?.[l.source];
       if (src?.type !== "geojson") continue;
@@ -1481,12 +1488,22 @@ export class MapSpecRuntime {
     if (g40TypeOverride) baseType = g40TypeOverride;
     if (g40PaintExtra) Object.assign(basePaint, g40PaintExtra);
     for (const key of g40PaintRemove) delete basePaint[key];
+    // Agent 常把 symbol 的 halo paint 键误放进 layout；MapLibre 会因
+    // unknown layout property 拒绝整层。按契约归位并保留证据，不让一个
+    // 错位键吞掉全部名称标注（QA Case 7 r4）。
+    const normalizedLayout: Record<string, unknown> = { ...(layer.layout || {}) };
+    for (const key of ["text-halo-color", "text-halo-width", "icon-halo-color", "icon-halo-width"]) {
+      if (!(key in normalizedLayout)) continue;
+      if (basePaint[key] === undefined) basePaint[key] = normalizedLayout[key];
+      delete normalizedLayout[key];
+      recordSymbolLawEvidence("misplaced-layout-paint-key", { key, movedTo: "paint" }, layer.id);
+    }
     const def: any = {
       id: layer.id,
       type: baseType,
       ...(layer.type === "background" ? {} : { source: layer.source }),
       paint: basePaint,
-      layout: { ...(layer.layout || {}), ...(g40LayoutExtra ?? {}), visibility: vis.visibility },
+      layout: { ...normalizedLayout, ...(g40LayoutExtra ?? {}), visibility: vis.visibility },
     };
     if (g40MainFilterExtra !== undefined) {
       def.filter = def.filter
@@ -1681,7 +1698,8 @@ export class MapSpecRuntime {
     const visibilityNone = vis.visibility === "none";
     const featureCount = this.sourceFeatureCounts.get(layer.source);
     const clusterEligible =
-      plan.hasCluster && layer.type === "circle" && this.repClusterBySource.has(layer.source);
+      plan.hasCluster && layer.type === "circle" && this.repClusterBySource.has(layer.source)
+      && !layer.id.endsWith("__label_overlay");
     if (clusterEligible) {
       const win = plan.windows.find((w) => w.mode === "point_cluster")!;
       const cMin = Math.max(win.minZoom, vis.gate.minzoom ?? -Infinity);
@@ -1829,6 +1847,7 @@ export class MapSpecRuntime {
     // 一并删除，否则留下无 source 消费者的 ghost 文本层。
     const labelId = `${id}-label`;
     this.labelRegistrations.delete(labelId);
+    this.removeLabelAnchorSource(labelId);
     if (this.map.getLayer(labelId)) {
       try { this.map.removeLayer(labelId); } catch { /* already gone */ }
       renderer.noteStyleLayerRemoved(this.map, labelId);
@@ -1967,6 +1986,7 @@ export class MapSpecRuntime {
       // 标注被移除：只删子层。
       const labelId = `${layer.id}-label`;
       this.labelRegistrations.delete(labelId);
+      this.removeLabelAnchorSource(labelId);
       // G16（R1-P2）：authoring 子层（pinned/callout）同卸载 —— 否则
       // 移除 label.field 后留下 allow-overlap ghost 文本层。
       this.removeLabelAuthoringSublayers(layer.id);
@@ -1993,7 +2013,9 @@ export class MapSpecRuntime {
     const proj = projectAuthoring(authoringRaw?.overrides, features as never);
     // 字号绝对基准（06 线符号律落地后由其给出；本线只乘比例系数）。
     const baseSize = Number(
-      typeof labelSpec.size === "number" ? labelSpec.size : (layout.labelSize as number) ?? 12,
+      typeof labelSpec.size === "number"
+        ? labelSpec.size
+        : (layout.labelSize as number) ?? (layout["text-size"] as number) ?? 12,
     );
     const effFeatures: Array<{ properties: Record<string, unknown> | null }> = (features ?? []).map((f) => ({
       properties: (f.properties ?? null) as Record<string, unknown> | null,
@@ -2014,6 +2036,7 @@ export class MapSpecRuntime {
         renderer.noteStyleLayerRemoved(this.map, labelId);
       }
       this.labelRegistrations.delete(labelId);
+      this.removeLabelAnchorSource(labelId);
       this.removeLabelAuthoringSublayers(layer.id);
       this.pushLabelEvent({
         layerId: layer.id, kind: "disabled",
@@ -2040,6 +2063,7 @@ export class MapSpecRuntime {
         renderer.noteStyleLayerRemoved(this.map, labelId);
       }
       this.labelRegistrations.delete(labelId);
+      this.removeLabelAnchorSource(labelId);
       this.removeLabelAuthoringSublayers(layer.id);
         this.pushLabelEvent({
           layerId: layer.id, kind: "disabled",
@@ -2131,6 +2155,15 @@ export class MapSpecRuntime {
     if (src && (src as any).type === "vector") def["source-layer"] = "data";
     try {
       if (this.map.getLayer(labelId)) this.removeLayerSafe(labelId);
+      // 面层标注挂「一要素一锚点」的点源（label-anchor.ts）：面源直出时
+      // MapLibre 按瓦片裁剪片段逐个求锚点，跨瓦片的大面每个片段各出一条
+      // 同名注记、且落在片段中心而非面中心（QA Case 2：新都区 / 双流区各
+      // 两条注记，双流区第二条落在区界之外）。矢量瓦片源 / 取不到要素 /
+      // 非面层维持原源。须在卸旧子层之后 —— 卸载会连同锚点源一并回收。
+      if (!(src && (src as any).type === "vector") && layer.type === "fill" && features) {
+        const anchorSrc = this.ensureLabelAnchorSource(labelId, features);
+        if (anchorSrc) def.source = anchorSrc;
+      }
       this.map.addLayer(def);
       this.layerSourceIndex.set(labelId, layer.source);
       renderer.noteStyleLayerAdded(this.map, labelId);
@@ -2177,6 +2210,43 @@ export class MapSpecRuntime {
           hint: "identity keys exceeded 3 groups or unsafe match literal",
         },
       });
+    }
+  }
+
+  /**
+   * 面层标注的锚点源（`${labelId}-anchor-src`，与 label 子层同生命周期）：
+   * 一要素一个不可入极点（label-anchor.ts）。合成不出点集 → 回收旧源并
+   * 返回 null（调用方维持面源直出）。
+   */
+  private ensureLabelAnchorSource(
+    labelId: string,
+    features: ReadonlyArray<Record<string, unknown>>,
+  ): string | null {
+    const srcId = `${labelId}-anchor-src`;
+    const data = polygonLabelAnchors(features);
+    if (!data) {
+      this.removeLabelAnchorSource(labelId);
+      return null;
+    }
+    try {
+      const existing = this.map.getSource(srcId) as { setData?: (d: unknown) => void } | undefined;
+      if (existing && typeof existing.setData === "function") {
+        existing.setData(data);
+      } else {
+        if (existing) this.removeLabelAnchorSource(labelId);
+        (this.map as any).addSource(srcId, { type: "geojson", data });
+      }
+      return srcId;
+    } catch (err) {
+      devOnly.warn(`[MapSpecRuntime] label anchor source failed for ${labelId}:`, err);
+      return null;
+    }
+  }
+
+  private removeLabelAnchorSource(labelId: string): void {
+    const srcId = `${labelId}-anchor-src`;
+    if (this.map.getSource(srcId)) {
+      try { this.map.removeSource(srcId); } catch { /* already gone */ }
     }
   }
 

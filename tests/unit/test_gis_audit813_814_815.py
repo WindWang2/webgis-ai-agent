@@ -172,6 +172,56 @@ class TestAudit815AttributeFilterCrsMember:
         assert res.success
         assert "crs" not in res.data
 
+    @pytest.mark.parametrize("declared", [
+        "gcj02",
+        {"type": "name", "properties": {"name": "GCJ-02"}},
+        {"type": "name", "properties": {"name": "bd09"}},
+    ])
+    def test_offset_frame_declaration_survives_row_selection(self, declared):
+        """视觉闭环 QA r22 Case 4：在线行政区划接口的数据声明为 gcj02，
+        attribute_filter 把原始 pyproj CRSError 抛给了调用方。行筛选不改
+        坐标，声明只是随输出写回的标签——不能因此整笔失败。"""
+        from app.services.spatial_analyzer import SpatialAnalyzer
+
+        fc = {"type": "FeatureCollection", "crs": declared, "features": [
+            {"type": "Feature", "properties": {"dt_name": "甲区"},
+             "geometry": {"type": "Point", "coordinates": [104.06, 30.66]}},
+            {"type": "Feature", "properties": {"dt_name": "乙区"},
+             "geometry": {"type": "Point", "coordinates": [104.08, 30.68]}},
+        ]}
+        res = SpatialAnalyzer.attribute_filter(fc, "dt_name == '甲区'")
+        assert res.success
+        assert len(res.data["features"]) == 1
+        # 坐标原样、声明原样（输出仍是调用方给的那套坐标系）
+        assert list(res.data["features"][0]["geometry"]["coordinates"]) == [104.06, 30.66]
+        name = declared if isinstance(declared, str) else declared["properties"]["name"]
+        assert res.data["crs"]["properties"]["name"] == name
+
+    def test_unknown_field_error_lists_the_available_fields(self):
+        """字段名猜错时 pandas 只报 name 'x' is not defined：可用字段一并给出。"""
+        from app.services.spatial_analyzer import SpatialAnalyzer
+
+        fc = {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "properties": {"dt_name": "甲区", "dt_adcode": 510104},
+             "geometry": {"type": "Point", "coordinates": [104.06, 30.66]}},
+        ]}
+        res = SpatialAnalyzer.attribute_filter(fc, "name == '甲区'")
+        assert res.success is False
+        assert res.error_message.startswith("Invalid filter query 'name == '甲区''")
+        assert res.error_message.endswith(". Available fields: dt_name, dt_adcode")
+        assert "geometry" not in res.error_message.split("Available fields:", 1)[1]
+        # 宽表只列前若干个 + 余数；空表如实说没有字段
+        wide = {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "properties": {f"c{i}": i for i in range(45)},
+             "geometry": {"type": "Point", "coordinates": [104.06, 30.66]}},
+        ]}
+        wide_res = SpatialAnalyzer.attribute_filter(wide, "nope == 1")
+        assert ". Available fields: c0, c1, c2" in wide_res.error_message
+        assert wide_res.error_message.endswith("c39, … (+5)")
+        empty = {"type": "FeatureCollection", "features": []}
+        assert SpatialAnalyzer.attribute_filter(empty, "x == 1").error_message.endswith(
+            " (the dataset has no attribute fields)")
+
 
 class TestAudit814HighLevelSolverLayerShapes:
     def test_unrecognized_layers_raise_instead_of_empty_success(self):

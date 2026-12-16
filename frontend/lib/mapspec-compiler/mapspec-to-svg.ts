@@ -964,7 +964,7 @@ function compileMapSpecToSvgBody(
     // 寻址（Python _svg_layers 孪生）。运行时层视图键，不落盘。
     return [layer, { ...layer, id: `${layer.id}-label`, type: 'symbol',
       __label_of: layer.id,
-      layout: { ...layer.layout, 'text-field': ['get', label.field], 'text-size': label.size ?? 12 },
+      layout: { ...layer.layout, 'text-field': ['get', label.field], 'text-size': label.size ?? layer.layout?.labelSize ?? layer.layout?.['text-size'] ?? 12 },
       paint: { 'text-color': label.color ?? '#000000', 'text-halo-color': label.haloColor ?? '#ffffff', 'text-halo-width': label.haloWidth ?? 1 },
     }];
   });

@@ -348,6 +348,8 @@ export type SymbolLawEventKind =
   | "component-abi-newer"
   // C11（S3 review P2-4b）：词表外 layout.visibility 折算披露。
   | "layout-visibility-invalid"
+  // symbol 的 halo paint 键误写进 layout 时的归位披露。
+  | "misplaced-layout-paint-key"
   // v1.6（方向 5）：语义缩放表达窗口的编译/运行时证据面。
   | "representation-declared"
   | "representation-cluster-multi-window"

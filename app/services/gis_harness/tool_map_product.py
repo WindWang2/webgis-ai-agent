@@ -51,6 +51,216 @@ def _candidate_why(candidate: Any) -> str:
     return (condition or reason)[:60]
 
 
+def _size_legend_variant(layer: Optional[Dict[str, object]]) -> str:
+    """数据驱动的圆半径/线宽 → 对应带数值样本的图例变体。
+
+    没有尺寸通道时返回空串，保留 recipe 选择的原图例。这样分级圆/流向图
+    不必再依赖模型手工修组件（QA Case 6 r3 的 academic 图例缺口）。
+    """
+    paint = (layer or {}).get("paint")
+    if not isinstance(paint, dict):
+        return ""
+    for key, variant in (("radius", "size"), ("width", "line")):
+        method = paint.get(key)
+        if (
+            isinstance(method, dict)
+            and method.get("field")
+            and method.get("method") in ("interpolate", "step")
+        ):
+            return variant
+    return ""
+
+
+def _is_outline_only(layer: Dict[str, object], spec: Optional[Dict[str, object]]) -> bool:
+    """面数据只画边界（线层）= 边界/描边强调，不是数据主题。"""
+    if layer.get("type") != "line" or not isinstance(spec, dict):
+        return False
+    sources = spec.get("sources")
+    source = sources.get(layer.get("source")) if isinstance(sources, dict) else None
+    profile = source.get("profile") if isinstance(source, dict) else None
+    types = (
+        profile.get("geometryTypes") or profile.get("geometry_types")
+        if isinstance(profile, dict) else None
+    )
+    return isinstance(types, (list, tuple)) and all(
+        str(t) in ("Polygon", "MultiPolygon") for t in types
+    ) and bool(types)
+
+
+def _categorical_legend_for_layer(
+    layer: Dict[str, object],
+    spec: Optional[Dict[str, object]] = None,
+) -> Optional[Dict[str, object]]:
+    """从实际 paint 反推多图层产品的分类图例（不改数据与样式）。
+
+    match 表达式的字段、类别值和颜色逐项保留；单色层生成单项图例（标题取
+    显示名，最后回退图层 id —— 既有契约），边界语境层除外：单色边界不是
+    数据主题，不进图例。面数据改画边界（描边高亮）的线层同理。
+    """
+    if layer.get("legend_spec"):
+        return None
+    paint = layer.get("paint") if isinstance(layer.get("paint"), dict) else {}
+    layer_type = str(layer.get("type") or "")
+    color_key = {"fill": "fill-color", "line": "line-color", "circle": "circle-color"}.get(layer_type)
+    expression = paint.get(color_key) if color_key else None
+    if expression is None:
+        expression = paint.get("color")
+    label = layer.get("label")
+    metadata = layer.get("metadata") if isinstance(layer.get("metadata"), dict) else {}
+    # 显示名：标注配置名 / 图层名 / 元数据标题。
+    display_name = (
+        label if isinstance(label, str) and label
+        else str(layer.get("title") or layer.get("name") or metadata.get("title") or "")
+    )
+    if isinstance(expression, list) and len(expression) >= 5 and expression[0] == "match":
+        getter = expression[1]
+        if isinstance(getter, list) and len(getter) == 2 and getter[0] == "get":
+            field = str(getter[1])
+            categories = []
+            for i in range(2, len(expression) - 1, 2):
+                value, color = expression[i], expression[i + 1]
+                if isinstance(color, str):
+                    categories.append({"key": value, "label": str(value), "color": color})
+            if categories:
+                return {
+                    "type": "categorical", "field": field,
+                    "title": display_name or field, "categories": categories,
+                }
+    is_boundary = (
+        (layer.get("cartographic_intent") or {}).get("role") == "boundary"
+        or layer.get("context_role") == "boundary"
+        or _is_outline_only(layer, spec)
+    )
+    if isinstance(expression, str) and not is_boundary:
+        # 单色层以显示名 → 图层 id 兜底进单项图例（既有契约，见
+        # test_map_product_size_legend）；边界语境层例外 —— 此前无名边界层
+        # 顶着 result-call_* 进了复合图例（视觉闭环 QA Case 3 r12）。
+        title = display_name or str(layer.get("id") or "")
+        if title:
+            return {
+                "type": "categorical", "field": "", "title": title,
+                "categories": [{"key": title, "label": title, "color": expression}],
+            }
+    return None
+
+
+
+def _declared_cartography(layer: Dict[str, object]) -> set:
+    """图层自带的制图声明（与产品 mapspec 片段同源约定）。
+
+    flow 产品：边层携带 ``flow``（schema od_flow.v1）→ ``flow_od_arc``。
+    """
+    declared = set()
+    if isinstance(layer.get("flow"), dict):
+        declared.add("flow_od_arc")
+    if isinstance(layer.get("heatmap"), dict):
+        declared.add("visual_heatmap")
+    return declared
+
+def _has_point_cluster_window(layer: Dict[str, object]) -> bool:
+    return any(
+        isinstance(w, dict) and w.get("mode") == "point_cluster"
+        for w in (layer.get("representation") or {}).get("windows", [])
+    )
+
+
+def _bbox_union(boxes: List[List[float]]) -> Optional[List[float]]:
+    """一组 WGS84 bbox 的并；空集 → None。"""
+    valid = [
+        b for b in boxes
+        if isinstance(b, (list, tuple)) and len(b) == 4
+        and all(isinstance(v, (int, float)) for v in b)
+        and b[0] <= b[2] and b[1] <= b[3]
+    ]
+    if not valid:
+        return None
+    return [
+        min(b[0] for b in valid), min(b[1] for b in valid),
+        max(b[2] for b in valid), max(b[3] for b in valid),
+    ]
+
+
+def _spec_shown(layer: Dict[str, object]) -> bool:
+    """规范层的展示态（与 finalize_display 的展示集判据同源）。"""
+    if layer.get("visible") is False:
+        return False
+    layout = layer.get("layout")
+    return (layout.get("visibility", "visible") if isinstance(layout, dict) else "visible") != "none"
+
+
+def _spans_within(inner: List[float], outer: List[float], ratio: float) -> bool:
+    """inner 在两个方向上的跨度都不超过 outer 的 ``ratio``。"""
+    ow, oh = outer[2] - outer[0], outer[3] - outer[1]
+    if ow <= 0 or oh <= 0:
+        return False
+    return (inner[2] - inner[0]) / ow <= ratio and (inner[3] - inner[1]) / oh <= ratio
+
+
+async def subject_viewport_hint(
+    session_id: str,
+    spec: Dict[str, object],
+    bound_layers: List[Dict[str, str]],
+    *,
+    ratio: float = 0.5,
+) -> Optional[Dict[str, str]]:
+    """产品层远小于图上仍可见的未绑定层 → 收口前先把视野对准产品层的指引。
+
+    视觉闭环 QA Case 9 r20：流向产品组装之后模型又加了市界作参照，相机停在
+    全市（zoom 8.2），弧线挤在中心一团；r17 / r18 的终态是 zoom 11–11.5。
+    相机由最近一次落层的取景决定，与主题范围无关。这里只依据数据范围给出
+    指引（不动相机）：产品层在两个方向上的跨度都不超过可见参照层的
+    ``ratio`` 时成立。bbox 取自规范 source 的 profile，缺失时按 ref 查描述符。
+    """
+    from app.services.gis_harness.scope_ref_guard import layer_source_ref
+    from app.services.session_data import session_data_manager
+
+    if not isinstance(spec, dict) or not bound_layers:
+        return None
+    layers = [ly for ly in spec.get("layers") or [] if isinstance(ly, dict) and ly.get("id")]
+    bound_ids = {str(b["layer_id"]) for b in bound_layers}
+    sources = spec.get("sources") if isinstance(spec.get("sources"), dict) else {}
+
+    async def _bbox(layer: Dict[str, object]) -> Optional[List[float]]:
+        source = sources.get(layer.get("source"))
+        profile = source.get("profile") if isinstance(source, dict) else None
+        box = profile.get("bbox") if isinstance(profile, dict) else None
+        if isinstance(box, list) and len(box) == 4:
+            return box
+        ref = layer_source_ref(spec, str(layer["id"]))
+        if not ref:
+            return None
+        try:
+            descriptor = await session_data_manager.get_ref_descriptor(session_id, ref)
+        except Exception:  # noqa: BLE001 — 指引面：读不到范围就不给
+            return None
+        return descriptor.get("bbox") if isinstance(descriptor, dict) else None
+
+    subject_boxes: List[List[float]] = []
+    context_boxes: List[List[float]] = []
+    for layer in layers:
+        box = await _bbox(layer)
+        if box is None:
+            continue
+        if str(layer["id"]) in bound_ids:
+            subject_boxes.append(box)
+        elif _spec_shown(layer):
+            # 只看仍可见的参照层：被收起的层不占视野。
+            context_boxes.append(box)
+    subject = _bbox_union(subject_boxes)
+    context = _bbox_union(context_boxes)
+    if subject is None or context is None:
+        return None
+    if not _spans_within(subject, context, ratio):
+        return None
+    primary = next(
+        (b for b in bound_layers if b.get("role") == "primary"), bound_layers[0],
+    )
+    ref = layer_source_ref(spec, str(primary["layer_id"]))
+    if not ref:
+        return None
+    return {"layer_id": str(primary["layer_id"]), "ref": ref}
+
+
 async def webgis_map_product(
     registry: ToolRegistry,
     query: str,
@@ -212,20 +422,29 @@ async def webgis_map_product(
         same_type.sort(key=lambda p: _role_order.get(p.role, 3))
     _consumed_planned: set = set()
 
-    def _resolve_binding(layer_type: str) -> tuple:
+    def _resolve_binding(layer_type: str, layer: Dict[str, object]) -> tuple:
         """(role, cartography, layer_type)：计划标签优先，类型映射兜底。
 
         #784: evidence 同时携带实际图层类型（converter 可能按真实几何
         换型，如面数据上的 circle→fill），不再只记计划的 cartography 串。
+
+        同类型多层先按图层自带的制图声明对号：flow 产品的边层自带 flow_od_arc
+        语义，应拿到计划里的流向主角色；普通参考层（如边界线）靠后。此前按
+        出现顺序，边界线抢走主角色，图例描述的是边界（视觉闭环 QA Case 9）。
         """
-        for planned in planned_by_type.get(layer_type, []):
+        declared = _declared_cartography(layer)
+        planned_layers = sorted(
+            planned_by_type.get(layer_type, []),
+            key=lambda p: 0 if p.cartography in declared else 1,
+        )
+        for planned in planned_layers:
             if id(planned) not in _consumed_planned:
                 _consumed_planned.add(id(planned))
                 return planned.role, planned.cartography, layer_type
         role, carto = type_role_map.get(layer_type, ("secondary", "point_overlay"))
         return role, carto, layer_type
 
-    bound_layers: List[Dict[str, str]] = []
+    actual_layers: List[tuple] = []
     for layer_id in layer_ids:
         layer = next(
             (ly for ly in spec.get("layers", [])
@@ -234,12 +453,28 @@ async def webgis_map_product(
         )
         if layer is None:
             continue
+        actual_layers.append((layer_id, layer))
+
+    def _declares_planned(item: tuple) -> int:
+        _, layer = item
+        planned_cartos = {
+            p.cartography for p in planned_by_type.get(str(layer.get("type") or ""), [])
+        }
+        return 0 if _declared_cartography(layer) & planned_cartos else 1
+
+    # 绑定顺序：自带制图声明且与计划对号的层先取角色（稳定排序）；输出仍按
+    # layer_ids 的顺序。
+    bound_by_id: Dict[str, Dict[str, str]] = {}
+    for layer_id, layer in sorted(actual_layers, key=_declares_planned):
         actual_type = str(layer.get("type") or "")
-        role, carto, _ = _resolve_binding(actual_type)
-        bound_layers.append({
+        role, carto, _ = _resolve_binding(actual_type, layer)
+        bound_by_id[layer_id] = {
             "layer_id": layer_id, "role": role, "cartography": carto,
             "layer_type": actual_type,
-        })
+        }
+    bound_layers: List[Dict[str, str]] = [
+        bound_by_id[layer_id] for layer_id, _ in actual_layers
+    ]
 
     # 缺失图层补齐：热力层被禁时不补；点叠加缺 → 从 primary_ref 授权
     out: Dict[str, Any] = {"success": True, "plan_id": plan.plan_id}
@@ -264,9 +499,15 @@ async def webgis_map_product(
     primary_layer = next(
         (ly for ly in plan.map_layers if ly.role == "primary" and ly.enabled), None
     )
+    has_cluster_plan = any(
+        _has_point_cluster_window(ly)
+        for ly in spec.get("layers", [])
+        if isinstance(ly.get("id"), str) and ly["id"] in committed_layer_ids
+    )
     need_heatmap = (
         primary_layer is not None
         and primary_layer.layer_type == "heatmap"
+        and not has_cluster_plan
         and not any(
             b.get("layer_type") == "heatmap" or b["cartography"] == "visual_heatmap"
             for b in bound_layers
@@ -458,7 +699,7 @@ async def webgis_map_product(
                 # #784: 记录 converter 的实际图层类型 + 从终稿计划解析
                 # 角色/标签（converter 可能按真实几何换型）。
                 h_role, h_carto, h_type = _resolve_binding(
-                    str(converted.get("type") or "heatmap"))
+                    str(converted.get("type") or "heatmap"), converted)
                 bound_layers.append({
                     "layer_id": converted["id"], "role": h_role,
                     "cartography": h_carto, "layer_type": h_type,
@@ -489,7 +730,7 @@ async def webgis_map_product(
             if res.get("success"):
                 committed_layer_ids.append(converted["id"])
                 p_role, p_carto, p_type = _resolve_binding(
-                    str(converted.get("type") or "circle"))
+                    str(converted.get("type") or "circle"), converted)
                 bound_layers.append({
                     "layer_id": converted["id"], "role": p_role,
                     "cartography": p_carto, "layer_type": p_type,
@@ -502,6 +743,39 @@ async def webgis_map_product(
                 msg = f"point layer authoring failed: {res.get('message')}"
                 out.setdefault("warnings", []).append(msg)
                 authoring_failures.append(msg)
+
+    # 多图层产品：match/单色样式 → 各层分类图例，composite 分组展示。
+    # 只补缺失的 legend_spec，既有专题表达与用户编辑恒优先。
+    inferred_legend_layer_ids: set[str] = set()
+    # 多变量产品：各绑定层自带专题 legend_spec（如 分级设色面 + 分级圆点）时
+    # 图例同样走 composite —— 此前只在“补推分类图例”时才切复合，模型自建的
+    # 两套专题表达只显示主层那一套（视觉闭环 QA Case 10：供给圆无图例）。
+    _spec_layers = [ly for ly in spec.get("layers", []) if isinstance(ly, dict)]
+    legend_layer_ids: set[str] = {
+        b["layer_id"] for b in bound_layers
+        if any(ly.get("id") == b["layer_id"] and ly.get("legend_spec") for ly in _spec_layers)
+    }
+    if len(bound_layers) > 1:
+        for bound in bound_layers:
+            layer = next(
+                (ly for ly in spec.get("layers", [])
+                 if isinstance(ly, dict) and ly.get("id") == bound["layer_id"]),
+                None,
+            )
+            if layer is None:
+                continue
+            legend_spec = _categorical_legend_for_layer(layer, spec)
+            if legend_spec is None:
+                continue
+            upserted = await mapspec_store.layer_upsert(
+                session_id, {**layer, "legend_spec": legend_spec})
+            if upserted.get("success"):
+                inferred_legend_layer_ids.add(bound["layer_id"])
+                if isinstance(upserted.get("mapspec"), dict):
+                    spec = upserted["mapspec"]
+            else:
+                msg = f"legend metadata upsert failed for {bound['layer_id']}: {upserted.get('message')}"
+                out.setdefault("warnings", []).append(msg)
 
     # 组件 + 标题落 MapSpec layout.components
     components = list(plan.components)
@@ -520,6 +794,22 @@ async def webgis_map_product(
             opts = dict(getattr(comp, "options", {}) or {})
             if not opts.get("layerId"):
                 opts["layerId"] = _thematic_bound["layer_id"]
+            _multi_variable = bool(inferred_legend_layer_ids) or len(legend_layer_ids) > 1
+            if _comp_type == "legend" and _multi_variable and getattr(comp, "variant", "") in ("", "default", "academic"):
+                comp.variant = "composite"
+                comp.templateId = "legend/composite"
+                opts["variant"] = "composite"
+            elif _comp_type == "legend" and getattr(comp, "variant", "") in ("", "default", "academic"):
+                bound_layer = next(
+                    (ly for ly in spec.get("layers", [])
+                     if isinstance(ly, dict) and ly.get("id") == opts.get("layerId")),
+                    None,
+                )
+                size_variant = _size_legend_variant(bound_layer)
+                if size_variant:
+                    comp.variant = size_variant
+                    comp.templateId = f"legend/{size_variant}"
+                    opts["variant"] = size_variant
             if _comp_type == "continuous_colorbar" and (need_heatmap or any(
                 b.get("layer_type") == "heatmap"
                 or b.get("cartography") == "visual_heatmap"
@@ -1109,6 +1399,25 @@ async def webgis_map_product(
             + (f"；{scope_warning}" if scope_warning else "")
         ),
     })
+    _bound_show_refs = [
+        bound_id for bound_id in (
+            str(_item_field(b, "layer_id") or "") for b in bound_layers
+        ) if bound_id
+    ]
+    if _bound_show_refs and out.get("success") is not False:
+        # 视觉闭环 QA Case 10 r11：产品已绑定 2 层，模型随即结束回合（未收口）——
+        # 同一几何的早期专题面与 polygons_to_points 中间点层仍叠在图上（两层
+        # 半透明面混成紫褐）。收口指引直接给出绑定层 id：模型照抄即可只保留
+        # 产品层；往轮成果层的保留语义仍由模型按 SYSTEM_PROMPT 补列。
+        out["next_action"] = {
+            "tool": "finalize_display",
+            "arguments": {"show_refs": _bound_show_refs},
+            "instruction": (
+                "直接以 finalize_display 为工具名调用（不要包进 codemode / "
+                "webgis_execute）：只保留产品绑定层，隐藏其余中间层；"
+                "需要保留的往轮成果层，把它的 ref 一并加入 show_refs。"
+            ),
+        }
     # ADR-0258：语义产品层 additive 键（product_spec/product_views/
     # product_compile/product_completeness 或 product_compile_fallback）。
     out.update(product_layer)
@@ -1119,6 +1428,31 @@ async def webgis_map_product(
         out["success"] = False
         out["error"] = f"Failed to mount any map layers: {'; '.join(authoring_failures)}"
     final_spec = layout_res.get("mapspec") if isinstance(layout_res.get("mapspec"), dict) else None
+    # 视野指引（视觉闭环 QA Case 9 r20）：图上仍可见的参照层远大于产品层时，
+    # 相机会停在参照层的范围里，主题缩成一小团。只随收口指引带一句建议，不动相机。
+    if isinstance(out.get("next_action"), dict):
+        try:
+            _viewport_hint = await subject_viewport_hint(
+                session_id, final_spec if final_spec is not None else spec, bound_layers,
+            )
+        except Exception:  # noqa: BLE001 — 指引面降级
+            logger.debug("webgis_map_product viewport hint skipped", exc_info=True)
+            _viewport_hint = None
+        if _viewport_hint:
+            out["next_action"] = {
+                **out["next_action"],
+                "instruction": (
+                    out["next_action"]["instruction"]
+                    + " 视野：图上可见的参照层范围远大于产品层——收口前先调用 zoom_to_layer"
+                    f"（layer_ref={_viewport_hint['ref']}）把视野对准产品层，再 finalize_display。"
+                ),
+            }
+            out["viewport_hint"] = {
+                "tool": "zoom_to_layer",
+                "arguments": {"layer_ref": _viewport_hint["ref"]},
+                "layer_id": _viewport_hint["layer_id"],
+                "reason": "visible_context_much_larger",
+            }
     if final_spec is not None:
         out["mapspec"] = final_spec
         out = _forward_keeping_warnings(layout_res, out)

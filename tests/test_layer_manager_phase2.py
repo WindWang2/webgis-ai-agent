@@ -491,6 +491,65 @@ def test_dark_basemap_resolution_prefers_carto_when_credentialed():
         assert resolve_base_layer_name(query).startswith("Carto"), query
 
 
+# ── 压低底图饱和度（[NEW_FEATURE] 视觉闭环 QA Case 7：应急态势图要底图退后）──
+
+
+@pytest.mark.asyncio
+async def test_switch_base_layer_mute_only_keeps_basemap_and_persists_mute(
+    registry, session_with_layer
+):
+    """『压低底图饱和度』不换底图：name 省略 → 命令只带 mute，base_layer 不动。"""
+    sid, _ref = session_with_layer
+    await session_data_manager.set_map_state(sid, "base_layer", "OSM 地图")
+    out = await registry.dispatch("switch_base_layer", {"mute": 0.6}, session_id=sid)
+    assert out["success"] is True and out["command"] == "BASE_LAYER_CHANGE"
+    assert out["params"] == {"mute": 0.6}
+    state = await session_data_manager.get_map_state(sid) or {}
+    assert state.get("base_layer") == "OSM 地图"
+    assert state.get("base_layer_mute") == 0.6
+
+
+@pytest.mark.asyncio
+async def test_switch_base_layer_name_and_mute_travel_in_one_command(
+    registry, session_with_layer
+):
+    sid, _ref = session_with_layer
+    await _report_renderable_basemaps(sid, ["OSM 地图", "高德影像"])
+    # 数值串也接受（模型常把数字写成字符串）
+    out = await registry.dispatch(
+        "switch_base_layer", {"name": "卫星", "mute": "0.5"}, session_id=sid
+    )
+    assert out["params"] == {"name": "高德影像", "mute": 0.5}
+    assert "高德影像" in out["message"] and "mute=0.5" in out["message"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", [1.5, -0.1])
+async def test_switch_base_layer_rejects_out_of_range_mute(
+    registry, session_with_layer, bad
+):
+    """越界不静默钳制（『压到 0.6』被写成 6 属单位理解错误，要让调用方知道）。"""
+    sid, _ref = session_with_layer
+    await session_data_manager.set_map_state(sid, "base_layer", "OSM 地图")
+    out = await registry.dispatch("switch_base_layer", {"mute": bad}, session_id=sid)
+    assert "error" in out and "mute" in out["correction_hint"]
+    state = await session_data_manager.get_map_state(sid) or {}
+    assert "base_layer_mute" not in state
+
+
+@pytest.mark.asyncio
+async def test_switch_base_layer_unknown_name_does_not_persist_mute_either(
+    registry, session_with_layer
+):
+    sid, _ref = session_with_layer
+    out = await registry.dispatch(
+        "switch_base_layer", {"name": "火星底图XYZ", "mute": 0.6}, session_id=sid
+    )
+    assert "error" in out
+    state = await session_data_manager.get_map_state(sid) or {}
+    assert "base_layer_mute" not in state, "失败的调用不得留下半截状态"
+
+
 # ── tool_search 可发现性（视觉闭环 QA Case 1 r5 实测）────────────────────
 
 _BASEMAP_QUERIES = [
@@ -498,6 +557,8 @@ _BASEMAP_QUERIES = [
     ("set basemap style background carto dark mapspec", ["basemap", "style", "background", "carto", "dark"]),
     ("satellite imagery basemap", ["satellite", "imagery", "basemap"]),
     ("light minimal grey basemap", ["light", "minimal", "grey", "basemap"]),
+    # Case 7：『压低底图饱和度 / desaturate basemap』也要能搜到同一个工具
+    ("mute desaturate basemap emergency overlay", ["mute", "desaturate", "basemap"]),
 ]
 
 

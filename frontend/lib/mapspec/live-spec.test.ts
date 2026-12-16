@@ -131,3 +131,172 @@ describe('hasUsableHudRefPayload', () => {
     expect(hasUsableHudRefPayload(hudLayer({ type: 'tile', source: { tiles: ['https://tiles.invalid/{z}/{x}/{y}.mvt'] } as unknown as Layer['source'] }))).toBe(true);
   });
 });
+
+describe('docked spec layer projection onto its ref mount', () => {
+  it('keeps authoritative paint and representation on the visible mount, without a raw HUD duplicate', () => {
+    const committed = committedSpec();
+    committed.layers[0].layout = { visibility: 'none' };
+    Object.assign(committed.layers[0], {
+      representation: {
+        windows: [
+          { min_zoom: 0, max_zoom: 14, mode: 'point_cluster' },
+          { min_zoom: 14, max_zoom: 24, mode: 'raw' },
+        ],
+      },
+      label: { field: 'label_text', size: 18 },
+    });
+    committed.layers[0].paint = {
+      color: '#440154',
+      radius: { method: 'interpolate', field: 'nearby_count', stops: [[1, 16], [12, 576]] },
+    } as any;
+    const spec = composeLiveMapSpec(
+      committed,
+      {
+        layers: [hudLayer({ id: 'ref:geojson-abc', _mapspecLayerId: 'L1' })],
+        processLayers: {}, activeFilters: {}, is3D: false,
+      },
+      { L1: { visible: false } },
+    );
+
+    const mount = spec.layers.find((layer) => layer.id === 'ref:geojson-abc');
+    expect(mount).toBeDefined();
+    expect(mount?.source).toBe('ref:geojson-abc');
+    expect(mount?.layout?.visibility).toBe('visible');
+    expect(mount?.paint?.radius).toEqual(committed.layers[0].paint?.radius);
+    expect((mount as any)?.representation?.windows?.[0]?.mode).toBe('point_cluster');
+    expect((mount as any)?.label).toBeUndefined();
+    // 原始 HUD 点层不再复制；标注仍由既有覆盖层单独承载。
+    expect(spec.layers.some((layer) => layer.id === 'ref:geojson-abc__point')).toBe(false);
+    const overlay = spec.layers.find((layer) => layer.id === 'L1__label_overlay');
+    expect(overlay).toBeDefined();
+    expect((overlay as any)?.label?.size).toBe(18);
+  });
+});
+
+describe('visible mount without a pending mirror hide', () => {
+  it('still projects the committed geometry onto the mount and parks the mirror', () => {
+    const committed = committedSpec();
+    // 镜像仍是 visible（某些 finalize/ref 路径 pending 尚未标 none）。
+    const spec = composeLiveMapSpec(
+      committed,
+      {
+        layers: [hudLayer({ id: 'ref:geojson-abc', _mapspecLayerId: 'L1' })],
+        processLayers: {}, activeFilters: {}, is3D: false,
+      },
+      {},
+    );
+    const mirror = spec.layers.find((layer) => layer.id === 'L1');
+    const mount = spec.layers.find((layer) => layer.id === 'ref:geojson-abc');
+    expect(mirror?.layout?.visibility).toBe('none');
+    expect(mount?.layout?.visibility).toBe('visible');
+    expect(mount?.source).toBe('ref:geojson-abc');
+    expect(spec.layers.some((layer) => layer.id === 'ref:geojson-abc__point')).toBe(false);
+  });
+});
+
+describe('finalize-hidden mount rows', () => {
+  it('does not resurrect intermediate analysis layers with expected_visible=false', () => {
+    const committed = committedSpec();
+    Object.assign(committed.layers[0], { cartographic_intent: { expected_visible: false } });
+    const spec = composeLiveMapSpec(
+      committed,
+      {
+        layers: [hudLayer({ id: 'ref:geojson-abc', _mapspecLayerId: 'L1', visible: true })],
+        processLayers: {}, activeFilters: {}, is3D: false,
+      },
+      {},
+    );
+    expect(spec.layers.find((layer) => layer.id === 'L1')?.layout?.visibility).toBe('none');
+    expect(spec.layers.some((layer) => layer.id === 'ref:geojson-abc')).toBe(false);
+    expect(spec.layers.some((layer) => layer.id === 'ref:geojson-abc__point')).toBe(false);
+  });
+});
+
+describe('multiple spec layers sharing one ref mount', () => {
+  it('expands the ref group without duplicate layer ids or raw HUD geometry', () => {
+    const committed = committedSpec();
+    committed.sources.L1 = { type: 'geojson', ref_id: 'ref:geojson-abc' } as any;
+    committed.layers.push({
+      id: 'L2', source: 'L1', type: 'line',
+      layout: { visibility: 'visible' }, paint: { color: '#ff0033', width: 6 },
+    } as any);
+    const spec = composeLiveMapSpec(
+      committed,
+      {
+        layers: [hudLayer({ id: 'ref:geojson-abc', _refId: 'ref:geojson-abc', _mapspecLayerId: 'L1', visible: true })],
+        processLayers: {}, activeFilters: {}, is3D: false,
+      },
+      {},
+    );
+    const mounted = spec.layers.filter((layer) => layer.source === 'ref:geojson-abc' && layer.layout?.visibility === 'visible');
+    expect(mounted.map((layer) => layer.id)).toEqual(['ref:geojson-abc', 'ref:geojson-abc__spec_L2']);
+    expect(new Set(mounted.map((layer) => layer.id)).size).toBe(2);
+    expect(spec.layers.some((layer) => layer.id === 'ref:geojson-abc__point')).toBe(false);
+  });
+});
+
+describe('six business and label layers on three ref mounts', () => {
+  it('projects all six layers, including native symbol layers', () => {
+    const committed = committedSpec();
+    committed.sources.L1 = { type: 'geojson', ref_id: 'ref:geojson-abc' } as any;
+    committed.layers = [
+      { id: 'risk', source: 'L1', type: 'fill', layout: { visibility: 'visible' }, paint: { color: '#f00' } },
+      { id: 'roads', source: 'L1', type: 'line', layout: { visibility: 'visible' }, paint: { color: '#f00' } },
+      { id: 'shelters', source: 'L1', type: 'circle', layout: { visibility: 'visible' }, paint: { color: '#00a' } },
+      { id: 'risk-labels', source: 'L1', type: 'symbol', layout: { visibility: 'visible', 'text-field': ['get', 'name'] }, paint: {} },
+      { id: 'road-labels', source: 'L1', type: 'symbol', layout: { visibility: 'visible', 'text-field': ['get', 'name'] }, paint: {} },
+      { id: 'shelter-labels', source: 'L1', type: 'symbol', layout: { visibility: 'visible', 'text-field': ['get', 'name'] }, paint: {} },
+    ] as any;
+    const spec = composeLiveMapSpec(
+      committed,
+      { layers: [hudLayer({ id: 'ref:geojson-abc', _refId: 'ref:geojson-abc', _mapspecLayerId: 'shelter-labels', visible: true })], processLayers: {}, activeFilters: {}, is3D: false },
+      {},
+    );
+    const mounted = spec.layers.filter((layer) => layer.source === 'ref:geojson-abc' && layer.layout?.visibility === 'visible');
+    expect(mounted).toHaveLength(6);
+    expect(mounted.filter((layer) => layer.type === 'symbol')).toHaveLength(3);
+  });
+});
+
+describe('placeholder panel mirror row (id === _mapspecLayerId, empty payload)', () => {
+  it('is not a data host: the spec layer keeps its own ref-only source renderable', () => {
+    const committed = committedSpec();
+    committed.sources = { L1: { type: 'geojson', ref_id: 'ref:geojson-abc' } as any };
+    // syncSpecLayersToStore 给 committed 层补的面板行：载荷是空占位，没有取数通道。
+    const placeholder = {
+      type: 'FeatureCollection',
+      features: [],
+      metadata: { ref_id: 'ref:geojson-abc' },
+    } as any;
+    const spec = composeLiveMapSpec(
+      committed,
+      {
+        layers: [hudLayer({ id: 'L1', _mapspecLayerId: 'L1', _refId: 'ref:geojson-abc', source: placeholder })],
+        processLayers: {}, activeFilters: {}, is3D: false,
+      },
+      {},
+    );
+    const mirror = spec.layers.find((layer) => layer.id === 'L1');
+    expect(mirror?.layout?.visibility).toBe('visible');
+    expect(mirror?.source).toBe('L1');
+    // committed 源保持 ref-only —— ref-source-resolver 才会拉取并注入。
+    const source = spec.sources.L1 as { type: string; ref_id?: string; inlineData?: unknown };
+    expect(source.ref_id).toBe('ref:geojson-abc');
+    expect(source.inlineData).toBeUndefined();
+    expect(spec.layers.filter((layer) => layer.source === 'L1')).toHaveLength(1);
+  });
+
+  it('mounts as usual once the mirror row carries a real payload', () => {
+    const committed = committedSpec();
+    const spec = composeLiveMapSpec(
+      committed,
+      {
+        layers: [hudLayer({ id: 'L1', _mapspecLayerId: 'L1', _refId: 'ref:geojson-abc' })],
+        processLayers: {}, activeFilters: {}, is3D: false,
+      },
+      {},
+    );
+    const source = spec.sources.L1 as { inlineData?: { features?: unknown[] } };
+    expect(source.inlineData?.features).toHaveLength(1);
+  });
+});

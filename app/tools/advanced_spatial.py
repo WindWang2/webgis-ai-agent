@@ -2471,6 +2471,13 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
         denominator_kind: str = "count",
         requested_density_unit: Optional[str] = None,
     ) -> dict:
+        # 「纯计数」的几种等价写法（"count" / "None" / 空）归一为未请求密度口径：
+        # 把 count 当口径词送进对账只会被词表拒绝（视觉闭环 QA Case 10）。
+        if isinstance(requested_density_unit, str) and requested_density_unit.strip().lower() in ("", "count"):
+            requested_density_unit = None
+        denominator_kind = (denominator_kind or "count").strip().lower() or "count"
+        if denominator_kind in ("none", "null"):
+            denominator_kind = "count"
         pts = safe_parse_geojson(points)
         polys = safe_parse_geojson(polygons)
         # GOAL 01（M4）：执行前统一 preflight —— 分母口径对账（S7：

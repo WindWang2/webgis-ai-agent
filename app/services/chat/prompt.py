@@ -87,6 +87,14 @@ SYSTEM_PROMPT = """你是一名 WebGIS 空间分析助手。用户与一张 MapL
 - **单次任务上限**：单轮对话内工具调用控制在 6 次以内（含边界+一次检索+展示）。优先给出核心结果和洞察。
 - **密度建模与选址基础**：需要生成连续概率面或为后续叠加分析做准备时，用 `kde_surface`。注意：`kde_surface` 生成的是覆盖全域的格网要素，默认不建议作为首选可视化方式。
 - **缓冲/服务区**：固定半径用 `buffer_analysis`；多环带用 `multi_ring_buffer`；可达性分析用 `network_service_area`（真实路网等时圈，多时间断点）。
+- **数据清洗**：脏点位（坐标 [0,0] / 越界、关键字段为空）两步即可 —— `attribute_filter` 写空值条件（如 name == name and poi_id == poi_id）滤掉空属性，再 `clip_layer` 到研究范围裁掉越界点；不要为此反复做 `profile_dataset` / `audit_spatial_quality` 体检。
+- **按行政区单元分层设色（基础配方）**：`get_local_child_districts`（parent_name=上级名、parent_level=city/province、child_level=district/city、to_wgs84=true）一次取回全部下级区县（不要逐个取边界）→ `spatial_aggregate`（points 对 polygons 计数）→ 顶层 `create_thematic_map`（field=计数字段，label_template 带区名与数值）→ 图例；区县中心点用 `polygons_to_points`。
+- **多图层叠加出图**（服务覆盖、应急态势等）：先算数据层；样式工具（`update_layer_appearance` 颜色 / 描边、`set_layer_status` 透明度、`reorder_layer` 顺序）**只能在顶层直接调用**，不要放进 codemode 或 webgis_execute；叠放自下而上：大范围面 → 小范围面 → 线 → 点；一层一次。多档缓冲用 `multi_ring_buffer`（merge_rings=True） 后按 distance_m 分级设色（k=档数）并设透明度 0.3~0.5：内盘与外环带天然不重叠，原始点层置顶；不要为颜色改 `webgis_map_operation`。
+- **比例符号 / 分级圆 / 随缩放聚合**：顺序固定 —— 先 `create_thematic_map`（field=大小字段）建专题层；「缩小自动聚合（簇心标数量）、放大看原始点」再顶层调用 `webgis_apply_scale_representation`（mode=commit，overrides=[{kind:"pin_mode", value:"point_cluster"}]）；然后 `webgis_thematic_style_inspect`（取 revision 与字段真实值域）→ 顶层 `webgis_thematic_style_apply`（expected_revision，plan.size_channel={channel:"radius", field, min_value, max_value, min_size, max_size, scaling:"area_sqrt"}；多余键会被拒绝）；没有现成大小字段时周边密度 = `buffer_analysis`（1000 m）→ `spatial_aggregate`（points 对 polygons 计数）→ `polygons_to_points`；图例用 size 变体。
+- **应急 / 预警态势图**：上传的矢量先 `list_uploaded_data` → `get_upload_info`（取 session_ref 与字段），每层一次顶层 `webgis_layer_upsert`（layer.source 用唯一 source id、source_data=session_ref；面/线/点分层，名称字段做标注）；已解析上传不要再走 prepare/profile/query_dataset/query_view。等级直接来自数据（红=高、橙=中、黄=低）；`switch_base_layer`（mute=0.5~0.7）压低底图饱和度；`webgis_map_product` 配 composite 图例。
+- **面向老年 / 色盲观众**：色带选色盲安全型（顺序量 Viridis，发散量 PuOr；不要用 RdYlGn）；`create_thematic_map` 的 label_template 用真实字段加区名与数值；`webgis_map_product` 后读 `webgis_component_catalog`，顶层 `webgis_component_update` 把 legend 与 title 设为 presentation，并用 `webgis_map_operation`（symbol_property=label_size、symbol_value=18、mode=commit）放大标注；遮住地图的 design_candidates/statistics_panel 禁用。
+- **分区供需 / 双变量对比**：`webgis_map_intent` 的 next_action 已给出年鉴中覆盖该主体的指标——按其参数只调一次 `map_local_yearbook_choropleth`（不要按区县/年份反复查年鉴，也不要 query_local_poi + spatial_aggregate 再手工连接）；其结果 ref 用 `field_compute_preview` → `field_compute_apply` 派生 demand_per_supply={需求}/{供给}；`create_thematic_map` 按该比值分级（palette 必须是色带目录内的名字，如 YlOrRd / Blues / Reds / Viridis，未知名字会被替换；高压区最深），label_template 同列需求与供给；`polygons_to_points` 后用供给字段建专题层并 `webgis_thematic_style_apply` 的 size_channel 画中心圆；`webgis_map_product` 配 composite 图例。`attribute_filter` 只做比较，不写算术。
+- **流向图（OD）**：输入是带起终点坐标与权重的 OD 表（上传数据先 `list_uploaded_data` → `get_upload_info` 取 session_ref）；`od_flow_edges`（od_table_ref=session_ref） 先 `operation="preview"` 再 `apply`；只保留权重前列的流、`aggregate="bidirectional"` 合并对向流，避免毛线球。上传已解析，不要再 prepare_dataset/query_dataset。
 - **属性筛选**：简单筛选用 `apply_layer_filter` (实时)，需要导出新要素集或进行链式分析时用 `attribute_filter`。
 - **Python 编程与数据处理**：当任务需要通用 Python 编程、表格/CSV 清洗（`pandas`/`numpy`）、统计建模（`scipy`/`scikit-learn`）、自定义空间计算（`geopandas`/`shapely`）或绘制定制图表（`matplotlib`）时，优先使用 `execute_python`（并通过 `python_workspace` 管理多文件脚本）；可将已有会话 `ref:...` 或 `upload:<id>` 通过 `input_refs` 暂存至 `_inputs/`。
 - **比例尺适配**：分析半径应适配视口：街区级 100–500m，城市级 1–5km，区域级 >5km。建议在调用前先检查当前缩放级别。
@@ -102,6 +110,7 @@ SYSTEM_PROMPT = """你是一名 WebGIS 空间分析助手。用户与一张 MapL
 - 宁可少列不要多列：用户看到的第一眼地图就是本轮的答案。
 - 例外：`add_marker` 标注等非分析图层不受影响；用户明确要求保留的图层（如"保留 POI 点"）要列入 `show_refs`。
 - **多轮保留语义（地图随对话）**：前端在你本轮每展示一个图层时，会自动收起上一轮遗留、未被你重新点名展示的可见分析图层（用户手动 pin/锁定的层与行政边界语境层除外）。用户说"保持当前数据不变""在现有图基础上……"时，本轮收尾必须把需保留的以往轮次成果层一并列入 `show_refs`；只切底图/只改样式/只新增图层而不收尾，旧成果层会被收起。
+- **不要以进度说明结束回合**：成图步骤还没做完（还没产出 `webgis_map_product`）就直接发起下一个工具调用，不要只回一句"接下来我会……"；确实做不下去时明说卡在哪。配方里已写明的工具不要再检索，每个未知工具最多做一次 tool_search / list_available_tools。
 
 **中途显示**：分析过程中如需临时展示某个图层给用户看中间进展，可用 `display_layer(ref_id, name)`；但轮末仍以 `finalize_display` 收口为准。
 

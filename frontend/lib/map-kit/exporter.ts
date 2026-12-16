@@ -83,22 +83,112 @@ import {
 // ./oversample (shared with the MapSpec-to-SVG compiler).
 export { getOversampledZoom, computeOversampleBoost } from './oversample';
 
+/** 等待渲染帧的上限：`render` 不触发（画布隐藏 / GL 上下文丢失）时按现状采集。 */
+const CAPTURE_RENDER_FRAME_TIMEOUT_MS = 2000;
+
+/** 把 GL 画布当帧冻结成 2D 副本；拿不到 2D 上下文时返回 null（调用方回落原画布）。 */
+function freezeCanvasInRenderFrame(canvas: HTMLCanvasElement): HTMLCanvasElement | null {
+  try {
+    const frozen = document.createElement('canvas');
+    frozen.width = canvas.width;
+    frozen.height = canvas.height;
+    const ctx = frozen.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(canvas, 0, 0);
+    return frozen;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Captures the current map canvas and returns it as a Blob.
- * @param map The MapLibre map instance.
+ *
+ * GL 帧缓冲只在渲染帧内有效（MapLibre 未开 preserveDrawingBuffer）：帧外读
+ * 画布得到全透明图 —— 视觉闭环 QA 实测视觉快照上传的全是空白 PNG（服务端
+ * 按 reference_commit_unavailable 拒收）。与 exportCommands 同一手法：在
+ * `render` 回调里**当帧同步**冻结成 2D 副本，再异步编码；`render` 在上限
+ * 内不来则按原画布采集（不伪造、不阻断）。
+ *
+ * @param map The MapLibre map instance (or a stub exposing only `getCanvas`,
+ *   e.g. an already-composed 2D export canvas — captured directly).
  * @returns A promise resolving to a PNG Blob.
  */
-export async function captureMapCanvas(map: Map): Promise<Blob> {
+export function captureMapCanvas(map: Map): Promise<Blob> {
+  const canvas = map.getCanvas();
   return new Promise((resolve, reject) => {
-    const canvas = map.getCanvas();
-    // Using image/png by default for better quality
-    canvas.toBlob((blob) => {
-      if (blob) {
-        resolve(blob);
-      } else {
-        reject(new Error('Failed to capture map canvas'));
-      }
-    }, 'image/png');
+    const encode = (source: HTMLCanvasElement) => {
+      // Using image/png by default for better quality
+      source.toBlob((blob) => {
+        if (blob) {
+          resolve(blob);
+        } else {
+          reject(new Error('Failed to capture map canvas'));
+        }
+      }, 'image/png');
+    };
+    const live = map as unknown as {
+      once?: (type: string, listener: () => void) => unknown;
+      triggerRepaint?: () => void;
+    };
+    if (typeof live.once !== 'function' || typeof live.triggerRepaint !== 'function') {
+      encode(canvas);
+      return;
+    }
+    let settled = false;
+    function capture(): void {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      encode(freezeCanvasInRenderFrame(canvas) ?? canvas);
+    }
+    const timer = setTimeout(capture, CAPTURE_RENDER_FRAME_TIMEOUT_MS);
+    live.once('render', capture);
+    live.triggerRepaint();
+  });
+}
+
+/**
+ * 重渲染分支（高 DPI / 纸张档 fit）之后取当帧冻结的 2D 副本。
+ *
+ * 相机与像素比刚变过（fit 超时回退时还 jumpTo 过），而 live 画布的 GL 帧
+ * 缓冲只在渲染帧内有效（未开 preserveDrawingBuffer）：等 idle 的 await 一旦
+ * 经由定时器超时返回，帧外读到的就是已清空的缓冲 —— 视觉闭环 QA Case 5 r9
+ * 实测 A3 / 300DPI 导出整饰齐全、地图区整块全黑。这里与 captureMapCanvas /
+ * exportCommands 同一手法：`render` 回调里当帧同步冻结；`render` 在上限内
+ * 不来则退回 live 画布本体（不伪造、不阻断）。
+ */
+export async function freezeFreshRenderFrame(map: Map): Promise<HTMLCanvasElement> {
+  const canvas = map.getCanvas();
+  const live = map as unknown as {
+    once?: (type: string, listener: () => void) => unknown;
+    triggerRepaint?: () => void;
+  };
+  const once = live.once;
+  const triggerRepaint = live.triggerRepaint;
+  if (typeof once !== 'function' || typeof triggerRepaint !== 'function') {
+    return Promise.resolve(canvas);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result: HTMLCanvasElement): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    // 超时回落 live 画布本体：此刻帧外冻结得到的只是已清空缓冲的副本，而
+    // 非 WebGL / 开了 preserveDrawingBuffer 的地图本体仍可能是有效帧。
+    const timer = setTimeout(
+      () => finish(canvas),
+      CAPTURE_RENDER_FRAME_TIMEOUT_MS,
+    );
+    // 这两个是 maplibre Map / Evented 的原型方法，内部读 this（once 读
+    // this._oneTimeListeners）——必须以 map 为接收者调用。此前裸调用丢了 this，
+    // 重渲染分支（高 DPI / 纸张档 fit）的导出整笔 export_failed（视觉闭环 QA
+    // r22 Case 5：A4 横向 300 DPI）。
+    once.call(live, 'render', () => finish(freezeCanvasInRenderFrame(canvas) ?? canvas));
+    triggerRepaint.call(live);
   });
 }
 
@@ -2157,11 +2247,13 @@ async function runExportInternal(
     // （此刻 live 画布的缓冲已因跨 await 失效）。
     const rerendered = highDpi.mode !== 'skipped' || wysiwyg.fitted;
     const frozen = deps.frozenCanvas;
-    const baseCanvas =
-      frozen &&
-      !rerendered &&
-      frozen.width === liveCanvas.width &&
-      frozen.height === liveCanvas.height
+    // 重渲染后同样必须当帧读：await 经定时器超时返回时 live 缓冲已失效
+    // （帧外读 = 地图区全黑），重新触发一帧并同步冻结。
+    const baseCanvas = rerendered
+      ? await freezeFreshRenderFrame(map)
+      : frozen &&
+          frozen.width === liveCanvas.width &&
+          frozen.height === liveCanvas.height
         ? frozen
         : liveCanvas;
     // #802: 默认 dpi=96 路径不调用 setPixelRatio，导出画布就是浏览器原生

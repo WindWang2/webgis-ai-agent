@@ -1,6 +1,7 @@
 """Independently testable webgis_map_intent handler and explicit registration."""
 from __future__ import annotations
 import asyncio
+import json
 from app.tools.registry import tool
 from functools import partial
 
@@ -13,6 +14,122 @@ from app.services.gis_harness.tools import (
     _project_verified_recipes,
     logger,
 )
+
+
+def _recommended_next_action(plan_payload: Dict[str, object]) -> Optional[Dict[str, object]]:
+    """把计划的首个必需步骤投影为可直接执行的下一调用。
+
+    工具发现不应替代计划执行。OD 的第一步还需要先把上传记录换成
+    session_ref，因此显式返回上传列表入口；其余步骤直接返回已解析工具。
+    """
+    steps = plan_payload.get("analysis_steps") or plan_payload.get("data_requirements") or []
+    for step in steps:
+        if not isinstance(step, dict) or step.get("optional"):
+            continue
+        if step.get("status") not in (None, "", "pending"):
+            continue
+        tool_name = str(step.get("resolved_tool") or "")
+        if not tool_name:
+            continue
+        if tool_name == "od_flow_edges" and not step.get("bound_ref"):
+            return {
+                "tool": "list_uploaded_data", "arguments": {},
+                "instruction": "直接调用此工具取得 upload_id，再用 get_upload_info(upload_id) 取 session_ref 调用 od_flow_edges；不要重复检索工具面。",
+            }
+        return {
+            "tool": tool_name, "arguments": {},
+            "instruction": "按计划直接调用此工具，不要重复检索工具面。",
+        }
+    return None
+
+
+async def session_plan_next_action(session_id: Optional[str]) -> Optional[Dict[str, object]]:
+    """会话计划里第一个未完成步骤的下一调用（无计划 / 无待办 / 读失败 → None）。
+
+    工具发现与重复拦截之后用它把模型带回计划：Case 9 r7 实测 next_action 已
+    给出 list_uploaded_data，模型仍连做 7 次发现、把同一发现调用重复到被
+    拦截后空手结束回合。只投影计划里已解析的工具，不按能力名编造。
+    """
+    if not session_id:
+        return None
+    try:
+        from app.services.session_plan import load_session_plan
+
+        plan = await load_session_plan(session_id)
+    except Exception as exc:  # noqa: BLE001 — 引导是加法：读不到计划就缺席
+        logger.warning("[map_intent] session plan read skipped: %s", exc)
+        return None
+    chapter = getattr(plan, "gis_chapter", None) if plan is not None else None
+    if not isinstance(chapter, dict):
+        return None
+    return _recommended_next_action(chapter)
+
+
+async def plan_steer_hint(session_id: Optional[str]) -> str:
+    """重复拦截时附带的「回到计划」提示：会话计划里第一个未完成步骤的下一
+    调用。无计划 / 读失败返回空串（拦截语义不因引导缺席而改变）。"""
+    try:
+        action = await session_plan_next_action(session_id)
+    except Exception:  # noqa: BLE001 — 引导是加法
+        return ""
+    if not action:
+        return ""
+    return "\n[回到计划] 计划中的下一步：" + json.dumps(action, ensure_ascii=False)[:400]
+
+
+#: 按行政区汇总「某主体的量」的任务族——面板指标天然就是这个口径。
+_PANEL_ELIGIBLE_TASKS = ("administrative_statistic", "spatial_equity")
+#: 县域面板的下钻层级：市 → 区县，省 → 县；区级以下没有面板行。
+_PANEL_ELIGIBLE_LEVELS = ("city", "province")
+
+
+def _yearbook_panel_first_action(intent: Any) -> Optional[Dict[str, object]]:
+    """行政区统计类任务且县域年鉴覆盖该主体 → 第一步直接给年鉴专题图工具。
+
+    POI → 聚合 → 手工连接的长路径要十几次调用；年鉴面板已按区县连好边界并
+    携带全部指标列。资格由数据决定（指标目录里确有该主体），不按主体点名；
+    年鉴未覆盖的主体沿用原计划。目录读取失败按未覆盖处理，绝不阻断意图解析。
+    """
+    from app.services.local_yearbook import (
+        latest_complete_panel_year,
+        match_panel_indicators,
+    )
+
+    if (getattr(intent, "task", "") or "") not in _PANEL_ELIGIBLE_TASKS:
+        return None
+    scope = getattr(intent, "scope", None)
+    name = (getattr(scope, "name", "") or "").strip()
+    level = getattr(scope, "level", "") or ""
+    # 范围未解析时不替用户猜 region
+    if not name or level not in _PANEL_ELIGIBLE_LEVELS:
+        return None
+    category = (getattr(getattr(intent, "subject", None), "category", "") or "").strip()
+    if not category:
+        return None
+    try:
+        indicators = match_panel_indicators(category)
+        # 默认年份取「数据基本完整的最近一年」：最新年份常未收齐（实测 2024 年
+        # 成都仅 13/20 个区县有小学指标），按它出图会有一片 No data。
+        year = latest_complete_panel_year(name, level, indicators) if indicators else None
+    except Exception as exc:  # noqa: BLE001 — 年鉴路径是加法建议，失败即不插队
+        logger.warning("[map_intent] yearbook panel match skipped: %s", exc)
+        return None
+    if not indicators:
+        return None
+    arguments: Dict[str, object] = {"region": name, "region_level": level, "indicator": indicators}
+    if year:
+        arguments["year"] = year
+    return {
+        "tool": "map_local_yearbook_choropleth",
+        "arguments": arguments,
+        "instruction": (
+            "县域年鉴已覆盖该主体并自动连接区县边界：参数已按年鉴目录解析，原样传入"
+            "（不要改成自拟的指标名或年份，也不要 tool_search）；用本工具一次成图"
+            "（indicator 首个为需求侧、次个为供给侧），再对其 result_ref 调 "
+            "field_compute_preview → field_compute_apply 派生比率并 create_thematic_map；"
+            "不要 query_local_poi + spatial_aggregate 再手工连接。"
+        ),
+    }
 
 
 async def webgis_map_intent(
@@ -388,8 +505,25 @@ async def webgis_map_intent(
             f"主体:{intent.subject.category or '未识别'} → 推荐 recipe:{plan.recipe_id}"
         ),
     }
+    # 显式导出交付随意图结果 upfront 披露：交付契约只挂在 export_intents 上，
+    # 模型在第一步就该看到「本回合最后要导出什么」（否则收尾丢步骤时导出
+    # 从未发生）。
+    _exports = [str(fmt) for fmt in intent.export_intents if str(fmt) in ("png", "pdf", "svg")]
+    if _exports:
+        out["deliverables"] = {
+            "tool": "export_thematic_map",
+            "formats": _exports,
+            "note": (
+                "用户显式要求的导出交付：标题/图例等整饰完成并 finalize_display "
+                "收口后，顶层调用 export_thematic_map 依次导出上述格式。"
+            ),
+        }
+        out["summary"] += f" | 导出交付: {', '.join(_exports)}"
     if skill_guidance:
         out["skill_guidance"] = skill_guidance
+    next_action = _yearbook_panel_first_action(intent) or _recommended_next_action(plan_payload)
+    if next_action:
+        out["next_action"] = next_action
     if hotpath_pi:
         out["hotpath_pi_context"] = hotpath_pi
     # F02（ADR-0266）：requirement IR 面——omittable 加法键（仿

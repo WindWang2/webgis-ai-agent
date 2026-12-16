@@ -1,7 +1,7 @@
 """
 Cartographic color palette constants and interpolation utilities.
 """
-from typing import Dict, List
+from typing import Any, Dict, List
 
 COLOR_PALETTES: Dict[str, List[str]] = {
     # ── Sequential（ColorBrewer 2.0，5-class 官方 hex）──────────────────
@@ -104,11 +104,61 @@ def palette_contrast_diagnostics(
     }
 
 
+#: 语义别名 → 规范名（[NEW_FEATURE] 视觉闭环 QA Case 8）。Agent / UI 把
+#: 「色盲友好」这类**要求**直接当色带名传进来时，此前静默回落到 YlOrRd；
+#: 现在解析到感知均匀、红绿色盲可辨、灰度打印保真的 Viridis；发散需求解析
+#: 到 ColorBrewer 的红绿安全替代 PuOr。匹配时去首尾空白、不区分大小写，
+#: ``-`` / ``_`` / 空格视为同一分隔符。
+PALETTE_NAME_ALIASES: Dict[str, str] = {
+    "色盲友好": "Viridis",
+    "色盲安全": "Viridis",
+    "红绿色盲友好": "Viridis",
+    "红绿色盲安全": "Viridis",
+    "colorblind": "Viridis",
+    "color blind": "Viridis",
+    "colorblind friendly": "Viridis",
+    "colorblind safe": "Viridis",
+    "color blind safe": "Viridis",
+    "cvd safe": "Viridis",
+    "cb safe": "Viridis",
+    "红绿替代": "PuOr",
+    "色盲友好发散": "PuOr",
+    "色盲安全发散": "PuOr",
+    "diverging cvd safe": "PuOr",
+    "diverging colorblind safe": "PuOr",
+}
+
+
+def _fold_palette_key(key: str) -> str:
+    return " ".join(key.casefold().replace("_", " ").replace("-", " ").split())
+
+
+_FOLDED_PALETTE_ALIASES: Dict[str, str] = {_fold_palette_key(k): v for k, v in PALETTE_NAME_ALIASES.items()}
+_LOWER_PALETTE_NAMES: Dict[str, str] = {name.lower(): name for name in COLOR_PALETTES}
+
+
+def canonical_palette_name(palette: Any, fallback: str = "YlOrRd") -> str:
+    """色带名 → ``COLOR_PALETTES`` 规范名。
+
+    顺序：精确名 → 语义别名 → 规范名的不区分大小写匹配 → ``fallback``。
+    非字符串 / 空串直接回落 ``fallback``（与历史行为一致）。
+    """
+    if isinstance(palette, str) and palette.strip():
+        key = palette.strip()
+        if key in COLOR_PALETTES:
+            return key
+        folded = _fold_palette_key(key)
+        if folded in _FOLDED_PALETTE_ALIASES:
+            return _FOLDED_PALETTE_ALIASES[folded]
+        return _LOWER_PALETTE_NAMES.get(key.lower(), fallback)
+    return fallback
+
+
 def get_color_from_palette(palette_name: str, value: float) -> str:
     """
     Get color from palette corresponding to normalized value (0.0 ~ 1.0).
     """
-    palette = COLOR_PALETTES.get(palette_name, COLOR_PALETTES["YlOrRd"])
+    palette = COLOR_PALETTES[canonical_palette_name(palette_name)]
     n = len(palette)
     idx = min(int(value * n), n - 1)
     return palette[idx]
@@ -123,7 +173,7 @@ def resolve_palette_colors(palette: str, fallback: str = "YlOrRd") -> List[str]:
     duplicated inline in heatmap_data's _build_legend_spec and h3_binning's
     legend block (ADR-0037 Win 4).
     """
-    colors = COLOR_PALETTES.get(palette) or COLOR_PALETTES.get(fallback)
+    colors = COLOR_PALETTES.get(canonical_palette_name(palette, fallback)) or COLOR_PALETTES.get(fallback)
     if colors:
         return list(colors)
     return list(COLOR_PALETTES.get("YlOrRd", ["#ffffb2", "#feb24c", "#bd0026"]))
@@ -574,6 +624,7 @@ def perceptual_ramp(n: int) -> List[str]:
 
 __all__ = [
     "COLOR_PALETTES", "get_color_from_palette", "resolve_palette_colors",
+    "PALETTE_NAME_ALIASES", "canonical_palette_name",
     "HEATMAP_STOP_POSITIONS", "NATIVE_HEATMAP_COLORS",
     "heatmap_legend_colors", "heatmap_paint",
     "parse_css_color", "ciede2000", "min_adjacent_delta_e", "perceptual_ramp",

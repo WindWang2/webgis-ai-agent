@@ -127,6 +127,7 @@ import { VisualRepairCard } from "./visual-repair-card"
 import { MapHarnessCards } from "./map-harness-cards"
 import { useHudStore, type HudState } from "@/lib/store/useHudStore"
 import * as renderer from "@/lib/map-kit/renderer"
+import { applyBasemapMute, noteBasemapStyleLoaded } from "@/lib/map-kit/basemap-mute"
 import { remountCustomOverlays } from "@/lib/map-kit/custom-overlay-registry"
 import { installQaMapProbe } from "@/lib/map-kit/qa-map-probe"
 import {
@@ -547,6 +548,30 @@ export function MapPanel({
     [selectedBaseLayer]
   )
 
+  // 底图压饱和（switch_base_layer(mute=…)）：style 加载完成时快照底图带并重放
+  // 薄纱（setStyle 会把它连同底图一起抹掉）；薄纱随 mute 数值即时应用，层序
+  // 恢复在 reconcile 落定钩子里做（raiseCustomOverlayLayers 之后）。
+  const baseLayerMute = useHudStore((s: HudState) => s.baseLayerMute)
+  useEffect(() => {
+    if (!mapReady) return
+    const map = mapRef.current?.getMap()
+    if (!map) return
+    const onStyleLoad = () => {
+      noteBasemapStyleLoaded(map)
+      applyBasemapMute(map, useHudStore.getState().baseLayerMute)
+    }
+    map.on('style.load', onStyleLoad)
+    noteBasemapStyleLoaded(map)
+    applyBasemapMute(map, useHudStore.getState().baseLayerMute)
+    return () => {
+      map.off('style.load', onStyleLoad)
+    }
+  }, [mapReady])
+  useEffect(() => {
+    if (!mapReady) return
+    applyBasemapMute(mapRef.current?.getMap(), baseLayerMute)
+  }, [baseLayerMute, mapReady])
+
   // #514: MapLibre tile/image fetches are browser-native and cannot carry
   // headers on their own — inject the same credentials apiFetch sends
   // (Bearer for logged-in, X-Session-Token for anonymous owner_token).
@@ -792,14 +817,16 @@ export function MapPanel({
   const syncInteractiveIds = useCallback(() => {
     const rt = runtimeRef.current
     const applied = rt?.getAppliedSpec() ?? null
-    let ids: string[]
-    if (rt && applied && !rt.isPatchInFlight()) {
-      ids = computeInteractiveIds(applied, [])
-    } else {
-      const map = mapRef.current?.getMap()
-      const styleLayers = ((map?.getStyle()?.layers as Array<{ id: string }>) || [])
-      ids = computeInteractiveIds(null, styleLayers)
-    }
+    const map = mapRef.current?.getMap()
+    const styleLayers = ((map?.getStyle()?.layers as Array<{ id: string }>) || [])
+    // applied spec 是权威登记表；runtime 缺席或首个补丁在飞时退回 live style 扫描
+    const authoritative = rt && applied && !rt.isPatchInFlight() ? applied : null
+    // 扁平挂载的业务层（id 不带子层后缀）按 HUD 图层登记表补入：从 store 读
+    // 最新层表（props 在同一提交里可能还没落到 ref）。
+    const projectLayerIds = useHudStore
+      .getState()
+      .layers.map((l: { id: unknown }) => String(l.id))
+    const ids = computeInteractiveIds(authoritative, styleLayers, projectLayerIds)
     const key = ids.join(',')
     if (key !== lastInteractiveIdsKeyRef.current) {
       lastInteractiveIdsKeyRef.current = key
@@ -1075,7 +1102,12 @@ export function MapPanel({
           if (remounted > 0) {
             devOnly.warn('[map] remounted custom overlays after style reload:', remounted);
           }
+          // QA Case 2：仅标注覆盖层先于临时 UX 栈置顶 —— 挂载行几何不得
+          // 盖住注记（半透明专题面 + 不透明原始点层会把文字压灰）。
+          renderer.raiseLabelOverlayLayers(map);
           renderer.raiseCustomOverlayLayers(map);
+          // 底图压饱和薄纱：专题层重挂后校验它仍在「底图带之上、第一个非底层之下」。
+          applyBasemapMute(map, useHudStore.getState().baseLayerMute);
         }
         // FIX-3-9 (#401): the imperative annotation stack (markers /
         // measurements / labels) suffers the same burying — syncLayerZOrder

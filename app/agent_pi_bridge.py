@@ -28,17 +28,48 @@ import logging
 import os
 import sys
 import time
-import uuid
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, AsyncGenerator, Callable, Optional
 
-from pydantic import BaseModel
-
-from app.utils.sse import sse_event, sse_event_type
+from app.utils.sse import sse_event
 from app.services.chat.error_taxonomy import error_class_for_turn_failure
-from app.services.chat.pi_event_mapper import map_event_to_sse, _extract_text_from_event
+from app.services.chat.pi_event_mapper import (
+    _extract_text_from_event,
+    map_event_to_sse,
+    strip_tool_call_markup,
+)
+from app.services.chat.pi_abi_models import (
+    PiRpcError,
+    PiToolRequest,
+    PiToolResponse,
+    PiTurnContextUnavailable,
+    PiVendorReportedError,
+)
+from app.services.chat.pi_dispatch_responses import (
+    composition_reject_response as _composition_reject_response,
+    nested_repeat_payload as _nested_repeat_payload,
+    result_too_large_payload,
+    slim_pi_details_payload as _slim_pi_details_payload,
+)
+from app.services.chat.pi_text_gate import TurnTextGate
+from app.services.chat.pi_tracker_steps import (
+    record_cancelled_tracker_step as _record_cancelled_tracker_step,
+    record_failed_tracker_step as _record_failed_tracker_step,
+)
+from app.services.chat.pi_turn_ids import (
+    inject_turn_id as _inject_turn_id,
+    mint_turn_id as _mint_turn_id,
+)
+from app.services.chat.pi_turn_closing_window import (
+    closing_window_tool_block,
+    closing_window_tool_response,
+    mark_turn_budget_clock,
+    pop_turn_budget_clock,
+    turn_budget_elapsed,
+)
 from app.services.chat.pi_native_surface import (
     EXECUTE_PROXY_NAME,
     NATIVE_TOOL_NAME_SET,
@@ -129,86 +160,8 @@ PI_HEARTBEAT_INTERVAL = _env_float_drain("PI_HEARTBEAT_INTERVAL", 8.0)
 PI_EVENT_STREAM_TIMEOUT = _env_float_drain("PI_EVENT_STREAM_TIMEOUT", 120.0)
 
 
-# ── V3: turn_id 铸造 + step_result SSE 注入（Harness–Map Interaction Closed Loop）─
-#
-# turn_id 形如 ``turn-<uuid4hex[:12]>``，每个 Pi turn（stream_prompt）铸一个，
-# 显式透传给 harness 记录与 step_result SSE 负载。绝不用全局 set_correlation ——
-# 单例 harness 跨 session 累积，全局 correlation 在并发/串行交错的 session 间
-# 会互相污染。
-TURN_ID_PREFIX = "turn-"
-
-
-def _mint_turn_id() -> str:
-    """铸一个本 turn 唯一的 correlation id。"""
-    return f"{TURN_ID_PREFIX}{uuid.uuid4().hex[:12]}"
-
-
-def _inject_turn_id(sse_str: str, turn_id: str) -> str:
-    """把 turn_id 写入 step_result SSE 负载（additive 字段）。
-
-    pi_event_mapper 属其它 slice，不越界修改；此处仅在 bridge 层对映射结果做
-    防御性改写：只处理 step_result 事件，保留原有的 event:/id: 行与编号语义
-    （重建时手动改 data 行，避免 sse_event() 重新消耗 DUP-1 的 id 计数器）。
-    """
-    if not turn_id or sse_event_type(sse_str) != "step_result":
-        return sse_str
-    lines = sse_str.split("\n")
-    for i, line in enumerate(lines):
-        if line.startswith("data: "):
-            try:
-                payload = json.loads(line[len("data: "):])
-            except (TypeError, ValueError):
-                return sse_str
-            if isinstance(payload, dict):
-                payload["turn_id"] = turn_id
-                lines[i] = "data: " + json.dumps(payload, ensure_ascii=False)
-            break
-    return "\n".join(lines)
-
-
-# ── Pi tool dispatch models (owned by bridge, not pi_tools route) ──
-
-class PiToolRequest(BaseModel):
-    """Request from Pi extension to execute a GIS tool."""
-    toolCallId: str
-    name: str
-    arguments: dict[str, Any] = {}
-    sessionId: Optional[str] = None
-    turnToken: Optional[str] = None
-    # Set only by the authenticated HTTP adapter after token verification.
-    # The extension never supplies this field as routing authority.
-    verifiedTurnId: Optional[str] = None
-    # ADR-0224 fingerprint echo：dump v3 的 per-tool ``spec.fingerprint``
-    # 原样回传（缺席 = master 兼容不校验；值非权限——权限仍是 secret +
-    # token + live-turn；无 surfaceFingerprint 字段，面级指纹为 receipt
-    # 私有值）。完整语义见 pi_bridge_surface_gate 模块 docstring。
-    toolFingerprint: Optional[str] = None
-
-
-class PiToolResponse(BaseModel):
-    """Response from tool execution back to Pi extension."""
-    toolCallId: str
-    content: list[dict[str, Any]]
-    details: Any = None
-    isError: bool = False
-
-
-class PiRpcError(Exception):
-    """Error from Pi RPC."""
-    pass
-
-
-class PiVendorReportedError(PiRpcError):
-    """The vendor process is alive and answered this RPC with ``success:false``.
-
-    Distinguishes a vendor-side rejection from host-side transport/process
-    failures (both still surface as plain :class:`PiRpcError`). Every existing
-    ``except PiRpcError`` handler keeps working unchanged.
-    """
-
-
-class PiTurnContextUnavailable(PiRpcError):
-    """A verified callback has no matching local turn caller authority."""
+# ── Pi tool dispatch models：定义在 pi_abi_models（叶子模块，供应答整形类辅助模块
+# 免桥接引用）；此处重导出，`from app.agent_pi_bridge import PiToolRequest` 不变 ──
 
 
 # ── Tool registry (injected at startup, shared by bridge + route) ──
@@ -501,146 +454,6 @@ def _cleanup_turn_state_if_current(turn_sid: str, turn_id: str) -> None:
     _cleanup_turn_state(turn_sid)
 
 
-def _slim_pi_details_payload(result: Any) -> Any:
-    """Cap details payload to 64KB and strip large images/features."""
-    details_payload: Any = getattr(result, "raw_result", result)
-    if isinstance(details_payload, dict):
-        details_payload = dict(details_payload)
-        # G36（ADR-0291）：result_images 的字节走原生 content 通道
-        # （abi_tool_response 窄投影）——details 不重复携带 base64。
-        if "result_images" in details_payload:
-            details_payload.pop("result_images", None)
-        # Raster data URL is not needed — frontend mounts via result_ref / imageRef
-        if "image" in details_payload and isinstance(details_payload.get("image"), str):
-            img = details_payload["image"]
-            if img.startswith("data:image/") and len(img) > 1024:
-                details_payload.pop("image", None)
-                ref = getattr(result, "geojson_ref", None) or details_payload.get("result_ref")
-                if ref:
-                    details_payload["imageRef"] = ref
-        # GeoJSON body already stored as ref — strip from details too
-        if "geojson" in details_payload:
-            details_payload.pop("geojson", None)
-        if isinstance(details_payload.get("data"), dict) and details_payload["data"].get("type") == "FeatureCollection":
-            # keep summary, drop heavy features array
-            data_fc = details_payload["data"]
-            if isinstance(data_fc.get("features"), list) and len(data_fc["features"]) > 100:
-                details_payload["data"] = {k: v for k, v in data_fc.items() if k != "features"}
-                details_payload["data"]["feature_count"] = len(data_fc["features"])
-        # Cap details to 64KB JSON
-        import json as _json
-        try:
-            encoded = _json.dumps(details_payload, ensure_ascii=False)
-            if len(encoded.encode("utf-8")) > 65536:
-                # Keep only essential keys
-                keep = {k: v for k, v in details_payload.items() if k in ("type", "result_ref", "imageRef", "mapspec_fingerprint", "success", "summary", "status", "feature_count", "bbox", "command", "layer_id", "source_id", "design_candidates", "webgis_interaction_request")}
-                # Scope uncertainty must survive the details overflow path,
-                # just as it survives the model content formatter.
-                from app.services.llm_result_formatter import scope_disclosure_metadata
-                keep.update(scope_disclosure_metadata(details_payload))
-                if keep:
-                    details_payload = keep
-                else:
-                    details_payload = {"summary": str(details_payload.get("summary", ""))[:2000], "result_ref": details_payload.get("result_ref") or details_payload.get("imageRef")}
-        except Exception:  # noqa: BLE001
-            logger.debug("[PiBridge] slim details payload failed", exc_info=True)
-    return details_payload
-
-
-def _record_cancelled_tracker_step(request, tool_name: str, arguments: dict) -> None:
-    """#1069(A-6): 取消的 dispatch 也记 tracker 步骤（cancelled）。
-
-    此前取消/异常路径在 tracker 记录块之前 early-return/re-raise —— /tasks
-    对该工具完全无显示。与主记录块同款迟到回调守卫（#993）。
-    """
-    try:
-        from app.services.chat.engine_instance import try_get_chat_engine
-        engine = try_get_chat_engine()
-        if engine is None:
-            return
-        callback_turn = request.verifiedTurnId
-        active_turn, _run, _sid = active_turn_correlation(request.sessionId or "")
-        if callback_turn is not None and callback_turn != active_turn:
-            return
-        tasks = engine.tracker.list_by_session(request.sessionId or "")
-        if tasks:
-            latest_task = tasks[-1]
-            if latest_task.status.value == "running":
-                step = engine.tracker.start_step(latest_task.id, tool_name, arguments)
-                engine.tracker.cancel_step(latest_task.id, step.id)
-    except Exception:  # noqa: BLE001
-        logger.debug("[PiBridge] cancelled tracker step record failed", exc_info=True)
-
-
-def _composition_reject_response(
-    request: "PiToolRequest", tool_name: str, admission: Any
-) -> PiToolResponse:
-    """GOAL-20261201-01（WP03/WP04/WP05）：组合 admission 的 typed 拒绝。
-
-    reason 封闭词表（tracker.REJECT_*）；guidance 指明合法出路（顶层直呼 /
-    收窄组合 / 等已运行分支完成），绝不伪造部分成功。指标计数 best-effort。
-    """
-    try:
-        from app.services.chat.pi_surface_metrics import record_composition_reject
-
-        record_composition_reject(
-            tool_name, reason=admission.reason_code, depth=admission.depth
-        )
-    except Exception:  # noqa: BLE001 — 指标绝不阻断拒绝返回
-        pass
-    reason = admission.reason_code
-    if reason == "NESTED_TOOL_BLOCKED":
-        text = (
-            f"Tool '{tool_name}' is not available inside a nested composition "
-            "(unknown / restricted / currently unavailable tool). Discover it "
-            "first, or call it at the top level."
-        )
-    elif reason == "MUTATING_NESTED_REJECTED":
-        text = (
-            f"Tool '{tool_name}' mutates state and cannot be called inside a "
-            "nested composition (codemode script / nested tool call). Let the "
-            "composition finish, then call this tool directly at the top level, "
-            "where the normal confirmation gates apply."
-        )
-    elif reason == "COMPOSITION_DEPTH_EXCEEDED":
-        text = (
-            f"Composition depth budget exceeded (depth {admission.depth}). "
-            "Narrow the composition or call this tool at the top level."
-        )
-    elif reason == "COMPOSITION_CHILDREN_EXCEEDED":
-        text = (
-            "Composition sub-call budget exceeded for this turn. Finish the "
-            "current composition first, or split the work across turns."
-        )
-    elif reason == "COMPOSITION_OUTPUT_BUDGET_EXCEEDED":
-        text = (
-            "Composition output budget exceeded (aggregate bounded results). "
-            "Consume existing refs instead of issuing more sub-calls, or "
-            "finish the composition."
-        )
-    elif reason == "COMPOSITION_WALL_BUDGET_EXCEEDED":
-        text = (
-            "Composition wall-clock budget exceeded. Finish the composition "
-            "and issue further tools at the top level."
-        )
-    else:
-        text = f"Composition budget exceeded ({reason}). Call this tool at the top level."
-    details: dict = {
-        "error": reason,
-        "tool": str(tool_name)[:128],
-        "depth": int(admission.depth),
-    }
-    reasons = tuple(getattr(admission, "reasons", ()) or ())
-    if reasons:
-        details["reasons"] = [str(r)[:48] for r in reasons[:4]]
-    return PiToolResponse(
-        toolCallId=request.toolCallId,
-        content=[{"type": "text", "text": text}],
-        details=details,
-        isError=True,
-    )
-
-
 def _resolve_event_tool_name(event: dict) -> str:
     """事件流里的工具名 → 组合资格身份（R1 P2-1）。
 
@@ -893,14 +706,32 @@ async def _dispatch_tool_bound(
             isError=True,
         )
 
+    # 宿主收尾窗口：回合耗时过了预算软阈值、且本轮产品已定稿 / 显示已收口
+    # 时，后续工具调用不再执行，直接回一条收尾指令（把剩余预算留给终答；
+    # 见 pi_turn_closing_window）。先于组合 admission —— 被拒的调用不进父子
+    # 记账，也不推进无进展连击。never-raise；没有预算时钟的调用不介入。
+    _window_block = await closing_window_tool_block(
+        session_id, _plan_turn_id, tool_name,
+        elapsed_s=turn_budget_elapsed(_plan_turn_id),
+        budget_s=PI_TURN_TOTAL_TIMEOUT,
+    )
+    if _window_block is not None:
+        logger.info(
+            "[PiBridge][closing-window] tool call deferred to final answer "
+            "session=%s turn=%s tool=%s closed_by=%s remaining_s=%s",
+            session_id, _plan_turn_id, tool_name,
+            _window_block.get("closed_by"), _window_block.get("remaining_s"),
+        )
+        return closing_window_tool_response(_window_block, request.toolCallId, tool_name)
+
     # GOAL-20261201-01（WP03/WP04/WP05）：组合 admission —— 父子关系只来自
     # vendor 嵌套 id（<parent>/<n>）且父已在 tracker 注册；预算/嵌套副作用
     # typed 裁决（超限拒新调用，不打断已运行分支）。仅经 HTTP 回调验证的
     # turn 入 tracker（直连调用无 turn 边界 —— 不冒认、零行为变化）。
     _comp_tracker = None
+    _comp_admission = None
     _comp_verified_turn = str(getattr(request, "verifiedTurnId", "") or "")
     if _comp_verified_turn:
-        _comp_admission = None
         try:
             from app.services.chat.pi_composition import tracker_for
 
@@ -1114,6 +945,9 @@ async def _dispatch_tool_bound(
         if rt_ev is not None:
             _rt_stack.enter_context(bind_turn_evidence(rt_ev))
         t0 = time.monotonic()
+        # 结果规模超限（会话单产物字节上限）要与服务故障区分开 —— 见下方
+        # except 分支；延迟导入与本文件其它 session_data 引用同纪律。
+        from app.services.session_data import SessionPayloadBudgetExceeded as _BudgetExceeded
 
         try:
             # V5-B: resolve the turn's cancellation token by SESSION from the
@@ -1209,6 +1043,46 @@ async def _dispatch_tool_bound(
                 )
             except Exception:  # noqa: BLE001 — 投影绝不阻断取消返回
                 return _cancel_resp
+        except _BudgetExceeded as exc:
+            # 视觉闭环 QA Case 4 实测：982 所学校的双环缓冲一个结果就超过会话
+            # 单产物字节上限，此前冒泡成 /pi-tools/execute 500 —— codemode 脚本
+            # 随之中止，模型只看到 "HTTP 500: Internal Server Error"，既不知道
+            # 是结果太大，也不知道怎么缩小。这是结果规模问题而非服务故障：
+            # 回结构化错误 + 可执行的缩小建议（isError=True，与取消分支同一
+            # 纪律），脚本里的后续子调用照常进行。
+            duration_ms = int((time.monotonic() - t0) * 1000)
+            harness = _get_session_harness(session_id)
+            if harness is not None:
+                harness.record_event(ToolCallEvent(
+                    tool_call_id=request.toolCallId,
+                    tool_name=tool_name,
+                    arguments=arguments,
+                    duration_ms=duration_ms,
+                    is_error=True,
+                    error_msg=str(exc)[:200],
+                    result={"code": "RESULT_TOO_LARGE"},
+                    session_id=session_id,
+                ))
+            _comp_complete(ok=False, error_code="RESULT_TOO_LARGE")
+            _budget_text, _budget_hint, _budget_details = result_too_large_payload(
+                exc.payload_bytes, exc.max_bytes
+            )
+            _record_failed_tracker_step(request, tool_name, arguments, _budget_text)
+            _budget_resp = abi_tool_response(
+                # 正文带上缩小建议：脚本的 console / 模型首先读的是 text
+                request.toolCallId, _budget_text + _budget_hint,
+                _budget_details, None, is_error=True,
+            )
+            try:
+                from app.services.chat.pi_composition import (
+                    attach_composition_to_response,
+                )
+
+                return attach_composition_to_response(
+                    _budget_resp, _comp_tracker, request.toolCallId
+                )
+            except Exception:  # noqa: BLE001 — 投影绝不阻断错误返回
+                return _budget_resp
         except Exception as exc:
             duration_ms = int((time.monotonic() - t0) * 1000)
             harness = _get_session_harness(session_id)
@@ -1373,9 +1247,15 @@ async def _dispatch_tool_bound(
     # 以 no_progress_hints 附进 details（模型可读的诚实诊断）。
     # H03 (#1384)：hints 达 ChatEngine 同款连续阈值时 HARD STOP 本轮，
     # 而不是只把诊断塞进 details 让 tool→LLM 自旋烧满 PI_TURN_TOTAL_TIMEOUT。
+    # 视觉闭环 QA Case 4 实测：一段 codemode 组合脚本里并行的 5 个只读子调用
+    # （给 5 个图层做坐标系体检）被当成 5 次「地图没变」的连续调用 —— 停滞
+    # 计数一步跳过阈值、紧接着连击 3 次达标，整轮在脚本中途被硬停，缓冲区
+    # 一步没做。嵌套子调用不是独立的模型决策：组合脚本的进展/停滞由它的
+    # 顶层调用统一记账，子调用不推进停滞计数、不参与硬停连击。
+    _nested_depth = int(getattr(_comp_admission, "depth", 0) or 0)
     _hints: list[str] = []
     try:
-        if not _late_for_plan:
+        if not _late_for_plan and _nested_depth == 0:
             _hints = await _record_gis_progress(
                 session_id, tool_name, arguments,
                 outcome=("ok" if result.status == "ok" else "error"),
@@ -1390,7 +1270,7 @@ async def _dispatch_tool_bound(
         pi_no_progress_should_stop,
         pi_no_progress_streak,
     )
-    if not _late_for_plan and pi_no_progress_should_stop(session_id, _hints):
+    if not _late_for_plan and _nested_depth == 0 and pi_no_progress_should_stop(session_id, _hints):
         details_payload = dict(details_payload or {})
         details_payload["failure_class"] = "no_progress"
         details_payload.setdefault("no_progress_hints", _hints)
@@ -1406,8 +1286,12 @@ async def _dispatch_tool_bound(
             request.toolCallId, text, details_payload, result, is_error=True,
             extra_warnings=[f"no_progress hard stop: streak={streak}"]))
 
+    payload = result.llm_payload
+    if _nested_depth > 0 and result.status == "repeated" and isinstance(payload, str):
+        payload = _nested_repeat_payload(payload)
+
     return _comp_attach(abi_tool_response(
-        request.toolCallId, result.llm_payload, details_payload, result))
+        request.toolCallId, payload, details_payload, result))
 
 
 # 每个 session 的已执行工具集合，供重复调用拦截（service 接受外部 set）。
@@ -2584,6 +2468,7 @@ class PiBridge:
             return _recorded
 
         abort_source = pop_turn_abort_source(turn_id)
+        pop_turn_budget_clock(turn_id)
         if phase is not None and (cancelled or abort_source):
             phase.transition(
                 TurnPhase.CANCELLING,
@@ -3515,7 +3400,10 @@ class PiBridge:
                     # the vendor RpcClient.waitForIdle contract.
                     final_text = ""
                     _drained_complete = False
+                    # 宿主收口安全网的「本回合」判据（与 stream_prompt 同款）。
+                    _turn_started_utc = datetime.now(timezone.utc)
                     drain_started = time.monotonic()
+                    mark_turn_budget_clock(turn_id, drain_started)
                     last_event_at = drain_started
                     # #1069(A-5): 与 stream_prompt 同款 MagicMock 容错 —— 测试桩的
                     # process_died_event 可能不是 asyncio.Event，回退为永不置位。
@@ -3745,6 +3633,18 @@ class PiBridge:
                     # 单结算 seam 会以 reduced outcome 收口。
                     if turn_sid and not _TURN_ABORT_SOURCES.get(turn_id):
                         try:
+                            # 宿主收口安全网与流式路径同一实现（parity）：非流式
+                            # 调用方不经 SSE 拿步骤，显示态以 map-state 为准。
+                            # （显式交付兜底只挂在流式路径：export_map 命令
+                            # 必须经 SSE 才能到达前端，这里签发不会产生导出。）
+                            from app.services.chat.pi_turn_closing import (
+                                settle_display_closing,
+                            )
+
+                            await settle_display_closing(
+                                turn_sid, turn_id,
+                                turn_started_at=_turn_started_utc,
+                            )
                             from app.services.harness_kernel import run_settle_effects
 
                             _, _turn_map_product = await run_settle_effects(
@@ -4106,6 +4006,9 @@ class PiBridge:
                 _turn_map_product = None
                 _turn_final_text = ""
                 _turn_tool_steps = 0
+                # 模型文本通道的放行闸（每回合一只）：调用头开头的文本块、调用前
+                # 叙述的溢出不进气泡（见 pi_text_gate）。
+                _turn_text_gate = TurnTextGate(clean=strip_tool_call_markup)
                 # GOAL-20261201-01（WP06）：turn 级组合摘要（agent_settled 时
                 # 从 tracker 取终态快照；早退路径保持 None = 键缺席，零漂移）。
                 _turn_composition_summary = None
@@ -4140,6 +4043,10 @@ class PiBridge:
                 # F03（单结算 seam）：clean agent_settled 的投影管线在事件循环
                 # 内已跑过时置位，seam 不再重复（幂等去重）。
                 _projections_settled = False
+                # 宿主收口安全网（turn 落定时确定性地收口显示）待下发的 SSE；
+                # 在 agent_settled 的 map_finalization 之前下发。
+                _turn_host_closing_sse: str = ""
+                _turn_host_closing_yielded: bool = False
                 # #1108: initialize BEFORE register — a register failure must
                 # not leave the finally referencing an unbound local.
                 tracker_task_id = None
@@ -4430,6 +4337,10 @@ class PiBridge:
                     # could previously keep a dead-looped turn alive forever. Same
                     # env constant as the non-streaming drain (PI_TURN_TOTAL_TIMEOUT).
                     turn_started = time.monotonic()
+                    mark_turn_budget_clock(turn_id, turn_started)
+                    # 宿主收口安全网的「本回合」判据：provenance.computed_at（UTC）
+                    # 不早于此刻的层是本回合新建的。
+                    _turn_started_utc = datetime.now(timezone.utc)
                     # "" | "stall" | "total" — distinguishes the two timeout budgets
                     # in the error payload and the failure classification.
                     timeout_reason = ""
@@ -4674,6 +4585,32 @@ class PiBridge:
                                     # F03：已 abort 的 turn 不在此预跑 clean
                                     # 投影（完成度奖励不属于被中止的 turn）。
                                     if not _TURN_ABORT_SOURCES.get(turn_id):
+                                        # 宿主收口安全网：产品已定稿而模型没有调用
+                                        # finalize_display 时，按产品绑定层收口（往轮
+                                        # 可见层保留）。先于结算投影 —— 完成度终验读到的
+                                        # 是收口后的显示态。never-raise。
+                                        from app.services.chat.pi_turn_closing import (
+                                            settle_display_closing,
+                                        )
+
+                                        _turn_host_closing_sse = (
+                                            await settle_display_closing(
+                                                turn_sid, turn_id,
+                                                turn_started_at=_turn_started_utc,
+                                            )
+                                            or ""
+                                        )
+                                        # 显式交付兜底：用户点名导出而本回合未签发
+                                        # 导出任务时，按章节契约格式签发（收口之后
+                                        # —— 导出的是收口后的画面）。never-raise。
+                                        from app.services.chat.pi_turn_closing import (
+                                            settle_export_delivery,
+                                        )
+
+                                        _turn_host_closing_sse += (
+                                            await settle_export_delivery(turn_sid, turn_id)
+                                            or ""
+                                        )
                                         # 方向 3（ADR-0222）：澄清 envelope 先于
                                         # settle 投影计算 + 章节 pending 章——goal
                                         # evaluator / refusal 谓词读到的是同一份
@@ -4709,7 +4646,20 @@ class PiBridge:
                                         "map_product": _turn_map_product,
                                         "composition_summary": _turn_composition_summary,
                                     },
+                                    text_gate=_turn_text_gate,
                                 )
+                                if event.get("type") == "agent_settled" and (
+                                    _turn_text_gate.dropped_narration
+                                    or _turn_text_gate.dropped_header
+                                ):
+                                    logger.info(
+                                        "[PiBridge][text-gate] session=%s turn=%s "
+                                        "narration_dropped=%d header_dropped=%d released=%d",
+                                        turn_sid, turn_id,
+                                        _turn_text_gate.dropped_narration,
+                                        _turn_text_gate.dropped_header,
+                                        _turn_text_gate.released,
+                                    )
                                 # V3: 给原始 SSE 事件记录补 turn/run correlation（显式透传）。
                                 # B-8: record against THIS turn's session harness, not the
                                 # module-global "most recently created" harness — otherwise
@@ -4728,6 +4678,15 @@ class PiBridge:
                                         sse = (sse or "") + extra_plan
                                 if sse:
                                     rt_ev.inc_sse_event()
+                                    if event.get("type") == "agent_settled" and _turn_host_closing_sse:
+                                        # 宿主签发的收口 / 交付 step_result 必须先于
+                                        # task_complete 下发：它们在落定时创建，DUP-1
+                                        # 事件号小于 task_complete —— 排在其后会让
+                                        # 线上事件号倒序，被前端的断线重连去重当作
+                                        # 重放旧事件丢弃（视觉闭环 QA Case 5 r8 实测：
+                                        # 宿主签发的导出命令到了前端却没被执行）。
+                                        _turn_host_closing_yielded = True
+                                        yield _inject_turn_id(_turn_host_closing_sse, turn_id)
                                     # V3: step_result 负载加 additive turn_id 字段（前端 ack 时
                                     # 通过 correlation 回传，闭环才完整）。
                                     yield _inject_turn_id(sse, turn_id)
@@ -4746,6 +4705,9 @@ class PiBridge:
                                         if _end_text:
                                             _turn_final_text = _end_text
                                 elif event.get("type") == "agent_settled":
+                                    if _turn_host_closing_sse and not _turn_host_closing_yielded:
+                                        # 映射器没有产出 task_complete 时的兜底下发。
+                                        yield _inject_turn_id(_turn_host_closing_sse, turn_id)
                                     if _turn_map_product is not None:
                                         yield sse_event(
                                             "map_finalization", _turn_map_product

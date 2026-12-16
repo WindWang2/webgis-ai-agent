@@ -7,6 +7,7 @@ import type { FeatureCollectionLike as DiffFeatureCollection } from '@/lib/mapsp
 import type { GeoJSONFeatureCollection } from '@/lib/types';
 import { applySourcePatch } from '@/lib/data-plane/patch';
 import type { GeoJsonSourcePatchTarget } from '@/lib/data-plane/patch';
+import { LABEL_OVERLAY_SUFFIX } from '@/lib/mapspec/label-overlay';
 import { computeFilterThinAsync, VIEWPORT_WORKER_MIN_FEATURES } from '@/lib/data-plane/async-viewport-compute';
 import { useHudStore } from '@/lib/store/useHudStore';
 // G3D01 D6：DEM 兜底源从硬编码 URL 收编为治理画像（terrarium 编码、
@@ -867,6 +868,54 @@ export interface StyleUpdateOptions {
     fillOpacity?: number;
     strokeWidth?: number;
   };
+  /** 目标渲染类型（fill / line / circle）：与层现类型不同时先按 retypeLayer 重建。 */
+  renderType?: string;
+}
+
+const VECTOR_RENDER_TYPES: ReadonlySet<string> = new Set(['fill', 'line', 'circle']);
+
+/**
+ * 改变矢量图层的渲染类型（面层关闭填充改画边界等）。MapLibre 没有
+ * setLayerType：按同 id / source / filter / layout 在原位置重建该层并带上
+ * 新类型的初始 paint，source 与数据不动。层不存在、类型不受支持或类型未变
+ * → false（调用方照常走 updateLayerStyle）。
+ */
+export function retypeLayer(map: Map, id: string, renderType: string, style: StyleUpdateOptions): boolean {
+  const existing = map.getLayer(id) as { type?: string } | undefined;
+  if (!existing || !VECTOR_RENDER_TYPES.has(renderType) || existing.type === renderType) return false;
+  const layers = (map.getStyle()?.layers ?? []) as Array<Record<string, any>>;
+  const index = layers.findIndex((l) => l.id === id);
+  if (index < 0) return false;
+  const def = layers[index];
+  const beforeId = layers[index + 1]?.id;
+  const color = style.strokeColor ?? style.color;
+  const width = style.strokeWidth;
+  const radius = style.pointSize;
+  const paint: Record<string, unknown> = {};
+  if (renderType === 'line') {
+    if (color !== undefined) paint['line-color'] = color;
+    if (width !== undefined) paint['line-width'] = width;
+  } else if (renderType === 'circle') {
+    if (color !== undefined) paint['circle-color'] = color;
+    if (radius !== undefined) paint['circle-radius'] = radius;
+  } else if (color !== undefined) {
+    paint['fill-color'] = color;
+  }
+  map.removeLayer(id);
+  noteStyleLayerRemoved(map, id);
+  map.addLayer({
+    id,
+    type: renderType,
+    source: def.source,
+    ...(def['source-layer'] !== undefined && { 'source-layer': def['source-layer'] }),
+    ...(def.filter !== undefined && { filter: def.filter }),
+    layout: def.layout ?? {},
+    ...(def.minzoom !== undefined && { minzoom: def.minzoom }),
+    ...(def.maxzoom !== undefined && { maxzoom: def.maxzoom }),
+    paint,
+  } as any, beforeId);
+  noteStyleLayerAdded(map, id);
+  return true;
 }
 
 /**
@@ -1245,7 +1294,11 @@ const SUBLAYER_RANK: Record<string, number> = {
   line: 40,
   outline: 50,
   point: 60,
+  // 簇圆与未聚类点同级；簇心计数必须在簇圆之上（此前两者同 rank，
+  // 重排后 count 可能被 clusters 覆盖，QA Case 6 r3）。
+  clusters: 60,
   label: 70,
+  'cluster-count': 75,
 };
 
 /**
@@ -1410,6 +1463,27 @@ export function raiseCustomOverlayLayers(map: Map): void {
     id.startsWith(CUSTOM_OVERLAY_PREFIX),
   );
   for (const id of customIds) {
+    if (!map.getLayer(id)) continue;
+    try {
+      map.moveLayer(id);
+      noteStyleLayerMovedToTop(map, id);
+    } catch { /* silent */ }
+  }
+}
+
+/**
+ * 「仅标注覆盖层」置顶（视觉闭环 QA Case 2）。
+ *
+ * live-spec 把覆盖层排在合成 spec 的最末，但 Agent 挂载路径下几何由 HUD
+ * 挂载行渲染，挂载行落在覆盖层之上：注记被半透明专题面和不透明的原始
+ * 点层盖住 —— 文字发灰、被点压住。与 raiseCustomOverlayLayers 同一治理位：
+ * 每次 reconcile 落定后先恢复到全部 spec / 挂载几何之上，再由调用方抬
+ * 临时 UX 栈。按 style 序迭代保持覆盖层内部的相对 z（与 custom 带同法）。
+ */
+export function raiseLabelOverlayLayers(map: Map): void {
+  const suffix = `${LABEL_OVERLAY_SUFFIX}-label`;
+  const ids = getStyleLayerIds(map).filter((id) => id.includes(suffix));
+  for (const id of ids) {
     if (!map.getLayer(id)) continue;
     try {
       map.moveLayer(id);

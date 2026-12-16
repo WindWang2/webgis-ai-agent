@@ -17,19 +17,33 @@ import { SUBLAYER_SEP } from "@/lib/mapspec-runtime/adapter";
  * Derive interactive sublayer ids from the runtime's applied spec, falling back
  * to a live style scan when `appliedSpec` is null (runtime not created yet, or
  * the first patch has not finished applying).
+ *
+ * `projectLayerIds`（HUD 图层登记表）补入**扁平挂载**：带后端 paint 的样式化
+ * 层在 live style 里是 id 不带子层后缀的单层（如 apply_layer_style 之后、
+ * finalize_display 收口展示的 ref 挂载行），上面的 `__` 过滤永远不含它们。
+ * 视觉闭环 QA Case 4：收口后图上只剩这类层，点学校没有任何弹窗。登记表
+ * 里只会有业务层（底图不入表），按 id 精确对上 live style 即可点选。
  */
 export function computeInteractiveIds(
   appliedSpec: MapSpec | null,
   styleLayers: ReadonlyArray<{ id: string }>,
+  projectLayerIds: ReadonlyArray<string> = [],
 ): string[] {
-  if (appliedSpec) {
-    return appliedSpec.layers
-      .map((l) => l.id)
-      .filter((id) => id.includes(SUBLAYER_SEP));
+  const ids = (
+    appliedSpec
+      ? appliedSpec.layers.map((l) => l.id)
+      : styleLayers.map((l) => l.id)
+  ).filter((id) => id.includes(SUBLAYER_SEP))
+  if (projectLayerIds.length === 0) return ids
+  const live = new Set(styleLayers.map((l) => l.id))
+  const seen = new Set<string>(ids)
+  for (const id of projectLayerIds) {
+    if (!id.includes(SUBLAYER_SEP) && live.has(id) && !seen.has(id)) {
+      seen.add(id)
+      ids.push(id)
+    }
   }
-  return styleLayers
-    .map((l) => l.id)
-    .filter((id) => id.includes(SUBLAYER_SEP));
+  return ids
 }
 
 /**

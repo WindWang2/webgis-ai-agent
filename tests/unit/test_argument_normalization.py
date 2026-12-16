@@ -8,6 +8,8 @@
 - 结果契约视图对既有 dict 约定的适配正确。
 """
 import pytest
+from typing import Literal
+
 from pydantic import BaseModel, Field
 from typing import Any, List, Optional
 
@@ -438,3 +440,132 @@ def test_inspect_never_raises_on_hostile_payload():
     # estimate walk 有预算上限，不会栈溢出/死循环
     view2 = inspect_tool_result({"data": recursive})
     assert view2 is not None
+
+
+# --- None 样字符串归一（视觉闭环 QA Case 10：模型照抄签名默认值写法） ---
+
+class MockAggregateOptsModel(BaseModel):
+    points: Any
+    polygons: Any
+    numerator_field: Optional[str] = None
+    denominator_kind: str = "count"
+    requested_density_unit: Optional[str] = None
+    label: str = ""
+
+
+def test_none_strings_on_optional_fields_become_null_with_evidence():
+    args, repairs = normalize_tool_arguments(
+        "spatial_aggregate",
+        {"points": "ref:a", "polygons": "ref:b", "numerator_field": "None",
+         "requested_density_unit": " null ", "denominator_kind": "count"},
+        MockAggregateOptsModel,
+    )
+    assert args["numerator_field"] is None
+    assert args["requested_density_unit"] is None
+    # 非 Optional 字段不动（"count" 是真实的枚举值）
+    assert args["denominator_kind"] == "count"
+    pairs = {(r.kind, r.source, r.target) for r in repairs}
+    assert ("value_coercion", "numerator_field", "numerator_field") in pairs
+    assert ("value_coercion", "requested_density_unit", "requested_density_unit") in pairs
+
+
+def test_none_string_kept_on_non_optional_or_unknown_fields():
+    """非 Optional 的 str 字段 / 模型未声明的字段：一字不动（"None" 可能是真值）。"""
+    args, repairs = normalize_tool_arguments(
+        "x", {"label": "None", "unknown_opt": "None"}, MockAggregateOptsModel,
+    )
+    assert args["label"] == "None"
+    assert args["unknown_opt"] == "None"
+    assert not any(r.detail == "none-string -> null" for r in repairs)
+
+
+def test_none_string_coercion_without_model_is_noop():
+    args, repairs = normalize_tool_arguments("x", {"requested_density_unit": "None"})
+    assert args["requested_density_unit"] == "None"
+    assert repairs == ()
+
+
+# --- 词汇字段上的 None 样字符串 → 声明默认值（视觉闭环 QA Case 4：palette="None"） ---
+
+class MockPaletteModel(BaseModel):
+    palette: Literal["classic", "magma", "viridis"] = "classic"
+    required_choice: Literal["a", "b"]
+    free_text: str = "untitled"
+
+
+def test_none_string_on_vocab_field_falls_back_to_declared_default():
+    args, repairs = normalize_tool_arguments(
+        "x", {"palette": "None", "required_choice": "a", "free_text": "None"}, MockPaletteModel,
+    )
+    # 丢键即默认：下游拿到的是声明的 "classic"，而不是名为 "None" 的配色
+    assert "palette" not in args
+    assert MockPaletteModel(**args).palette == "classic"
+    pairs = {(r.kind, r.source, r.detail) for r in repairs}
+    assert ("value_coercion", "palette", "none-string -> default") in pairs
+    # 自由文本字段不动（"None" 可能是真值）；必填词汇字段没有默认值可退，原样留给校验
+    assert args["free_text"] == "None"
+    assert args["required_choice"] == "a"
+
+
+def test_none_string_on_required_vocab_field_is_left_for_validation():
+    args, repairs = normalize_tool_arguments(
+        "x", {"required_choice": "None", "palette": "magma"}, MockPaletteModel,
+    )
+    assert args["required_choice"] == "None"
+    assert not any(r.detail == "none-string -> default" for r in repairs)
+
+
+# --- 裸 id 折叠（视觉闭环 QA Case 9：列表回 `id`、详情却要 `upload_id`） ---
+# 由 args model 推导，不按工具点名：模型未声明 `id`、唯一的 `<实体>_id` 为必填
+# 且缺席时，裸 `id` 只可能指它 —— 原样放行必然校验失败，折叠只把必败调用变可用。
+
+class MockUploadInfoModel(BaseModel):
+    upload_id: int
+    session_id: Optional[str] = None
+
+
+class MockOptionalIdModel(BaseModel):
+    operations: List[Any] = Field(default_factory=list)
+    client_mutation_id: Optional[str] = None
+    session_id: Optional[str] = None
+
+
+class MockTwoIdModel(BaseModel):
+    dataset_id: str
+    profile_id: str
+
+
+class MockDeclaresIdModel(BaseModel):
+    id: int
+
+
+def test_bare_id_folds_to_sole_required_entity_id_with_evidence():
+    args, repairs = normalize_tool_arguments(
+        "get_upload_info", {"id": 18, "session_id": "sess-1"}, MockUploadInfoModel)
+    assert args == {"upload_id": 18, "session_id": "sess-1"}
+    assert [(r.kind, r.source, r.target) for r in repairs] == [
+        ("field_alias", "id", "upload_id")]
+
+
+def test_bare_id_stays_untouched_when_target_is_optional_or_ambiguous():
+    # 可选的幂等键不是裸 id 的显然所指 —— 留给校验错误报出正名
+    args, repairs = normalize_tool_arguments(
+        "x", {"id": 7, "session_id": "s"}, MockOptionalIdModel)
+    assert args == {"id": 7, "session_id": "s"}
+    assert repairs == ()
+    # 两个实体 id：所指不明，不猜
+    args, repairs = normalize_tool_arguments("y", {"id": 7}, MockTwoIdModel)
+    assert args == {"id": 7}
+    assert repairs == ()
+
+
+def test_bare_id_never_shadows_declared_or_present_target():
+    # 模型自己声明了 id：那是正名字段，原样保留
+    args, repairs = normalize_tool_arguments("z", {"id": 7}, MockDeclaresIdModel)
+    assert args == {"id": 7}
+    assert repairs == ()
+    # 正名已在场：声明字段永远优先（多出的 id 交给校验报 unknown field）
+    args, repairs = normalize_tool_arguments(
+        "get_upload_info", {"id": 18, "upload_id": 4}, MockUploadInfoModel)
+    assert args == {"id": 18, "upload_id": 4}
+    assert repairs == ()

@@ -305,3 +305,48 @@ async def test_resume_shrunk_intents_reports_error(session):
         session, "roads", mode="commit", operation_id="op-msp-shrunk")
     assert receipt["status"] == "error", receipt
     assert "no runnable intents" in receipt["error"]
+
+
+async def test_apply_pinned_point_cluster_writes_aggregation_windows_with_disclosure():
+    """pin_mode=point_cluster（视觉闭环 QA Case 6）：全市视角自动点聚合。
+
+    渲染端的簇子层早已可执行，但此前没有任何工具能写出 point_cluster
+    表达窗；聚合类窗口还必须随层携带视觉聚合披露，否则语义检查
+    carto.scale.representation 判 aggregation_without_visual_scope_disclosure。
+    """
+    from app.services.mapspec.lifecycle_engine import UpsertLayerIntent
+
+    sid = f"msp-{uuid.uuid4().hex[:10]}"
+    feats = [
+        {"type": "Feature", "id": f"s{i}", "properties": {"name": f"校{i}"},
+         "geometry": {"type": "Point", "coordinates": [104.0 + i * 0.001, 30.6]}}
+        for i in range(600)
+    ]
+    engine = MapSpecLifecycleEngine()
+    res = await engine.apply_mutation(
+        sid,
+        UpsertLayerIntent(
+            layer={"id": "schools", "type": "circle", "source": "src-schools",
+                   "name": "学校", "paint": {"circle-color": "#369", "circle-radius": 5}},
+            source_data={"type": "geojson",
+                         "inlineData": {"type": "FeatureCollection", "features": feats}},
+        ),
+    )
+    assert not res.is_error, res.error_msg
+    try:
+        receipt = await apply_scale_representation(
+            sid, "schools", mode="commit", operation_id="op-msp-cluster",
+            overrides=[{"kind": "pin_mode", "value": "point_cluster"}])
+        assert receipt["status"] == "committed", receipt
+        tiers = {b["tier"]: b for b in receipt["bands"]}
+        assert tiers["world"]["representation_mode"] == "raw"  # 几何口径不变
+        spec = await mapspec_store_instance.get_mapspec(sid)
+        layer = next(lyr for lyr in spec["layers"] if lyr["id"] == "schools")
+        assert [(w["min_zoom"], w["max_zoom"], w["mode"])
+                for w in layer["representation"]["windows"]] == [
+            (0.0, 14.0, "point_cluster"), (14.0, 24.0, "raw")]
+        assert any("视觉聚合" in d for d in layer["representation_disclosures"])
+    finally:
+        session_data_manager._store.pop(sid, None)
+        session_data_manager._map_state.pop(sid, None)
+        await mapspec_store_instance.discard_mapspec(sid)

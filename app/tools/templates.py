@@ -15,6 +15,7 @@ from app.tools.strict_schema_types import (  # noqa: F401 —— strict 投影�
 )
 from app.tools.registry import ToolRegistry, tool
 from app.utils.best_effort import best_effort
+from app.lib.geo_processor.core import unwrap_geojson_envelope
 
 logger = logging.getLogger(__name__)
 
@@ -23,11 +24,11 @@ def _safe_parse_geojson(geojson: Any) -> dict | None:
     """解析输入 GeoJSON (支持 dict 或 json 字符串)"""
     import json
     if isinstance(geojson, dict):
-        return geojson
+        return unwrap_geojson_envelope(geojson)
     if not isinstance(geojson, str):
         return None
     try:
-        return json.loads(geojson)
+        return unwrap_geojson_envelope(json.loads(geojson))
     except (json.JSONDecodeError, ValueError, TypeError):
         return None
 

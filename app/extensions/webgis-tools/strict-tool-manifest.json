@@ -1020,9 +1020,9 @@
     "strict_upload": true
   },
   "map_local_yearbook_choropleth": {
-    "bucket": "clean",
-    "strict_clean": true,
-    "strict_upload": true
+    "bucket": "typed_non_strict",
+    "strict_clean": false,
+    "strict_upload": false
   },
   "matched_filter": {
     "bucket": "typed_non_strict",
@@ -1265,6 +1265,11 @@
     "strict_upload": true
   },
   "plan_task_supply": {
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": true
+  },
+  "polygons_to_points": {
     "bucket": "clean",
     "strict_clean": true,
     "strict_upload": true

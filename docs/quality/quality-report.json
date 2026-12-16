@@ -24,13 +24,13 @@
     "capabilities": 238,
     "findings": 0,
     "recipes": 166,
-    "tools": 688
+    "tools": 689
    },
    "findings_by_code": {},
-   "fingerprint": "3b7401f8ac3705ad70fea11c5d6d3d6cb1cd20635203e72bf61ee4e1e1b842fa",
+   "fingerprint": "7370de0bfcd3e21156820499b57739f13c95f335ad26426cc49838f2ac48c49e",
    "gate": {
     "pass": true,
-    "total": 688
+    "total": 689
    }
   },
   "scenario_corpus": {

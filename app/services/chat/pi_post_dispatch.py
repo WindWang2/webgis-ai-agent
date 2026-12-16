@@ -99,6 +99,18 @@ async def apply_post_dispatch_disclosure(d: DispatchDisclosure) -> DisclosureOut
             out.plan_sse = await _apply_tool_evidence(d, success=False)
             await _advance_runtime_projections(d, ok=False)
 
+    # 宿主收口安全网的事实面：记录本回合的产品绑定层 / 模型是否已自行收口
+    # （never-raise；非 ok 结果与本回合无关的调用不记）。
+    if d.status == "ok" and d.active_turn_id:
+        try:
+            from app.services.chat.pi_turn_closing import record_turn_map_activity
+
+            await record_turn_map_activity(
+                d.session_id, d.active_turn_id, d.tool_name, d.raw_result,
+            )
+        except Exception:  # noqa: BLE001 — 记录面绝不阻断披露
+            logger.debug("turn-closing activity record failed", exc_info=True)
+
     try:
         out.stale_generation = await _record_cartographic_evidence(d)
     except Exception:

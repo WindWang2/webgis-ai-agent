@@ -31,6 +31,47 @@ describe('exporter', () => {
       expect(mapMock.getCanvas).toHaveBeenCalled();
       expect(canvasMock.toBlob).toHaveBeenCalled();
     });
+
+    it('freezes the GL canvas inside the render frame before encoding (frame-outside reads are blank)', async () => {
+      const frozenBlob = new Blob(['frozen'], { type: 'image/png' });
+      const liveBlob = new Blob(['live'], { type: 'image/png' });
+      const drawImage = vi.fn();
+      const frozenToBlob = vi.fn((cb) => cb(frozenBlob));
+      const liveCanvas = {
+        width: 640,
+        height: 480,
+        toBlob: vi.fn((cb) => cb(liveBlob)),
+      };
+      let onRender: (() => void) | undefined;
+      // 模拟 MapLibre：triggerRepaint → 同步触发 `render` 回调（当帧）。
+      const mapMock = {
+        getCanvas: () => liveCanvas,
+        once: vi.fn((type: string, listener: () => void) => {
+          if (type === 'render') onRender = listener;
+        }),
+        triggerRepaint: vi.fn(() => onRender?.()),
+      };
+      const createElement = vi.spyOn(document, 'createElement').mockImplementation((tag: string) => {
+        if (tag !== 'canvas') return document.createElement(tag);
+        return {
+          width: 0,
+          height: 0,
+          getContext: () => ({ drawImage }),
+          toBlob: frozenToBlob,
+        } as unknown as HTMLCanvasElement;
+      });
+      try {
+        const result = await captureMapCanvas(mapMock as any);
+        // 编码的是渲染帧内冻结的 2D 副本，而不是帧外再读 GL 画布。
+        expect(drawImage).toHaveBeenCalledWith(liveCanvas, 0, 0);
+        expect(frozenToBlob).toHaveBeenCalledTimes(1);
+        expect(liveCanvas.toBlob).not.toHaveBeenCalled();
+        expect(result).toBe(frozenBlob);
+        expect(mapMock.triggerRepaint).toHaveBeenCalledTimes(1);
+      } finally {
+        createElement.mockRestore();
+      }
+    });
   });
 
   describe('composeLayout', () => {

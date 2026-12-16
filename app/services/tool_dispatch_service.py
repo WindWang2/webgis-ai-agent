@@ -44,6 +44,10 @@ from typing import Any, Callable, Dict, Literal, Optional
 from app.services.session_data import session_data_manager
 from app.lib.numpy_json import numpy_json_default as _numpy_json_default
 from app.services.session_data_protocol import is_unavailable_ref
+from app.services.mapspec_committed_revision import (
+    echo_committed_revision,
+    map_revision_before,
+)
 from app.services.spatial_guardrails.types import (
     guardrails_enabled as spatial_guardrails_enabled,
 )
@@ -193,6 +197,7 @@ _REPEAT_LLMPAYLOAD = (
     "注意：结果是先前调用时的状态，若其后地图/图层/数据已变化，请微调参数"
     "（如调整范围、更换引用）后重新调用；否则可直接引用既有结果。"
 )
+
 
 # 并发在飞去重（adversarial P2-9 / recovery P2）：同一波次出现两条相同调用时，
 # 原调用可能仍在执行中——此时**绝不谎报"已成功执行"**。软化措辞：告知原调用
@@ -373,6 +378,9 @@ class ToolDispatchService:
         raw_tool_name = tc["function"]["name"]
         tool_name = normalize_tool_name(raw_tool_name)
         tool_args_raw = tc["function"]["arguments"]
+        # 受控写工具的修订基线只在真正执行工具的分支里读取（复用产物 / 早退
+        # 路径恒 None = 不回带）。
+        _revision_before: Optional[int] = None
 
         # V4 Wave 8（ADR-0104）：证据链阶段 9/10（TOOL_CALLS / ARGUMENTS）
         # —— 引擎无关的调度面发射（Pi bridge 侧同阶段经 emit-once 去重）。
@@ -412,6 +420,13 @@ class ToolDispatchService:
                     note = _REPEAT_LLMPAYLOAD.format(tool=tool_name)
                 else:
                     note = _REPEAT_INFLIGHT_LLMPAYLOAD.format(tool=tool_name)
+                # 重复拦截只说「不会再执行」不够：把会话计划里的下一步一并
+                # 递回去（视觉闭环 QA Case 9 r7：模型把同一发现调用重复到被
+                # 拦截 4 次后空手结束回合）。延迟导入：tool_map_intent 与本
+                # 模块同属调度链，不在模块顶层互相引用。
+                from app.services.gis_harness.tool_map_intent import plan_steer_hint
+
+                note += await plan_steer_hint(session_id)
                 # OBSERVABILITY (F5): deduped/repeated calls bypass registry.dispatch
                 # and emit no tool_metrics row, so wasted-work from repeats was
                 # invisible. Count them on the live turn's evidence accumulator.
@@ -1037,6 +1052,9 @@ class ToolDispatchService:
                         },
                         error_msg=PROVIDER_UNAVAILABLE_CODE,
                     )
+                # 受控写工具（声明 map_mutations）的修订基线：调用后若会话修订
+                # 前进而结果未自带权威 mapspec，由 echo_committed_revision 回带。
+                _revision_before = await map_revision_before(self._registry, session_id, tool_name)
                 try:
                     # #1062: 消费 ToolCost 元数据（#996 承诺的「wave 并发可按档分桶」
                     # 的最小落地）—— heavy 工具占 2 个并发槽，避免同波多个 heavy
@@ -1455,6 +1473,10 @@ class ToolDispatchService:
                 target_data = result["data"]
             if target_data is not None:
                 geojson_ref = await _store_ref("geojson", target_data)
+            # 工具内读不到自己刚铸的 ref：next_action 里的哨兵在此绑定
+            # （建议指向的正是本次结果；没铸出引用时整条建议撤掉）。
+            from app.lib.runtime.next_action import bind_pending_result_ref
+            bind_pending_result_ref(result, geojson_ref)
             # Kriging vertical slice: the tool returns a SECOND first-class
             # surface (kriging stddev) under ``uncertainty`` — mint it as its
             # own ref so ArtifactRegistry tracks prediction and uncertainty
@@ -1757,6 +1779,8 @@ class ToolDispatchService:
                 result=result,
             )
 
+        result = await echo_committed_revision(session_id, result, _revision_before)
+
         # Map actions are minted only after automatic MapSpec authoring has
         # attached its canonical runtime commands.
         map_actions = self._mint_map_action_ids(result)
@@ -1999,11 +2023,15 @@ class ToolDispatchService:
                 # SSE's slim_event_result already excludes "data".
                 result = {k: v for k, v in result.items() if k != "data"}
             elif result is target_data:
+                bare = result
                 result = {
-                    key: result[key]
+                    key: bare[key]
                     for key in _DISPLAY_RESULT_METADATA_KEYS
-                    if key in result
+                    if key in bare
                 }
+                # 裸 FC 也能带下一步建议（工具在 FC 顶层挂 next_action）
+                if isinstance(bare.get("next_action"), dict):
+                    result["next_action"] = bare["next_action"]
                 result["type"] = "FeatureCollection"
                 result["feature_count"] = profile.get("featureCount")
             result.update({

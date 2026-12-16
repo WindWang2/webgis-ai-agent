@@ -106,6 +106,7 @@ export type RestoredMapSpec = {
 /** 持久化 map-state 中 restore 消费的形状。 */
 export interface SessionMapState {
   base_layer?: string | null;
+  base_layer_mute?: number | null;
   viewport?: {
     center?: [number, number];
     zoom?: number;
@@ -264,6 +265,7 @@ export interface RestoreMapLayersOptions {
 export function syncSpecLayersToStore(
   mapspec: RestoredMapSpec | null | undefined,
   sessionId: string | undefined,
+  options: { committedTurn?: number } = {},
 ): void {
   const specLayers = mapspec?.layers;
   if (!Array.isArray(specLayers)) return;
@@ -347,6 +349,12 @@ export function syncSpecLayersToStore(
       _refId: refId,
       legend_spec: layer?.legend_spec,
       _mapspecLayerId: id,
+      // Agent 轮内经 step_result 新落 committed spec 的层（flow 产品、无
+      // geojson_ref 的直写层）只走镜像行、不经 addLayer 的展示标记。记下它
+      // 落图的轮次：turn-focus 据此不把它当旧轮层收起（视觉闭环 QA Case 9：
+      // 流向边层在专题层挂载后整层消失）。会话恢复路径不传，保持“存量层
+      // 视为第 0 轮”的让位语义。
+      ...(options.committedTurn !== undefined ? { _specCommittedTurn: options.committedTurn } : {}),
       _tileUrl: refId && sessionId
         ? buildMvtTileUrl(refId, sessionId,
             // P3-1: spec-restore has no HUD descriptor — read the revision the
@@ -551,6 +559,11 @@ export async function applyStoryMapState(
 ): Promise<void> {
   const store = useHudStore.getState();
   if (state.base_layer) store.setBaseLayer(state.base_layer);
+  // 会话级底图压饱和（switch_base_layer(mute=…) 写入 map_state）：随会话恢复，
+  // 不进 localStorage —— 它属于这张图，不属于这台设备。
+  if (typeof state.base_layer_mute === "number" && Number.isFinite(state.base_layer_mute)) {
+    store.setBaseLayerMute(state.base_layer_mute);
+  }
   const framed = selectCameraToRestore(state);
   if (framed) {
     dispatchAction({

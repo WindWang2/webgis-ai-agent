@@ -50,6 +50,11 @@ async def test_preview_apply_query_restore_and_cross_session_denial():
     assert result["stats"]["gross"]["displayed"] == 11
     assert result["stats"]["gross"]["retained"] == 1.0
     assert result["can_apply"]
+    assert result["next_action"]["arguments"] == {
+        "operation": "apply",
+        "product_ref": result["product_ref"],
+        "expected_revision": result["mapspec_revision"],
+    }
     assert len(result["mapspec_fragment"]["layers"]) == 3
 
     applied = await apply_flow_product_preview(
@@ -82,6 +87,38 @@ async def test_preview_apply_query_restore_and_cross_session_denial():
         await query_flow_product(other, result["product_ref"], kind="product")
     await session_data_manager.clear_session(sid)
     await session_data_manager.clear_session(other)
+
+
+@pytest.mark.asyncio
+async def test_stale_apply_is_correctable_and_empty_object_id_names_what_is_missing():
+    sid, _ = await _session_with_source()
+    result = await preview(sid, _config())
+    stale = await apply_flow_product_preview(
+        sid, result["product_ref"], expected_revision=result["mapspec_revision"] + 5,
+    )
+    # 未做任何修改；回执给出当前修订号与可直接重试的参数码。
+    assert stale["success"] is False
+    assert stale["status"] == "superseded"
+    assert stale["code"] == "VALIDATION_ERROR"
+    assert f"expected_revision={result['mapspec_revision'] + 5}" in stale["message"]
+    assert f"Retry with expected_revision={result['mapspec_revision']}" in stale["message"]
+    assert "current mutation_revision" in stale["correction_hint"]
+
+    applied = await apply_flow_product_preview(
+        sid, result["product_ref"], expected_revision=result["mapspec_revision"],
+    )
+    assert applied["success"], applied.get("message")
+
+    # 空 object_id：说明缺什么并给出产品内真实 id 样例，而不是"节点不在产品里"。
+    with pytest.raises(FlowServiceError, match="requires a non-empty object_id") as exc_info:
+        await query_flow_product(sid, result["product_ref"], kind="node", object_id="")
+    assert exc_info.value.code == "FLOW_OBJECT_ID_REQUIRED"
+    assert "e.g." in str(exc_info.value) and "A" in str(exc_info.value)
+    with pytest.raises(FlowServiceError, match="requires a non-empty object_id"):
+        await query_flow_product(sid, result["product_ref"], kind="members", object_id="")
+    with pytest.raises(FlowServiceError, match="OD node ZZZ is not in the displayed product"):
+        await query_flow_product(sid, result["product_ref"], kind="node", object_id="ZZZ")
+    await session_data_manager.clear_session(sid)
 
 
 @pytest.mark.asyncio
@@ -211,3 +248,63 @@ async def test_repeated_preview_after_style_variant_hits_preview_cache():
     assert repeat["product_ref"] == base["product_ref"]
     assert repeat["product_fingerprint"] == base["product_fingerprint"]
     await session_data_manager.clear_session(sid)
+
+
+def _ingest_envelope():
+    """IngestPipeline 存上传矢量的标准封套 {"geojson": FeatureCollection}
+    （OD 表行几何取 origin，另一端坐标保留为属性列）。"""
+    return {"geojson": {"type": "FeatureCollection", "features": [
+        {"type": "Feature",
+         "geometry": {"type": "Point", "coordinates": [r["origin_lng"], r["origin_lat"]]},
+         "properties": dict(r)}
+        for r in _rows()["rows"]
+    ]}}
+
+
+@pytest.mark.asyncio
+async def test_uploaded_ingest_envelope_works_for_inspect_preview_and_apply():
+    """视觉闭环 QA Case 9：上传的 OD 表以 {"geojson": fc} 入库；get_upload_info 的
+    next_action 指向 preview，preview/apply 与 inspect 必须认得同一封套
+    （此前仅工具层旧 build 解包，产品构建器另有一份提取器未解包 → 必报输入不识别）。"""
+    sid = f"flow-service-{uuid.uuid4().hex[:8]}"
+    source_ref = await session_data_manager.store(sid, _ingest_envelope(), prefix="upload")
+    await session_data_manager.set_alias(sid, source_ref, "odt")
+
+    inspected = await inspect_flow_source(sid, _config())
+    assert inspected["row_count"] == 2
+    assert inspected["source_kind"] == "feature_collection"
+
+    result = await preview(sid, _config())
+    assert result["cache_hit"] == "miss"
+    assert result["stats"]["gross"]["displayed"] == 11
+    assert result["can_apply"]
+    assert result["next_action"]["arguments"]["product_ref"] == result["product_ref"]
+
+    applied = await apply_flow_product_preview(
+        sid, result["product_ref"], expected_revision=result["mapspec_revision"],
+        mutation_id="flow-service-envelope-apply",
+    )
+    assert applied["success"], applied.get("error_msg")
+    assert len(applied["mapspec"]["layers"]) == 3
+    await session_data_manager.clear_session(sid)
+
+
+@pytest.mark.asyncio
+async def test_node_layer_carries_size_legend_with_real_domain():
+    """视觉闭环 QA Case 9：节点层此前没有 legend_spec —— 复合图例只列出携带
+    legend_spec 的层，「节点大小区分核心汇入区」无从读起。尺寸通道是编码字段
+    radius_value（= sqrt(流入+流出合计)），真实值域须随 source_domain 给出。"""
+    sid, _ = await _session_with_source()
+    result = await preview(sid, _config())
+    nodes = next(
+        layer for layer in result["mapspec_fragment"]["layers"]
+        if layer["id"].endswith("-nodes"))
+    legend = nodes["legend_spec"]
+    assert legend["type"] == "continuous"
+    assert legend["field"] == "radius_value" and legend["transform"] == "sqrt"
+    assert legend["source_field"] == "trips"
+    # A→B 8、B→A 3：A、B 的流入+流出合计都是 11
+    assert legend["source_domain"] == [0.0, 11.0]
+    assert legend["max"] == pytest.approx(11 ** 0.5, abs=1e-5)
+    radius_stops = nodes["paint"]["circle-radius"]["stops"]
+    assert radius_stops[1][0] == pytest.approx(11 ** 0.5, abs=1e-5)

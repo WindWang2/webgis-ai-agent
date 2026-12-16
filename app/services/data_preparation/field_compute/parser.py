@@ -550,7 +550,13 @@ def compile_columns(raw_columns: Sequence[Any], ctx: CompileContext
             raise _err("DUPLICATE_COLUMN", f"重复计算列：{name!r}")
         declared_unit = str(raw.get("declared_unit") or "")
         if declared_unit and declared_unit not in CANONICAL_UNITS:
-            raise _err("UNKNOWN_UNIT", f"未注册输出单位：{declared_unit!r}")
+            # 模型很自然地写复合单位（"人/所"）：可纠正的错误必须说清怎么改
+            raise _err(
+                "UNKNOWN_UNIT", f"未注册输出单位：{declared_unit!r}",
+                hint=("declared_unit 只接受已注册的规范单位（如 "
+                      + "、".join(sorted(CANONICAL_UNITS)[:6])
+                      + "）；比率等复合单位无法声明——去掉 declared_unit 即按"
+                      "「未声明」处理，不影响计算"))
         col_ctx = CompileContext(
             available_fields=ctx.available_fields,
             field_types=ctx.field_types,

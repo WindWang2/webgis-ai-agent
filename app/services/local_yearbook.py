@@ -27,7 +27,7 @@ import sqlite3
 import zipfile
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
@@ -621,6 +621,225 @@ def _indicator_filter(
     }
 
 
+# ── 指标目录的主体覆盖判定 ────────────────────────────────────────────────
+# 指标名里的供需语义（县域面板词汇）：需求侧 = 需要服务的人，供给侧 = 提供
+# 服务的设施/人员。只用于给匹配结果排序与派生比率的分子/分母识别，不改指标。
+_DEMAND_MARKERS = ("在校生", "学生", "人口", "户数", "从业人员")
+_SUPPLY_MARKERS = ("学校数", "教师数", "医院", "卫生院", "床位", "机构数", "站点")
+#: free-text 主体里的填充词：去掉后按 CJK 二元组匹配（"各区县小学资源供需" → 小学）
+_SUBJECT_FILLERS = re.compile(
+    r"各区县|各乡镇|各街道|各区|各县|各市|各|的|与|和|及|、|，|,|\s+|"
+    r"资源|情况|数据|分布|统计|数量|供需|规模|现状|评价|评估|分析|是否|不均"
+)
+_CJK = re.compile(r"[\u4e00-\u9fff]{2}")
+#: 指标名尾部的计量单位：「普通小学学校数(个)」「医院数（个）」—— 全角 / 半角
+#: 括号都认。设施数 = 计量单位是机构 / 场所的计数单位；人员数（人）、床位数
+#: 一类不是。只看单位后缀，不依赖某个数据集的列名写法。
+_UNIT_SUFFIX_RE = re.compile(r"[（(]([^（）()]+)[)）]\s*$")
+_FACILITY_COUNT_UNITS = frozenset({"个", "所", "家", "处", "座"})
+
+
+def indicator_unit(name: str) -> str:
+    """指标名尾部的计量单位；没有括注单位 → 空串。"""
+    match = _UNIT_SUFFIX_RE.search(str(name or "").strip())
+    return match.group(1).strip() if match else ""
+
+
+def is_facility_count(name: str) -> bool:
+    """供给侧里的设施数指标（按计量单位判定）。"""
+    return indicator_unit(name) in _FACILITY_COUNT_UNITS
+
+
+def panel_indicators() -> List[str]:
+    """县域面板指标名（年鉴库不可用时为空 —— 调用方据此放弃年鉴路径）。"""
+    try:
+        catalog = yearbook_catalog()
+    except Exception as e:  # noqa: BLE001 — 目录读取失败按「未覆盖」披露，不阻断调用方
+        logger.warning("[local_yearbook] panel indicators unavailable: %s", e)
+        return []
+    indicators = catalog.get("panel_indicators")
+    if not isinstance(indicators, list):
+        return []
+    return [name for name in indicators if isinstance(name, str) and name]
+
+
+def latest_panel_year() -> Optional[int]:
+    """县域面板最新数据年（目录不可用返回 None，由调用方决定缺省）。"""
+    try:
+        years = yearbook_catalog().get("panel_years") or []
+    except Exception:  # noqa: BLE001 — 同 panel_indicators：披露式降级
+        return None
+    numeric = [int(y) for y in years if isinstance(y, (int, float)) and not isinstance(y, bool)]
+    return max(numeric) if numeric else None
+
+
+def latest_complete_panel_year(
+    region: str, level: str, indicators: Sequence[str], *, lookback: int = 6,
+) -> Optional[int]:
+    """范围内这些指标「最近一个数据基本完整的年份」。
+
+    最新年份常未收齐（实测县域面板 2024 年成都仅 13/20 个区县有小学指标），
+    按它出图会有一片 No data。取最近若干年里、有值的行政区数达到峰值九成
+    的最新一年；没有数据 / 查询失败返回 None（调用方决定缺省）。
+    """
+    if not region or not indicators:
+        return None
+    try:
+        years = sorted(
+            int(y) for y in (yearbook_catalog().get("panel_years") or [])
+            if isinstance(y, (int, float)) and not isinstance(y, bool)
+        )[-max(1, int(lookback)):]
+        if not years:
+            return None
+        rows = query_county_panel(
+            province=region if level == "province" else "",
+            city=region if level == "city" else "",
+            year_from=years[0], year_to=years[-1],
+            indicators=list(indicators), limit=2000,
+        )
+    except Exception as e:  # noqa: BLE001 — 目录/面板不可用按「无数据」披露
+        logger.warning("[local_yearbook] complete-year probe failed: %s", e)
+        return None
+    if not isinstance(rows, dict) or rows.get("error"):
+        return None
+    per_year: Dict[int, set] = {}
+    for row in rows.get("rows") or []:
+        if _pick_indicator_value(row.get("indicators") or {}, indicators[0]) is None:
+            continue
+        key = str(row.get("adcode") or row.get("county") or "")
+        per_year.setdefault(int(row.get("year") or 0), set()).add(key)
+    if not per_year:
+        return None
+    peak = max(len(keys) for keys in per_year.values())
+    for year in sorted(per_year, reverse=True):
+        if len(per_year[year]) >= 0.9 * peak:
+            return year
+    return None
+
+
+def disclose_panel_coverage(
+    result: Dict[str, object], region: str, level: str, main_indicator: str, year: int,
+) -> Dict[str, object]:
+    """出图结果的面板覆盖披露：年份未收齐 → 说明并给出数据完整的年份；一个值
+    都没有 → 区分「指标名不在目录」（给相近指标）与「该年无值」（给有数据的
+    年份）。只加披露键，不改成图数据。"""
+    metadata = result.get("metadata") if isinstance(result.get("metadata"), dict) else {}
+    features = int(metadata.get("features") or 0)
+    matched = int(result.get("count") or 0)
+    if matched and features and matched < features:
+        complete_year = latest_complete_panel_year(region, level, [main_indicator])
+        result.setdefault("degraded", []).append(
+            f"PANEL_YEAR_INCOMPLETE: {year} 年仅 {matched}/{features} 个行政区有 "
+            f"{main_indicator} 的值（其余按无数据渲染）")
+        hint = f"{year} 年面板未收齐（{matched}/{features}）"
+        if complete_year and complete_year != year:
+            hint += f"；{complete_year} 年数据完整，改用 year={complete_year} 重新出图"
+        result["correction_hint"] = hint + "。"
+        return result
+    if not matched:
+        if not any(main_indicator.lower() in name.lower() for name in panel_indicators()):
+            candidates = match_panel_indicators(main_indicator)
+            result["code"] = "UNKNOWN_INDICATOR"
+            result["correction_hint"] = (
+                f"县域面板没有指标 {main_indicator!r}；indicator 传目录内的完整指标名或其子串"
+                + (f"，相近指标：{'、'.join(candidates)}" if candidates else "")
+                + "（get_local_stats_catalog 可查全部指标）。")
+            return result
+        data_year = latest_complete_panel_year(region, level, [main_indicator])
+        result["correction_hint"] = (
+            f"{year} 年没有 {main_indicator} 的值"
+            + (f"；最近有数据的年份是 {data_year}，改用 year={data_year}" if data_year else "")
+            + "；并检查 region 与 region_level（city=下辖区县，province=下辖县）。")
+    return result
+
+
+def indicator_supply_role(name: str) -> str:
+    """指标名 → "demand" / "supply" / ""（词汇表判定，未知不猜）。"""
+    lowered = (name or "").lower()
+    if any(marker in lowered for marker in _DEMAND_MARKERS):
+        return "demand"
+    if any(marker in lowered for marker in _SUPPLY_MARKERS):
+        return "supply"
+    return ""
+
+
+def order_supply_demand(names: Sequence[str]) -> List[str]:
+    """需求侧在前、供给侧次之，其余保持目录序（稳定排序）。
+
+    供给侧里计量单位为设施计数的设施数优先于 ``(人)`` 的人员数——
+    「每所学校的在校生」比「每位教师的在校生」更接近供需缺口的口径。
+    """
+    def rank(name: str) -> int:
+        role = indicator_supply_role(name)
+        if role == "demand":
+            return 0
+        if role == "supply":
+            return 1 if is_facility_count(name) else 2
+        return 3
+
+    return sorted(names, key=rank)
+
+
+def _longest_common_run(a: str, b: str) -> int:
+    """两个指标名共享的最长连续词干长度（同族判定的证据）。"""
+    best = 0
+    for i in range(len(a)):
+        for j in range(len(b)):
+            run = 0
+            while i + run < len(a) and j + run < len(b) and a[i + run] == b[j + run]:
+                run += 1
+            best = max(best, run)
+    return best
+
+
+def demand_supply_pair(names: Sequence[str]) -> Tuple[str, str]:
+    """比率的（分子=需求，分母=供给），按角色识别，不依赖调用方的书写顺序。
+
+    分母优先取计量单位为设施计数的设施数；分子在与分母同族（共享词干最长，
+    如「普通小学学校数」对「普通小学在校生数」）的需求指标里取——设施的
+    服务人口比总人口更贴合该设施的供需口径。角色不明时退回「首个 / 次个」。
+    """
+    roles = [indicator_supply_role(name) for name in names]
+    supply = next((n for n, r in zip(names, roles) if r == "supply" and is_facility_count(n)), "")
+    if not supply:
+        supply = next((n for n, r in zip(names, roles) if r == "supply"), "")
+    demands = [n for n, r in zip(names, roles) if r == "demand"]
+    if supply and demands:
+        # max 保持首个出现者胜出（并列时沿用调用方顺序）
+        demand = max(
+            range(len(demands)),
+            key=lambda i: (_longest_common_run(demands[i], supply), -i),
+        )
+        return demands[demand], supply
+    if len(names) >= 2:
+        return names[0], names[1]
+    return "", ""
+
+
+def match_panel_indicators(term: str, cap: int = 4) -> List[str]:
+    """名称覆盖该主体的面板指标；无命中返回空（= 年鉴不覆盖，调用方走原计划）。
+
+    整词子串命中优先；模型常把整句当主体传进来（"各区县小学资源供需"），
+    此时去掉填充词后按 CJK 二元组匹配，按命中二元组数降序、同分保持目录序。
+    """
+    needle = (term or "").strip().lower()
+    if not needle:
+        return []
+    indicators = panel_indicators()
+    matched = [name for name in indicators if needle in name.lower()]
+    if not matched:
+        folded = _SUBJECT_FILLERS.sub("", needle)
+        grams = sorted(set(_CJK.findall(folded)))
+        if grams:
+            scored = [
+                (sum(1 for g in grams if g in name.lower()), index, name)
+                for index, name in enumerate(indicators)
+            ]
+            matched = [name for score, _i, name in sorted(scored, key=lambda t: (-t[0], t[1]))
+                       if score]
+    return order_supply_demand(matched)[: max(0, int(cap))]
+
+
 def _append_adcode_clause(
     sql: str, args: List[Any], col: str, code_raw: str
 ) -> str:
@@ -816,23 +1035,42 @@ def build_yearbook_choropleth(
     indicator: str,
     *,
     year: Optional[int] = None,
+    carry_indicators: Sequence[str] = (),
 ) -> Dict[str, Any]:
     """Join county-panel rows onto admin polygons and emit a fill choropleth.
 
     Boundary tools render as outlines. A graded yearbook map needs the value
     on the polygon plus a legend, or the canvas stays a single blue stroke.
+
+    ``carry_indicators``：同一张县域面板里的其它指标，按同一套 adcode /
+    名称匹配一并接到面上（只挂属性、不参与分级）—— 供需 / 双变量对比图
+    需要一个面层同时带需求与供给两个字段（视觉闭环 QA Case 10）。
     """
     by_code: Dict[str, float] = {}
     by_name: Dict[str, float] = {}
+    extra_code: Dict[str, Dict[str, float]] = {}
+    extra_name: Dict[str, Dict[str, float]] = {}
+    carry = tuple(dict.fromkeys(i for i in carry_indicators if i and i != indicator))
     for row in rows:
         indicators = row.get("indicators") if isinstance(row.get("indicators"), dict) else {}
+        code = str(row.get("adcode") or "").strip()
+        if code.isdigit():
+            code = code.zfill(6)
+        name = str(row.get("county") or row.get("name") or "").strip()
+        if carry:
+            for extra_ind in carry:
+                extra_value = _pick_indicator_value(indicators, extra_ind)
+                if extra_value is None:
+                    continue
+                if code:
+                    extra_code.setdefault(code, {})[extra_ind] = extra_value
+                if name:
+                    extra_name.setdefault(name, {})[extra_ind] = extra_value
         value = _pick_indicator_value(indicators, indicator)
         if value is None:
             continue
-        code = str(row.get("adcode") or "").strip()
         if code.isdigit():
             by_code[code.zfill(6)] = value
-        name = str(row.get("county") or row.get("name") or "").strip()
         if name:
             by_name[name] = value
     features_in = boundaries.get("features") if isinstance(boundaries, dict) else None
@@ -858,6 +1096,11 @@ def build_yearbook_choropleth(
             value = by_name.get(name)
         field_name = indicator.strip() or "value"
         props[field_name] = value
+        extra = extra_code.get(code)
+        if not extra and name:
+            extra = extra_name.get(name)
+        for extra_ind, extra_value in (extra or {}).items():
+            props.setdefault(extra_ind, extra_value)
         props["indicator"] = indicator
         if year is not None:
             props["year"] = year
@@ -896,6 +1139,7 @@ def build_yearbook_choropleth(
             "year": year,
             "matched": matched,
             "features": len(features),
+            **({"carried_indicators": list(carry)} if carry else {}),
         },
         "count": matched,
     }

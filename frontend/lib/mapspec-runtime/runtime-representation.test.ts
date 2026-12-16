@@ -515,6 +515,30 @@ describe("MapSpecRuntime — 表达窗口展开（v1.6 方向 5）", () => {
       expect(layerOn(map, "L__cluster-count").maxzoom).toBe(14);
       expect(map.getSource("S")?.clusterMaxZoom).toBe(14);
     });
+
+    it("仅标注覆盖层不算第二个源消费者，也不复制一套簇层（ref 挂载投影）", () => {
+      const layer: MapSpecLayer = {
+        id: "ref:schools", source: "S", type: "circle",
+        paint: { color: "#440154", radius: 8 },
+        representation: { windows: [
+          { min_zoom: 0, max_zoom: 14, mode: "point_cluster" },
+          { min_zoom: 14, max_zoom: 24, mode: "raw" },
+        ] },
+      } as unknown as MapSpecLayer;
+      const spec = repSpec(layer);
+      spec.layers.push({
+        ...layer, id: "ref:schools__label_overlay",
+        paint: { color: "#440154", radius: 8, opacity: 0 },
+      } as MapSpecLayer);
+      const rt = makeRuntime(map);
+      rt.reconcile(spec);
+
+      expect(map.getSource("S")?.cluster).toBe(true);
+      expect(layerOn(map, "ref:schools__clusters").maxzoom).toBe(14);
+      expect(layerOn(map, "ref:schools__cluster-count").maxzoom).toBe(14);
+      expect(map.getLayer("ref:schools__label_overlay__clusters")).toBeUndefined();
+      expect(map.getLayer("ref:schools__label_overlay__cluster-count")).toBeUndefined();
+    });
   });
 
   describe("review P1 修复回归", () => {

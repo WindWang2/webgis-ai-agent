@@ -29,7 +29,8 @@ import contextvars
 import json
 import logging
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple, Type
+from enum import Enum
+from typing import Any, Dict, List, Literal, Optional, Tuple, Type, get_origin
 
 from pydantic import BaseModel
 
@@ -358,6 +359,86 @@ def coerce_json_string_lists(
     return out, tuple(repairs)
 
 
+# LLM 常把「没有值」写成字符串（照抄签名默认值的写法："None" / "null"）。
+# 对声明为 Optional 的字段归一为真正的 None —— 形态归一，不改语义；
+# 非 Optional 字段与未知字段不动（"none" 可能是真实的类别值）。
+_NONE_STRINGS = frozenset({"none", "null", "nan"})
+
+
+def _is_optional_field(field: Any) -> bool:
+    annotation = getattr(field, "annotation", None)
+    if annotation is None or annotation is type(None):
+        return True
+    return type(None) in getattr(annotation, "__args__", ())
+
+
+def _is_vocab_field_with_default(field: Any) -> bool:
+    """Literal/Enum 约束且有默认值的字段：None 样字符串不可能是合法值。"""
+    if field.is_required() or (field.default is None and field.default_factory is None):  # type: ignore[misc]
+        return False
+    annotation = getattr(field, "annotation", None)
+    if get_origin(annotation) is Literal:
+        return True
+    return isinstance(annotation, type) and issubclass(annotation, Enum)
+
+
+def coerce_none_strings(
+    args: Dict[str, object], model: Optional[Type[BaseModel]]
+) -> List[ArgRepair]:
+    """Optional 字段上的 None 样字符串 → None；返回修复证据。
+
+    Literal/Enum 词汇字段上的 None 样字符串则回落到声明默认值（丢键即默认）
+    ——"none" 不在受限词表里，原样放行只会把 "None" 当配色名/枚举值传下去。
+    """
+    repairs: List[ArgRepair] = []
+    if model is None:
+        return repairs
+    for fname, field in model.model_fields.items():
+        val = args.get(fname)
+        if not (isinstance(val, str) and val.strip().lower() in _NONE_STRINGS):
+            continue
+        if _is_optional_field(field):
+            args[fname] = None
+            repairs.append(ArgRepair(
+                kind="value_coercion", source=fname, target=fname,
+                detail="none-string -> null",
+            ))
+        elif _is_vocab_field_with_default(field):
+            args.pop(fname, None)
+            repairs.append(ArgRepair(
+                kind="value_coercion", source=fname, target=fname,
+                detail="none-string -> default",
+            ))
+    return repairs
+
+
+# 列表类工具回 ``id``，详情类工具却以实体命名入参（uploads[].id →
+# get_upload_info(upload_id)）。裸 ``id`` 在「模型未声明 id、唯一的 <实体>_id
+# 为必填且缺席」时所指唯一：原样放行必然校验失败（unknown field + missing），
+# 折叠只把必败调用变可用。可选 id（幂等键等）与多个实体 id 不猜 —— 留给
+# 校验错误报出正名。session_id 是 dispatch 注入的上下文键，不是实体 id。
+_INJECTED_CONTEXT_FIELDS = frozenset({"session_id"})
+
+
+def fold_bare_id_to_entity_id(
+    args: Dict[str, object], model: Optional[Type[BaseModel]]
+) -> List[ArgRepair]:
+    """裸 ``id`` → 模型唯一的必填 ``<实体>_id``；返回修复证据。"""
+    if model is None or "id" not in args or "id" in model.model_fields:
+        return []
+    entity_ids = [
+        name for name, field in model.model_fields.items()
+        if name.endswith("_id") and name not in _INJECTED_CONTEXT_FIELDS
+        and field.is_required()
+    ]
+    if len(entity_ids) != 1 or entity_ids[0] in args:
+        return []
+    target = entity_ids[0]
+    args[target] = args.pop("id")
+    return [ArgRepair(kind="field_alias", source="id", target=target,
+                      detail="bare id -> sole required entity id")]
+
+
 def normalize_tool_arguments(
     name: str,
     arguments: dict,
@@ -442,6 +523,10 @@ def normalize_tool_arguments(
                     detail="list_wrapped" if rule.list_wrap else "",
                 ))
                 break
+
+    # 末位：裸 id → 唯一必填实体 id；随后 Optional 字段上的 None 样字符串 → null
+    repairs.extend(fold_bare_id_to_entity_id(args, model))
+    repairs.extend(coerce_none_strings(args, model))
 
     return args, tuple(repairs)
 

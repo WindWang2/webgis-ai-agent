@@ -89,7 +89,7 @@ export const fetchRefViaApi: RefFetchImpl = async (req, signal) => {
   const url = `/api/v1/layers/data/${encodeURIComponent(req.refId)}?session_id=${encodeURIComponent(req.sessionId)}`;
   let etag: string | undefined;
   try {
-    const fc = await apiFetch<FeatureCollectionLike>(url, {
+    const payload = await apiFetch<FeatureCollectionLike | { geojson?: FeatureCollectionLike }>(url, {
       signal,
       ownerToken: req.ownerToken ?? null,
       timeoutMs: REF_FETCH_TIMEOUT_MS,
@@ -102,6 +102,10 @@ export const fetchRefViaApi: RefFetchImpl = async (req, signal) => {
         if (h) etag = h;
       },
     });
+    // IngestPipeline 的矢量 ref 是 {"geojson": fc}；上传数据与分析产物
+    // 共享同一数据面，必须在 FC 校验前解开标准包装（QA Case 7/9）。
+    const wrapped = (payload as { geojson?: FeatureCollectionLike } | null)?.geojson;
+    const fc = wrapped || (payload as FeatureCollectionLike);
     if (!fc || (fc.type !== 'FeatureCollection' && !Array.isArray((fc as { features?: unknown }).features))) {
       // 鸭子类型判状态码（与 store/layer-data 的 e.status 先例同款）：
       // 不 import 具体错误类，避免对 transport 的类型身份耦合。

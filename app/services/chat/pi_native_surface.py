@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -122,13 +123,16 @@ def resolve_pi_tool_call(
                 error="webgis_execute requires toolName",
             )
         if inner in NATIVE_TOOL_NAME_SET:
+            # 与扩展侧 webgis_execute 的拒绝文案同义：给出确切的替换调用形状
+            # （“call it directly”会被模型理解成“再发一次 webgis_execute”）。
             return ResolvedPiCall(
                 kind="reject",
                 name=name,
                 arguments=args,
                 error=(
                     f"do not wrap native tool {inner} inside webgis_execute; "
-                    "call it directly"
+                    f"call {inner} itself as the tool-call name with its own "
+                    "arguments (webgis_execute cannot invoke it)"
                 ),
             )
         return ResolvedPiCall(kind="execute", name=inner, arguments=dict(inner_args))
@@ -740,6 +744,27 @@ def od_flow_tools(message: str) -> tuple[str, ...]:
     return ()
 
 
+#: 视图/取景意图（中英文）。命中即钉相机工具 —— 视觉闭环 QA Case 3 实测：
+#: 「聚焦放大到高新区和武侯区…」这类追问带着上一轮会话计划的能力锚
+#: （poi_query / admin_aggregation…），检索面被数据工具占满，
+#: webgis_view_set / fly_to_location 全部落选；模型在推理里反复写「要用
+#: webgis_view_set」，实际能发出的函数里没有它，只能一遍遍误发
+#: webgis_map_intent（6 次）直到被判空转 —— 相机一步没动。
+_VIEW_NAVIGATION_RE = re.compile(
+    r"聚焦|放大|缩小|定位|飞到|飞至|平移|视角|视图|缩放|回到|全景|俯瞰|全貌"
+    r"|\bzoom(?:\s+(?:in|out|to))?\b|\bpan\b|fly\s+to|focus\s+on|center\s+on",
+    flags=re.IGNORECASE,
+)
+_VIEW_NAVIGATION_TOOLS = ("webgis_view_set", "fly_to_location", "zoom_to_layer")
+
+
+def view_navigation_tools(message: str) -> tuple[str, ...]:
+    """视图/取景类消息必须能直接调到的相机工具（tier-1，注册面内）。"""
+    if _VIEW_NAVIGATION_RE.search(message or ""):
+        return _VIEW_NAVIGATION_TOOLS
+    return ()
+
+
 def _pin_registered_tools(
     registry: Any,
     names: Sequence[str],
@@ -898,7 +923,7 @@ def compute_turn_active_tools(
                 _pin_registered_tools(
                     registry, NATIVE_TOOL_NAMES,
                     (*distribution_cartography_tools(message), *od_flow_tools(message),
-                     *FINALIZE_HOOK_TOOLS),
+                     *view_navigation_tools(message), *FINALIZE_HOOK_TOOLS),
                 ),
                 situation=situation,
             )
@@ -918,7 +943,8 @@ def compute_turn_active_tools(
         names = _pin_registered_tools(
             registry,
             list(dict.fromkeys([*NATIVE_TOOL_NAMES, *selection.names])),
-            (*distribution_cartography_tools(message), *od_flow_tools(message)),
+            (*distribution_cartography_tools(message), *od_flow_tools(message),
+             *view_navigation_tools(message)),
             skip=avail_suppressed,
         )
         safe: list[str] = []
@@ -972,7 +998,7 @@ def compute_turn_active_tools(
         safe = _pin_registered_tools(
             registry, safe,
             (*distribution_cartography_tools(message), *od_flow_tools(message),
-             *FINALIZE_HOOK_TOOLS),
+             *view_navigation_tools(message), *FINALIZE_HOOK_TOOLS),
             skip=qual_dropped | avail_suppressed,
         )
         # 重钉回激活面的工具实际可调用 —— 不得同时声称被字节预算逐出

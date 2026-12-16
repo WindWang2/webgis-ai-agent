@@ -40,6 +40,9 @@ AnalysisResult = GeoAnalysisResult
 
 _to_feature_collection = to_feature_collection
 
+#: attribute_filter 报错里最多列出的字段名个数（宽表只给前若干个 + 余数）。
+_FILTER_FIELDS_SHOWN = 40
+
 
 class SpatialAnalyzer:
     """
@@ -154,19 +157,28 @@ class SpatialAnalyzer:
         feat_list = features.get("features", [])
         import geopandas as gpd
         from app.lib.geo_processor.core import extract_declared_crs, declare_crs
+        from app.utils.coord_transform import normalize_chinese_crs
         # audit #815: rebuilding via from_features dropped the declared `crs`
         # member while keeping projected coordinates — downstream crs-honoring
         # consumers then misread metres as degrees. Honor + re-declare it.
         declared_crs = extract_declared_crs(features)
-        gdf = gpd.GeoDataFrame.from_features(feat_list, crs=declared_crs or "EPSG:4326")
+        # 行筛选既不重投影也不改写坐标，声明只是随输出写回的标签。gcj02 / bd09
+        # 是偏移坐标系而不是 pyproj 能构造的 CRS（在线行政区划接口的数据常这样
+        # 声明）：按 WGS84 标签建表，原始 CRSError 不再让整笔筛选失败。
+        frame_crs = declared_crs
+        if frame_crs and normalize_chinese_crs(frame_crs) in ("gcj02", "bd09"):
+            frame_crs = "EPSG:4326"
+        gdf = gpd.GeoDataFrame.from_features(feat_list, crs=frame_crs or "EPSG:4326")
         try:
             filtered_gdf = gdf.query(query)
         except (NameError, KeyError, TypeError, ValueError) as exc:
             # 未定义列 / 空 FC 无列 / 类型不匹配均由 pandas 在 query 内抛出，
             # 按 GeoAnalysisResult 契约结构化失败（而非依赖外层装饰器兜底）。
+            # pandas 的原始报错只说「name 'x' is not defined」：把可用字段名
+            # 一并带给调用方，省掉为猜字段翻页取样的往返。
             return GeoAnalysisResult(
                 False, None,
-                f"Invalid filter query '{query}': {exc}",
+                f"Invalid filter query '{query}': {exc}{cls._filter_fields_hint(gdf)}",
                 error_type="ValidationError",
             )
         summary = f"Filtered {len(feat_list)} features to {len(filtered_gdf)} using query: {query}"
@@ -174,6 +186,16 @@ class SpatialAnalyzer:
         if isinstance(out_fc, dict):
             out_fc.pop("crs", None)  # from_features echoes the member; declare_crs owns it
         return GeoAnalysisResult(True, declare_crs(out_fc, declared_crs), summary)
+
+    @staticmethod
+    def _filter_fields_hint(gdf: Any) -> str:
+        """筛选条件引用了不存在的字段时，附在报错后面的可用字段清单。"""
+        names = [str(column) for column in gdf.columns if str(column) != "geometry"]
+        if not names:
+            return " (the dataset has no attribute fields)"
+        shown = ", ".join(names[:_FILTER_FIELDS_SHOWN])
+        more = f", … (+{len(names) - _FILTER_FIELDS_SHOWN})" if len(names) > _FILTER_FIELDS_SHOWN else ""
+        return f". Available fields: {shown}{more}"
 
     @classmethod
     @spatial_operator(name="statistics")

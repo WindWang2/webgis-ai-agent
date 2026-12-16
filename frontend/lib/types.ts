@@ -132,6 +132,7 @@ export interface MapActionPayload {
     layerId?: string;
     layer_id?: string; // Support for snake_case from backend
     name?: string;     // For base layer change
+    mute?: number;     // For base layer change: basemap desaturation 0~1 (name optional when set)
     type?: 'fill' | 'line' | 'circle' | 'symbol';
     geojson?: GeoJSONFeatureCollection;
     filter?: any;      // Filter for APPLY_LAYER_FILTER

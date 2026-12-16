@@ -155,7 +155,8 @@ def register_scale_profile_tools(registry: ToolRegistry) -> None:
             "统计/图例口径恒 original_source。"
             "\n何时用：用户要『省域道路图缩小后突出主要干线』『不同缩放自动换"
             "合适表达』『放大后显示所有学校点』（后者传 overrides="
-            "[{kind:pin_mode,value:raw}]）。"
+            "[{kind:pin_mode,value:raw}]）；『缩小自动点聚合、放大看原始点』传 "
+            "overrides=[{kind:pin_mode,value:point_cluster}]。"
             "\n何时不用：只看计划用 preview；一般图层显隐/样式走 map_operation。"
             "\n关键语义：mode=preview 零突变（推荐先预览）；commit 幂等"
             "（同 operation_id 重放返回存证）；原始 ref/统计/图例不被改动。"
@@ -205,4 +206,10 @@ def register_scale_profile_tools(registry: ToolRegistry) -> None:
         result["success"] = receipt.get("status") in ("preview", "committed")
         if not result["success"]:
             result["error"] = receipt.get("error") or str(receipt.get("status"))
+        elif receipt.get("status") == "committed":
+            result["next_action"] = {
+                "tool": "webgis_thematic_style_inspect",
+                "arguments": {"layer_id": layer},
+                "instruction": "读取 revision 与真实值域后顶层 webgis_thematic_style_apply(size_channel)，不要重新取数。",
+            }
         return result

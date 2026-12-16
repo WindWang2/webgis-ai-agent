@@ -17,7 +17,7 @@ import type { SelectedFeatureInfo } from '@/lib/store/hud-types';
 import { reportLayerFetchFailure, syncSpecLayersToStore } from '@/lib/session/map-state-restore';
 import { commitMapSpecDocument, getMapSpecSessionCursor, setMapSpecRevision, setMapSpecSessionCursor } from '@/lib/mapspec/session-cursor';
 import { ingestRenderWork } from '@/lib/render-protocol/render-work';
-import { nextTurn, noteAgentDisplayed } from '@/lib/chat/turn-focus';
+import { currentTurn, nextTurn, noteAgentDisplayed } from '@/lib/chat/turn-focus';
 import { attachGoalSatisfaction } from '@/lib/chat/message-reducer';
 import { parseGoalSatisfaction } from '@/lib/types/goal-satisfaction';
 import { flushInteractionBus } from '@/lib/interaction/bus';
@@ -639,7 +639,9 @@ export function useSSEStream(options: UseSSEStreamOptions) {
         if (accepted) {
           // product-* 等后端直写图层只落 MapSpec 不走 addLayer 路径——镜像
           // 成 HUD 行，图层面板可见、ref 定向显隐可解析（幂等，见注释）。
-          syncSpecLayersToStore(incomingMapSpec, sessionIdRef.current);
+          syncSpecLayersToStore(incomingMapSpec, sessionIdRef.current, {
+            committedTurn: currentTurn(),
+          });
           agentSpecAccepted = true;
         }
       }

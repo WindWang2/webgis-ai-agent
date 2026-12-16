@@ -34,11 +34,14 @@ class PlanArgs(BaseModel):
     plan: DictArg = Field(
         ...,
         description=(
-            "typed 作者计划（schema_version=1）：mode ∈ graduated_auto|"
+            "typed 作者计划（schema_version=1；多余键拒绝）：mode ∈ graduated_auto|"
             "graduated_manual|categorical|continuous|divergent|revert_auto；"
             "断点 breaks 必须严格递增（服务端不自动排序）；类别表 categories "
-            "[{key,color,label}] 顺序即呈现顺序，key=源值不改数据"
-        ))
+            "[{key,color,label}] 顺序即呈现顺序，key=源值不改数据；method ∈ "
+            "quantiles|equal_interval|natural_breaks|std_dev|head_tail；"
+            "size_channel={channel:radius|width,field,min_value,max_value,"
+            "min_size,max_size,scaling:linear|area_sqrt}（inspect 取真实值域；"
+            "radius 0.5–80px、width 0.1–25px）。流程 inspect→preview→apply"))
 
 
 class ApplyArgs(PlanArgs):
@@ -95,6 +98,11 @@ def register_thematic_authoring_tools(registry: ToolRegistry) -> None:
             out["can_undo"] = result.get("can_undo")
             out["mutations"] = result.get("mutations")
             out["reconcile_via"] = "mapspec_event"
+            out["next_action"] = {
+                "tool": "webgis_map_product",
+                "arguments": {"layer_ids": [result.get("layer_id")], "query": "专题地图"},
+                "instruction": "只调用一次 map_product，自动选择 size/line/composite 图例；不要再手工修补组件或追加热力产品。",
+            }
         else:
             out["current_fingerprint"] = result.get("current_fingerprint")
             out["candidate_fingerprint"] = result.get("candidate_fingerprint")
@@ -102,6 +110,8 @@ def register_thematic_authoring_tools(registry: ToolRegistry) -> None:
         out["class_count"] = len(table)
         out["class_table"] = table[:_MAX_TOOL_CLASSES]
         out["class_table_truncated"] = len(table) > _MAX_TOOL_CLASSES
+        # 类成员（每类计数 + 按值靠前的要素名）：成图即知「最高一档是谁」
+        out["class_summary"] = result.get("class_summary")
         return out
 
     @tool(

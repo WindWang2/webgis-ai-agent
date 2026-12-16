@@ -1,18 +1,18 @@
 {
  "context_chars_multi_domain_turn": {
-  "chars": 39940
+  "chars": 40158
  },
  "context_chars_network_turn": {
-  "chars": 34726
+  "chars": 34448
  },
  "context_chars_no_domain_first_turn": {
-  "chars": 19166
+  "chars": 19974
  },
  "schema_count_multi_domain_turn": {
-  "count": 55
+  "count": 56
  },
  "schema_count_network_turn": {
-  "count": 49
+  "count": 48
  },
  "schema_count_no_domain_first_turn": {
   "count": 33

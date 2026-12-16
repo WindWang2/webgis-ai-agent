@@ -79,23 +79,39 @@ def _haversine_km(lng1: float, lat1: float, lng2: float, lat2: float) -> float:
 # ── input extraction ─────────────────────────────────────────────────────
 
 
-def _extract_rows(payload: Any) -> List[Dict[str, object]]:
-    """Accept od_table docs, plain row lists, or FCs with OD properties."""
+def extract_od_rows(payload: Any) -> Tuple[List[Dict[str, object]], str]:
+    """OD rows from od_table docs, plain row lists, or FCs with OD properties.
+
+    The one extractor for every entry point (inspect / preview / apply / legacy
+    build). IngestPipeline stores uploaded vectors as ``{"geojson": FC}``
+    (app/services/data_ingest/pipeline.py); that envelope is unwrapped first —
+    a second copy that skipped it made every uploaded OD table preview as
+    "unrecognized" while inspect accepted the same ref. Returns (rows, kind).
+    """
     if isinstance(payload, list):
-        return [r for r in payload if isinstance(r, dict)]
+        return [r for r in payload if isinstance(r, dict)], "rows"
     if not isinstance(payload, dict):
-        return []
+        return [], ""
+    wrapped_geojson = payload.get("geojson")
+    if isinstance(wrapped_geojson, dict):
+        return extract_od_rows(wrapped_geojson)
     rows = payload.get("rows")
     if isinstance(rows, list):
-        return [r for r in rows if isinstance(r, dict)]
+        return [r for r in rows if isinstance(r, dict)], "od_table"
     features = payload.get("features")
     if isinstance(features, list) and payload.get("type") == "FeatureCollection":
+        # Zero-copy: rows are only read (never mutated) downstream — the
+        # per-feature properties dict() copy doubled peak memory at 500k rows.
         return [
             f["properties"]
             for f in features
             if isinstance(f, dict) and isinstance(f.get("properties"), dict)
-        ]
-    return []
+        ], "feature_collection"
+    return [], ""
+
+
+def _extract_rows(payload: Any) -> List[Dict[str, object]]:
+    return extract_od_rows(payload)[0]
 
 
 def _check_crs(payload: Any, config: FlowProductConfig) -> None:
@@ -196,6 +212,17 @@ def _parse_node_table(
     raise FlowProductError("节点表结构不识别（需要 rows 列表或 Point FeatureCollection）")
 
 
+def _row_name(row: Dict[str, object], field: Optional[str]) -> Optional[str]:
+    """OD 行里的端点名称：字段未声明、列缺失或为空 → None（不影响其它校验）。"""
+    if not field:
+        return None
+    value = row.get(field)
+    if value is None or isinstance(value, (dict, list)):
+        return None
+    text = str(value).strip()
+    return text or None
+
+
 class _NodeRegistry:
     """Stable node identity: render IDs hash source scope + typed business
     identity (+ coordinates for derived identity) — never array indices."""
@@ -209,8 +236,13 @@ class _NodeRegistry:
         return (key[0], key[1])
 
     def resolve(self, id_value: Any, lng: Any, lat: Any,
-                table: Dict[str, Dict[str, object]]) -> Tuple[Optional[NodeKey], Optional[str]]:
-        """Returns (node_key, exclusion_reason). Exactly one is None."""
+                table: Dict[str, Dict[str, object]],
+                name_hint: Optional[str] = None) -> Tuple[Optional[NodeKey], Optional[str]]:
+        """Returns (node_key, exclusion_reason). Exactly one is None.
+
+        ``name_hint`` 是 OD 行自带的端点名称：节点表没有该节点的 name 时用它，
+        两者都没有才回落成业务 id。
+        """
         inline: Optional[Tuple[float, float]] = None
         try:
             flng, flat = float(lng), float(lat)
@@ -246,7 +278,7 @@ class _NodeRegistry:
                                          (existing["lng_r"], existing["lat_r"]),
                                          (lng_r, lat_r))
                 return key, None
-            name = (tentry or {}).get("name") or str(id_value)
+            name = (tentry or {}).get("name") or name_hint or str(id_value)
             self.nodes[key] = {
                 "key": key, "render_id": self._render_id(key),
                 "legacy_id": str(id_value), "lng": coords[0], "lat": coords[1],
@@ -262,7 +294,7 @@ class _NodeRegistry:
                 "key": key, "render_id": self._render_id(key),
                 "legacy_id": key[1], "lng": inline[0], "lat": inline[1],
                 "lng_r": _round6(inline[0]), "lat_r": _round6(inline[1]),
-                "name": key[1], "derived": True,
+                "name": name_hint or key[1], "derived": True,
             }
         return key, None
 
@@ -398,14 +430,15 @@ def build_flow_product(
         if w < 0:
             exclude("negative_weight")
             continue
-        # coordinates / identity
+        # coordinates / identity（OD 行自带的名称作标注提示；节点表 name 恒优先）
         o_key, o_reason = registry.resolve(
             r.get(config.origin_id_field),
-            r.get(config.origin_lng_field), r.get(config.origin_lat_field), table)
+            r.get(config.origin_lng_field), r.get(config.origin_lat_field), table,
+            name_hint=_row_name(r, config.origin_name_field))
         d_key, d_reason = registry.resolve(
             r.get(config.destination_id_field),
             r.get(config.destination_lng_field), r.get(config.destination_lat_field),
-            table)
+            table, name_hint=_row_name(r, config.destination_name_field))
         if o_key is None or d_key is None:
             exclude(o_reason or d_reason or "invalid_coordinate")
             continue

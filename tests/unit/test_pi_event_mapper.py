@@ -286,6 +286,30 @@ def test_map_tool_execution_end_cache_miss_with_is_error():
     assert "Buffer radius must be positive" in sse
 
 
+def test_step_error_keeps_script_error_after_result_header():
+    """组合脚本（codemode）失败：首文本块只是「Script failed … Output:」表头，
+    真正的 ``Script error:`` 在后续文本块。只取首块 → 步骤报错没有原因，
+    用户与排查都只能看到一行空输出（视觉闭环 QA Case 3/4/5 实测）。"""
+    event = {
+        "type": "tool_execution_end",
+        "toolName": "codemode",
+        "toolCallId": "tc-codemode-fail",
+        "result": {"content": [
+            {"type": "text", "text": "Script failed\nWall time 0.1 seconds\nOutput:\n"},
+            {"type": "text", "text": "Script error:\nTypeError: tools.query_dataset is not a function"},
+        ]},
+        "isError": True,
+    }
+    sse = map_event_to_sse(event, session_id="s1", cache_lookup=lambda t: None)
+    assert sse is not None
+    assert "event: step_error" in sse
+    assert "TypeError: tools.query_dataset is not a function" in sse
+    # 单块 / 非文本块结果保持既有行为
+    assert "oops" in _extract_error_text({"content": ["oops"]})
+    assert "bad" in _extract_error_text({"content": [{"type": "text", "text": "bad"}]})
+    assert _extract_error_text({"content": [{"type": "image", "data": "x"}], "message": "m"}) != ""
+
+
 def test_map_unknown_event_type_returns_none():
     """An event type not in _EVENT_HANDLERS returns None (no SSE emitted).
 

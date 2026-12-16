@@ -87,7 +87,8 @@
         "compact",
         "report",
         "horizontal",
-        "nested"
+        "nested",
+        "presentation"
       ],
       "defaultVariant": "academic",
       "defaultPosition": "bottom-left",
@@ -408,7 +409,8 @@
         "uncertainty",
         "size",
         "line",
-        "composite"
+        "composite",
+        "presentation"
       ],
       "defaultVariant": "academic",
       "defaultPosition": "bottom-left",

@@ -432,6 +432,21 @@ SEED_COMPONENT_TEMPLATES: List[ComponentTemplate] = [
         default_options={"style": "nested"}, priority=40,
         tags=["nested", "v4"],
     ),
+    # ── 大字演示变体（[NEW_FEATURE] 视觉闭环 QA Case 8：老年 / 低视力观众）──
+    # 与 title/presentation 同一变体名：图例文字与色样整体放大一档。
+    ComponentTemplate(
+        id="legend/presentation", component_type="legend", category="legend.graduated",
+        name="Presentation Legend", variant="presentation",
+        default_style={"fontSize": "15px", "fontWeight": "600"}, priority=95,
+        tags=["presentation", "large-text", "accessibility"],
+    ),
+    ComponentTemplate(
+        id="categorical-legend/presentation", component_type="categorical_legend",
+        category="legend.categorical",
+        name="Presentation Categorical Legend", variant="presentation",
+        default_style={"fontSize": "15px", "fontWeight": "600"}, priority=41,
+        tags=["presentation", "large-text", "accessibility"],
+    ),
     # ── V4：版面附注族 ────────────────────────────────────────────────
     ComponentTemplate(
         id="annotation/footer", component_type="annotation", category="annotation.text",

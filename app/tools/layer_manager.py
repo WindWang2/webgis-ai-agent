@@ -1,5 +1,6 @@
 """图层管理工具 (Session Context Management)"""
 import logging
+import math
 from typing import Any, List, Optional, Union
 from pydantic import BaseModel, Field
 
@@ -202,6 +203,47 @@ def register_layer_management_tools(registry: ToolRegistry):
         engine = mapspec_lifecycle_engine
         spec = await mapspec_store_instance.get_mapspec(session_id) or {}
         show_set = set(resolved)
+        # show_refs 常是数据 ref（ref:geojson-* / ref:upload-*），而 MapSpec
+        # 的展示目标是 spec layer id。与前端 resolveLayerTargetsByRef 同源：
+        # ref → source(ref_id/ref) 或 provenance.result_ref → 引用它的 spec 层。
+        # 只按 id 比较会把目标专题层也隐藏（QA Case 8 r4）。
+        spec_layer_refs: dict[str, set[str]] = {}
+        for layer in spec.get("layers", []) or []:
+            if not isinstance(layer, dict):
+                continue
+            layer_id = str(layer.get("id") or "")
+            if not layer_id:
+                continue
+            source = (spec.get("sources") or {}).get(layer.get("source"), {})
+            refs = {
+                str(v) for v in (
+                    source.get("ref_id"), source.get("ref"),
+                    (layer.get("provenance") or {}).get("result_ref"),
+                ) if isinstance(v, str) and v
+            }
+            spec_layer_refs[layer_id] = refs
+            if refs & show_set:
+                show_set.add(layer_id)
+        # 伴随标注层随所属几何层：与所示层同数据源的 symbol 层（标注 / 流向
+        # 箭头）是所示层的注记，不是独立的中间层。此前逐 id 裁决，模型只列
+        # 几何时注记层被一并隐藏（视觉闭环 QA Case 9：流向箭头随收口消失）。
+        companion_ids: List[str] = []
+        shown_sources = {
+            str(lyr.get("source") or "")
+            for lyr in spec.get("layers", []) or []
+            if isinstance(lyr, dict)
+            and str(lyr.get("id") or "") in show_set
+            and lyr.get("type") != "symbol"
+        } - {""}
+        for lyr in spec.get("layers", []) or []:
+            if not isinstance(lyr, dict):
+                continue
+            companion_id = str(lyr.get("id") or "")
+            if not companion_id or companion_id in show_set or lyr.get("type") != "symbol":
+                continue
+            if str(lyr.get("source") or "") in shown_sources:
+                companion_ids.append(companion_id)
+                show_set.add(companion_id)
         show_intents = []
         hide_intents = []
         for layer in spec.get("layers", []) or []:
@@ -230,7 +272,11 @@ def register_layer_management_tools(registry: ToolRegistry):
         known_spec_ids = {
             str(lyr.get("id")) for lyr in spec.get("layers", []) or [] if isinstance(lyr, dict)
         }
-        for missing_id in [i for i in resolved if i not in known_spec_ids]:
+        known_ref_aliases = set().union(*spec_layer_refs.values()) if spec_layer_refs else set()
+        for missing_id in [
+            i for i in resolved
+            if i not in known_spec_ids and i not in known_ref_aliases
+        ]:
             show_intents.append(
                 PatchLayerPresentationIntent(layer_id=missing_id, visible=True)
             )
@@ -310,11 +356,14 @@ def register_layer_management_tools(registry: ToolRegistry):
                 f"隐藏 {len(patched_hide)} 个分析图层"
                 + (f"；{len(respect_ids)} 个层保留用户手动设定" if respect_ids else "")
             )
+        command_show_ids = resolved + [
+            cid for cid in companion_ids if cid not in resolved
+        ]
         result = {
             "success": not batch.is_error,
             "command": "FINALIZE_DISPLAY",
             "params": {
-                "show_layer_ids": resolved,
+                "show_layer_ids": command_show_ids,
                 # 服务端守卫拒绝集（用户手动设定，前端不得本地翻转）
                 "respect_layer_ids": respect_ids,
             },
@@ -325,7 +374,8 @@ def register_layer_management_tools(registry: ToolRegistry):
             "mutation_revision": _revision,
             "mapspec": final_spec or None,
             "final_display": {
-                "show_layer_ids": resolved,
+                "show_layer_ids": command_show_ids,
+                "companion_layer_ids": companion_ids,
                 "desired_state_patched": patched_show,
                 "hidden_patched": patched_hide,
                 "user_hidden_respected": user_guard_refusals,
@@ -335,6 +385,18 @@ def register_layer_management_tools(registry: ToolRegistry):
             },
             "message": message,
         }
+        # 显式交付指引：章节契约里仍有未交付的地图出版格式（用户点名
+        # 「导出…为图片」）时，把导出作为收口之后的下一步 —— 收尾丢步骤的
+        # 主要形态是整饰做完直接结束，导出从未发生。
+        if not batch.is_error and session_id:
+            from app.services.chat.pi_turn_closing import (
+                export_delivery_action,
+                pending_export_formats,
+            )
+
+            action = export_delivery_action(await pending_export_formats(session_id))
+            if action:
+                result["next_action"] = action
         if batch.is_error:
             result["error"] = batch.error_msg or "finalize batch failed"
             result["correction_hint"] = batch.correction_hint
@@ -421,13 +483,16 @@ def register_layer_management_tools(registry: ToolRegistry):
                "卫星影像 satellite imagery、街道 streets、地形 terrain 等。"
                "\n何时用：用户要求『换成深色/暗色底图』『换成卫星影像』『换个底图风格/背景』"
                "『dark / night / light mode map』。"
+               "\n压低底图饱和度（mute / desaturate basemap）：应急 / 预警 / 风险态势图"
+               "『压低底图饱和度』『弱化底图』时传 mute=0~1；只调饱和度时 name 可省略。"
                "\n可切换的底图取决于部署与凭据，以工具返回的 available 清单为准"
                "（如 'ESRI 深灰'、'Carto 深色'、'ESRI 影像'、'OSM 地图'、'高德影像'）；"
                "名称无法识别或当前地图端不可渲染时如实返回 available，不谎报成功。"
            ),
            param_descriptions={
                "name": "目标底图名称 basemap name，支持中英文关键词（如 'ESRI 深灰'、'Carto 深色'、"
-                       "'ESRI 影像'、dark、satellite、streets）",
+                       "'ESRI 影像'、dark、satellite、streets）；只调 mute 时可省略",
+               "mute": "底图压饱和强度 0~1（0 原样，0.5 中度，0.8 以上接近灰白）；省略=不变",
            },
            side_effect="state_mutation",
            network=False,
@@ -435,16 +500,20 @@ def register_layer_management_tools(registry: ToolRegistry):
            latency_class="fast",
            memory_class="light",
            scale_class="small",
-           tags=("底图", "切换底图", "卫星影像", "basemap", "深色", "影像"),
+           tags=("底图", "切换底图", "卫星影像", "basemap", "深色", "影像", "去饱和", "压饱和"),
            output_semantic_type="text",
            result_size_policy="inline_small",
            required_context=("map_state",),
            map_mutations=("theme",))
-    async def switch_base_layer(name: str, session_id: Optional[str] = None) -> dict:
-        """切换底图"""
+    async def switch_base_layer(
+        name: str = "",
+        mute: Optional[float] = None,
+        session_id: Optional[str] = None,
+    ) -> dict:
+        """切换底图 / 压低底图饱和度"""
         if not session_id:
             return {"error": "Missing session_id context"}
-        
+
         # 汉化/规范化名称映射，确保 AI 即使说“卫星”或“satellite”，我们也存入标准的“ESRI 影像”
         from app.core.base_layers import get_base_layer_names, resolve_base_layer_name
         CANONICAL_NAMES = get_base_layer_names()
@@ -452,46 +521,71 @@ def register_layer_management_tools(registry: ToolRegistry):
         # air_gapped），可渲染集合可能只是本目录的一部分。以前端本轮上报的
         # 清单为准，避免「后端记成功 + LLM 以为切了，前端 target_not_found」。
         available = await _frontend_base_layer_catalog(session_id)
-        
+
+        # mute：数值串也接受；越界 / 非数值显式报错（不静默钳制 —— 「压到 0.6」
+        # 被写成 6 是单位理解错误，应让调用方知道）。
+        mute_value: Optional[float] = None
+        if mute is not None and str(mute).strip() != "":
+            try:
+                mute_value = float(mute)
+            except (TypeError, ValueError):
+                return {
+                    "error": f"mute 需是 0~1 的数字，收到 {mute!r}",
+                    "correction_hint": "mute=0 原样、0.5 中度、0.8 以上接近灰白；只换底图时省略 mute。",
+                }
+            if not (math.isfinite(mute_value) and 0.0 <= mute_value <= 1.0):
+                return {
+                    "error": f"mute={mute_value} 越界（0~1）",
+                    "correction_hint": "mute 是 0~1 的比例：0 原样、0.5 中度、0.8 以上接近灰白。",
+                }
+
         search_name = str(name).lower()
         # P3: 空串会让 `search_name in c_low` 恒真 → 静默切到首个规范名。
-        if not search_name:
+        if not search_name and mute_value is None:
             return {
                 "error": "底图名称不能为空",
+                "correction_hint": "换底图请传 name；只压低底图饱和度请传 mute=0~1。",
                 "available": list(available or CANONICAL_NAMES),
             }
-        resolved_name = resolve_base_layer_name(name, available=available)
-        
-        # P3: 未识别名称此前原样写入 map_state 并回 success（前端只会
-        # target_not_found）—— 显式失败并给出可用名称。
-        if resolved_name is None:
-            catalog_name = resolve_base_layer_name(name)
-            if catalog_name is not None:
-                # 目录里有、前端渲染不了：不写 map_state，让 Agent 据实改口。
-                return {
-                    "success": False,
-                    "code": "basemap_unavailable",
-                    "error": (
-                        f"底图『{catalog_name}』在当前地图端不可用（未配置凭据或部署未启用），"
-                        "未切换。请从 available 中选择，或如实告知用户该底图不可用。"
-                    ),
-                    "requested": name,
-                    "resolved": catalog_name,
-                    "available": list(available or []),
-                }
-            return {
-                "error": f"无法识别的底图名称：{name!r}",
-                "available": list(available or CANONICAL_NAMES),
-            }
+        params: dict = {}
+        if search_name:
+            resolved_name = resolve_base_layer_name(name, available=available)
 
-        await session_data_manager.set_map_state(session_id, "base_layer", resolved_name)
+            # P3: 未识别名称此前原样写入 map_state 并回 success（前端只会
+            # target_not_found）—— 显式失败并给出可用名称。
+            if resolved_name is None:
+                catalog_name = resolve_base_layer_name(name)
+                if catalog_name is not None:
+                    # 目录里有、前端渲染不了：不写 map_state，让 Agent 据实改口。
+                    return {
+                        "success": False,
+                        "code": "basemap_unavailable",
+                        "error": (
+                            f"底图『{catalog_name}』在当前地图端不可用（未配置凭据或部署未启用），"
+                            "未切换。请从 available 中选择，或如实告知用户该底图不可用。"
+                        ),
+                        "requested": name,
+                        "resolved": catalog_name,
+                        "available": list(available or []),
+                    }
+                return {
+                    "error": f"无法识别的底图名称：{name!r}",
+                    "available": list(available or CANONICAL_NAMES),
+                }
+            await session_data_manager.set_map_state(session_id, "base_layer", resolved_name)
+            params["name"] = resolved_name
+        notes = []
+        if params.get("name"):
+            notes.append(f"底图已切换为：{params['name']}")
+        if mute_value is not None:
+            await session_data_manager.set_map_state(session_id, "base_layer_mute", mute_value)
+            params["mute"] = mute_value
+            notes.append(f"底图饱和度已压低（mute={mute_value:g}）")
         return {
             "success": True,
             "command": "BASE_LAYER_CHANGE",
-            "params": {
-                "name": resolved_name
-            },
-            "message": f"底图已成功切换为：{resolved_name}"
+            "params": params,
+            "message": "；".join(notes),
         }
 
     @tool(registry, name="set_layer_status",
@@ -540,6 +634,8 @@ def register_layer_management_tools(registry: ToolRegistry):
            description=(
                "修改图层的视觉样式（如颜色、线宽、描边色、点大小、虚线样式等）。"
                "可以通过 ID (ref:xxx)、别名或图层名称引用图层。"
+               "面层传 render_type='line'（或 fill=false）= 关闭填充、只画边界（描边高亮），"
+               "此时描边色/线宽即边界样式。样式会同步写入会话 MapSpec，重编译不回滚。"
                "注意：改样式不等于展示——若目标层是上一轮产出、已被本轮的轮次聚焦收起，"
                "改完样式后需用 finalize_display 把它（与本轮要保留的其他成果层）一起重新展示。"
            ),
@@ -592,15 +688,44 @@ def register_layer_management_tools(registry: ToolRegistry):
         if render_type is not None:
             style["renderType"] = render_type
 
-        return {
+        message = f"已向地图发送指令：更新图层 {layer_ref} (目标 ID: {id_to_use}) 的外观样式。"
+        # MapSpec 承载的层：运行时 paint 会在下一次同层重编译（finalize_display /
+        # webgis_map_product）回滚成规范里的旧样式 —— 同步写进规范才是持久变更。
+        # 纯运行时图层（不在会话 MapSpec 内）保持只发指令的既有路径。规范拒绝
+        # （用户锁定 / 与数据几何冲突）时如实失败，不报一个随后会复原的成功。
+        from app.services.mapspec_store import mapspec_store
+
+        persisted = await mapspec_store.layer_appearance(session_id, id_to_use, style)
+        if persisted.get("success") is False:
+            rejected: dict = {
+                "success": False,
+                "code": persisted.get("error_code") or persisted.get("code") or "MAPSPEC_REJECTED",
+                "error": persisted.get("message") or "会话 MapSpec 拒绝了这次外观变更",
+                "layer_id": id_to_use,
+            }
+            if persisted.get("correction_hint"):
+                rejected["correction_hint"] = persisted["correction_hint"]
+            if persisted.get("locked_layer_ids"):
+                rejected["locked_layer_ids"] = list(persisted["locked_layer_ids"])
+            return rejected
+
+        result: dict = {
             "success": True,
             "command": "LAYER_STYLE_UPDATE",
             "params": {
                 "layer_id": id_to_use,
                 "style": style,
+                # 已写进规范时声明 durable：前端据此回 confirmed（规范与运行时
+                # 一致，没有随后回滚），而非 #1077 的 store_updated 上限。
+                **({"durable": True} if persisted.get("mapspec") is not None else {}),
             },
-            "message": f"已向地图发送指令：更新图层 {layer_ref} (目标 ID: {id_to_use}) 的外观样式。"
+            "message": message,
         }
+        if persisted.get("mapspec") is not None:
+            result["spec_layer_ids"] = persisted.get("layer_ids") or [persisted.get("layer_id")]
+            result["durable"] = True
+            result["message"] = f"{message} 已同步写入会话 MapSpec，后续重编译保持该样式。"
+        return result
 
     @tool(registry, name="reorder_layer",
     capabilities=['layer_display_control'],

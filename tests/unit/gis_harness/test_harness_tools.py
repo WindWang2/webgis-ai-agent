@@ -61,6 +61,27 @@ async def test_map_intent_tool_merges_hints_explicitly(registry):
 
 
 @pytest.mark.asyncio
+async def test_map_intent_discloses_explicit_export_delivery(registry):
+    """显式「导出…为图片」：交付契约随意图结果 upfront 披露（Case 5 r6 实测
+    export_intents 为空 → 计划无导出交付物，收尾丢步骤时导出从未发生）。"""
+    res = await registry.dispatch(
+        "webgis_map_intent",
+        {"query": "生成成都市小学专题分布图，然后导出当前地图为图片"},
+        session_id=None,
+    )
+    assert res["intent"]["export_intents"] == ["png"]
+    assert res["deliverables"]["tool"] == "export_thematic_map"
+    assert res["deliverables"]["formats"] == ["png"]
+    assert "导出交付: png" in res["summary"]
+    # 计划交付物并集（模板缺省导出 ∪ 意图显式格式）
+    assert "png" in res["plan"]["exports"]
+
+    plain = await registry.dispatch(
+        "webgis_map_intent", {"query": "成都小学的分布情况"}, session_id=None)
+    assert "deliverables" not in plain and "导出交付" not in plain["summary"]
+
+
+@pytest.mark.asyncio
 async def test_map_product_golden_flow(registry, clean_session):
     """Golden：充足点数 POI ref → 热力+点授权 + 组件 + evidence。"""
     ref = await session_data_manager.store(clean_session, _point_fc(60), prefix="geojson")
@@ -94,6 +115,27 @@ async def test_map_product_golden_flow(registry, clean_session):
     assert "planned_layers" in comp["missing"]
     assert comp["unbound_planned_layers"] == ["administrative_choropleth"]
     assert comp["present"]["interactive_map"] is True
+
+
+@pytest.mark.asyncio
+async def test_map_product_buffer_task_does_not_author_density_heatmap(registry, clean_session):
+    """视觉闭环 QA Case 4：「两级服务覆盖缓冲区」+ task_hint=buffer 曾落到
+    poi_distribution_overview，产品层给缓冲叠加图强行补一张热力图和 0–1 色条。
+    缓冲任务的成品是缓冲面 + 点叠加：不授权热力，图例是分类图例。"""
+    ref = await session_data_manager.store(clean_session, _point_fc(60), prefix="geojson")
+    res = await registry.dispatch(
+        "webgis_map_product",
+        {"query": "以中心城区小学点位为中心，生成 500 米和 1000 米两级服务覆盖缓冲区，"
+                  "叠加原始学校点位，用半透明色区分两级覆盖区",
+         "session_id": clean_session, "primary_ref": ref, "task_hint": "buffer"},
+        session_id=clean_session,
+    )
+    assert res["success"] is True, res.get("message")
+    assert res["recipe_id"] == "proximity_analysis"
+    assert "visual_heatmap" not in {b["cartography"] for b in res["layers"]}
+    from app.services.mapspec_store import mapspec_store
+    spec = await mapspec_store.get_mapspec(clean_session)
+    assert not any(ly["type"] == "heatmap" for ly in spec["layers"])
 
 
 @pytest.mark.asyncio
@@ -761,3 +803,195 @@ def test_candidate_why_handles_blank_condition_reason():
     assert _candidate_why(blank) == ""
     fallback = SimpleNamespace(condition_reasons_zh=[], reasons_zh=["core reason"])
     assert _candidate_why(fallback) == "core reason"
+
+
+def _line_fc(n: int = 3) -> dict:
+    return {"type": "FeatureCollection", "features": [
+        {"type": "Feature",
+         "geometry": {"type": "LineString", "coordinates": [[104.0 + i * 0.01, 30.6], [104.05, 30.65]]},
+         "properties": {"weight": 10 + i}}
+        for i in range(n)
+    ]}
+
+
+@pytest.mark.asyncio
+async def test_map_product_binds_flow_role_to_layer_declaring_flow(registry, clean_session):
+    """视觉闭环 QA Case 9：同类型的边界线与流向边层一起进产品时，流向主角色
+    此前按出现顺序给了边界线，图例描述的是边界。带 flow 声明的层优先对号。"""
+    from app.services.mapspec.lifecycle_engine import (
+        InitProjectIntent,
+        MapSpecLifecycleEngine,
+        UpsertLayerIntent,
+    )
+
+    engine = MapSpecLifecycleEngine()
+    await engine.apply_mutation(clean_session, InitProjectIntent())
+    for layer_id, extra in (
+        ("boundary-line", {}),
+        ("flow-fam-edges", {"flow": {"schema_version": "od_flow.v1"}, "type": "line"}),
+    ):
+        await engine.apply_mutation(
+            clean_session,
+            UpsertLayerIntent(
+                layer={"id": layer_id, "source": f"s-{layer_id}", "type": "line",
+                       "paint": {"line-color": "#123456"}, **extra},
+                source_data=_line_fc(),
+            ),
+        )
+    res = await registry.dispatch(
+        "webgis_map_product",
+        {"query": "绘制跨区域通勤流向图：用弧线连接起点与终点，线宽映射流向强度",
+         "session_id": clean_session,
+         "layer_ids": ["boundary-line", "flow-fam-edges"],
+         "task_hint": "mobility_flow"},
+        session_id=clean_session,
+    )
+    assert res["success"] is True, res.get("message")
+    roles = {b["layer_id"]: (b["role"], b["cartography"]) for b in res["layers"]}
+    assert roles["flow-fam-edges"] == ("primary", "flow_od_arc")
+    assert roles["boundary-line"][1] != "flow_od_arc"
+
+
+@pytest.mark.asyncio
+async def test_map_product_multi_variable_product_uses_composite_legend(registry, clean_session):
+    """视觉闭环 QA Case 10：分级设色面 + 分级圆点两套自带 legend_spec 的专题层
+    进同一产品时，图例应是 composite（两套都展示），而不是只显示主层那一套。"""
+    from app.services.mapspec.lifecycle_engine import (
+        InitProjectIntent,
+        MapSpecLifecycleEngine,
+        UpsertLayerIntent,
+    )
+    from app.services.mapspec_store import mapspec_store
+
+    engine = MapSpecLifecycleEngine()
+    await engine.apply_mutation(clean_session, InitProjectIntent())
+    polygon_fc = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [
+            [[104.0 + i * 0.1, 30.6], [104.08 + i * 0.1, 30.6], [104.08 + i * 0.1, 30.68], [104.0 + i * 0.1, 30.6]]]},
+         "properties": {"ratio": 10 + i, "supply": 3 + i}} for i in range(3)
+    ]}
+    for layer_id, layer_type, field in (
+        ("result-ratio-fill", "fill", "ratio"),
+        ("result-supply-points", "circle", "supply"),
+    ):
+        await engine.apply_mutation(
+            clean_session,
+            UpsertLayerIntent(
+                layer={"id": layer_id, "source": f"s-{layer_id}", "type": layer_type,
+                       "paint": {"fill-color": "#fed976"} if layer_type == "fill" else {"circle-color": "#4292c6"},
+                       "legend_spec": {"type": "graduated", "field": field, "title": field,
+                                       "breaks": [11, 12], "labels": ["10 - 11", "11 - 12"],
+                                       "palette_colors": ["#fed976", "#fd8d3c"]}},
+                source_data=polygon_fc,
+            ),
+        )
+    res = await registry.dispatch(
+        "webgis_map_product",
+        {"query": "在一张图上同时展示各区需求规模与供给数量，并突出优先补建区域",
+         "session_id": clean_session,
+         "layer_ids": ["result-ratio-fill", "result-supply-points"],
+         "task_hint": "spatial_equity"},
+        session_id=clean_session,
+    )
+    assert res["success"] is True, res.get("message")
+    spec = await mapspec_store.get_mapspec(clean_session)
+    legends = [c for c in (spec.get("layout", {}).get("components") or [])
+               if c.get("type") == "legend"]
+    assert legends, "产品应带图例组件"
+    assert legends[0].get("variant") == "composite"
+
+
+@pytest.mark.asyncio
+async def test_map_product_next_action_closes_display_on_bound_layers(registry, clean_session):
+    """视觉闭环 QA Case 10 r11：产品绑定 2 层后模型直接结束回合，同一几何的
+    早期专题面与中间点层仍叠在图上。产品结果须给出可直接照抄的收口指引，
+    且照抄调用确实只保留绑定层。"""
+    from app.services.mapspec.lifecycle_engine import (
+        InitProjectIntent,
+        MapSpecLifecycleEngine,
+        UpsertLayerIntent,
+    )
+    from app.tools.layer_manager import register_layer_management_tools
+
+    register_layer_management_tools(registry)
+    engine = MapSpecLifecycleEngine()
+    await engine.apply_mutation(clean_session, InitProjectIntent())
+    polygon_fc = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [
+            [[104.0 + i * 0.1, 30.6], [104.08 + i * 0.1, 30.6], [104.08 + i * 0.1, 30.68], [104.0 + i * 0.1, 30.6]]]},
+         "properties": {"ratio": 10 + i, "supply": 3 + i}} for i in range(3)
+    ]}
+    layer_ids = ("result-ratio-fill", "result-supply-points", "result-early-fill")
+    for layer_id in layer_ids:
+        await engine.apply_mutation(
+            clean_session,
+            UpsertLayerIntent(
+                layer={"id": layer_id, "source": f"s-{layer_id}",
+                       "type": "fill" if layer_id.endswith("fill") else "circle",
+                       "paint": {"color": "#fed976"}},
+                source_data=polygon_fc,
+            ),
+        )
+    # 前端图层面板回显的活动层 —— finalize 的存在性闸门据此解析层 id。
+    await session_data_manager.set_map_state(
+        clean_session, "layers", [{"id": layer_id} for layer_id in layer_ids])
+
+    res = await registry.dispatch(
+        "webgis_map_product",
+        {"query": "在一张图上同时展示各区需求规模与供给数量，并突出优先补建区域",
+         "session_id": clean_session,
+         "layer_ids": ["result-ratio-fill", "result-supply-points"],
+         "task_hint": "spatial_equity"},
+        session_id=clean_session,
+    )
+    assert res["success"] is True, res.get("message")
+    next_action = res["next_action"]
+    assert next_action["tool"] == "finalize_display"
+    assert next_action["arguments"]["show_refs"] == [
+        "result-ratio-fill", "result-supply-points"]
+
+    # 模型照抄指引调用：绑定层保留，未绑定的早期专题面收起。
+    closed = await registry.dispatch(
+        "finalize_display",
+        {**next_action["arguments"], "session_id": clean_session},
+        session_id=clean_session,
+    )
+    assert "error" not in closed, closed
+    assert set(closed["final_display"]["desired_state_patched"]) == {
+        "result-ratio-fill", "result-supply-points"}
+    assert "result-early-fill" in closed["final_display"]["hidden_patched"]
+
+
+def test_inferred_single_colour_legend_skips_boundary_layers():
+    """视觉闭环 QA Case 3 r12：无名边界层被补了单项图例，标题与标签都是
+    图层 id（result-call_*），在复合图例里成了噪声。边界语境层（role /
+    context_role）单色时不进图例，有没有显示名都一样；非边界单色层沿用
+    显示名 → 图层 id 的兜底（既有契约，见 test_map_product_size_legend）；
+    match 表达式的分类图例照常。"""
+    from app.services.gis_harness.tool_map_product import _categorical_legend_for_layer
+
+    named = {
+        "id": "product-9c1e0a72-heatmap", "name": "供需压力·密度热力图",
+        "type": "heatmap", "paint": {"color": "#ff3b00"},
+    }
+    assert _categorical_legend_for_layer(named) == {
+        "type": "categorical", "field": "", "title": "供需压力·密度热力图",
+        "categories": [{"key": "供需压力·密度热力图", "label": "供需压力·密度热力图",
+                        "color": "#ff3b00"}],
+    }
+    boundary = {
+        "id": "result-call_412955fd-1", "name": "成都市边界", "type": "line",
+        "paint": {"color": "#2563eb"}, "cartographic_intent": {"role": "boundary"},
+    }
+    assert _categorical_legend_for_layer(boundary) is None
+    assert _categorical_legend_for_layer({
+        **boundary, "cartographic_intent": None, "context_role": "boundary",
+        "name": None,
+    }) is None
+    matched = {
+        "id": "result-call_9c1e", "type": "fill",
+        "paint": {"color": ["match", ["get", "risk"], "high", "#bd0026", "low", "#fed976", "#cccccc"]},
+    }
+    legend = _categorical_legend_for_layer(matched)
+    assert legend["title"] == "risk" and legend["field"] == "risk"
+    assert [c["label"] for c in legend["categories"]] == ["high", "low"]

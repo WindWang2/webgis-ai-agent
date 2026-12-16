@@ -50,6 +50,7 @@ const t = useT();
       topSlotIndexes={ctx?.topSlotIndexes}
       topSlotOffsets={ctx?.topSlotOffsets}
       bottomSlotIndexes={ctx?.bottomSlotIndexes}
+      bottomSlotOffsets={ctx?.bottomSlotOffsets}
       testId="spec-chrome-methodology-note"
       dataVariant={variant}
       bodyClassName={variant === 'compact' ? 'p-1.5' : 'p-2'}

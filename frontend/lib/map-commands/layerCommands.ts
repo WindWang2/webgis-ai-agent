@@ -528,12 +528,20 @@ export const layerCommands: Record<string, CommandEntry> = {
   },
 
   base_layer_change: {
-    requiredParams: (p) => typeof p.name === 'string' || typeof p.id === 'string',
+    requiredParams: (p) => typeof p.name === 'string' || typeof p.id === 'string' || typeof p.mute === 'number',
     run(ctx) {
       const { map, params, setSelectedBaseLayer, getHudState } = ctx;
       const name = resolveTargetId(params, ['name']);
+      // 底图压饱和（switch_base_layer(mute=…)）：先落到 HUD 状态 —— 不换底图
+      // 时（name 省略）这一步就是全部；换底图时薄纱随新 style.load 重放。
+      const mute = typeof params.mute === 'number' && Number.isFinite(params.mute)
+        ? Math.min(1, Math.max(0, params.mute))
+        : null;
+      if (mute !== null) getHudState().setBaseLayerMute(mute);
       // V3: a missing name is a param failure, not a target miss.
-      if (!name) return { status: 'failed', error: 'invalid_params' };
+      if (!name) {
+        return mute !== null ? { status: 'succeeded' } : { status: 'failed', error: 'invalid_params' };
+      }
       const search = name.toLowerCase();
 
       // 1. Exact name match (case-insensitive)
@@ -849,6 +857,16 @@ export const layerCommands: Record<string, CommandEntry> = {
       if (!style) return { status: 'failed', error: 'invalid_params' };
       const s = style as any;
 
+      // 渲染类型变化（面层关闭填充改画边界）：MapLibre 没有 setLayerType ——
+      // 先按同 id / 位置重建命中层，再走属性级更新。不受支持或类型未变时
+      // retypeLayer 返回 false，后续更新照常。
+      const requestedType = typeof s.renderType === 'string' ? s.renderType : '';
+      if (requestedType) {
+        for (const id of matched) {
+          renderer.retypeLayer(map, id, requestedType, s as renderer.StyleUpdateOptions);
+        }
+      }
+
       // Sync style changes back to store so LayersTab swatch stays in sync
       const styleUpdates: Record<string, any> = {};
       // #557 断点 5：fillOpacity 加入转发键集（此前在 3 处前端链路被丢弃）。
@@ -887,6 +905,7 @@ export const layerCommands: Record<string, CommandEntry> = {
       // paint 不被本命令改写，下一次同层 recompile 即回滚）—— 诚实返回
       // store_updated 上限而非 confirmed（后者让 harness 视作已收敛，
       // 随后的静默回滚与之矛盾）。需要持久样式时走重新 authoring。
+      const durable = (p as { durable?: unknown }).durable === true;
       const specLayerIds = new Set(
         ((getCommittedMapSpec()?.layers || []) as any[]).map((l) => String(l.id)),
       );
@@ -894,7 +913,7 @@ export const layerCommands: Record<string, CommandEntry> = {
         (id) => specLayerIds.has(String(id))
           || [...specLayerIds].some((sid) => String(id).startsWith(`${sid}__`)),
       );
-      if (specBackedTarget) {
+      if (specBackedTarget && !durable) {
         return {
           status: 'succeeded',
           result: {
@@ -905,7 +924,9 @@ export const layerCommands: Record<string, CommandEntry> = {
         };
       }
       // V3: verifiable marker (layer style update — harness convergence).
-      return { status: 'succeeded', result: { confirmed: true } };
+      // durable：后端声明已把该样式写进规范，且同一 step_result 携带新规范
+      // 文档 —— 规范与运行时一致，没有随后回滚，confirmed 成立。
+      return { status: 'succeeded', result: { confirmed: true, ...(durable && { durable: true }) } };
     },
   },
 

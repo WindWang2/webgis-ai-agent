@@ -203,6 +203,9 @@ export interface HudState extends WorkbenchSlice {
   setViewport: (center: [number, number], zoom: number, bearing?: number, pitch?: number, bounds?: [number, number, number, number]) => void;
   baseLayer: string;
   setBaseLayer: (name: string) => void;
+  /** 底图压饱和强度 0~1（0=原样）：底图之上、全部专题层之下的中性薄纱。 */
+  baseLayerMute: number;
+  setBaseLayerMute: (mute: number) => void;
   is3D: boolean;
   setIs3D: (v: boolean) => void;
 

@@ -545,6 +545,8 @@ export function compileMapSpec(
   // cluster:true 注入 geojson 源同样会改写兄弟层的数据视图。
   const layerCountPerSource = new Map<string, number>();
   for (const layer of spec.layers || []) {
+    // 仅标注覆盖层与几何层共享数据，但不是独立消费者（ref 挂载投影）。
+    if (layer.id.endsWith("__label_overlay")) continue;
     layerCountPerSource.set(layer.source, (layerCountPerSource.get(layer.source) ?? 0) + 1);
   }
   const autoClusterSourceIds = new Set<string>();
@@ -555,6 +557,7 @@ export function compileMapSpec(
   const repPlansByLayerId = new Map<string, RepresentationPlan | null>();
   const repClusterSources = new Map<string, number>();
   for (const layer of spec.layers || []) {
+    if (layer.id.endsWith("__label_overlay")) continue;
     const plan = resolveRepresentationPlan(layer);
     repPlansByLayerId.set(layer.id, plan);
     if (!plan?.nonTrivial) continue;
@@ -1207,11 +1210,12 @@ export function compileMapSpec(
     // 语义仍属于点层数据面（改写层型的主层此时是身份锚，簇窗由三子层
     // 承载）。
     const repClusterWindow = planEffective && repPlan!.hasCluster && layer.type === "circle"
-      && repClusterSources.has(layer.source)
+      && repClusterSources.has(layer.source) && !layer.id.endsWith("__label_overlay")
       ? repPlan!.windows.find((w) => w.mode === "point_cluster")
       : undefined;
     let labelLayerCountDelta = 0;
-    if ((sources[layer.source] as { cluster?: boolean })?.cluster === true && layer.type === "circle") {
+    if ((sources[layer.source] as { cluster?: boolean })?.cluster === true && layer.type === "circle"
+        && !layer.id.endsWith("__label_overlay")) {
       // review P2：authored filter 恒优先（与 runtime `!def.filter` 同款）
       // —— 未聚类点层语义 = authored ∧ ¬cluster；无 authored filter 时才
       // 落纯 ¬cluster（live/导出双路径不漂移）。
@@ -1452,7 +1456,7 @@ export function compileMapSpec(
         ...(maplibreLayer.maxzoom !== undefined ? { maxzoom: maplibreLayer.maxzoom } : {}),
         layout: {
           "text-field": asExpression(["get", labelSpec.field]),
-          "text-size": compileStyleMethod(labelSpec.size ?? layer.layout?.labelSize ?? 12),
+          "text-size": compileStyleMethod(labelSpec.size ?? layer.layout?.labelSize ?? layer.layout?.["text-size"] ?? 12),
           "text-allow-overlap": false,
           ...(vis.visibility === "none" ? { visibility: "none" as const } : {}),
         },

@@ -239,3 +239,28 @@ def test_new_inline_carrier_survives_stale_provenance_result_ref():
     assert "ref_id" not in source_entry
     assert not str(source_entry.get("data_fingerprint", "")).startswith("ref-sha256:")
 
+
+
+def test_source_object_is_normalized_to_stable_source_id():
+    """layer.source 携带 source 对象时，在摄取边界归一为字符串 id。
+
+    QA Case 7 r2：此前 sources.get(dict) 抛 unhashable type，图层创建失败。
+    """
+    layer, source, _ = process_layer_ingestion(
+        {},
+        {
+            "id": "risk", "type": "fill",
+            "source": {"ref_id": "ref:upload-risk", "type": "geojson"},
+            "paint": {"fill-opacity": 0.5},
+        },
+        {"type": "geojson", "ref_id": "ref:upload-risk"},
+    )
+    assert layer["source"] == "ref:upload-risk"
+    assert source["ref_id"] == "ref:upload-risk"
+
+
+def test_invalid_source_type_is_rejected_clearly():
+    import pytest
+
+    with pytest.raises(ValueError, match="layer.source"):
+        process_layer_ingestion({}, {"id": "x", "type": "fill", "source": 3})

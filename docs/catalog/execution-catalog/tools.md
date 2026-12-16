@@ -262,6 +262,7 @@
 | plan_map_scene | 1.0#cv1 | stable | cacheable_read | fast | light | small | thematic_cartography |
 | plan_route | 1.0#cv1 | stable | cacheable_read | fast | light | small | external_route_planning |
 | plan_task_supply | 1.0#cv1 | stable | state_mutation | fast | light | small | dataset_ingest |
+| polygons_to_points | 1.0#cv1 | stable | deterministic_compute | fast | light | medium | geometry_centroid |
 | prepare_dataset | 1.0#cv1 | stable | artifact_creation | medium | medium | unknown | data_preparation |
 | preview_data_delivery | 1.0#cv1 | stable | pure | medium | medium | medium | data_delivery |
 | profile_dataset | 1.0#cv1 | stable | pure | unknown | unknown | unknown | dataset_profiling_quality |

@@ -1,7 +1,8 @@
 """执行稳定性强化测试（ADR-0103 §九）。
 
 - GisProgressTracker：map/workflow 停滞 reason codes（unchanged_map /
-  unchanged_workflow）、规划重复（repeated_planning）、失败不推进停滞计数；
+  unchanged_workflow）、规划重复（repeated_planning）、失败不推进停滞计数、
+  另一维度有进展时停滞窗口重新起算；
 - bridge 侧 no_progress hints：details 携带 hints（additive）；
 - 子代理递归深度防线：嵌套 spawn 诚实失败。
 """
@@ -36,6 +37,81 @@ def test_failures_do_not_advance_stale_counters():
     reasons = t.record_call("spatial_aggregate", {"layer": "a"}, "ok", map_epoch="fp1")
     # 只有 2 次 ok → 未达阈值 3...（threshold=2 → streak=2 → 触发）
     assert reasons == ["unchanged_map:2"]
+
+
+def test_map_progress_resets_the_workflow_stale_window():
+    """建层/调样式阶段：地图每次都变、工作流没动 → 不算停滞（QA Case 10 r18）。
+
+    缺陷现场：SessionPlan 能力行要到产品组装才变，建层/调样式的每次成功调用
+    都报 unchanged_workflow:N，连报三次把正在制图的回合硬停。
+    """
+    t = GisProgressTracker(map_stale_threshold=4, workflow_stale_threshold=6)
+    t.record_call("webgis_map_intent", {"q": "x"}, "ok", map_epoch="m0", workflow_epoch="w1")
+    for i in range(12):
+        reasons = t.record_call(
+            "update_layer_appearance", {"i": i}, "ok",
+            map_epoch=f"m{i + 1}", workflow_epoch="w1",
+        )
+        assert reasons == []
+    assert "workflow_stale=1" in t.diagnose()
+
+
+def test_workflow_progress_resets_the_map_stale_window():
+    """取数/分析阶段：工作流在推进、图层还没落地 → 不算地图停滞。"""
+    t = GisProgressTracker(map_stale_threshold=4, workflow_stale_threshold=6)
+    t.record_call("webgis_map_intent", {"q": "x"}, "ok", map_epoch="m0", workflow_epoch="w0")
+    for i in range(10):
+        reasons = t.record_call(
+            "query_local_poi", {"step": i}, "ok",
+            map_epoch="m0", workflow_epoch=f"w{i + 1}",
+        )
+        assert reasons == []
+    assert "map_stale=1" in t.diagnose()
+
+
+def test_interleaved_reads_and_mutations_do_not_trip_the_hard_stop():
+    """「改一步、看一眼」的节奏不触发硬停；之后两维都静止仍在原阈值处停。"""
+    from app.services.chat.no_progress import get_session_progress_tracker
+    from app.services.chat.pi_no_progress import (
+        _gis_no_progress_streaks,
+        pi_no_progress_should_stop,
+    )
+
+    sid = "np-interleaved"
+    _gis_no_progress_streaks.clear()
+    tracker = get_session_progress_tracker(sid)
+
+    def call(tool, args, map_epoch):
+        hints = tracker.record_call(
+            tool, args, "ok", map_epoch=map_epoch, workflow_epoch="w1")
+        return hints, pi_no_progress_should_stop(sid, hints)
+
+    call("webgis_map_intent", {"q": "x"}, "m0")
+    for i in range(8):
+        hints, stop = call("webgis_component_update", {"i": i}, f"m{i + 1}")
+        assert (hints, stop) == ([], False)
+        hints, stop = call("webgis_cartography_status", {"i": i}, f"m{i + 1}")
+        assert (hints, stop) == ([], False)
+
+    # 停滞窗口从最后一次改图起算：地图维第 4、5、6 次静止连报三次 → 硬停。
+    static = [call("webgis_cartography_status", {"s": i}, "m8") for i in range(5)]
+    assert [stop for _, stop in static] == [False, False, False, False, True]
+    assert static[2][0] == ["unchanged_map:4"]
+    assert static[4][0] == ["unchanged_map:6", "unchanged_workflow:7"]
+    _gis_no_progress_streaks.clear()
+
+
+def test_static_calls_keep_the_original_thresholds():
+    """两维从头到尾都不动 = 真打转：阈值与上报次数不变（H03 保护不变）。"""
+    t = GisProgressTracker(map_stale_threshold=4, workflow_stale_threshold=6)
+    per_call = [t.record_call("list_available_tools", {"q": "x"}, "ok",
+                              map_epoch="m0", workflow_epoch="w0")]
+    for i in range(1, 8):
+        per_call.append(t.record_call("list_available_tools", {"q": i}, "ok",
+                                      map_epoch="m0", workflow_epoch="w0"))
+    assert per_call[2] == [] and per_call[3] == ["unchanged_map:4"]
+    assert per_call[4] == ["unchanged_map:5"]
+    assert per_call[5] == ["unchanged_map:6", "unchanged_workflow:6"]
 
 
 def test_repeated_planning_signature():

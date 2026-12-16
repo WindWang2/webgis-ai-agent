@@ -342,6 +342,8 @@ _SEED_DESCRIPTORS: List[MapComponentDescriptor] = [
             # V4：双变量色阵 / 不确定性区间 / 比例符号尺寸 / 线宽分级 /
             # 多层复合图例（planned 前瞻模板转正）
             "bivariate", "uncertainty", "size", "line", "composite",
+            # 大字演示（老年 / 低视力观众；与 title 的 presentation 同名）
+            "presentation",
         ],
         default_position="bottom-left", allowed_positions=["bottom-left", "bottom-right", "top-left", "top-right", "none"],
         cardinality="multiple", requires_layer_binding=True, priority=16,
@@ -387,7 +389,7 @@ _SEED_DESCRIPTORS: List[MapComponentDescriptor] = [
                                "suitability_constraint_overlay",
                                "route_map", "flow_hub_map"],
         renderer_support=["interactive"], exporter_support=["png", "pdf", "svg"],
-        default_variant="academic", variants=["academic", "compact", "report", "horizontal", "nested"],
+        default_variant="academic", variants=["academic", "compact", "report", "horizontal", "nested", "presentation"],
         default_position="bottom-left", allowed_positions=["bottom-left", "bottom-right", "top-left", "none"],
         cardinality="multiple", requires_layer_binding=True, priority=17,
         states=["visible", "hidden", "collapsed"], collision_class="legend",

@@ -139,6 +139,17 @@ def resolve_thematic_colors(
             mid = (float(breaks[i]) + float(breaks[i + 1])) / 2.0
             normalized = (mid - float(min_val)) / val_range
             colors.append(get_color_from_palette(palette, normalized))
+        # k 类不得共享同一色：偏态分布的分位断点会让多个窄类的中点落到同一
+        # 色阶（相邻类 ΔE00=0，下游只能整条换带）。色带颜色数足够时改按
+        # 类序等距取色——仍覆盖整条色带（首类最浅、末类最深）。
+        from app.lib.cartography.palettes import canonical_palette_name
+
+        ramp = COLOR_PALETTES.get(canonical_palette_name(palette)) or []
+        if len(ramp) >= len(colors) and len(set(colors)) < len(colors):
+            colors = [
+                ramp[int(i * (len(ramp) - 1) / (len(colors) - 1) + 0.5)]
+                for i in range(len(colors))
+            ]
         return colors
     # Continuous/divergent ramp: the full resolved palette is the ramp itself.
     return resolve_palette_colors(palette)

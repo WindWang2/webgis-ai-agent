@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -35,6 +35,10 @@ _VECTOR_LAYER_TYPES = {"fill", "circle", "line", "symbol"}
 
 #: G33 证据块键（层上兄弟键；upsert 整层替换时由本服务维护）。
 AUTHORING_KEY = "thematic_authoring"
+
+#: 点符号描边缺省（语义 paint 键 strokeColor/strokeWidth；作者显式给出时不动）。
+_POINT_OUTLINE_COLOR = "rgba(38, 50, 56, 0.55)"
+_POINT_OUTLINE_WIDTH = 1
 
 
 def expression_fingerprint(legend_spec: Any) -> Optional[str]:
@@ -124,6 +128,31 @@ async def resolve_layer(session_id: str, layer_id: str) -> LayerContext:
         session_id=session_id, mapspec=mapspec, layer=layer,
         source_id=source_id, source_entry=entry,
     )
+
+
+#: 编码尺寸通道的真实值域声明（流向 weight_encoded / radius_value 等）——同一
+#: 通道重设表达时随新 legend_spec 保留的键。
+_ENCODED_CHANNEL_KEYS = ("source_field", "source_domain", "transform", "title", "note")
+
+
+def _carry_encoded_channel(candidate: Dict[str, object], previous: Any) -> Dict[str, object]:
+    """同一编码通道重设表达时保留真实值域声明。
+
+    流向图等产品的尺寸通道是编码字段，其 legend_spec 以 source_field /
+    source_domain / transform 声明真实值域，图例据此标真实值。作者计划只改
+    色带 / 断点而字段不变时，新 legend_spec 若丢掉这组声明，图例只能退回编码
+    值与内部字段名（视觉闭环 QA Case 9 r12：节点组标题变成 radius_value）。
+    换字段 = 换通道，不保留。
+    """
+    if not isinstance(previous, dict) or not isinstance(candidate, dict):
+        return candidate
+    if not previous.get("source_field") or previous.get("field") != candidate.get("field"):
+        return candidate
+    carried = dict(candidate)
+    for key in _ENCODED_CHANNEL_KEYS:
+        if previous.get(key) and not carried.get(key):
+            carried[key] = previous[key]
+    return carried
 
 
 def _candidate_for(
@@ -459,11 +488,14 @@ async def preview_expression(
         if ref_id is not None
         else stats_mod.field_distribution(scan)
     )
-    return _receipt(
+    receipt = _receipt(
         ctx, plan, candidate, committed=False,
         ref_id=ref_id, live_rev=live_rev,
         distribution=dist, target_field=target_field,
     )
+    # 类成员摘要：最高一档是谁，不必画完图再回来读表
+    receipt["class_summary"] = stats_mod.class_members(features, target_field, candidate.legend_spec)
+    return receipt
 
 
 def _receipt(
@@ -558,6 +590,16 @@ async def commit_expression(
             paint.pop(k, None)
         size_keys = []
     updated_layer["paint"] = paint
+    if ctx.layer.get("type") == "circle":
+        # 点符号描边缺省：顺序色带首色近白（如 YlOrBr 的 #ffffb2），在浅色底图
+        # 上没有描边几乎不可见（视觉闭环 QA Case 6 r7 街道级）。显式描边恒优先。
+        paint.setdefault("strokeColor", _POINT_OUTLINE_COLOR)
+        paint.setdefault("strokeWidth", _POINT_OUTLINE_WIDTH)
+    # 同一编码通道重设表达：真实值域声明并入候选本身（回执指纹、类成员
+    # 摘要与落库表达读同一份 legend_spec）。
+    carried_legend = _carry_encoded_channel(candidate.legend_spec, current_spec)
+    if carried_legend is not candidate.legend_spec:
+        candidate = replace(candidate, legend_spec=carried_legend)
     updated_layer["legend_spec"] = candidate.legend_spec
     if isinstance(ctx.layer.get("data_binding"), dict):
         binding = dict(ctx.layer["data_binding"])
@@ -628,6 +670,8 @@ async def commit_expression(
         mapspec_fingerprint=result.mapspec_fingerprint,
         can_undo=True, mutations=1,
     )
+    # 类成员摘要：最高一档是谁，不必画完图再回来读表
+    receipt["class_summary"] = stats_mod.class_members(features, target_field, candidate.legend_spec)
     if getattr(result, "duplicate", False):
         # 复审 P3（新发现3）：mutation_id 幂等命中（超时重放）——回执描述
         # **库内已提交**的表达，不描述按当前数据现算、从未落库的候选。

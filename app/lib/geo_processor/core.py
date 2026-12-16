@@ -110,12 +110,31 @@ def _repair_json(s: str) -> str:
     suffix = '"' if in_string else ''
     return s + suffix + "".join(reversed(stack))
 
+def unwrap_geojson_envelope(data: Any) -> Any:
+    """会话 ref 的 ``{"geojson": <FeatureCollection>}`` 信封 → 内层 FeatureCollection。
+
+    上传件与字段计算产物经 ingest 落库后都是这个信封形状；分析工具期望的是
+    裸 FeatureCollection（工具自己产出的 ``ref:geojson-*`` 就是裸的）。此前只有
+    挂载 / OD 两条路解包，上传面数据直接进专题图 / 转点 / 属性筛选时要素为空
+    （视觉闭环 QA Case 10 r17：label_template 报「字段不存在」，可用字段为 []）。
+    入参自带 ``features``（已是 FC）或不是这种信封 → 原样返回。
+    """
+    if (
+        isinstance(data, dict)
+        and "features" not in data
+        and isinstance(data.get("geojson"), dict)
+        and isinstance(data["geojson"].get("features"), list)
+    ):
+        return data["geojson"]
+    return data
+
+
 def safe_parse(geojson: Any) -> dict | list | None:
     """Robust parsing of GeoJSON string, dict, or feature list."""
     if geojson is None:
         return None
     if isinstance(geojson, dict):
-        return geojson
+        return unwrap_geojson_envelope(geojson)
     if isinstance(geojson, list):
         if not geojson or all(isinstance(x, dict) for x in geojson):
             return geojson
@@ -127,7 +146,7 @@ def safe_parse(geojson: Any) -> dict | list | None:
         try:
             parsed = json.loads(geojson)
             if isinstance(parsed, dict):
-                return parsed
+                return unwrap_geojson_envelope(parsed)
             if isinstance(parsed, list):
                 if not parsed or all(isinstance(x, dict) for x in parsed):
                     return parsed

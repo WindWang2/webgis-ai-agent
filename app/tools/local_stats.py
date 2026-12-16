@@ -369,7 +369,8 @@ def register_local_stats_tools(registry: ToolRegistry):
         param_descriptions={
             "region": "统计范围，如 '四川省'、'成都市'",
             "region_level": "province（下辖县）或 city（下辖区县）",
-            "indicator": "年鉴指标名或子串，如 '人均地区生产总值'",
+            "indicator": "年鉴指标名或子串，如 '人均地区生产总值'；可传列表："
+                         "首个指标分级填色，其余只作属性挂到面上（供需/双变量对比）",
             "year": "数据年（县域面板年份，不是出版年）",
         },
         execution_policy=ToolExecutionPolicy.THREAD,
@@ -389,7 +390,7 @@ def register_local_stats_tools(registry: ToolRegistry):
     )
     def map_local_yearbook_choropleth(
         region: str,
-        indicator: str,
+        indicator: Union[str, List[str]],
         year: Union[int, str] = 2020,
         region_level: str = "province",
     ) -> dict:
@@ -398,12 +399,22 @@ def register_local_stats_tools(registry: ToolRegistry):
 
         year_i = _to_int(year, 2020)
         level = "city" if str(region_level).strip().lower() == "city" else "province"
+        # 指标可为列表：首个用于分级填色，其余只作为属性接到面上。
+        wanted = [indicator] if isinstance(indicator, str) else [
+            str(item).strip() for item in indicator if str(item).strip()]
+        wanted = list(dict.fromkeys(item for item in wanted if item))
+        if not wanted:
+            return {
+                "error": "indicator 不能为空",
+                "correction_hint": "indicator 需传年鉴指标名或子串（可传列表，首个用于分级填色）。",
+            }
+        main_indicator, extra_indicators = wanted[0], wanted[1:]
         rows = query_county_panel(
             province=region if level == "province" else "",
             city=region if level == "city" else "",
             year_from=year_i,
             year_to=year_i,
-            indicators=[indicator],
+            indicators=wanted,
             limit=2000,
         )
         if rows.get("error"):
@@ -414,12 +425,39 @@ def register_local_stats_tools(registry: ToolRegistry):
         if isinstance(boundaries, dict) and boundaries.get("error"):
             return boundaries
         result = build_yearbook_choropleth(
-            rows.get("rows") or [], boundaries, indicator, year=year_i,
+            rows.get("rows") or [], boundaries, main_indicator, year=year_i,
+            carry_indicators=extra_indicators,
         )
-        if not result.get("count"):
-            result["correction_hint"] = (
-                "没有把年鉴指标接到行政区面上。检查 region/year/indicator 是否与县域面板一致。"
-            )
+        from app.services.local_yearbook import disclose_panel_coverage
+
+        # 面板未收齐 / 指标名不在目录：如实披露并给出可执行的下一步
+        # （视觉闭环 QA Case 10 r7：最新年份只有 13/20 个区县有值，图上一片
+        # No data 却没有任何说明）。
+        result = disclose_panel_coverage(result, region, level, main_indicator, year_i)
+        if result.get("count") and extra_indicators:
+            from app.lib.runtime.next_action import PENDING_RESULT_REF
+            from app.services.local_yearbook import demand_supply_pair
+
+            # 分子/分母按指标的供需角色识别：调用方把供给写在前面也不会
+            # 把比率算反。
+            demand, supply = demand_supply_pair(wanted)
+            result["next_action"] = {
+                "tool": "field_compute_preview",
+                "arguments": {
+                    # 哨兵：dispatch 缝在铸造本次结果的 ref 后绑定
+                    "source_ref": PENDING_RESULT_REF,
+                    "columns": [{
+                        "name": "demand_per_supply",
+                        "expression": f"{{{demand}}} / {{{supply}}}",
+                    }],
+                },
+                "instruction": (
+                    "preview 后 field_compute_apply；用 demand_per_supply 调 create_thematic_map"
+                    "（palette=YlOrRd，最高类即最缺供给的区县），再把 result_ref 经 "
+                    "polygons_to_points 后以供给侧指标作 size_channel 画中心圆；"
+                    "最后 webgis_map_product 组合图例。不要重复查询年鉴。"
+                ),
+            }
         return result
 
     # 装饰器必须紧贴其函数：#2410（3fc7a342b）把 map_local_yearbook_choropleth

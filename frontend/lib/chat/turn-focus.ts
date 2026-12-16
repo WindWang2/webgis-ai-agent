@@ -42,6 +42,20 @@ function isBoundaryContextLayer(specLayerId: string | undefined): boolean {
   return specLayer?.context_role === 'boundary';
 }
 
+/**
+ * 同一 spec 层是否另有 HUD 行（SSE addLayer 的 ref 挂载行）。不要求它已带
+ * 载荷：收起决策发生在挂载行刚建、数据尚未拉回的瞬间，按载荷判断会漏掉
+ * 它（视觉闭环 QA Case 6 r10：镜像行未收起 → 收口把展示目标落到镜像行上，
+ * 真正的挂载行被隐藏，图上没有数据层）。
+ */
+function hasMountSibling(row: { id: string; _mapspecLayerId?: string }): boolean {
+  const specId = row._mapspecLayerId;
+  if (!specId || specId !== row.id) return false;
+  return (useHudStore.getState().layers ?? []).some(
+    (other) => other.id !== row.id && other._mapspecLayerId === specId,
+  );
+}
+
 function parkStaleLayers(exceptLayerId: string): void {
   const { layers, updateLayer, lockedLayerIds } = useHudStore.getState();
   for (const layer of layers ?? []) {
@@ -56,6 +70,11 @@ function parkStaleLayers(exceptLayerId: string): void {
     // 未标记（会话恢复的存量层）视为第 0 轮 —— 新轮展示时同样让位。
     const displayTurn = layer._displayTurn ?? 0;
     if (displayTurn >= turn) continue;
+    // 本轮经 committed MapSpec 新落、且没有挂载行的面板镜像行是它所属
+    // spec 层的唯一呈现（flow 产品、无 geojson_ref 的直写层）：不随同轮
+    // 其它图层的展示而收起。有挂载行的镜像行仍按既有规则收起（镜像与挂载
+    // 同时可见 = 画两遍）。
+    if ((layer._specCommittedTurn ?? 0) >= turn && !hasMountSibling(layer)) continue;
     // 旧路径恢复层的 id 本身就是 MapSpec 层 id（无 _mapspecLayerId）——
     // 兜底用 layer.id，否则 committed spec 层的收起不生效（#737 变体）。
     const specLayerId = layer._mapspecLayerId ?? layer.id;

@@ -549,6 +549,16 @@ async def apply_scale_representation(
     # 恒以本次档案重写 windows：全 raw 的二次 commit 也必须覆盖旧
     # representation（否则残留旧 gen source 覆盖，与新 scale_profile 矛盾）。
     new_layer["representation"] = {"windows": windows}
+    # 聚合类窗口（点聚合/热力）必须随层携带视觉聚合披露 —— 语义检查
+    # carto.scale.representation 只认 layer.representation_disclosures。
+    if any(w.get("mode") in ("point_cluster", "visual_heatmap", "aggregate_grid")
+           for w in windows):
+        from app.lib.cartography.representation import VISUAL_AGGREGATION_DISCLOSURE
+
+        new_layer["representation_disclosures"] = [
+            d for d in (profile2.disclosures or [])
+            if isinstance(d, str) and ("视觉聚合" in d or "visual_only" in d)
+        ] or [VISUAL_AGGREGATION_DISCLOSURE]
     new_layer["scale_profile"] = to_mapspec_layer_block(profile2)
     new_layer["scale_profile"]["classification_breaks_fingerprint"] = (
         _legend_breaks_fingerprint(ctx["layer"]))

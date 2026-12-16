@@ -456,3 +456,18 @@ async def test_dispatch_keeps_real_tool_name_and_structural_mutation(monkeypatch
         )
     finally:
         bridge_mod._discard_session_harness(sid)
+
+def test_nested_repeat_notice_is_parseable_json():
+    """嵌套（codemode）路径的重复拦截提示必须是可 JSON.parse 的对象。
+
+    视觉闭环 QA Case 10：裸文本提示让脚本的 JSON.parse 先抛错，模型读不到
+    「同参不再执行」而原样重试四次。
+    """
+    import json
+
+    note = bridge_mod._nested_repeat_payload("[重复调用拦截] x 已在本任务中以相同参数执行过")
+    parsed = json.loads(note)
+    assert parsed["repeated"] is True
+    assert parsed["note"] == "Loop blocked"
+    assert parsed["message"].startswith("[重复调用拦截]")
+    assert "load" in parsed["correction_hint"]

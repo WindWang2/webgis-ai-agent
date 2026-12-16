@@ -219,6 +219,22 @@ const ACTIVE_TOOLS_SUFFIX_RE = /(?:^|\r?\n\r?\n)\[WEBGIS_ACTIVE_TOOLS:(\[[^\r\n]
 const GIS_IDENTITY =
   "You are GeoAgent, a WebGIS spatial analysis agent. You perceive the map, run GIS tools, and produce cartographic insight. Geographic questions use native GIS tools (webgis_map_intent, query_local_poi, get_local_admin_boundary) or webgis_execute for the long tail — never bash, never reading or writing files. Every turn must END with a short plain-text answer to the user: what was done, what is now on the map, and any part of the request that could not be fulfilled (with the reason). Tool calls and reasoning alone are not a reply.";
 
+// 视觉闭环 QA 实测：回合超时的第一原因是找工具空转（单轮 47 次调用里 22 次
+// 是 list_available_tools / tool_search）。这里按任务类型给出「用哪几个工具、
+// 按什么顺序」的配方 —— 只是任务类型，不针对任何具体用例或地名。
+const CARTOGRAPHY_PLAYBOOK =
+  "\n\nCartography playbook — follow it instead of searching for tools:\n" +
+  "- Dirty points (null island, out of range, null key attribute): attribute_filter with a null-check query (e.g. name == name and poi_id == poi_id), then clip_layer to the study boundary. Do not run profile/audit tools repeatedly.\n" +
+  "- Choropleth by administrative unit (counts or rates per district / prefecture): get_local_child_districts(parent_name=<unit>, parent_level=city|province, child_level=district|city, to_wgs84=true) returns ALL children in one ref — never fetch boundaries one by one; then spatial_aggregate(points, polygons) -> TOP-LEVEL create_thematic_map(field=<count>, palette, label_template='{name}：{count} 所') -> legend variant. District centres: polygons_to_points.\n" +
+  "- Multi-layer overlay (service coverage, emergency situation): compute layers first; style with TOP-LEVEL update_layer_appearance / set_layer_status / reorder_layer — never inside codemode or webgis_execute — bottom-up large polygons, small polygons, lines, points; one layer per styling call. For two or more buffer distances use multi_ring_buffer(merge_rings=true), then create_thematic_map(field=distance_m, k=<number of distances>) and set_layer_status(opacity=0.3..0.5): inner disks and outer ring bands do not overlap, so keep the original point layer on top. Do not use webgis_map_operation for colours.\n" +
+  "- Multi-scale points (clusters with counts when zoomed out, graduated circles when zoomed in) or proportional symbols, in this order: create_thematic_map(field=<size field>) -> TOP-LEVEL webgis_apply_scale_representation(layer, mode=commit, overrides=[{kind:pin_mode, value:point_cluster}]) -> webgis_thematic_style_inspect(layer) for revision and the real value range -> TOP-LEVEL webgis_thematic_style_apply(layer, expected_revision, plan={mode, field, size_channel:{channel:radius, field, min_value, max_value, min_size, max_size, scaling:area_sqrt}}; extra keys are rejected). No size field yet: nearby density = buffer_analysis(points, 1000 m) -> spatial_aggregate(points, polygons=buffers) -> polygons_to_points. Legend variant size.\n" +
+  "- Emergency or warning map with uploaded vectors: list_uploaded_data -> get_upload_info(upload_id) returns session_ref and fields; call TOP-LEVEL webgis_layer_upsert once per layer with layer.source=<unique source id> and source_data=<session_ref> (fill polygons, line roads, circle shelters, label name fields) — do not prepare_dataset/profile_dataset/query_dataset/query_view for an already parsed upload. Risk classes come from data (red=high, orange=medium, yellow=low); switch_base_layer(mute=0.5..0.7); webgis_map_product with legend variant composite.\n" +
+  "- Accessibility (elderly or colour-blind audience): colour-blind-safe ramp (sequential Viridis, diverging PuOr — never RdYlGn); create_thematic_map(label_template with real fields); after webgis_map_product, webgis_component_catalog -> TOP-LEVEL webgis_component_update(component_type=legend, variant=presentation) and title variant presentation, plus webgis_map_operation({kind:set_layer_symbol, target:<layer>, symbol_property:label_size, symbol_value:18}, mode=commit). Disable design_candidates/statistics_panel when they cover the map; labels with values provide non-colour redundancy.\n" +
+  "- Supply versus demand per administrative unit: webgis_map_intent returns next_action with the yearbook indicators that cover the subject — call map_local_yearbook_choropleth with exactly those arguments ONCE (do not re-query yearbook by district/year, do not query_local_poi + spatial_aggregate + hand-made joins). On its result ref use field_compute_preview -> field_compute_apply to derive demand_per_supply={demand}/{supply}; create_thematic_map(field=demand_per_supply, palette=YlOrRd, label_template with demand and supply values) so the highest-pressure class is visually first (palette must be a catalogue name such as YlOrRd, Blues, Reds, Viridis — an unknown name is replaced); polygons_to_points on the same ref -> create_thematic_map(field=supply) -> inspect -> TOP-LEVEL thematic_style_apply(size_channel radius) for supply circles above polygons. webgis_map_product with composite legend. attribute_filter is comparisons only, never arithmetic.\n" +
+  "- OD flows: list_uploaded_data -> get_upload_info(upload_id) -> od_flow_edges(od_table_ref=<session_ref>, operation=preview, then apply); top_n and aggregate=bidirectional avoid a hairball. Do not prepare_dataset/query_dataset: the uploaded CSV already carries origin/destination fields.\n" +
+  "- Finish every map with webgis_map_product, then export_thematic_map when a picture is asked for.\n" +
+  "- Never end a turn on a progress note (\u201cI will now…\u201d): a cartography request is done only when webgis_map_product exists or a real blocker is stated; otherwise make the next tool call. Spend at most one discovery call (tool_search / list_available_tools) per unknown tool — the tools above are already named, do not search for them.";
+
 // Vendor preamble openings we strip when injecting the GIS persona. The exact
 // wording changed upstream across pins: v0.81 ("expert coding assistant
 // operating inside pi…") → v1.5.0 ("a coding assistant running inside pi…").
@@ -293,6 +309,50 @@ export function loadStrictCleanSet(path = new URL("./strict-tool-manifest.json",
     console.error(`[webgis-tools] strict-tool-manifest unavailable (${typeof path === "string" ? path : path.href}); constrained sampling stays disabled:`, err);
     return new Set();
   }
+}
+
+// ── 可选参数的 None 样字符串（与后端 argument_normalization.coerce_none_strings
+// 同词表、同边界）────────────────────────────────────────────────────────
+// 模型常照抄签名默认值的写法，把「没有值」写成字符串 "None" / "null" / "nan"。
+// 后端注册表的归一化层会把它折成 null，但宿主在派发前先按 JSON Schema 校验
+// 参数：数值字段收到 "None" 直接被拒（视觉闭环 QA Case 10 r18：
+// update_layer_appearance 的 point_size / dash_array），后端归一化没机会运行。
+// 宿主给工具定义留了校验前的 prepareArguments 钩子，在这里做同一份归一。
+// 只动 schema 明确允许 null 的字段（Optional 参数）；"none" 可能是真实取值的
+// 必填 / 非 Optional 字段不碰，非字符串实参原样透传。
+const NONE_LIKE_STRINGS = new Set(["none", "null", "nan"]);
+
+function schemaAllowsNull(schema, depth = 0) {
+  if (!schema || typeof schema !== "object" || depth > 6) return false;
+  if (schema.type === "null") return true;
+  if (Array.isArray(schema.type) && schema.type.includes("null")) return true;
+  if (Object.prototype.hasOwnProperty.call(schema, "const") && schema.const === null) return true;
+  if (Array.isArray(schema.enum) && schema.enum.includes(null)) return true;
+  for (const keyword of ["anyOf", "oneOf"]) {
+    if (
+      Array.isArray(schema[keyword]) &&
+      schema[keyword].some((branch) => schemaAllowsNull(branch, depth + 1))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 返回归一后的参数对象（无改动时返回原对象，保持宿主「同一引用 = 未改」的判断）。 */
+export function normalizeNoneStringArgs(args, parameters) {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return args;
+  const properties = parameters?.properties;
+  if (!properties || typeof properties !== "object") return args;
+  let out = null;
+  for (const [key, value] of Object.entries(args)) {
+    if (typeof value !== "string") continue;
+    if (!NONE_LIKE_STRINGS.has(value.trim().toLowerCase())) continue;
+    if (!schemaAllowsNull(properties[key])) continue;
+    out = out ?? { ...args };
+    out[key] = null;
+  }
+  return out ?? args;
 }
 
 function routingSuffix(prompt) {
@@ -776,6 +836,10 @@ export default function webgisToolsExtension(pi) {
       description: tool.description || tool.name,
       promptSnippet: tool.promptSnippet,
       parameters: tool.parameters || { type: "object", properties: {} },
+      // 宿主按上面的 parameters 校验之前先过这一步（见 normalizeNoneStringArgs）。
+      prepareArguments(args) {
+        return normalizeNoneStringArgs(args, tool.parameters);
+      },
       async execute(toolCallId, params, _signal, _onUpdate, ctx) {
         const turnToken = currentTurnToken(ctx);
         const base = await postToBridge(toolCallId, tool.name, params || {}, turnToken, {
@@ -823,19 +887,19 @@ export default function webgisToolsExtension(pi) {
     // 代理可派发读写混合的长尾 —— readOnlyHint 未知即缺席（保守语义）。
     exposure: "direct",
     promptSnippet:
-      "Long-tail GIS via webgis_execute(toolName, arguments). First for 分布/密度: webgis_map_intent {query}. After map changes only: webgis_cartography_status {}.",
+      "Long-tail GIS via webgis_execute(toolName, arguments) — only for tool names absent from your tool list. First for 分布/密度: webgis_map_intent {query}. After map changes only: webgis_cartography_status {}.",
     promptGuidelines: [
       "Geographic questions: call native GIS tools or webgis_execute. Do not use bash, read, write, or edit.",
       "Distribution/density first step is webgis_map_intent {query: <user text>}, then query_local_poi / get_local_admin_boundary.",
       "webgis_cartography_status takes no arguments. Call webgis_cartography_status {} only after display-producing map changes. Never pass city, topic, scope, or query to it.",
-      "Do not wrap a native tool name inside webgis_execute.",
+      "Do not wrap a tool that is in your tool list inside webgis_execute — call that tool by its own name.",
     ],
     parameters: {
       type: "object",
       properties: {
         toolName: {
           type: "string",
-          description: "Name of a GIS tool that is not already registered (e.g., finalize_display). Do not pass heatmap_data or a native tool.",
+          description: "Name of a GIS tool that is absent from your tool list — only legacy aliases resolve here (e.g., set_view). A tool that appears in your tool list must be called by its own name; passing it here is rejected.",
         },
         arguments: {
           type: "object",
@@ -849,10 +913,13 @@ export default function webgisToolsExtension(pi) {
       const toolName = params?.toolName;
       const args = params?.arguments || {};
       if (toolName && nativeNames.has(toolName)) {
+        // 文案必须给出确切的替换调用形状：视觉闭环 QA Case 6 r11 实测，模型把
+        // “call it directly”理解成“再发一次 webgis_execute”，同一被拒调用连发
+        // 10 次直到回合撞上时间预算。
         return {
           content: [{
             type: "text",
-            text: `do not wrap native tool ${toolName} inside webgis_execute; call it directly`,
+            text: `do not wrap native tool ${toolName} inside webgis_execute; call ${toolName} itself as the tool-call name with its own arguments (webgis_execute cannot invoke it)`,
           }],
           details: { error: "native_wrap_rejected", toolName },
           isError: true,
@@ -942,10 +1009,11 @@ export default function webgisToolsExtension(pi) {
       // #2390 M5：TTL 到期的 suppressedStrict 重试挂回 strict 底稿。
       retryExpiredSuppressedStrict();
       const current = event.systemPrompt || "";
-      let rewritten = `${GIS_IDENTITY}\n\n${current}`;
+      const identity = GIS_IDENTITY + CARTOGRAPHY_PLAYBOOK;
+      let rewritten = `${identity}\n\n${current}`;
       for (const opening of CODING_ASSISTANT_OPENINGS) {
         if (current.includes(opening)) {
-          rewritten = current.replace(opening, GIS_IDENTITY);
+          rewritten = current.replace(opening, identity);
           break;
         }
       }

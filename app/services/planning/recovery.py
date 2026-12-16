@@ -106,6 +106,10 @@ def classify_error(
     # 3. authoritative dispatch codes
     if code_l == "validation_error":
         return FailureClass.validation
+    # 类型化工具错误体（error_type=ValidationError / ValueError）：参数级的
+    # 确定性错误（如未注册单位、未知字段）——改参数即可，不是重规划。
+    if type_l in ("validationerror", "valueerror"):
+        return FailureClass.validation
     if code_l == "not_found":
         return FailureClass.missing_ref
     if code_l == "unknown_tool":

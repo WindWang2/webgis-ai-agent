@@ -339,12 +339,31 @@ def _plan_auto_safe_repairs(review: dict[str, object]) -> List[dict[str, object]
     return repairs
 
 
+def _palette_name_for(colors: List[Any]) -> str:
+    """替换色对应的色带名：与目录色带逐色一致取其名；是感知均匀锚点采样
+    （carto.color.separability 的替代色带）记为 Viridis；都不是则留空。"""
+    from app.lib.cartography.palettes import COLOR_PALETTES, perceptual_ramp
+
+    wanted = list(colors)
+    for name, ramp in COLOR_PALETTES.items():
+        if list(ramp) == wanted:
+            return name
+    try:
+        alternative = perceptual_ramp(len(wanted))
+    except (ValueError, ZeroDivisionError):
+        # 替代色带不可生成（长度不受支持）：不猜名字，按「未命中」回落。
+        alternative = None
+    return "Viridis" if alternative is not None and alternative == wanted else ""
+
+
 def _apply_palette_change(layer: dict[str, object], colors: List[Any]) -> None:
     """AUTO_SAFE change_palette：按位替换图例色与 paint 输出色（长度一致才动）。
 
     只换呈现色，不触碰分类断点/类别键——分类语义由 legend_spec 的
     min/max/breaks/categories[].key 承载，颜色仅是呈现。长度不匹配时
     不动（下一次评审仍失败 → repair_exhausted，诚实终止）。
+    换带后图例的色带名随实际颜色走，并把替换缘由并入 why：否则图例写着
+    A、画的是 B，证据自相矛盾。
     """
     if not isinstance(colors, list) or not colors:
         return
@@ -357,7 +376,14 @@ def _apply_palette_change(layer: dict[str, object], colors: List[Any]) -> None:
             else None
         )
         if ramp_key and len(legend_spec[ramp_key]) == len(colors):
+            previous = str(legend_spec.get("palette_id") or legend_spec.get("palette") or "")
             legend_spec[ramp_key] = list(colors)
+            applied = _palette_name_for(colors)
+            if applied and applied != previous:
+                legend_spec["palette"] = applied
+                legend_spec["palette_id"] = applied
+                reason = f"color-separability repair: {previous or 'previous'} -> {applied}"
+                legend_spec["why"] = f"{legend_spec.get('why') or ''} {reason}".strip()
         categories = legend_spec.get("categories")
         if isinstance(categories, list) and len(categories) == len(colors):
             for category, color in zip(categories, colors, strict=True):

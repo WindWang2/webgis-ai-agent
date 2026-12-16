@@ -15,8 +15,8 @@
 ## 总览
 
 - capability 词表：238 条（图内 238 节点）
-- 图节点 1440 / 边 3700 / graph fingerprint `7c87b3a610ca75d8`
-- provider 面：algorithm 274，component 24，model 0，provider(adapters) 18，template 8，tool 688，workflow(recipes) 166
+- 图节点 1460 / 边 3723 / graph fingerprint `2c9fd0b886c45f30`
+- provider 面：algorithm 274，component 24，model 10，provider(adapters) 18，template 8，tool 689，workflow(recipes) 166
 - 域分布：`cartography` 6，`data_access` 4，`general` 106，`geometry` 3，`modelops` 1，`network` 17，`platform` 35，`raster` 61，`statistics` 2，`temporal` 3
 
 ## Capability 词表
@@ -266,9 +266,9 @@
 
 | orphan_capability | cycle_detected | unreachable_tool | artifact_no_consumer | exposes_deprecated_tool |
 | --- | --- | --- | --- | --- |
-| 69 | 1 | 352 | 11 | 0 |
+| 67 | 1 | 351 | 11 | 0 |
 
-### orphan_capability（69）
+### orphan_capability（67）
 
 - capability accessibility has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability areal_interpolation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -285,7 +285,6 @@
 - capability emerging_hotspot_analysis has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability endmember_extraction has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability geographical_detector has no algorithm/tool provider and is not referenced by any workflow/template/fallback
-- capability geometry_centroid has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability geometry_dissolve has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability geostatistical_simulation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability gravity_accessibility has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -302,7 +301,6 @@
 - capability local_join_count has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability mantel_test has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability mnf_transform has no algorithm/tool provider and is not referenced by any workflow/template/fallback
-- capability model_temporal_classification has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability nearest_neighbor_functions has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability network_centrality has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability pair_correlation_function has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -342,7 +340,7 @@
 ### cycle_detected（1）
 
 - capability:density_surface -> capability:grid_binning -> capability:density_surface (via capability)
-### unreachable_tool（352）
+### unreachable_tool（351）
 
 - tool add_tile_service_layer is not exposed by any algorithm and has no capability/deprecation link
 - tool analyze_vegetation_index is not exposed by any algorithm and has no capability/deprecation link
@@ -411,7 +409,6 @@
 - tool inventory_layers is not exposed by any algorithm and has no capability/deprecation link
 - tool list_generated_files is not exposed by any algorithm and has no capability/deprecation link
 - tool list_uploaded_data is not exposed by any algorithm and has no capability/deprecation link
-- tool map_local_yearbook_choropleth is not exposed by any algorithm and has no capability/deprecation link
 - tool materialize_dataset is not exposed by any algorithm and has no capability/deprecation link
 - tool materialize_remote_raster_asset is not exposed by any algorithm and has no capability/deprecation link
 - tool modelops_cancel_inference is not exposed by any algorithm and has no capability/deprecation link

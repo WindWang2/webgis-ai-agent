@@ -25,7 +25,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field as dc_field
-from typing import Any, Dict, List, Optional, Pattern, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Pattern, Tuple
 
 from pydantic import (
     BaseModel,
@@ -614,7 +614,13 @@ def _build_rules() -> List[TaskRule]:
         r"(?:周边|附近)[^，。?？]{0,8}\d+\s*(?:m\b|米|km|公里|千米)|"
         r"within\s+\d+\s*(?:m\b|meters?|km|kilometers?)|"
         r"within\s+(?:walking|cycling|short)\s+distance|"
-        r"(周边|附近|旁边|[^区县市旗]范围内)[^，。?？]{0,32}的)")
+        r"(周边|附近|旁边|[^区县市旗]范围内)[^，。?？]{0,32}的|"
+        # 缓冲术语本身即是邻近分析（视觉闭环 QA Case 4：「500 米和 1000 米两级服务
+        # 覆盖缓冲区」未命中任何任务规则，回退分布概览后产品层强行补热力图）。
+        # 「服务覆盖盲区/缺口」仍归可达性；地物覆盖（植被/绿地…）不是服务覆盖。
+        r"缓冲区?|缓冲带|缓冲分析|(?<!植被|绿地|森林|云层|冰雪)覆盖区|"
+        r"辐射范围|影响范围|服务半径|\d+\s*(?:m|米|km|公里|千米)\s*(?:半径|服务圈|两级|三级|多级)|"
+        r"\d+\s*(?:m\b|km)\s+(?:radius|buffer|ring)s?|buffer\s*(?:zone|analysis|distance|ring)s?\b)")
     add("change_detection", "change_detection", SPEC_SPECIFIC,
         r"(变化|变迁|前后对比|对比[^，。?？]*(年|期)|历年对比|两期|城市扩张|城镇扩展|扩张监测|扩展监测|"
         r"urban\s+expansion|"
@@ -964,6 +970,62 @@ _EXPORT_RE = re.compile(r"(导出|下载|出图|存成|保存为|export)", re.I)
 _REPORT_RE = re.compile(
     r"(用于|做|做一份|生成|制作)[^，。?？]*(报告|汇报|论文|汇报材料|简报|插图|印刷|打印)|"
     r"(报告|论文|简报)[^，。?？]*(用|插图|配图)", re.I)
+
+# ─── 显式地图导出交付（export_intents 的非报告来源）──────────────────────
+# 动词面比 _EXPORT_RE 窄：「出图」是成图话语（requirement_ir.classify
+# ._MAP_MAKING_CUES），不等于要把地图存成文件。未点名格式的地图对象默认面
+# 只认强导出动词（「下载…地图」多指取数据）；格式词/图片对象面才承认「下载」。
+_EXPORT_VERB_RE = re.compile(r"(导出|下载|存成|保存为|另存为|export|download)", re.I)
+_EXPORT_SAVE_VERB = r"(?:导出|存成|保存为|另存为|export)"
+#: 地图出版格式词，与 export_thematic_map 的支持集一致（csv/geojson 等
+#: 数据交付另有链路，不在此判定）。
+_EXPORT_FORMAT_RES: Tuple[Tuple[str, Pattern[str]], ...] = (
+    ("pdf", re.compile(_latin("pdf"), re.I)),
+    ("svg", re.compile(_latin("svg"), re.I)),
+    ("png", re.compile(_latin("png"), re.I)),
+)
+_EXPORT_IMAGE_TARGET_RE = re.compile(
+    rf"(图片|图像|位图|截图|{_latin('image')}|{_latin('picture')})", re.I)
+_EXPORT_MAP_TARGET_RE = re.compile(
+    rf"{_EXPORT_SAVE_VERB}"
+    rf"[^，。,;；！？!?]{{0,12}}?"
+    rf"(地图|专题图|分布图|成果图|成图|挂图|版面|当前图"
+    rf"|{_latin('map')}|{_latin('layout')})",
+    re.I)
+_EXPORT_DATA_WORD_RE = re.compile(
+    rf"(geojson|csv|gpkg|shapefile|{_latin('shp')}|{_latin('kml')}|{_latin('gdb')}"
+    rf"|parquet|xlsx|excel|{_latin('tif')}|{_latin('tiff')}|道路网|边界|影像|瓦片)",
+    re.I)
+
+
+class ExplicitExport(NamedTuple):
+    """显式地图导出信号：``formats`` 为空 = 没有导出交付。"""
+
+    formats: List[str]
+    defaulted: bool = False    # 原话未点名格式，取导出工具默认 png
+
+
+def explicit_export_formats(query: str) -> ExplicitExport:
+    """显式地图导出请求 → 地图出版格式（纯函数；无信号 → 空 formats）。
+
+    要有导出动词且导出对象是地图/图片才算交付：点名格式词按原话出现
+    顺序；只说「导出图片」「导出当前地图」时取导出工具的默认格式 png
+    并标 ``defaulted``（调用方入 assumptions 披露）。数据导出
+    （csv/geojson…）与「出图」不产生地图出版交付。
+    """
+    q = (query or "").strip()
+    if not q or not _EXPORT_VERB_RE.search(q):
+        return ExplicitExport([])
+    named = sorted(
+        (m.start(), fmt) for fmt, rx in _EXPORT_FORMAT_RES if (m := rx.search(q)))
+    if named:
+        return ExplicitExport([fmt for _, fmt in named])
+    if _EXPORT_IMAGE_TARGET_RE.search(q):
+        return ExplicitExport(["png"], defaulted=True)
+    target = _EXPORT_MAP_TARGET_RE.search(q)
+    if target and not _EXPORT_DATA_WORD_RE.search(target.group(0)):
+        return ExplicitExport(["png"], defaulted=True)
+    return ExplicitExport([])
 
 
 def apply_form_signals(
@@ -1404,6 +1466,8 @@ __all__ = [
     "ontology_link_for",
     "derived_intents_for",
     "apply_form_signals",
+    "ExplicitExport",
+    "explicit_export_formats",
     "entity_geometry",
     "detect_language",
     "record_resolve",
