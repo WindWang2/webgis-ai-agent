@@ -418,9 +418,9 @@ def _brief(value: float) -> float:
 
 
 def class_members(
-    features: Sequence[Any], field: str, legend_spec: Dict[str, Any], *,
+    features: Sequence[Any], field: str, legend_spec: Dict[str, object], *,
     per_class: int = 3,
-) -> List[Dict[str, Any]]:
+) -> List[Dict[str, object]]:
     """每类的要素数与按值靠前的要素（名称 + 值）——有界的类成员摘要。
 
     类表只给断点与计数；「最高一档是哪几个区」此前只能靠模型画完图再去读
@@ -440,7 +440,7 @@ def class_members(
                 continue
             value = float(props[field])
             buckets[assign_class(value, breaks)].append((value, feature_label(feature, index)))
-        out: List[Dict[str, Any]] = []
+        out: List[Dict[str, object]] = []
         for i, members in enumerate(buckets):
             members.sort(key=lambda item: (-item[0], item[1]))
             out.append({

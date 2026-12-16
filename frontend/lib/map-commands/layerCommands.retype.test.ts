@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { layerCommands } from './layerCommands';
 import type { MapCommandContext } from './types';
 import * as renderer from '@/lib/map-kit/renderer';
-import { makeMockMaplibreMap } from '@/test/__mocks__/maplibre-map';
+import { makeMockMaplibreMap, type MockMaplibreMap } from '@/test/__mocks__/maplibre-map';
 import { commitMapSpecDocument, resetLiveState } from '@/lib/mapspec/session-cursor';
 
 // 保持真实 renderer（retypeLayer / matchMapLayers 都是真实现）；只有属性级
@@ -12,7 +12,7 @@ vi.mock('@/lib/map-kit/renderer', async (importOriginal) => ({
   updateLayerStyle: vi.fn(),
 }));
 
-function styleCtx(map: any, layers: any[]) {
+function styleCtx(map: MockMaplibreMap, layers: unknown[]) {
   const updateLayer = vi.fn();
   const hud = { layers, updateLayer };
   const ctx = {
@@ -43,7 +43,7 @@ describe('retypeLayer', () => {
     expect(done).toBe(true);
     // 共享 mock 的 addLayer 不重排（只 push）—— 位置意图以锚点参数断言：
     // 重建层插回原后继之前，而不是浮到最顶。
-    const added = map._calls.addLayer.at(-1) as { def: any; beforeId?: string | null };
+    const added = map._calls.addLayer.at(-1)!;
     expect(added.beforeId).toBe('choro');
     expect(map._calls.removeLayer).toEqual(['top3']);
     const rebuilt = added.def;
@@ -54,7 +54,7 @@ describe('retypeLayer', () => {
     expect(rebuilt.paint).toEqual({ 'line-color': '#ff2d55', 'line-width': 5 });
     // 原层定义不再以面类型存在。
     expect(map.getLayer('choro')).not.toBeNull();
-    expect(map.getStyle().layers.filter((l: any) => l.id === 'top3')).toHaveLength(1);
+    expect(map.getStyle().layers.filter((l) => l.id === 'top3')).toHaveLength(1);
   });
 
   it('线色缺省回退到 color；圆层半径取 pointSize', () => {
@@ -98,7 +98,7 @@ describe('layer_style_update 识别 renderType（面层改画边界）', () => {
     expect(result.status).toBe('succeeded');
     expect(result.result.confirmed).toBe(true);
     // 重建锚定在原后继（labels）之前 —— 位置意图见 addLayer 的 beforeId。
-    expect((map._calls.addLayer.at(-1) as any).beforeId).toBe('labels');
+    expect(map._calls.addLayer.at(-1)?.beforeId).toBe('labels');
     expect(map.getLayer('ref:geojson-top3')?.type).toBe('line');
     expect(map.getLayer('ref:geojson-top3')?.paint).toEqual({ 'line-color': '#ff2d55', 'line-width': 5 });
     // 重建之后再走属性级更新（dash / 后续颜色等）。

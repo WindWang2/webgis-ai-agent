@@ -124,7 +124,7 @@ def apply_label_template(
 
 
 def indistinct_label_fields(
-    fields: List[str], props_list: List[Dict[str, Any]],
+    fields: List[str], props_list: List[Dict[str, object]],
 ) -> Tuple[List[str], List[str]]:
     """(无法区分要素的占位字段, 可替代的名称字段)。
 

@@ -135,7 +135,7 @@ async def resolve_layer(session_id: str, layer_id: str) -> LayerContext:
 _ENCODED_CHANNEL_KEYS = ("source_field", "source_domain", "transform", "title", "note")
 
 
-def _carry_encoded_channel(candidate: Dict[str, Any], previous: Any) -> Dict[str, Any]:
+def _carry_encoded_channel(candidate: Dict[str, object], previous: Any) -> Dict[str, object]:
     """同一编码通道重设表达时保留真实值域声明。
 
     流向图等产品的尺寸通道是编码字段，其 legend_spec 以 source_field /

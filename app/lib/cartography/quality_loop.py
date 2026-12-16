@@ -349,11 +349,11 @@ def _palette_name_for(colors: List[Any]) -> str:
         if list(ramp) == wanted:
             return name
     try:
-        if perceptual_ramp(len(wanted)) == wanted:
-            return "Viridis"
-    except (ValueError, ZeroDivisionError):  # 替代色带不可生成：不猜名字
-        pass
-    return ""
+        alternative = perceptual_ramp(len(wanted))
+    except (ValueError, ZeroDivisionError):
+        # 替代色带不可生成（长度不受支持）：不猜名字，按「未命中」回落。
+        alternative = None
+    return "Viridis" if alternative is not None and alternative == wanted else ""
 
 
 def _apply_palette_change(layer: dict[str, object], colors: List[Any]) -> None:

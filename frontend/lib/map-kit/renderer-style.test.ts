@@ -7,8 +7,8 @@ function createMockMap(layerType: string = 'fill') {
   return {
     getLayer: () => ({ type: layerType }),
     getPaintProperty: (id: string, prop: string) => paintProps[prop],
-    setPaintProperty: vi.fn((id: string, prop: string, value: any) => { paintProps[prop] = value; }),
-    setLayoutProperty: vi.fn((id: string, prop: string, value: any) => { layoutProps[prop] = value; }),
+    setPaintProperty: vi.fn((id: string, prop: string, value: unknown) => { paintProps[prop] = value; }),
+    setLayoutProperty: vi.fn((id: string, prop: string, value: unknown) => { layoutProps[prop] = value; }),
   };
 }
 
@@ -68,7 +68,7 @@ describe('raiseCustomOverlayLayers — post-reconcile z-band (#461)', () => {
 
     raiseCustomOverlayLayers(map as any);
 
-    const order = map._layers.map((l: any) => l.id);
+    const order = map._layers.map((l) => l.id);
     // Both custom overlays sit above ALL spec sublayers…
     for (const specLayer of ['basemap-raster', 'poi__fill', 'poi__point']) {
       expect(order.indexOf('custom-poi')).toBeGreaterThan(order.indexOf(specLayer));
@@ -83,7 +83,7 @@ describe('raiseCustomOverlayLayers — post-reconcile z-band (#461)', () => {
     map.addLayer({ id: 'poi__point', type: 'circle', source: 'poi' });
     raiseCustomOverlayLayers(map as any);
     expect(map._calls.moveLayer).toEqual([]);
-    expect(map._layers.map((l: any) => l.id)).toEqual(['poi__point']);
+    expect(map._layers.map((l) => l.id)).toEqual(['poi__point']);
   });
 
   it('skips ids the style no longer has (mid-reconcile vanish) without throwing', () => {
@@ -118,7 +118,7 @@ describe('raiseLabelOverlayLayers — label-only overlay above mount geometry (Q
 
     raiseLabelOverlayLayers(map as any);
 
-    const order = map._layers.map((l: any) => l.id);
+    const order = map._layers.map((l) => l.id);
     for (const geometryLayer of ['ref:geojson-x__fill', 'ref:geojson-x__outline', 'ref:geojson-p__point']) {
       expect(order.indexOf(overlayLabel)).toBeGreaterThan(order.indexOf(geometryLayer));
     }
@@ -135,7 +135,7 @@ describe('raiseLabelOverlayLayers — label-only overlay above mount geometry (Q
 
     raiseLabelOverlayLayers(map as any);
 
-    const order = map._layers.map((l: any) => l.id);
+    const order = map._layers.map((l) => l.id);
     expect(order.slice(-3)).toEqual([overlayLabel, `${overlayLabel}-pinned`, `${overlayLabel}-callout`]);
   });
 

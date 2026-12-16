@@ -383,7 +383,7 @@ def _is_vocab_field_with_default(field: Any) -> bool:
 
 
 def coerce_none_strings(
-    args: Dict[str, Any], model: Optional[Type[BaseModel]]
+    args: Dict[str, object], model: Optional[Type[BaseModel]]
 ) -> List[ArgRepair]:
     """Optional 字段上的 None 样字符串 → None；返回修复证据。
 
@@ -421,7 +421,7 @@ _INJECTED_CONTEXT_FIELDS = frozenset({"session_id"})
 
 
 def fold_bare_id_to_entity_id(
-    args: Dict[str, Any], model: Optional[Type[BaseModel]]
+    args: Dict[str, object], model: Optional[Type[BaseModel]]
 ) -> List[ArgRepair]:
     """裸 ``id`` → 模型唯一的必填 ``<实体>_id``；返回修复证据。"""
     if model is None or "id" not in args or "id" in model.model_fields:

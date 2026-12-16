@@ -107,7 +107,7 @@ async def record_turn_map_activity(
     try:
         from app.services.session_data import session_data_manager as sdm
 
-        patch: dict[str, Any]
+        patch: dict[str, object]
         if tool_name == FINALIZE_TOOL and raw_result.get("success") is not False:
             patch = {"turn_id": turn_id, "finalized": True}
         elif (

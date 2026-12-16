@@ -17723,6 +17723,18 @@
       "title": "Destination Lng Field",
       "type": "string"
      },
+     "destination_name_field": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": "destination_name",
+      "title": "Destination Name Field"
+     },
      "dimension_fields": {
       "items": {
        "type": "string"
@@ -17828,6 +17840,18 @@
       "default": "origin_lng",
       "title": "Origin Lng Field",
       "type": "string"
+     },
+     "origin_name_field": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": "origin_name",
+      "title": "Origin Name Field"
      },
      "palette": {
       "items": {

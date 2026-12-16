@@ -9,6 +9,7 @@
  */
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { freezeFreshRenderFrame, runExport, type ExportDeps, type ExportRequest } from './exporter';
+import type { Map as MaplibreMap } from 'maplibre-gl';
 
 vi.mock('@/lib/api/config', () => ({ API_BASE: 'http://localhost:8001' }));
 vi.mock('@/lib/utils/logger', () => ({
@@ -145,7 +146,7 @@ describe('重渲染后的当帧冻结（freezeFreshRenderFrame）', () => {
 
   it('render 回调到来 → 返回当帧冻结的 2D 副本（不是 live 画布本体），并主动触发重绘', async () => {
     const map = hookable(true);
-    const frozen = await freezeFreshRenderFrame(map as unknown as Map);
+    const frozen = await freezeFreshRenderFrame(map as unknown as MaplibreMap);
     expect(frozen).not.toBe(map.getCanvas());
     expect(frozen.width).toBe(320);
     expect(frozen.height).toBe(200);
@@ -157,7 +158,7 @@ describe('重渲染后的当帧冻结（freezeFreshRenderFrame）', () => {
     vi.useFakeTimers();
     try {
       const map = hookable(false);
-      const pending = freezeFreshRenderFrame(map as unknown as Map);
+      const pending = freezeFreshRenderFrame(map as unknown as MaplibreMap);
       await vi.advanceTimersByTimeAsync(2100);
       expect(await pending).toBe(map.getCanvas());
     } finally {
@@ -167,6 +168,6 @@ describe('重渲染后的当帧冻结（freezeFreshRenderFrame）', () => {
 
   it('地图不暴露 once / triggerRepaint（已合成的 2D 画布）→ 直接返回 live 画布', async () => {
     const live = document.createElement('canvas');
-    expect(await freezeFreshRenderFrame({ getCanvas: () => live } as unknown as Map)).toBe(live);
+    expect(await freezeFreshRenderFrame({ getCanvas: () => live } as unknown as MaplibreMap)).toBe(live);
   });
 });

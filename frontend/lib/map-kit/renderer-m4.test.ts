@@ -17,24 +17,28 @@ import {
   syncLayerZOrder,
 } from './renderer';
 
-function makeMockMap(initial?: { layers?: any[]; sources?: Record<string, any> }) {
+/** mock 的开放形状：具名字段 + 未知值索引签名（读出的属性是 unknown）。 */
+type MockLayer = { id: string } & Record<string, unknown>;
+type MockSource = Record<string, unknown>;
+
+function makeMockMap(initial?: { layers?: MockLayer[]; sources?: Record<string, MockSource> }) {
   const state = {
     layers: initial?.layers ?? [],
     sources: initial?.sources ?? {},
-  } as { layers: any[]; sources: Record<string, any> };
-  const layerOps: any[] = [];
+  } as { layers: MockLayer[]; sources: Record<string, MockSource> };
+  const layerOps: Array<{ op: string; id: string; before?: string }> = [];
   return {
     state,
     layerOps,
     getStyle: vi.fn(() => ({ layers: state.layers, sources: state.sources })),
     getSource: vi.fn((id: string) => state.sources[id]),
-    addSource: vi.fn((id: string, def: any) => {
+    addSource: vi.fn((id: string, def: MockSource) => {
       state.sources[id] = def;
     }),
     removeSource: vi.fn((id: string) => {
       delete state.sources[id];
     }),
-    addLayer: vi.fn((layer: any) => {
+    addLayer: vi.fn((layer: MockLayer) => {
       state.layers.push(layer);
       layerOps.push({ op: 'add', id: layer.id });
     }),
@@ -48,11 +52,11 @@ function makeMockMap(initial?: { layers?: any[]; sources?: Record<string, any> }
       // AC-06：锚定移动真实改写 style 顺序（bottom→top 数组），使最小移动集
       // 的最终栈序可断言。
       const arr = state.layers;
-      const i = arr.findIndex((l: any) => l.id === id);
+      const i = arr.findIndex((l) => l.id === id);
       if (i >= 0) {
         const [moved] = arr.splice(i, 1);
         if (beforeId) {
-          const j = arr.findIndex((l: any) => l.id === beforeId);
+          const j = arr.findIndex((l) => l.id === beforeId);
           arr.splice(j >= 0 ? j : arr.length, 0, moved);
         } else {
           arr.push(moved);
@@ -282,7 +286,7 @@ describe('syncLayerZOrder', () => {
     expect(moves.map((o) => o.id)).toEqual(['custom-A-fill']);
     expect(moves[0].before).toBe('custom-A-line');
     // 最终栈序（底→顶）：B-fill 最底，A-fill 其上，A-line 顶。
-    expect(m.state.layers.map((l: any) => l.id)).toEqual([
+    expect(m.state.layers.map((l) => l.id)).toEqual([
       'custom-B-fill',
       'custom-A-fill',
       'custom-A-line',
@@ -319,7 +323,7 @@ describe('syncLayerZOrder', () => {
     // 期望顶→底：roads 族(roads__fill) 在先，roads-major 族(roads-major__line)
     // 其后 ⇔ 底→顶 = roads-major__line, roads__fill。旧前缀碰撞下
     // roads-major__line 会同时入两个族 → 期望序重复 id、错序/多余移动。
-    const finalOrder = m.state.layers.map((l: any) => l.id);
+    const finalOrder = m.state.layers.map((l) => l.id);
     expect(finalOrder).toEqual(['roads-major__line', 'roads__fill']);
     expect(new Set(finalOrder).size).toBe(finalOrder.length);
   });
@@ -335,7 +339,7 @@ describe('cluster z-order', () => {
       ],
     });
     syncLayerZOrder(m as any, '', ['ref:schools']);
-    expect(m.state.layers.map((l: any) => l.id)).toEqual([
+    expect(m.state.layers.map((l) => l.id)).toEqual([
       'ref:schools',
       'ref:schools__clusters',
       'ref:schools__cluster-count',

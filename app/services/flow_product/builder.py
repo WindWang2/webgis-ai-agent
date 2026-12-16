@@ -212,7 +212,7 @@ def _parse_node_table(
     raise FlowProductError("节点表结构不识别（需要 rows 列表或 Point FeatureCollection）")
 
 
-def _row_name(row: Dict[str, Any], field: Optional[str]) -> Optional[str]:
+def _row_name(row: Dict[str, object], field: Optional[str]) -> Optional[str]:
     """OD 行里的端点名称：字段未声明、列缺失或为空 → None（不影响其它校验）。"""
     if not field:
         return None

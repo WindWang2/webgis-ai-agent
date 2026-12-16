@@ -274,7 +274,7 @@ def _page(items: list[Any], offset: int, limit: int) -> Dict[str, Any]:
     }
 
 
-def _object_id_hint(kind: str, index: Dict[str, Any]) -> str:
+def _object_id_hint(kind: str, index: Dict[str, object]) -> str:
     """空 object_id 的查询拒绝语：说明缺什么，并给出产品内真实 id 样例。
 
     此前空 id 直落 "OD node  is not in the displayed product" —— 模型不知道

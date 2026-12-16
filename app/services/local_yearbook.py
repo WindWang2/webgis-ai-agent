@@ -718,8 +718,8 @@ def latest_complete_panel_year(
 
 
 def disclose_panel_coverage(
-    result: Dict[str, Any], region: str, level: str, main_indicator: str, year: int,
-) -> Dict[str, Any]:
+    result: Dict[str, object], region: str, level: str, main_indicator: str, year: int,
+) -> Dict[str, object]:
     """出图结果的面板覆盖披露：年份未收齐 → 说明并给出数据完整的年份；一个值
     都没有 → 区分「指标名不在目录」（给相近指标）与「该年无值」（给有数据的
     年份）。只加披露键，不改成图数据。"""

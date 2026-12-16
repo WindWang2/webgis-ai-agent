@@ -9,10 +9,13 @@ import shutil
 import tempfile
 import zipfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 import geopandas as gpd
 import rasterio
+
+if TYPE_CHECKING:  # 仅类型标注用；运行期 pandas 在调用点惰性导入
+    import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -268,7 +271,7 @@ def _column_tokens(name: str) -> List[str]:
     return [t for t in re.split(r"[\s_\-.]+", s) if t]
 
 
-def _detect_od_columns(df) -> Dict[str, Tuple[str, str]]:
+def _detect_od_columns(df: "pd.DataFrame") -> Dict[str, Tuple[str, str]]:
     """OD 表的起 / 终点坐标列：``{role: (lng_col, lat_col)}``。
 
     末词是经纬度词、首词（或去分隔符后的前缀）是角色词才算候选；同一角色
@@ -309,7 +312,7 @@ def _detect_od_columns(df) -> Dict[str, Tuple[str, str]]:
     return pairs
 
 
-def _od_table_warning(od_meta: Dict[str, Any]) -> str:
+def _od_table_warning(od_meta: Dict[str, object]) -> str:
     role = od_meta["geometry_role"]
     ends = "; ".join(
         f"{r}: {p['lng']}/{p['lat']}" for r, p in od_meta.items() if isinstance(p, dict)
@@ -577,7 +580,7 @@ def _parse_csv(
         raise ParseError("CSV 文件中没有数据行")
 
     lng_col, lat_col = _detect_csv_columns(df)
-    od_meta: Optional[Dict[str, Any]] = None
+    od_meta: Optional[Dict[str, object]] = None
     if not lng_col or not lat_col:
         # 单一经纬度列对缺失 → 看是不是起 / 终点各带坐标的 OD 表：行几何取
         # 起点（只有终点时取终点），另一端留作属性，meta 披露 od_table。

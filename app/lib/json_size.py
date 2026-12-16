@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import contextvars
 from itertools import islice
-from typing import Any
+from typing import Any, Callable
 
 ESTIMATE_MAX_NODES = 20_000
 ESTIMATE_SIZE_LIMIT = 262_144  # 256 KB — the cache/validation gate threshold
@@ -231,7 +231,9 @@ def _entry_weight(entry: Any, keyed: bool) -> float:
     return _quick_weight(entry)
 
 
-def _probe_weight(seq: Any, start: int, weight_of, keyed: bool = False) -> float:
+def _probe_weight(
+    seq: Any, start: int, weight_of: Callable[[Any, bool], float], keyed: bool = False
+) -> float:
     """Total weight of ``seq[start:]``.
 
     Every sibling is probed up to ``ESTIMATE_FULL_PROBES``; wider ranges take

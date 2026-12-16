@@ -51,7 +51,7 @@ def _candidate_why(candidate: Any) -> str:
     return (condition or reason)[:60]
 
 
-def _size_legend_variant(layer: Optional[Dict[str, Any]]) -> str:
+def _size_legend_variant(layer: Optional[Dict[str, object]]) -> str:
     """数据驱动的圆半径/线宽 → 对应带数值样本的图例变体。
 
     没有尺寸通道时返回空串，保留 recipe 选择的原图例。这样分级圆/流向图
@@ -71,7 +71,7 @@ def _size_legend_variant(layer: Optional[Dict[str, Any]]) -> str:
     return ""
 
 
-def _is_outline_only(layer: Dict[str, Any], spec: Optional[Dict[str, Any]]) -> bool:
+def _is_outline_only(layer: Dict[str, object], spec: Optional[Dict[str, object]]) -> bool:
     """面数据只画边界（线层）= 边界/描边强调，不是数据主题。"""
     if layer.get("type") != "line" or not isinstance(spec, dict):
         return False
@@ -88,9 +88,9 @@ def _is_outline_only(layer: Dict[str, Any], spec: Optional[Dict[str, Any]]) -> b
 
 
 def _categorical_legend_for_layer(
-    layer: Dict[str, Any],
-    spec: Optional[Dict[str, Any]] = None,
-) -> Optional[Dict[str, Any]]:
+    layer: Dict[str, object],
+    spec: Optional[Dict[str, object]] = None,
+) -> Optional[Dict[str, object]]:
     """从实际 paint 反推多图层产品的分类图例（不改数据与样式）。
 
     match 表达式的字段、类别值和颜色逐项保留；单色层生成单项图例（标题取
@@ -145,7 +145,7 @@ def _categorical_legend_for_layer(
 
 
 
-def _declared_cartography(layer: Dict[str, Any]) -> set:
+def _declared_cartography(layer: Dict[str, object]) -> set:
     """图层自带的制图声明（与产品 mapspec 片段同源约定）。
 
     flow 产品：边层携带 ``flow``（schema od_flow.v1）→ ``flow_od_arc``。
@@ -157,7 +157,7 @@ def _declared_cartography(layer: Dict[str, Any]) -> set:
         declared.add("visual_heatmap")
     return declared
 
-def _has_point_cluster_window(layer: Dict[str, Any]) -> bool:
+def _has_point_cluster_window(layer: Dict[str, object]) -> bool:
     return any(
         isinstance(w, dict) and w.get("mode") == "point_cluster"
         for w in (layer.get("representation") or {}).get("windows", [])
@@ -180,7 +180,7 @@ def _bbox_union(boxes: List[List[float]]) -> Optional[List[float]]:
     ]
 
 
-def _spec_shown(layer: Dict[str, Any]) -> bool:
+def _spec_shown(layer: Dict[str, object]) -> bool:
     """规范层的展示态（与 finalize_display 的展示集判据同源）。"""
     if layer.get("visible") is False:
         return False
@@ -198,7 +198,7 @@ def _spans_within(inner: List[float], outer: List[float], ratio: float) -> bool:
 
 async def subject_viewport_hint(
     session_id: str,
-    spec: Dict[str, Any],
+    spec: Dict[str, object],
     bound_layers: List[Dict[str, str]],
     *,
     ratio: float = 0.5,
@@ -220,7 +220,7 @@ async def subject_viewport_hint(
     bound_ids = {str(b["layer_id"]) for b in bound_layers}
     sources = spec.get("sources") if isinstance(spec.get("sources"), dict) else {}
 
-    async def _bbox(layer: Dict[str, Any]) -> Optional[List[float]]:
+    async def _bbox(layer: Dict[str, object]) -> Optional[List[float]]:
         source = sources.get(layer.get("source"))
         profile = source.get("profile") if isinstance(source, dict) else None
         box = profile.get("bbox") if isinstance(profile, dict) else None
@@ -422,7 +422,7 @@ async def webgis_map_product(
         same_type.sort(key=lambda p: _role_order.get(p.role, 3))
     _consumed_planned: set = set()
 
-    def _resolve_binding(layer_type: str, layer: Dict[str, Any]) -> tuple:
+    def _resolve_binding(layer_type: str, layer: Dict[str, object]) -> tuple:
         """(role, cartography, layer_type)：计划标签优先，类型映射兜底。
 
         #784: evidence 同时携带实际图层类型（converter 可能按真实几何
