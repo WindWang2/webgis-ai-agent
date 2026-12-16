@@ -133,3 +133,64 @@ async def test_create_thematic_map_without_template_unchanged(registry):
     })
     assert "label" not in out
     assert all("label_text" not in f["properties"] for f in out["geojson"]["features"])
+
+
+def _admin_fc():
+    """行政区面的常见列：市级 ct_name 恒定、区级 dt_name 各异（QA r22 Case 5）。"""
+    return {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "geometry": {"type": "Point", "coordinates": [104 + i * 0.1, 30]},
+             "properties": {"ct_name": "成都市", "ct_adcode": "510100",
+                            "dt_name": name, "dt_adcode": code, "school_count": count}}
+            for i, (name, code, count) in enumerate(
+                [("武侯区", "510104", 79), ("锦江区", "510105", 42), ("双流区", "510116", 78)])
+        ],
+    }
+
+
+class TestIndistinctLabelFields:
+    def test_constant_text_field_is_rejected_when_a_per_feature_name_field_exists(self):
+        spec, error = apply_label_template(_admin_fc(), "{ct_name}：{school_count} 所")
+        assert spec is None
+        assert "ct_name" in error["error"] and "'成都市'" in error["error"]
+        assert "dt_name" in error["correction_hint"] and "{dt_name}" in error["correction_hint"]
+        # 数据没被改动
+        assert all("label_text" not in f["properties"] for f in _admin_fc()["features"])
+
+    def test_template_that_already_carries_a_per_feature_name_is_accepted(self):
+        data = _admin_fc()
+        spec, error = apply_label_template(data, "{ct_name}{dt_name}：{school_count} 所")
+        assert error is None and spec == {"field": "label_text"}
+        assert data["features"][0]["properties"]["label_text"] == "成都市武侯区：79 所"
+
+    def test_nothing_better_to_suggest_or_single_feature_is_not_rejected(self):
+        only_constant = {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "geometry": None, "properties": {"city": "甲市", "n": i}}
+            for i in range(3)
+        ]}
+        spec, error = apply_label_template(only_constant, "{city}：{n}")
+        assert error is None and spec == {"field": "label_text"}
+        single = {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "geometry": None,
+             "properties": {"ct_name": "成都市", "dt_name": "武侯区", "n": 1}},
+        ]}
+        assert apply_label_template(single, "{ct_name}：{n}")[1] is None
+
+    def test_constant_numeric_field_is_not_a_name_field(self):
+        data = _admin_fc()
+        for feature in data["features"]:
+            feature["properties"]["year"] = 2023
+        spec, error = apply_label_template(data, "{dt_name}（{year}）：{school_count} 所")
+        assert error is None
+        assert data["features"][1]["properties"]["label_text"] == "锦江区（2023）：42 所"
+
+
+@pytest.mark.asyncio
+async def test_create_thematic_map_rejects_city_name_on_district_labels(registry):
+    out = await registry.dispatch("create_thematic_map", {
+        "geojson": _admin_fc(), "field": "school_count", "method": "equal_interval", "k": 3,
+        "label_template": "{ct_name}：{school_count} 所",
+    })
+    assert "error" in out and "ct_name" in out["error"]
+    assert "dt_name" in out["correction_hint"]

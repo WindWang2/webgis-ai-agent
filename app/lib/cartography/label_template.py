@@ -95,6 +95,23 @@ def apply_label_template(
             "error": f"label_template 引用了数据中不存在的字段: {missing}",
             "correction_hint": f"可用字段（前 {MAX_FIELDS_HINT} 个）：{sorted(available)[:MAX_FIELDS_HINT]}",
         }
+    props_list = [
+        feature.get("properties") if isinstance(feature.get("properties"), dict) else {}
+        for feature in features if isinstance(feature, dict)
+    ]
+    constant, varying = indistinct_label_fields(fields, props_list)
+    if constant and varying:
+        sample = props_list[0].get(constant[0])
+        return None, {
+            "error": (
+                f"label_template 的字段 {constant} 在全部 {len(props_list)} 个要素上取值相同"
+                f"（{sample!r}），标注无法区分要素"
+            ),
+            "correction_hint": (
+                f"按要素取值各异的文本字段：{varying}；名称占位改用其中之一，"
+                f"例如 {{{varying[0]}}}"
+            ),
+        }
     for feature in features:
         if not isinstance(feature, dict):
             continue
@@ -104,3 +121,41 @@ def apply_label_template(
             feature["properties"] = props
         props["label_text"] = render_label_template(template, props)
     return {"field": "label_text"}, None
+
+
+def indistinct_label_fields(
+    fields: List[str], props_list: List[Dict[str, Any]],
+) -> Tuple[List[str], List[str]]:
+    """(无法区分要素的占位字段, 可替代的名称字段)。
+
+    模板引用的文本字段在全部要素上取值相同、而模板里没有任何按要素变化的
+    文本占位时，每条标注的文字部分都一样（视觉闭环 QA r22 Case 5：行政区面
+    自带 ``ct_name``（市级）与 ``dt_name``（区级），模型选了前者，20 个区全标成
+    「成都市：N 所」）。只在数据里确有按要素取值各异的文本字段可替代时才报——
+    没有更好的选择就不打断。单要素数据不判。
+    """
+    if len(props_list) < 2:
+        return [], []
+
+    def distinct_text_values(key: str) -> List[str]:
+        return list(dict.fromkeys(
+            value for value in (props.get(key) for props in props_list)
+            if isinstance(value, str) and value.strip()
+        ))
+
+    referenced = {field: distinct_text_values(field) for field in fields}
+    if any(len(values) >= 2 for values in referenced.values()):
+        return [], []
+    constant = [
+        field for field, values in referenced.items()
+        if len(values) == 1 and all(
+            isinstance(props.get(field), str) for props in props_list)
+    ]
+    if not constant:
+        return [], []
+    floor = max(2, (len(props_list) + 1) // 2)
+    varying = [
+        key for key in dict.fromkeys(key for props in props_list for key in props)
+        if key not in referenced and len(distinct_text_values(key)) >= floor
+    ]
+    return constant, varying[:MAX_FIELDS_HINT]
