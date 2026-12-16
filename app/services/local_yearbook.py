@@ -632,6 +632,22 @@ _SUBJECT_FILLERS = re.compile(
     r"资源|情况|数据|分布|统计|数量|供需|规模|现状|评价|评估|分析|是否|不均"
 )
 _CJK = re.compile(r"[\u4e00-\u9fff]{2}")
+#: 指标名尾部的计量单位：「普通小学学校数(个)」「医院数（个）」—— 全角 / 半角
+#: 括号都认。设施数 = 计量单位是机构 / 场所的计数单位；人员数（人）、床位数
+#: 一类不是。只看单位后缀，不依赖某个数据集的列名写法。
+_UNIT_SUFFIX_RE = re.compile(r"[（(]([^（）()]+)[)）]\s*$")
+_FACILITY_COUNT_UNITS = frozenset({"个", "所", "家", "处", "座"})
+
+
+def indicator_unit(name: str) -> str:
+    """指标名尾部的计量单位；没有括注单位 → 空串。"""
+    match = _UNIT_SUFFIX_RE.search(str(name or "").strip())
+    return match.group(1).strip() if match else ""
+
+
+def is_facility_count(name: str) -> bool:
+    """供给侧里的设施数指标（按计量单位判定）。"""
+    return indicator_unit(name) in _FACILITY_COUNT_UNITS
 
 
 def panel_indicators() -> List[str]:
@@ -750,7 +766,7 @@ def indicator_supply_role(name: str) -> str:
 def order_supply_demand(names: Sequence[str]) -> List[str]:
     """需求侧在前、供给侧次之，其余保持目录序（稳定排序）。
 
-    供给侧里计量单位为 ``(个)`` 的设施数优先于 ``(人)`` 的人员数——
+    供给侧里计量单位为设施计数的设施数优先于 ``(人)`` 的人员数——
     「每所学校的在校生」比「每位教师的在校生」更接近供需缺口的口径。
     """
     def rank(name: str) -> int:
@@ -758,7 +774,7 @@ def order_supply_demand(names: Sequence[str]) -> List[str]:
         if role == "demand":
             return 0
         if role == "supply":
-            return 1 if "(个)" in name else 2
+            return 1 if is_facility_count(name) else 2
         return 3
 
     return sorted(names, key=rank)
@@ -779,12 +795,12 @@ def _longest_common_run(a: str, b: str) -> int:
 def demand_supply_pair(names: Sequence[str]) -> Tuple[str, str]:
     """比率的（分子=需求，分母=供给），按角色识别，不依赖调用方的书写顺序。
 
-    分母优先取计量单位为 ``(个)`` 的设施数；分子在与分母同族（共享词干最长，
+    分母优先取计量单位为设施计数的设施数；分子在与分母同族（共享词干最长，
     如「普通小学学校数」对「普通小学在校生数」）的需求指标里取——设施的
     服务人口比总人口更贴合该设施的供需口径。角色不明时退回「首个 / 次个」。
     """
     roles = [indicator_supply_role(name) for name in names]
-    supply = next((n for n, r in zip(names, roles) if r == "supply" and "(个)" in n), "")
+    supply = next((n for n, r in zip(names, roles) if r == "supply" and is_facility_count(n)), "")
     if not supply:
         supply = next((n for n, r in zip(names, roles) if r == "supply"), "")
     demands = [n for n, r in zip(names, roles) if r == "demand"]

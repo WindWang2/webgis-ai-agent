@@ -78,6 +78,38 @@ def test_ratio_pair_follows_roles_not_caller_order(panel):
     assert demand_supply_pair(["粮食总产量(吨)"]) == ("", "")
 
 
+@pytest.mark.parametrize("name,unit", [
+    ("普通小学学校数(个)", "个"),         # 半角
+    ("普通小学学校数（个）", "个"),       # 全角：另一种年鉴表的列名写法
+    ("医院(含卫生院)数(个)", "个"),       # 只认尾部的括注
+    ("普通小学专任教师数(人)", "人"),
+    ("医院、卫生院床位数(床)", "床"),
+    ("普通小学学校数", ""),
+])
+def test_unit_is_read_from_the_trailing_annotation(name, unit):
+    from app.services.local_yearbook import indicator_unit, is_facility_count
+
+    assert indicator_unit(name) == unit
+    # 设施数只看计量单位：人员数、床位数都不算
+    assert is_facility_count(name) is (unit in {"个", "所", "家", "处", "座"})
+
+
+def test_facility_count_does_not_depend_on_the_parenthesis_width(monkeypatch):
+    from app.services.local_yearbook import demand_supply_pair, order_supply_demand
+
+    full_width = [
+        "普通小学专任教师数(人)", "普通小学学校数（个）", "普通小学在校生数(人)",
+        "医院、卫生院床位数(床)",
+    ]
+    assert order_supply_demand(full_width) == [
+        "普通小学在校生数(人)", "普通小学学校数（个）",
+        "普通小学专任教师数(人)", "医院、卫生院床位数(床)",
+    ]
+    # 分母仍是学校数，不因为括号是全角就退到教师数 / 床位数
+    assert demand_supply_pair(full_width) == (
+        "普通小学在校生数(人)", "普通小学学校数（个）")
+
+
 def _panel_with_sparse_latest_year(**kwargs):
     return {"rows": [
         {"year": y, "adcode": f"5101{i:02d}", "county": f"区{i}",
