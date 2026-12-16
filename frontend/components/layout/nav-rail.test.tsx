@@ -67,6 +67,8 @@ const TAB_LABELS: Record<string, string> = {
   // Agent 运行控制台追加 tab
   cockpit: '控制台',
   model: '建模',
+  // GOAL-20261215-P3/ADR-0345：Python 执行工作台追加 tab
+  python: 'Python 工作台',
 };
 
 describe('NavRail', () => {
@@ -93,8 +95,9 @@ describe('NavRail', () => {
     // V9（ADR-0145）：market/modelops 智能资产面板尾部追加。
     // ADR-0142：ops 运维 tab append-only 注册（词表尾）。
     // Agent 运行控制台 cockpit tab append-only 注册（词表尾）。
+    // ADR-0345：python 执行工作台 tab append-only 注册（词表尾；rail 稳定序紧随 tasks）。
     const tabs = screen.getAllByRole('tab');
-    const exploreOrder = ['chat', 'project', 'data_sources', 'lakehouse', 'layers', 'tasks', 'market', 'modelops', 'ops', 'cockpit', 'model'];
+    const exploreOrder = ['chat', 'project', 'data_sources', 'lakehouse', 'layers', 'tasks', 'python', 'market', 'modelops', 'ops', 'cockpit', 'model'];
     expect(tabs).toHaveLength(exploreOrder.length);
     expect(tabs.map((t) => t.getAttribute('aria-label'))).toEqual(
       exploreOrder.map((k) => TAB_LABELS[k])

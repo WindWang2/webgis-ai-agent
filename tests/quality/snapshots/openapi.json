@@ -31848,6 +31848,732 @@
     "title": "PublicationPublishRequest",
     "type": "object"
    },
+   "PythonRunArtifactView": {
+    "description": "产物投影（ExportedArtifact 形状；download_url 为带签名短时引用）。",
+    "properties": {
+     "bytes": {
+      "minimum": 0.0,
+      "title": "Bytes",
+      "type": "integer"
+     },
+     "download_url": {
+      "maxLength": 2048,
+      "title": "Download Url",
+      "type": "string"
+     },
+     "filename": {
+      "maxLength": 200,
+      "title": "Filename",
+      "type": "string"
+     },
+     "geojson_ref": {
+      "anyOf": [
+       {
+        "maxLength": 256,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Geojson Ref"
+     },
+     "media_type": {
+      "maxLength": 128,
+      "title": "Media Type",
+      "type": "string"
+     },
+     "ref_id": {
+      "maxLength": 256,
+      "title": "Ref Id",
+      "type": "string"
+     },
+     "workspace_path": {
+      "maxLength": 512,
+      "title": "Workspace Path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "workspace_path",
+     "filename",
+     "ref_id",
+     "download_url",
+     "media_type",
+     "bytes"
+    ],
+    "title": "PythonRunArtifactView",
+    "type": "object"
+   },
+   "PythonRunCancelResponse": {
+    "description": "POST /python/runs/{run_id}/cancel 响应：状态收口（尽力而为语义）。",
+    "properties": {
+     "cancelled": {
+      "title": "Cancelled",
+      "type": "boolean"
+     },
+     "message": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Message",
+      "type": "string"
+     },
+     "run_id": {
+      "maxLength": 64,
+      "title": "Run Id",
+      "type": "string"
+     },
+     "status": {
+      "maxLength": 16,
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "run_id",
+     "status",
+     "cancelled"
+    ],
+    "title": "PythonRunCancelResponse",
+    "type": "object"
+   },
+   "PythonRunCreateRequest": {
+    "additionalProperties": false,
+    "description": "POST /python/runs 请求体（与 Agent 工具 execute_python 的校验口径一致）。",
+    "properties": {
+     "args": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 32,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "可选：脚本命令行参数（sys.argv[1:]）",
+      "title": "Args"
+     },
+     "code": {
+      "anyOf": [
+       {
+        "maxLength": 262144,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "内联 Python 源码（与 script_path 二选一）",
+      "title": "Code"
+     },
+     "input_refs": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 16,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "可选：待暂存到 _inputs/ 的会话数据 ref / 上传 ID（服务端解析，拒绝越界路径）",
+      "title": "Input Refs"
+     },
+     "save_as": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "可选：将内联 code 保存为工作区 .py 文件后再执行",
+      "title": "Save As"
+     },
+     "script_path": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "工作区相对 .py 脚本路径（与 code 二选一）",
+      "title": "Script Path"
+     },
+     "timeout_s": {
+      "anyOf": [
+       {
+        "maximum": 120.0,
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "可选：墙钟超时秒数（1..120，默认 30）",
+      "title": "Timeout S"
+     }
+    },
+    "title": "PythonRunCreateRequest",
+    "type": "object"
+   },
+   "PythonRunDetailResponse": {
+    "description": "GET /python/runs/{run_id} 响应：运行详情（stdout/stderr 有界摘要 + 脱敏公开错误）。",
+    "properties": {
+     "code_bytes": {
+      "minimum": 0.0,
+      "title": "Code Bytes",
+      "type": "integer"
+     },
+     "code_sha256": {
+      "maxLength": 64,
+      "title": "Code Sha256",
+      "type": "string"
+     },
+     "correction_hint": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Correction Hint"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "duration_ms": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Duration Ms"
+     },
+     "error_code": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error Code"
+     },
+     "error_message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error Message"
+     },
+     "exit_code": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Exit Code"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished At"
+     },
+     "input_refs": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Input Refs",
+      "type": "array"
+     },
+     "run_id": {
+      "maxLength": 64,
+      "title": "Run Id",
+      "type": "string"
+     },
+     "script_label": {
+      "maxLength": 300,
+      "title": "Script Label",
+      "type": "string"
+     },
+     "session_id": {
+      "maxLength": 255,
+      "title": "Session Id",
+      "type": "string"
+     },
+     "status": {
+      "maxLength": 16,
+      "title": "Status",
+      "type": "string"
+     },
+     "stderr_summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Stderr Summary"
+     },
+     "stderr_truncated": {
+      "default": false,
+      "title": "Stderr Truncated",
+      "type": "boolean"
+     },
+     "stdout_summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Stdout Summary"
+     },
+     "stdout_truncated": {
+      "default": false,
+      "title": "Stdout Truncated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "run_id",
+     "session_id",
+     "status",
+     "script_label",
+     "code_sha256",
+     "code_bytes"
+    ],
+    "title": "PythonRunDetailResponse",
+    "type": "object"
+   },
+   "PythonRunHistoryResponse": {
+    "description": "GET /python/runs 响应：会话级运行历史（新→旧，200 条帽）。",
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/PythonRunDetailResponse"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "session_id": {
+      "maxLength": 255,
+      "title": "Session Id",
+      "type": "string"
+     },
+     "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "session_id"
+    ],
+    "title": "PythonRunHistoryResponse",
+    "type": "object"
+   },
+   "PythonRunOutputsResponse": {
+    "description": "GET /python/runs/{run_id}/outputs 响应：产物清单（入库 / 上图接线）。",
+    "properties": {
+     "artifacts": {
+      "items": {
+       "$ref": "#/components/schemas/PythonRunArtifactView"
+      },
+      "title": "Artifacts",
+      "type": "array"
+     },
+     "created_files": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Created Files",
+      "type": "array"
+     },
+     "geojson_refs": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Geojson Refs",
+      "type": "array"
+     },
+     "modified_files": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Modified Files",
+      "type": "array"
+     },
+     "run_id": {
+      "maxLength": 64,
+      "title": "Run Id",
+      "type": "string"
+     },
+     "session_id": {
+      "maxLength": 255,
+      "title": "Session Id",
+      "type": "string"
+     },
+     "status": {
+      "maxLength": 16,
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "run_id",
+     "session_id",
+     "status"
+    ],
+    "title": "PythonRunOutputsResponse",
+    "type": "object"
+   },
+   "PythonRunResultResponse": {
+    "description": "POST /python/runs 响应：运行终态 + 产物登记投影（同步模型）。",
+    "properties": {
+     "artifacts": {
+      "items": {
+       "$ref": "#/components/schemas/PythonRunArtifactView"
+      },
+      "title": "Artifacts",
+      "type": "array"
+     },
+     "correction_hint": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Correction Hint"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "created_files": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Created Files",
+      "type": "array"
+     },
+     "duration_ms": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Duration Ms"
+     },
+     "error_code": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error Code"
+     },
+     "error_message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error Message"
+     },
+     "exit_code": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Exit Code"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished At"
+     },
+     "geojson_refs": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Geojson Refs",
+      "type": "array"
+     },
+     "modified_files": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Modified Files",
+      "type": "array"
+     },
+     "ok": {
+      "title": "Ok",
+      "type": "boolean"
+     },
+     "result_data": {
+      "anyOf": [
+       {},
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Result Data"
+     },
+     "result_images": {
+      "items": {},
+      "title": "Result Images",
+      "type": "array"
+     },
+     "run_id": {
+      "maxLength": 64,
+      "title": "Run Id",
+      "type": "string"
+     },
+     "script": {
+      "default": "<inline>",
+      "maxLength": 300,
+      "title": "Script",
+      "type": "string"
+     },
+     "session_id": {
+      "maxLength": 255,
+      "title": "Session Id",
+      "type": "string"
+     },
+     "staged_inputs": {
+      "items": {
+       "$ref": "#/components/schemas/PythonStagedInputView"
+      },
+      "title": "Staged Inputs",
+      "type": "array"
+     },
+     "status": {
+      "description": "running|succeeded|failed|cancelled|timeout",
+      "maxLength": 16,
+      "title": "Status",
+      "type": "string"
+     },
+     "stderr": {
+      "default": "",
+      "title": "Stderr",
+      "type": "string"
+     },
+     "stderr_truncated": {
+      "default": false,
+      "title": "Stderr Truncated",
+      "type": "boolean"
+     },
+     "stdout": {
+      "default": "",
+      "title": "Stdout",
+      "type": "string"
+     },
+     "stdout_truncated": {
+      "default": false,
+      "title": "Stdout Truncated",
+      "type": "boolean"
+     },
+     "timed_out": {
+      "default": false,
+      "title": "Timed Out",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "run_id",
+     "session_id",
+     "status",
+     "ok"
+    ],
+    "title": "PythonRunResultResponse",
+    "type": "object"
+   },
+   "PythonStagedInputView": {
+    "description": "已暂存输入的投影（StagedInput.to_dict）。",
+    "properties": {
+     "bytes": {
+      "minimum": 0.0,
+      "title": "Bytes",
+      "type": "integer"
+     },
+     "format": {
+      "maxLength": 64,
+      "title": "Format",
+      "type": "string"
+     },
+     "ref_id": {
+      "maxLength": 512,
+      "title": "Ref Id",
+      "type": "string"
+     },
+     "relative_path": {
+      "maxLength": 512,
+      "title": "Relative Path",
+      "type": "string"
+     },
+     "source_kind": {
+      "maxLength": 32,
+      "title": "Source Kind",
+      "type": "string"
+     },
+     "summary": {
+      "maxLength": 500,
+      "title": "Summary",
+      "type": "string"
+     }
+    },
+    "required": [
+     "ref_id",
+     "relative_path",
+     "source_kind",
+     "format",
+     "bytes",
+     "summary"
+    ],
+    "title": "PythonStagedInputView",
+    "type": "object"
+   },
+   "PythonWorkspaceFileView": {
+    "description": "工作区文件树单条目（list_files 投影）。",
+    "properties": {
+     "bytes": {
+      "minimum": 0.0,
+      "title": "Bytes",
+      "type": "integer"
+     },
+     "modified_at": {
+      "maxLength": 64,
+      "title": "Modified At",
+      "type": "string"
+     },
+     "path": {
+      "maxLength": 512,
+      "title": "Path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "bytes",
+     "modified_at"
+    ],
+    "title": "PythonWorkspaceFileView",
+    "type": "object"
+   },
+   "PythonWorkspaceResponse": {
+    "description": "GET /python/workspace 响应：只读工作区文件树（200 条帽）。",
+    "properties": {
+     "files": {
+      "items": {
+       "$ref": "#/components/schemas/PythonWorkspaceFileView"
+      },
+      "title": "Files",
+      "type": "array"
+     },
+     "session_id": {
+      "maxLength": 255,
+      "title": "Session Id",
+      "type": "string"
+     },
+     "total_bytes": {
+      "minimum": 0.0,
+      "title": "Total Bytes",
+      "type": "integer"
+     },
+     "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "session_id",
+     "total_bytes"
+    ],
+    "title": "PythonWorkspaceResponse",
+    "type": "object"
+   },
    "QualificationReason": {
     "additionalProperties": false,
     "description": "一条可编程消费的不合格/警告因素。",
@@ -107936,6 +108662,460 @@
     "tags": [
      "Agent Workbench",
      "Agent Workbench"
+    ]
+   }
+  },
+  "/api/v1/sessions/{session_id}/python/runs": {
+   "get": {
+    "description": "会话级运行历史（新→旧；200 条帽 + truncated 标记；WP6）。",
+    "operationId": "list_python_runs_api_v1_sessions__session_id__python_runs_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PythonRunHistoryResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Python Runs",
+    "tags": [
+     "Python 执行工作台",
+     "Python 执行工作台 (ADR-0345)"
+    ]
+   },
+   "post": {
+    "description": "运行一段 Python 代码 / 工作区脚本（同步等待终态，沙箱上限 120s）。\n\n校验口径与 Agent 工具 ``execute_python`` 一致（code / script_path\n二选一、save_as 仅配 code、尺寸上限）；``input_refs`` 由服务端解析\n（ref / upload id），拒绝越出工作区的路径。产物经\n``collect_and_register_outputs`` 登记（generated_files 血缘 +\nGeoJSON 会话引用 + 下载引用）。",
+    "operationId": "create_python_run_api_v1_sessions__session_id__python_runs_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PythonRunCreateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PythonRunResultResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Python Run",
+    "tags": [
+     "Python 执行工作台",
+     "Python 执行工作台 (ADR-0345)"
+    ]
+   }
+  },
+  "/api/v1/sessions/{session_id}/python/runs/{run_id}": {
+   "get": {
+    "description": "运行详情（stdout / stderr 有界摘要 + 脱敏公开错误；不泄漏跨会话 run）。",
+    "operationId": "get_python_run_api_v1_sessions__session_id__python_runs__run_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "title": "Run Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PythonRunDetailResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Python Run",
+    "tags": [
+     "Python 执行工作台",
+     "Python 执行工作台 (ADR-0345)"
+    ]
+   }
+  },
+  "/api/v1/sessions/{session_id}/python/runs/{run_id}/cancel": {
+   "post": {
+    "description": "取消一次运行（同步模型下尽力而为：running → cancelled；终态 → 409）。",
+    "operationId": "cancel_python_run_api_v1_sessions__session_id__python_runs__run_id__cancel_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "title": "Run Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PythonRunCancelResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Cancel Python Run",
+    "tags": [
+     "Python 执行工作台",
+     "Python 执行工作台 (ADR-0345)"
+    ]
+   }
+  },
+  "/api/v1/sessions/{session_id}/python/runs/{run_id}/outputs": {
+   "get": {
+    "description": "运行产物清单（登记进 generated_files 的下载引用 / GeoJSON 会话引用）。",
+    "operationId": "get_python_run_outputs_api_v1_sessions__session_id__python_runs__run_id__outputs_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "title": "Run Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PythonRunOutputsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Python Run Outputs",
+    "tags": [
+     "Python 执行工作台",
+     "Python 执行工作台 (ADR-0345)"
+    ]
+   }
+  },
+  "/api/v1/sessions/{session_id}/python/workspace": {
+   "get": {
+    "description": "只读工作区文件树（200 条帽 + 总字节；不做任何写操作）。",
+    "operationId": "get_python_workspace_api_v1_sessions__session_id__python_workspace_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "subdir",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 300,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Subdir"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PythonWorkspaceResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Python Workspace",
+    "tags": [
+     "Python 执行工作台",
+     "Python 执行工作台 (ADR-0345)"
     ]
    }
   },

@@ -1379,6 +1379,8 @@ from app.api.routes import batch_runs as batch_runs_routes  # noqa: E402
 app.include_router(batch_runs_routes.router, prefix="/api/v1", tags=["批量生产"])
 from app.api.routes import local_yearbook as local_yearbook_routes  # noqa: E402  # GOAL-20261212-P3 年鉴工作台（ADR-0340）
 app.include_router(local_yearbook_routes.router, prefix="/api/v1", tags=["年鉴工作台"])
+from app.api.routes import python_exec as python_exec_routes  # noqa: E402  # GOAL-20261215-P3 Python 执行工作台（ADR-0345）
+app.include_router(python_exec_routes.router, prefix="/api/v1", tags=["Python 执行工作台"])
 # 04 线（GOAL-20261127-04）：交互式只读地图发布（作者面 UI/Pi 共用 service；
 # 读者面匿名 + share_code + 限流 —— 本产品唯一新增只读读者入口）
 from app.api.routes import publications as publication_routes  # noqa: E402

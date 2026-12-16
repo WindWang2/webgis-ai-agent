@@ -1,0 +1,73 @@
+{
+  "title": "Python 执行工作台",
+  "subtitle": "在会话沙箱内运行代码，产物自动入库并可上图",
+  "cell": {
+    "add": "新建单元格",
+    "addAria": "新建 Python 单元格",
+    "run": "运行",
+    "runAll": "全部运行",
+    "runCellAria": "运行本单元格",
+    "moveUp": "上移",
+    "moveDown": "下移",
+    "remove": "删除单元格",
+    "edit": "编辑",
+    "preview": "预览",
+    "editorAria": "Python 代码",
+    "placeholder": "输入 Python 代码…（沙箱内可用 numpy/pandas/matplotlib）",
+    "inputsLabel": "输入引用（逗号分隔的 ref / upload id）",
+    "inputsPlaceholder": "ref:geojson-… 或 upload:1",
+    "timeoutLabel": "超时（秒，1–120）",
+    "runHint": "Ctrl+Enter 运行本单元格"
+  },
+  "status": {
+    "running": "运行中",
+    "succeeded": "成功",
+    "failed": "失败",
+    "cancelled": "已取消",
+    "timeout": "超时",
+    "idle": "待运行",
+    "cancel": "取消",
+    "cancelAria": "取消本次运行",
+    "duration": "{ms} ms"
+  },
+  "outputs": {
+    "empty": "运行后这里显示输出",
+    "stdout": "标准输出",
+    "stderr": "标准错误",
+    "resultData": "结构化返回",
+    "images": "预览图像",
+    "artifacts": "产物",
+    "stagedInputs": "已暂存输入",
+    "download": "下载",
+    "downloadAria": "下载产物 {name}",
+    "addToMap": "加入图层",
+    "addToMapAria": "把 {name} 加入会话图层",
+    "useForCartography": "用于制图",
+    "useForCartographyAria": "用 {name} 生成制图草稿",
+    "cartographyDisabledHint": "表格产物需先转换为 GeoJSON 才能用于制图",
+    "addedToLayers": "已加入图层",
+    "mapPanelOpened": "已打开制图面板"
+  },
+  "workspace": {
+    "title": "工作区文件",
+    "empty": "工作区为空",
+    "refresh": "刷新工作区",
+    "fileBytes": "{bytes} 字节"
+  },
+  "history": {
+    "title": "运行历史",
+    "empty": "还没有运行记录",
+    "refresh": "刷新历史",
+    "saveAsStep": "另存为工作流步骤",
+    "saveAsStepAria": "把运行 {runId} 另存为工作流步骤",
+    "stepDraftTitle": "工作流步骤草稿（WorkflowStepSpec 参数模板化口径）",
+    "copyDraft": "复制草稿",
+    "copied": "已复制",
+    "detail": "详情"
+  },
+  "errors": {
+    "runFailed": "运行请求失败",
+    "cancelConflict": "运行已结束，无法取消",
+    "loadFailed": "加载失败"
+  }
+}

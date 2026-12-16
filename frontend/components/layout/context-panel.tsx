@@ -74,6 +74,7 @@ import { ModelBuilderTab } from '@/components/model-builder/model-builder-tab';
 import { SamplingAccuracyPanel } from '@/components/sidebar/sampling-accuracy/sampling-accuracy-panel';
 // 批量生产工作台（GOAL-20261130-05 WP4b，append-only 注册行）。
 import { BatchRunPanel } from '@/components/batch/batch-run-panel';
+import { PythonWorkbench } from '@/components/python-workbench/workbench';
 import { PanelErrorBoundary } from '@/components/layout/panel-error-boundary';
 import { BottomSheet } from '@/components/layout/bottom-sheet';
 import type { LayoutMode } from '@/lib/hooks/use-layout-mode';
@@ -508,6 +509,13 @@ export function ContextPanel({
               <BatchRunPanel sessionId={sessionId} ownerToken={ownerToken} />
             </PanelErrorBoundary>
           )}
+          {/* Python 执行工作台（GOAL-20261215-P3/ADR-0345）：单元格运行 + 产物入库上图。 */}
+          {activeTab === 'python' && (
+            <PanelErrorBoundary label={t('panel.boundary.python')}>
+              {/* key=sessionId：会话切换强制重挂（读回该会话缓存，不串数据）。 */}
+              <PythonWorkbench key={sessionId ?? 'none'} sessionId={sessionId} ownerToken={ownerToken} />
+            </PanelErrorBoundary>
+          )}
           {activeTab === 'results' && (
             <PanelErrorBoundary label={t('panel.boundary.results')}>
               <ResultsTab sessionId={sessionId} ownerToken={ownerToken} onSend={onSend} />
@@ -674,6 +682,13 @@ export function ContextPanel({
         {activeTab === 'batch' && (
           <PanelErrorBoundary label={t('panel.boundary.batch')}>
             <BatchRunPanel sessionId={sessionId} ownerToken={ownerToken} />
+          </PanelErrorBoundary>
+        )}
+        {/* Python 执行工作台（GOAL-20261215-P3/ADR-0345）：单元格运行 + 产物入库上图。 */}
+        {activeTab === 'python' && (
+          <PanelErrorBoundary label={t('panel.boundary.python')}>
+            {/* key=sessionId：会话切换强制重挂（读回该会话缓存，不串数据）。 */}
+            <PythonWorkbench key={sessionId ?? 'none'} sessionId={sessionId} ownerToken={ownerToken} />
           </PanelErrorBoundary>
         )}
         {/* ADR-0142：运维控制台（ops-console-v9）。 */}

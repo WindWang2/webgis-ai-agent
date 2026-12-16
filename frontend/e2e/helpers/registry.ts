@@ -362,6 +362,8 @@ export const JOURNEYS: JourneyEntry[] = [
   { id: 'j75', file: 'journeys/j75-template-subscription-upgrade.journey.ts', title: '工作流运行时 v6：订阅跟踪开关→上游发新版→可用徽标→升级草稿→不兼容 typed 拒绝（mock 档；ADR-0341）', smoke: true, modes: ['mock'], owner: 'p4-workflow-v6-subscription-budget-rbac-sla' },
   { id: 'j76', file: 'journeys/j76-sla-notifications.journey.ts', title: '工作流运行时 v6：创建 SLA→达成率环→sla_breached 通知→已读→recovered 在账→预算口径切换（mock 档；ADR-0341）', smoke: true, modes: ['mock'], owner: 'p4-workflow-v6-subscription-budget-rbac-sla' },
   { id: 'j77', file: 'journeys/j77-pi-session-fork-tree.journey.ts', title: 'Pi 会话分叉族 v2：检查点定位 turn 分叉→恢复 resumed→分叉族树 2 节点→跳转分叉会话（mock 档；ADR-0344）', smoke: true, modes: ['mock'], owner: 'p5-pi-fork-family-v2' },
+  { id: 'j78', file: 'journeys/j78-python-workbench-run.journey.ts', title: 'Python 执行工作台：写单元格→Ctrl+Enter 运行→表格输出→产物入库（mock 档；ADR-0345）', smoke: true, modes: ['mock'], owner: 'p3-python-execution-workbench' },
+  { id: 'j79', file: 'journeys/j79-python-output-to-map.journey.ts', title: 'Python 产物上图：GeoJSON 产物→加入图层→用于制图打开制图面板（mock 档；ADR-0345）', smoke: true, modes: ['mock'], owner: 'p3-python-execution-workbench' },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

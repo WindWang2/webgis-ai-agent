@@ -793,6 +793,12 @@ POST,/api/v1/reports/{report_id}/share,gis:write,N,Y
 GET,/api/v1/series-production/jobs/{job_id},jobs:read,N,Y
 POST,/api/v1/series-production/submit,jobs:write,N,Y
 GET,/api/v1/sessions/{session_id}/analysis-graph,session:read,N,N
+GET,/api/v1/sessions/{session_id}/python/runs,session:read,N,N
+POST,/api/v1/sessions/{session_id}/python/runs,session:write,N,N
+GET,/api/v1/sessions/{session_id}/python/runs/{run_id},session:read,N,N
+POST,/api/v1/sessions/{session_id}/python/runs/{run_id}/cancel,session:write,N,N
+GET,/api/v1/sessions/{session_id}/python/runs/{run_id}/outputs,session:read,N,N
+GET,/api/v1/sessions/{session_id}/python/workspace,session:read,N,N
 GET,/api/v1/sessions/{session_id}/raster/{raster_id}.png,session:read,N,Y
 GET,/api/v1/skill-jobs/catalog,jobs:read,N,Y
 POST,/api/v1/skill-jobs/prepare,jobs:write,N,N

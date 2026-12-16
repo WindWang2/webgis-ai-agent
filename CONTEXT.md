@@ -744,3 +744,27 @@ import），发布端点**双门禁**（审批 published + 年鉴 QA 同源复�
 前端 `frontend/components/yearbook/**`（零新依赖，挂载于 map-studio-tab
 一处 StudioSection；i18n ns=yearbook zh/en 同键集）；旅程 j73/j74。
 边界：不做自定义色带编辑器 / 服务端 headless MapLibre / 跨组织共享。
+
+## Python execution workbench (ADR-0345)
+
+Python 执行能力的产品面：把只有 Agent 工具形态的执行能力做成可视化工作
+台，执行本体**只**转发 `app/services/python_exec/runner.py::
+run_python_in_session`（沙箱/资源上限/路径围栏/产物登记全部既有实现，
+`_sandbox_entry.py` 与 `python_tools.py` 零改动、不另建第二沙箱）。
+REST = `app/api/routes/python_exec.py`（6 端点，全部
+`require_owned_session`；scope 走既有 `sessions` 域规则 GET=session:read /
+POST=session:write；`app/main.py` +2 行挂载）。同步执行模型（POST 等终态
+≤120s；cancel 尽力而为，终态 typed 409）。运行事实 = `PythonExecRun`
+（迁移 **0121** `python_exec_runs`，状态闭词表 CHECK；代码只存 sha256
+指纹不落原文；公开错误 runner 同源脱敏）。产物经
+`collect_and_register_outputs` 既有链登记（`ref:export/*` 短时下载 +
+`producer_tool="execute_python"` 血缘 + FeatureCollection 会话 ref）。
+前端 `frontend/components/python-workbench/**`（零新依赖：textarea +
+既有 code-highlight CodeBlock 预览；挂载 context-panel 的 `python` rail
+tab，全模式可见 append-only；i18n ns=pythonWorkbench zh/en 同键集）；
+GeoJSON 产物「加入图层」复用 `useHudStore.addLayer`（引用式 FC source
+`metadata.ref_id`），「用于制图」= 挂图层 + 打开 export_layout 制图面板，
+表格产物诚实禁用；「另存为工作流步骤」生成 WorkflowStepSpec 形状草稿
+（from_session 参数模板化口径）。旅程 j78/j79。
+边界：不做协作编辑 / 交互式内核常驻 / 包安装接口；新端点零进入
+PUBLIC_MUTATING_ALLOWLIST。
