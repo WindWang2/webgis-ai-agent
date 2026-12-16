@@ -1,7 +1,7 @@
 # BASELINE — GOAL-20261215-P2-SHARD-REDLIST-FINAL
 
 - **基线**：`origin/master @ 314a441fa`（2026-12-15，merge of #2455）。执行时实测无漂移（`git log origin/master --first-parent -1` = 314a441fa）。
-- **环境**：独立 worktree `/home/kevin/projects/webgis/wt-20261215-p2`；venv = uv + Python 3.12 + `requirements-dev.txt -c requirements.lock`（含依赖波后版本：pypdf 7.3.1 / osmium 4.4.0 / pandas 2.3.3 / python-dateutil 2.9.0.post0 / pytest-xdist ≥3.9）；frontend `pnpm install --frozen-lockfile` 完成（jiti 运行时在位）。
+- **环境**：独立 worktree（仓库根父目录的 `wt-20261215-p2`）；venv = uv + Python 3.12 + `requirements-dev.txt -c requirements.lock`（含依赖波后版本：pypdf 7.3.1 / osmium 4.4.0 / pandas 2.3.3 / python-dateutil 2.9.0.post0 / pytest-xdist ≥3.9）；frontend `pnpm install --frozen-lockfile` 完成（jiti 运行时在位）。
 - **开局三读**：`gh pr list --state open` = 0、`gh issue list --state open` = 0；`docs/quality/SHARD_RED_LIST.md`（12-14 版，基线 8e78987a1）全文 + 12-14 波 P2/P3/P4 PR_BODY。
 
 ## 一、WP1 红灯清单对账（run 49074182547 的 52 项 → 314a441fa 当前状态）
@@ -60,7 +60,7 @@
 | 52 | 6 | unit/test_review_export_harness_5f.py::…cjk_font | #2438 消除 | 批2：15 passed | 绿 |
 
 **对账结论**：52 项 = 49 绿 + 已由 #2443 清偿 1（live_registry）+ 本波根因隔离 1（golden_surface）
-+ 归属记录仍红 2（debt_ratchet→P1、structural_perf→#2446 qa-visual 域）= 52。**无归属失败项 = 0。**
++ 归属记录仍红 2（debt_ratchet→P1、structural_perf→#2446 qa-visual 域）= 52。**无归属失败项 = 0。**（分桶口径：49 为「无需本波动作即绿」的剩余桶；已清偿/已隔离两项当前亦绿。）
 
 ## 二、WP2 跨波残余 4 项终态
 

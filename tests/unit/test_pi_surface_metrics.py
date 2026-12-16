@@ -187,12 +187,13 @@ def _golden_export_reachable(registry) -> bool:
     return "finalize_display" in names
 
 
-def test_snapshot_poison_is_isolated_from_next_test(registry, monkeypatch):
+def test_snapshot_poison_reproduces_unreachable(registry, monkeypatch):
     """先序文件形状：status 突变期间编译的可用性快照按同结构键入缓存。
 
     registry_fingerprint 只盖 (name, schema)，status 突变不改键 —— 毒快照
     与干净 registry 同键。本例断言：毒化后同进程内**不带夹具保护**的面计算
-    确实不可达（缺陷真实存在，不是空守卫）。
+    确实不可达（缺陷真实存在，不是空守卫）。隔离效果由下一例断言，
+    两例须按文件默认序相邻运行（见下一例 docstring 的顺序耦合说明）。
     """
     from app.lib.gis.capability_availability_cache import get_availability_snapshot
     from app.tools.descriptor import ToolStatus
@@ -209,19 +210,28 @@ def test_snapshot_poison_is_isolated_from_next_test(registry, monkeypatch):
     get_availability_snapshot(registry=registry)  # 确保毒快照已入缓存
     # 自愈：毒状态下 descriptor() 会把毒描述符写回 _descriptor_cache，
     # monkeypatch 只还原 _metadata —— 这里把原缓存条目放回（毒状态期间
-    # 执行，undo 后 registry 与进例时逐位一致）。
+    # 执行；_descriptor_fp_cache 条目同步清除，与 register 路径三缓存
+    # 同清口径一致，registry.py:814/945/986），使 undo 后本例触碰恢复到
+    # 进例时状态（模块级 registry 对象本身跨文件共享，不在此还原；
+    # set_tool_registry 的全局值由 conftest autouse 在每例前后复位）。
     if cached_descriptor is not None:
         registry._descriptor_cache["finalize_display"] = cached_descriptor
     else:
         registry._descriptor_cache.pop("finalize_display", None)
+    registry._descriptor_fp_cache.pop("finalize_display", None)
 
 
 def test_golden_gate_survives_same_worker_snapshot_residue(registry):
-    """受害文件形状：全新干净 registry 命中同键毒快照时夹具兜底必达。
+    """受害文件形状：上一例入缓存的同键毒快照在本例被夹具隔离兜底必达。
 
-    若移除 autouse 的 `_fresh_availability_snapshot`，上一例入缓存的毒快照
-    会在本例按同结构键命中 → finalize_display 被 availability 投影抑制且
-    预算后重钉被 skip 拦下 → 本例红（CI run 49074182547 gw3 的失败形状）。
+    顺序耦合（显式登记）：本例是 module 级 `registry` 夹具的同一实例，
+    且必须在 `test_snapshot_poison_reproduces_unreachable` 之后按文件
+    默认序运行——单跑本例（-k）时无毒快照可命中，守卫真空通过。
+    若移除 autouse 的 `_fresh_availability_snapshot`，上一例入缓存的毒
+    快照会在本例按同结构键命中 → finalize_display 被 availability 投影
+    抑制且预算后重钉被 skip 拦下 → 本例红（CI run 49074182547 gw3 的
+    失败形状）。跨文件真实场景由上一例之后的夹具失效半边承重（本文件
+    首例即受益于 setup 前失效），两例共同证明整夹具在位。
     """
     assert _golden_export_reachable(registry), (
         "同 worker 可用性快照残留未被隔离：finalize_display 不可达"

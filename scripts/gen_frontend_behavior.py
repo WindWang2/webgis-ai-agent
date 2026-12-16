@@ -26,7 +26,7 @@ OUT_PATH = REPO / "docs/integration/frontend-behavior.json"
 
 _TAG_RE = re.compile(r"@behavior:([a-z0-9\-]+)")
 _MAX_FILES = 4000
-_MAX_TEST_FILES = 1600  # 2026-12-16：#2445/#2446 波后 frontend *.test.ts* 达 809（800 上限把 tests/behavioral 排尾的 @behavior 文件截断 → behavior_count 归零弱化产物），按现量留 ~2× 余量
+_MAX_TEST_FILES = 1600  # 2026-12-16：#2445/#2446 波后 frontend *.test.ts* 跟踪数 809（扫描迭代含 2 个 .snap 条目共 811，800 上限把排序位 807 的 tests/behavioral @behavior 文件截断 → behavior_count 归零弱化产物），按现量留 ~2× 余量
 
 
 def scan() -> dict:
