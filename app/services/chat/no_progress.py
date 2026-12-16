@@ -210,6 +210,15 @@ class CallPatternTracker:
 # - repeated_planning:N 规划签名重复出现（同样的计划被一再重发）。
 # 达到阈值的 reason codes 由调用方用于切换 fallback/repair，而不是继续
 # 烧 tokens。tracker 只存代数与签名，不存内容；同输入必同输出。
+#
+# 停滞窗口按「什么都没动」起算：某一维度在本调用里发生了变化 = 有进展，
+# 另一维度的停滞计数随之归零。「地图在变、工作流没动」不是停滞 —— 已上传
+# 数据建层 / 调样式的回合里 SessionPlan 能力行要到产品组装才变，按各维
+# 独立计数时 unchanged_workflow:N 连报三次就把正在制图的回合硬停了（视觉
+# 闭环 QA：Case 10 r18 在 style_inspect → style_apply →
+# update_layer_appearance 三连后被中止，产品组装与收口没机会执行；全程
+# 76 个 pi_aborted 回合里 67 个带此签名）。两维都原地不动的真打转仍在
+# 原阈值处上报（地图维第 4 次、工作流维第 6 次），H03 的硬停保护不变。
 # ---------------------------------------------------------------------------
 
 _PLANNING_HISTORY_MAX = 16
@@ -268,6 +277,21 @@ class GisProgressTracker:
         if outcome != "ok":
             # 失败调用不推进停滞计数（失败另有 exact_repeat_failure 管辖）
             return reasons
+
+        # 本次调用是否改变了某一维度（首次观测只建基线，不算变化）。
+        map_changed = (
+            bool(map_epoch) and self._last_map_epoch is not None
+            and map_epoch != self._last_map_epoch
+        )
+        workflow_changed = (
+            bool(workflow_epoch) and self._last_workflow_epoch is not None
+            and workflow_epoch != self._last_workflow_epoch
+        )
+        # 另一维度变了 = 有进展：本维度的停滞窗口重新起算。
+        if workflow_changed:
+            self._map_stale_streak = 0
+        if map_changed:
+            self._workflow_stale_streak = 0
 
         if map_epoch:
             if self._last_map_epoch is None:
