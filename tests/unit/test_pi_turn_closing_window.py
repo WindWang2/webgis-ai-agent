@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import time
 from unittest.mock import AsyncMock
 
 import pytest
@@ -164,22 +165,22 @@ def test_block_details_shape():
 
 
 def test_budget_clock_ledger_is_bounded_and_elapsed_is_monotonic():
-    bridge._TURN_BUDGET_CLOCKS.clear()
+    window._TURN_BUDGET_CLOCKS.clear()
     try:
-        assert bridge.turn_budget_elapsed("turn-none") is None
-        started = bridge.time.monotonic() - 10.0
-        bridge.mark_turn_budget_clock("turn-a", started)
-        assert 10.0 <= bridge.turn_budget_elapsed("turn-a") < 11.0
-        assert bridge.pop_turn_budget_clock("turn-a") == started
-        assert bridge.turn_budget_elapsed("turn-a") is None
-        for i in range(bridge._TURN_BUDGET_CLOCKS_MAX + 5):
-            bridge.mark_turn_budget_clock(f"turn-{i}", started)
-        assert len(bridge._TURN_BUDGET_CLOCKS) == bridge._TURN_BUDGET_CLOCKS_MAX
-        assert "turn-0" not in bridge._TURN_BUDGET_CLOCKS
-        bridge.mark_turn_budget_clock("", started)  # 空 turn_id 不登记
-        assert len(bridge._TURN_BUDGET_CLOCKS) == bridge._TURN_BUDGET_CLOCKS_MAX
+        assert window.turn_budget_elapsed("turn-none") is None
+        started = time.monotonic() - 10.0
+        window.mark_turn_budget_clock("turn-a", started)
+        assert 10.0 <= window.turn_budget_elapsed("turn-a") < 11.0
+        assert window.pop_turn_budget_clock("turn-a") == started
+        assert window.turn_budget_elapsed("turn-a") is None
+        for i in range(window._TURN_BUDGET_CLOCKS_MAX + 5):
+            window.mark_turn_budget_clock(f"turn-{i}", started)
+        assert len(window._TURN_BUDGET_CLOCKS) == window._TURN_BUDGET_CLOCKS_MAX
+        assert "turn-0" not in window._TURN_BUDGET_CLOCKS
+        window.mark_turn_budget_clock("", started)  # 空 turn_id 不登记
+        assert len(window._TURN_BUDGET_CLOCKS) == window._TURN_BUDGET_CLOCKS_MAX
     finally:
-        bridge._TURN_BUDGET_CLOCKS.clear()
+        window._TURN_BUDGET_CLOCKS.clear()
 
 
 # ── dispatch 级：窗口内工具不执行、回错误响应；放行名单照常派发 ──────────
@@ -229,7 +230,7 @@ def dispatched(monkeypatch):
     yield calls
     bridge._active_turns.pop(SESSION, None)
     bridge._session_executed_sets.pop(SESSION, None)
-    bridge._TURN_BUDGET_CLOCKS.pop(TURN, None)
+    window._TURN_BUDGET_CLOCKS.pop(TURN, None)
 
 
 async def _call(name, arguments):

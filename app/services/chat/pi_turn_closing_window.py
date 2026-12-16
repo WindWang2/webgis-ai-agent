@@ -21,7 +21,11 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Optional
+import time
+from collections import OrderedDict
+from typing import Optional
+
+from app.services.chat.pi_abi_models import PiToolResponse
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +139,7 @@ async def closing_window_block(
         return None
 
 
-def block_details(block: dict, tool_name: str) -> dict[str, Any]:
+def block_details(block: dict, tool_name: str) -> dict[str, object]:
     """收尾指令的机器可读面（与既有 ``details.error`` 码位同构）。"""
     return {
         "error": block["code"],
@@ -144,3 +148,67 @@ def block_details(block: dict, tool_name: str) -> dict[str, Any]:
         "closed_by": block["closed_by"],
         "remaining_s": int(block["remaining_s"]),
     }
+
+
+#: 回合收尾窗口用的预算时钟：turn_id → 与回合预算看门狗同一起点的 monotonic
+#: 时刻。流式 / 非流式两个事件泵在启动看门狗时登记，结算缝清除；进程内有界。
+#: 没有登记的回合（迟到回调、直连测试）读不到耗时 → 收尾窗口不介入。
+_TURN_BUDGET_CLOCKS: "OrderedDict[str, float]" = OrderedDict()
+_TURN_BUDGET_CLOCKS_MAX = 64
+
+
+def mark_turn_budget_clock(turn_id: str, started_monotonic: float) -> None:
+    """Record the budget-clock origin of ``turn_id`` (bounded; latest wins)."""
+    if not turn_id:
+        return
+    _TURN_BUDGET_CLOCKS[turn_id] = float(started_monotonic)
+    while len(_TURN_BUDGET_CLOCKS) > _TURN_BUDGET_CLOCKS_MAX:
+        _TURN_BUDGET_CLOCKS.popitem(last=False)
+
+
+def pop_turn_budget_clock(turn_id: str) -> Optional[float]:
+    """Consume-and-clear the budget-clock origin recorded for ``turn_id``."""
+    return _TURN_BUDGET_CLOCKS.pop(turn_id, None)
+
+
+def turn_budget_elapsed(turn_id: str) -> Optional[float]:
+    """Seconds since the turn's budget clock started; None when not recorded."""
+    started = _TURN_BUDGET_CLOCKS.get(turn_id)
+    if started is None:
+        return None
+    return max(0.0, time.monotonic() - started)
+
+
+async def closing_window_tool_block(
+    session_id: str,
+    turn_id: str,
+    tool_name: str,
+    *,
+    elapsed_s: Optional[float],
+    budget_s: float,
+) -> Optional[dict]:
+    """工具派发入口的收尾窗口预检：需要介入时返回收尾指令载荷，否则 None。
+
+    never-raise：收尾面绝不阻断工具派发。
+    """
+    try:
+        return await closing_window_block(
+            session_id, turn_id, tool_name,
+            elapsed_s=elapsed_s, budget_s=budget_s,
+        )
+    except Exception:  # noqa: BLE001 — 收尾面绝不阻断工具派发
+        logger.debug(
+            "[PiBridge][closing-window] pre-check skipped session=%s turn=%s",
+            session_id, turn_id, exc_info=True,
+        )
+        return None
+
+
+def closing_window_tool_response(block: dict, tool_call_id: str, tool_name: str) -> PiToolResponse:
+    """收尾指令载荷 → 给模型的工具应答（isError=True，details 与既有错误码位同构）。"""
+    return PiToolResponse(
+        toolCallId=tool_call_id,
+        content=[{"type": "text", "text": str(block["message"])}],
+        details=block_details(block, tool_name),
+        isError=True,
+    )
