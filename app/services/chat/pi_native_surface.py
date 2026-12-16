@@ -371,6 +371,22 @@ _DEFAULT_SURFACE_BYTE_BUDGET = 32 * 1024
 #: 让预算总量接近模型真实可见面）。
 _PROXY_SCHEMA_BYTES = 720
 
+#: ADR-0347 WP2：装入保留带（把临界余量变成可维护预算）。贪心在
+#: ``预算 − reserve`` 收口 → ``预算 − 实际占用 ≥ reserve`` 按构造成立：
+#: 任何单件说明变长 ≤ reserve 不会挤掉已装入工具（#2446「变长挤掉后面
+#: 工具 / 变短放进新工具」的临界行为在保留带内被吸收）。密集面尾部
+#: 1-2 件候选不再进首轮投影（tool_search 发现通道与 list_available_tools
+#: 自救不变）。``PI_SURFACE_HEADROOM_RESERVE_KB=0`` → 精确既有行为
+#: （``PI_SURFACE_BYTE_BUDGET=0`` 的整体关闭语义不变）。
+_SURFACE_HEADROOM_RESERVE_ENV = "PI_SURFACE_HEADROOM_RESERVE_KB"
+
+
+def _surface_headroom_reserve_chars() -> int:
+    try:
+        return max(0, int(os.getenv(_SURFACE_HEADROOM_RESERVE_ENV, "1"))) * 1024
+    except ValueError:
+        return 1024
+
 
 def _surface_byte_budget() -> int:
     try:
@@ -394,17 +410,27 @@ def apply_surface_byte_budget(
       前门不可失（fail-open 到 native 面，绝不因预算吞掉 map_intent/status）；
     - 动态候选按传入序（V3 选择器已分数降序、tie 按名）贪心装入，
       超预算丢弃并记因 ``byte_budget``；
+    - ADR-0347 WP2：装入保留带 —— 贪心在 ``budget − reserve`` 收口，
+      ``预算 − 实际占用 ≥ reserve`` 按构造成立（说明漂移被保留带吸收，
+      不再挤掉已装入工具）；``info["reserve_chars"]`` 如实披露。
+      ``PI_SURFACE_HEADROOM_RESERVE_KB=0`` → 精确既有行为；
     - ``schema_size`` 缺席（未注册/缓存未建）按 0 入账（防御性：预算
       绝不因度量缺席而拒绝工具）。
 
-    返回 ``(kept, info)``；``info = {budget, bytes_used, dropped}`` 供
-    披露面与 metrics 消费。预算关闭（0）时原样返回、info.budget=0。
+    返回 ``(kept, info)``；``info = {budget, bytes_used, dropped,
+    reserve_chars}`` 供披露面与 metrics 消费。预算关闭（0）时原样返回、
+    info.budget=0。
     """
     budget = _surface_byte_budget()
-    info: Dict[str, Any] = {"budget": budget, "bytes_used": 0, "dropped": []}
+    reserve = _surface_headroom_reserve_chars()
+    info: Dict[str, Any] = {
+        "budget": budget, "bytes_used": 0, "dropped": [],
+        "reserve_chars": reserve,
+    }
     if budget <= 0:
         return list(names), info
 
+    pack_ceiling = max(budget - reserve, 0)
     name_set = set(NATIVE_TOOL_NAME_SET)
     front = [n for n in names if n in name_set]
     dynamic = [n for n in names if n not in name_set]
@@ -416,7 +442,7 @@ def apply_surface_byte_budget(
     dropped: list[str] = []
     for n in dynamic:
         size = registry.schema_size(n) or 0
-        if used + size > budget:
+        if used + size > pack_ceiling:
             dropped.append(n)
             continue
         used += size

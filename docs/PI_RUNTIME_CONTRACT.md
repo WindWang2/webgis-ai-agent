@@ -1014,3 +1014,107 @@ abort_skip_gate_timeout | abort_skip_turn_handed_over}`（空字典不再
 turn 锁同量级）；超限拒绝新的挂起（取消本次 end_turn 任务 + 失败收据
 `pending_end_turns_saturated`），已挂起的 Future 一律不驱逐
 （`complete_settlement` 仍等待）；同键重试不触发拒绝。
+
+## 23. 上下文预算治理 / 分叉族合并（ADR-0347，pin 不变 v1.8.0）
+
+> §22 之后的宿主治理面扩展。pin/gitlink `867444aa6` 不变；预算治理全部为
+> 宿主编排面（上游无对应协议面），不产假值、typed 拒绝、不建第二事实源
+> 的纪律与 §19–§22 同。
+
+### 23.1 装入保留带（WP2：把临界余量变成可维护预算）
+
+两道 schema 预算（tier-2 `_TIER2_SCHEMA_BUDGET_BYTES` 18KB 自适应、动态面
+`_DEFAULT_SURFACE_BYTE_BUDGET` 32KB）自 #2446 起贴边运行（历史口径余量
+11/24 字符）。按序贪心装入会把预算填到「最小未装入候选 schema」以内 ——
+单纯压缩说明释放的空间立刻被贪心回填（#2446 已知：变短也会放进新的），
+临界不可由压缩本身解除。**装入保留带**：贪心在 `预算 − reserve` 收口
+（tier-2 `TOOL_SCHEMA_TIER2_HEADROOM_RESERVE_KB`、动态面
+`PI_SURFACE_HEADROOM_RESERVE_KB`，默认 1KB，`=0` 精确回滚既有行为），
+装入结果按构造满足 `预算 − 实际占用 ≥ 1KB`：任何单件说明变长 ≤1KB 不挤
+掉已装入工具，说明漂移在保留带内被吸收，不再逐波重锚基线。代价如实
+披露：密集候选面尾部 1-2 件 tier-2 不进首轮投影（list_available_tools
+自救与 tool_search 发现通道不变；ADR-0339 WP4 的「预算下调落到 face」
+为同方向先例）。多域饱和轮 tier-2 门保持 count 55 不涨（保留带吸收的
+正是会触发回填的空隙）。
+
+### 23.2 工具说明长度护栏与压缩（WP2）
+
+说明（description）长度按层级封顶：tier-1 ≤ 512 字符（必发面 33 件，
+上限 = 现存最大者 ~1.2 倍）、tier-2 ≤ 640 字符（≈ 预算 3.5%）。护栏
+测试 `tests/quality/test_tool_description_guardrail.py` + 脚本
+`scripts/pi_tool_description_budget.py --check|--report [--json]`，测量
+单一来源 `pi_surface_budget_report`（与 pi_doctor surface 域 budget
+facts、pi-observability `tool_budget` 块、前端预算区同源防漂移）。超限
+输出给「截断到多少、canonical 面当前被挤出谁」的可读提示。ADR-0347
+压缩三件历史违例（不改语义，字段描述/summary 承载细节）：
+`webgis_component_update` 1307→615、`spawn_subagent` 1009→压缩（role
+预算清单移入 role 参数描述）、`vector_change_proposal_create` 804→压缩
+（中英去重，检索词句保留）。structural gate 三 case 字节随保留带回落
+回绿，基线文件零改动（`tests/quality/structural_baselines.json` 未动）。
+
+### 23.3 预算报告与装入顺序稳定性（WP3/WP4）
+
+pi_doctor surface 域新增 budget facts（`tier2_budget_chars` /
+`tier2_used_chars` / `tier2_headroom_chars` / `tier2_evicted[:16]` /
+`surface_*` 同构；观测查询 = canonical 单域代表，--json 可被前端直接
+读取）；`GET /chat/sessions/{id}/pi-observability` 加性 `tool_budget`
+块（registry 缺席 → `available=false` typed 降级），前端
+PiObservabilityPanel 预算区（原生 SVG 双条 + 挤出名单，键盘可达，
+chat.json 两语种）。装入顺序稳定性：tier-2 rank
+`(-显式标识符命中, min(域排名), front_door, name)` 与 V3 动态面
+`(-score, name)` 均为全序（name 兜底，与 registry 插入顺序无关）——
+同一代码树的独立目录实例对同一 query 产出逐位一致的装入序
+（`test_pack_order_stable_across_catalog_instances` 钉住）。
+
+### 23.4 分叉族合并（WP5/WP6）
+
+`POST /chat/sessions/{id}/fork-merge {source_session_ids}`（1..8 个，
+保序去重；`require_owned_session` + `get_current_user` auth-enforcing
+守卫）：把一个或多个同族分叉会话在分叉点之后产生的决策日志条目、用量
+与成本台账、登记的产物血缘合并回本会话（fork 会话账自诞生即分叉点，
+三面以来源会话自身账为「分叉后」全量）。冲突策略：
+
+- **决策日志按时间追加并标注来源**：来源条目按 ts 升序跨来源归并追加，
+  `tool_args.fork_merge = {source_session_id, original_ts}`；幂等 =
+  per-source「内容+扫描序位置」sha256 指纹记账（`session-fork:merge-index`
+  alias，存 target 侧，有界 512/来源）—— 同秒同工具真实重复不被误吞；
+- **产物以来源登记为准**：`artifact_registry.merge_session_artifacts`
+  把来源条目原样落入 target 账本（status / replaces / created_at /
+  inputs 全保留，session_id 改写），血缘边随落地在 target 图中重建；
+  同 artifact_id 幂等跳过；
+- **用量与成本行复制**：`ChatTurnRuntime.turn_id` 是全局唯一列，来源行
+  复制时 turn_id 改写为确定性派生 id `mg-<sha256(target|turn)[:16]>`
+  （**掺入 target**：同一来源行合并进不同 target 得到不同 id —— 全局
+  唯一约束下跨 target 二次合并不再撞键；同 (target, 来源行) 重复合并得
+  同一 id —— 幂等；`(turn_id, call_seq)` 明细随 turn 同批改写）。
+  **`mg-` 前缀行不作为来源事实再传播**：链式合并（S→F→T）中 F 账本里
+  既往并入的副本不复制进 T，同一用量事实不逐级翻倍（事实的原始行仍在
+  原会话）。source 行只读不删；合并成本合计在报告中披露；
+- **两阶段纪律**：全部来源的存在性/归属/分叉/族根校验先于任何 mutation
+  与指纹记账 —— 中途拒绝不留下「已记账未落账」的指纹（重试不静默丢决
+  策条目）；
+- **族判定 = 真族根**：meta 链上行到无 meta 会话（fork-tree 同口径，
+  环防护 + 链深 32）—— depth ≥2 的分叉可合并回族根（fork-compare 的
+  单跳口径不变）；
+- **决策幂等双保险**：一级 = merge-index「内容+扫描序位置」指纹；二级
+  = target 日志里已并条目的现场键（原始 ts + 工具 + 结果 + 恢复动作）
+  兜底 index 裁界（16 来源 / 512 指纹 FIFO）与读失败场景 —— 重复合并
+  不重复追加；
+- **续作检查点不合并**：target 保持自己的检查点（§18.2/§21.3 契约禁止
+  静默继承 —— 每会话单一 latest 别名 + 单调 sequence）；对来源检查点给
+  只读 `revalidate_continuation` 披露，报告显式携带
+  `checkpoint_merged=false`；
+- **合并事件入账**：target 决策日志追加 `recovery_action=session_merged`
+  结构化条目（session_forked 同款先例）。
+
+typed 拒绝：来源不存在 / 非本人 → `verify_session_owner` 统一 404
+（存在性不泄漏）；非同族（来源无 fork meta 或真族根不等）、来源=自身、
+剥离空白后为空 → `SessionForkRefused(fork_family_mismatch)` → 422
+（schema 条目级 1..255 约束 + 服务层兜底）。前端 fork-tree-panel
+在「当前会话 = 族根」时分叉节点呈现「合并回主会话」动作 + 结果摘要
+（合并计数 + 幂等披露 + 检查点披露），i18n 两语种。测试面
+`tests/unit/test_session_fork_merge.py` 21 用例（同族三面合并、按时间
+归并与来源标注、血缘重建、终态保留、检查点披露、幂等、指纹防误吞、
+四类 typed 拒绝、多来源 ts 归并、端点契约与空来源 422，+ 独立 review
+回归五件：校验前置不丢决策 / 跨 target 二次合并 / depth≥2 深族根 /
+mg 行不传播 / 全空白 422）。

@@ -679,6 +679,61 @@ async def register_artifact(
         return None
 
 
+async def merge_session_artifacts(
+    target_session_id: str,
+    source_session_id: str,
+    *,
+    backend: Any = None,
+) -> Dict[str, object]:
+    """把 source 会话登记的产物账本合并进 target（ADR-0347 WP5）。
+
+    「以来源会话的登记为准」：条目按 source 的记录**原样**落入 target
+    （status / replaces / created_at / inputs 全保留，仅 session_id 改写
+    为 target）—— 血缘边（inputs / replaces）随条目落地在 target 图中
+    重建，不重算、不晋升、不复活终态记录。幂等：artifact_id 已在
+    target 账本的条目跳过（首合并后重复合并不重复计入）。有界纪律不变
+    （``_evict`` / ``MAX_ARTIFACT_RECORDS``）。返回 ``{"merged": n,
+    "skipped_existing": m}``；source 账本缺席/读失败 → ``merged=0``（不
+    产假值）。只写 target，source 账本只读。
+    """
+    from app.services.distributed_lock import mutation_session_lock
+    from app.services.session_data import session_data_manager as sdm
+
+    backend = backend if backend is not None else sdm
+    source_records = await _load_records(source_session_id, backend)
+    if not source_records:
+        return {"merged": 0, "skipped_existing": 0}
+
+    async def _mutate() -> Dict[str, object]:
+        records = await _load_records(target_session_id, backend)
+        merged = 0
+        skipped = 0
+        for aid, rec in source_records.items():
+            if aid in records:
+                skipped += 1
+                continue
+            new_rec = ArtifactRecord.from_dict(rec.to_dict())
+            new_rec.session_id = target_session_id
+            records[aid] = new_rec
+            merged += 1
+        if merged:
+            await _save_records(
+                target_session_id, _evict(records), backend)
+        # 纯幂等命中（merged=0）不落盘 —— 避免无谓的 store 覆写。
+        return {"merged": merged, "skipped_existing": skipped}
+
+    try:
+        async with mutation_session_lock(
+                target_session_id, fail_on_degraded=False):
+            return await _mutate()
+    except Exception:  # noqa: BLE001 — 合并失败只影响记录，不影响产物
+        logger.warning(
+            "[ArtifactRegistry] merge failed target=%s source=%s",
+            target_session_id, source_session_id,
+        )
+        return {"merged": 0, "skipped_existing": 0}
+
+
 async def register_tool_artifact(
     session_id: str,
     ref: str,

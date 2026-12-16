@@ -32,18 +32,18 @@ def register_feature_proposal_tools(registry: ToolRegistry) -> None:
         registry,
         name="vector_change_proposal_create",
         description=(
-            "起草/保存一条持久要素变更提案（feature change proposal）：在可编辑矢量数据集上"
-            "把一组有界修改保存为待审候选；当前数据不被修改，由所有者在提案面板审阅批准后"
-            "经真实提交合并。ops 词表与 vector_feature_edit_preview 一致，每个 op 可带 "
-            "wfids 限定目标要素；rename_field 不可入提案。Draft a persistent "
-            "feature-change proposal on an editable vector dataset ref. "
-            "The proposal freezes the current revision as its base evidence; the live data is "
-            "NOT modified. The owner reviews field/geometry diffs and conflicts later in the "
-            "proposal UI and approves explicitly. Ops vocabulary matches vector_feature_edit_preview "
-            "(set_fields/move_by/replace_geometry/create_features/delete_features/split_feature/"
-            "merge_features/snap_to_ref/repair_geometry); each op may carry `wfids` to target "
-            "specific features. Use feature_ids for plan-level targets (merge parents). "
-            "rename_field is not proposable (use the immediate edit path)."
+            "起草/保存一条持久要素变更提案（feature change proposal）：在可编辑"
+            "矢量数据集上把一组有界修改保存为待审候选；提案冻结当前 revision 作为"
+            "基证据，当前数据不被修改，由所有者在提案面板审阅字段/几何 diff 与"
+            "冲突后显式批准、经真实提交合并。ops 词表与 "
+            "vector_feature_edit_preview 一致（set_fields/move_by/"
+            "replace_geometry/create_features/delete_features/split_feature/"
+            "merge_features/snap_to_ref/repair_geometry），每个 op 可带 wfids "
+            "限定目标要素；feature_ids 用于计划级目标（merge parents）；"
+            "rename_field 不可入提案（走即时编辑路径）。Draft a persistent "
+            "feature-change proposal; live data NOT modified; owner approves "
+            "in the proposal UI; ops match vector_feature_edit_preview; "
+            "rename_field not proposable."
         ),
         tier=2,
         domains=["dataset"],

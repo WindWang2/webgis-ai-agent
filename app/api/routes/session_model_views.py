@@ -43,6 +43,8 @@ from app.schemas.session_context_views_schema import (
     PortableSessionImportRequest,
     PortableSessionImportResponse,
     SessionForkCompareResponse,
+    SessionForkMergeRequest,
+    SessionForkMergeResponse,
     SessionForkRequest,
     SessionForkResponse,
     SessionModelPutResponse,
@@ -476,6 +478,53 @@ async def fork_compare_endpoint(
     return SessionForkCompareResponse(**result)
 
 
+@router.post(
+    "/sessions/{session_id}/fork-merge",
+    response_model=SessionForkMergeResponse,
+)
+async def fork_merge_endpoint(
+    session_id: str,
+    req: SessionForkMergeRequest,
+    _conv: Conversation = Depends(require_owned_session),
+    # mutating 面（决策日志/用量台账/产物账本写入）：强制登录（fork 端点
+    # 同款守卫纪律 —— 匿名在依赖层 401）。
+    user: dict = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
+    db: AsyncSession = Depends(get_async_db),
+) -> SessionForkMergeResponse:
+    """分叉族合并（ADR-0347 WP5）：把一个或多个同族分叉会话在分叉点之后
+    产生的决策日志条目、用量与成本、登记的产物血缘合并回本会话。冲突
+    策略：决策日志按时间追加并标注来源（``tool_args.fork_merge``）；产物
+    以来源登记为准重建血缘边；续作检查点**不合并**（本会话保持自己的
+    检查点，对来源检查点只给 revalidate 披露）。幂等：同一来源重复合并
+    不重复计入。typed 拒绝：来源不存在/非本人 → 404（存在性不泄漏）；
+    非同族（来源非分叉或族根不等）/ 来源=自身 → 422。"""
+    from app.services.chat.session_fork import (
+        SessionForkRefused,
+        merge_fork_sessions,
+    )
+
+    try:
+        result = await merge_fork_sessions(
+            db,
+            session_id=session_id,
+            source_session_ids=list(req.source_session_ids),
+            user_id=user.get("user_id") if isinstance(user, dict) else None,
+            owner_token=owner_token,
+        )
+    except SessionForkRefused as exc:
+        raise HTTPException(
+            status_code=_FORK_REFUSAL_STATUS.get(exc.code, 422),
+            detail={"code": exc.code, "message": str(exc)[:200]},
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "fork_merge_invalid", "message": str(exc)[:200]},
+        ) from exc
+    return SessionForkMergeResponse(**result)
+
+
 @router.get(
     "/sessions/{session_id}/runtime",
     response_model=SessionRuntimeResponse,
@@ -738,6 +787,61 @@ async def get_session_pi_observability(
         logger.debug("[pi-observability] continuation inspect unavailable",
                      exc_info=True)
 
+    # 6) 工具面预算（ADR-0347 WP3，只读）：两道 schema 预算的占用/余量/
+    #    被挤出名单（单一测量源 pi_surface_budget_report）。观测查询 =
+    #    canonical 单域代表（structural gate 同源）—— 治理面是**代码树
+    #    事实**而非会话事实，故不做会话过滤；registry 缺席（桥未注入）
+    #    → available=false typed 降级（不产假值）。
+    tool_budget: dict = {"available": False, "reason": "registry_unavailable"}
+    import asyncio
+
+    try:
+        from app.agent_pi_bridge import get_tool_registry
+        from app.services.chat.pi_surface_budget_report import (
+            CANONICAL_QUERY,
+            dynamic_surface_budget_report,
+            tier2_budget_report,
+        )
+        from app.services.tool_catalog import ToolCatalog
+
+        registry = get_tool_registry()
+        budget_catalog = ToolCatalog(registry)
+        # 测量经 to_thread（spy 替换 + registry 遍历是同步重活，绝不阻塞
+        # 事件循环；模块级测量锁对并发探测 typed measurement_busy）。
+        t2 = await asyncio.to_thread(
+            tier2_budget_report, budget_catalog, CANONICAL_QUERY,
+            session_id="pi-observability", turn_id="t-obs-budget")
+        dyn = await asyncio.to_thread(
+            dynamic_surface_budget_report, CANONICAL_QUERY,
+            session_id="pi-observability",
+            turn_id="t-obs-budget", registry=registry)
+        if t2.get("available") and dyn.get("available"):
+            tool_budget = {
+                "available": True,
+                "canonical_query": CANONICAL_QUERY,
+                "tier2": {
+                    k: t2[k] for k in (
+                        "budget_chars", "used_chars", "headroom_chars",
+                        "packed_count", "evicted_count",
+                    )
+                },
+                "tier2_evicted": list(t2["evicted"])[:12],
+                "dynamic": {
+                    k: dyn[k] for k in (
+                        "budget_chars", "used_chars", "headroom_chars",
+                        "active_count", "dropped_count",
+                    )
+                },
+                "dynamic_dropped": list(dyn["dropped"])[:12],
+            }
+        else:
+            tool_budget = {"available": False,
+                           "reason": "measurement_unavailable"}
+    except Exception as exc:  # noqa: BLE001 — 观测面绝不阻断运行时聚合视图
+        tool_budget = {"available": False, "reason": type(exc).__name__[:40]}
+        logger.debug("[pi-observability] tool budget unavailable",
+                     exc_info=True)
+
     return PiObservabilityResponse(
         session_id=session_id,
         provider_health=health_view,
@@ -746,6 +850,7 @@ async def get_session_pi_observability(
         usage_summary=usage_block,
         cache_hit_rate=cache_hit_rate,
         continuation_checkpoint=checkpoint_view,
+        tool_budget=tool_budget,
     )
 
 

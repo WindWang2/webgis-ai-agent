@@ -28250,6 +28250,11 @@
       "title": "Strict Fallback",
       "type": "object"
      },
+     "tool_budget": {
+      "additionalProperties": true,
+      "title": "Tool Budget",
+      "type": "object"
+     },
      "usage_summary": {
       "additionalProperties": true,
       "title": "Usage Summary",
@@ -39870,6 +39875,65 @@
      }
     },
     "title": "SessionForkCompareResponse",
+    "type": "object"
+   },
+   "SessionForkMergeRequest": {
+    "additionalProperties": false,
+    "description": "``POST /chat/sessions/{id}/fork-merge`` 请求体（ADR-0347 WP5）。\n\n一个或多个同族分叉会话合并回本会话；空列表拒绝，单次 ≤ 8 来源\n（服务层同款有界纪律，输入面双重兜底）。",
+    "properties": {
+     "source_session_ids": {
+      "description": "同族分叉会话 id 列表（保序去重后逐个合并；条目级 非空——全空白由服务层 typed 422 兜底）",
+      "items": {
+       "maxLength": 255,
+       "minLength": 1,
+       "type": "string"
+      },
+      "maxItems": 8,
+      "minItems": 1,
+      "title": "Source Session Ids",
+      "type": "array"
+     }
+    },
+    "required": [
+     "source_session_ids"
+    ],
+    "title": "SessionForkMergeRequest",
+    "type": "object"
+   },
+   "SessionForkMergeResponse": {
+    "additionalProperties": true,
+    "description": "分叉族合并结果（typed：per-source 报告 + 全局合计 + 检查点披露）。\n\n决策日志按时间追加并标注来源；产物以来源登记为准重建血缘边；续作\n检查点不合并（``checkpoint_revalidate.checkpoint_merged=false`` 显式\n在场），仅对来源检查点给只读 revalidate 披露。幂等：同一来源重复\n合并不重复计入（``idempotent=true``）。",
+    "properties": {
+     "family_root": {
+      "default": "",
+      "title": "Family Root",
+      "type": "string"
+     },
+     "merged": {
+      "default": false,
+      "title": "Merged",
+      "type": "boolean"
+     },
+     "session_id": {
+      "default": "",
+      "title": "Session Id",
+      "type": "string"
+     },
+     "sources": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Sources",
+      "type": "array"
+     },
+     "totals": {
+      "additionalProperties": true,
+      "title": "Totals",
+      "type": "object"
+     }
+    },
+    "title": "SessionForkMergeResponse",
     "type": "object"
    },
    "SessionForkRequest": {
@@ -64874,6 +64938,81 @@
      }
     ],
     "summary": "Fork Compare Endpoint",
+    "tags": [
+     "AI对话",
+     "对话"
+    ]
+   }
+  },
+  "/api/v1/chat/sessions/{session_id}/fork-merge": {
+   "post": {
+    "description": "分叉族合并（ADR-0347 WP5）：把一个或多个同族分叉会话在分叉点之后\n产生的决策日志条目、用量与成本、登记的产物血缘合并回本会话。冲突\n策略：决策日志按时间追加并标注来源（``tool_args.fork_merge``）；产物\n以来源登记为准重建血缘边；续作检查点**不合并**（本会话保持自己的\n检查点，对来源检查点只给 revalidate 披露）。幂等：同一来源重复合并\n不重复计入。typed 拒绝：来源不存在/非本人 → 404（存在性不泄漏）；\n非同族（来源非分叉或族根不等）/ 来源=自身 → 422。",
+    "operationId": "fork_merge_endpoint_api_v1_chat_sessions__session_id__fork_merge_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SessionForkMergeRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SessionForkMergeResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Fork Merge Endpoint",
     "tags": [
      "AI对话",
      "对话"

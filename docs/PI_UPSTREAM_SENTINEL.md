@@ -366,3 +366,44 @@ fallback_signal_live_sample_capture` 在 armed 运行时写入，每次覆盖）
 - **破坏性变化**：无（协议面）；`engines.node>=22.19.0` 是构建环境事实；
 - **项目策略**：**不升 pin、不改 floor**。升级到 v1.10.0+ 的前置 = 矩阵
   §3 六步全绿 + 升级 PR（当前第 4 步未完成，义务未清）。
+
+## 11. 哨兵复跑：`v1.8.0` → `main`（2026-12-16，GOAL-20261215-P5 / ADR-0347 WP7）
+
+> 工具：`scripts/pi_upstream_sentinel.py --from v1.8.0 --to main`（隔离克隆，
+> 串行）。报告原文 =
+> `planning/GOAL-20261215-P5-PI-BUDGET-GOVERNANCE-FORK-MERGE/sentinel-v1.8.0-to-main-20261216.md`。
+> pin（`867444aa6` / v1.8.0）与 floor（`v1.5.1`）**均不变**。
+
+### 11.1 上游事实（2026-12-16 实测，报告生成 2026-12-15T19:40:04Z）
+
+- 已发布 tag 仍为 v1.9.0 / v1.9.1 / v1.10.0（自 §10 以来**无新正式 release**）；
+  `main` = `43445a305`（`v1.10.0-1586-g43445a305`，**无正式 release tag ——
+  未发布 rev，禁止升 pin**）；v1.8.0 → main 领先 **3465 commits** /
+  5734 files（§10 时为 2919 commits，上游持续前移）；
+- **协议四文档（json/rpc/rpc-commands/rpc-extension-ui）逐字节零 diff**；
+  `modes/rpc` 源码无变更 —— 已消费协议面（C1–C26/C33/C34）零漂移；
+- `coding-agent` 元数据 `1.8.0` → `1.10.0`；`engines.node >=22.19.0` 与
+  `typescript 7.0.2` 均无漂移（本机 node v24.21.0 满足）。
+
+### 11.2 隔离验证实测
+
+| 步骤 | v1.8.0 → main |
+|---|---|
+| 1. 隔离构建 | PASS（rc=0, bundle=ready, 25.22s；model-data 缓存键 `843110b7616ae3bb` 主仓无缓存 → 在线路径成功） |
+| 2. pi_doctor | vendor=WARN（隔离 checkout 与主仓 pin 不一致的预期口径）+ build/extension/surface/rpc/env/continuation 全 PASS（mode=native） |
+| 3. 契约测试 | 23 passed / 139.99s |
+| 4. PI_JOURNEY_E2E | 未在哨兵默认路径执行（进入升级 PR 前补跑） |
+| 5. C 项逐条复核 | 四文档 0-byte diff=true；`coding_agent_core_ext` 41 文件（含 5 个关键宿主路径：`agent-session.ts` +28/−4、`extensions/types.ts` +44/−59 等）待正式 release notes 甄别（保留 `[ ]`） |
+| 6. 发布守卫 | main 无正式 tag → 禁止升 pin |
+
+### 11.3 四栏裁决与六步义务（矩阵 §3/§4 口径）
+
+- **已消费协议**：零 diff —— v1.8.0 消费面在 v1.9.x / v1.10.0 / main 全部
+  保持；
+- **新能力**：无已确认的宿主必接能力（`coding_agent_core_ext` 变更待
+  release notes；甄别义务挂在升级 PR）；
+- **破坏性变化**：无（协议面）；`engines.node>=22.19.0` 是构建环境事实；
+- **项目策略**：**不升 pin（`867444aa6`）、不改 floor（`v1.5.1`）**。
+  v1.9.0 触发的 §3 六步评估义务已于 §7（v1.9.0/v1.9.1）与 §8/§10
+  （v1.10.0）清偿；本波复跑确认自 §10 以来无新正式 release tag —— 无新
+  升级对象，义务不新增。

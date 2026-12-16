@@ -702,6 +702,7 @@
   "provider_switch": "object",
   "session_id": "string",
   "strict_fallback": "object",
+  "tool_budget": "object",
   "usage_summary": "object"
  },
  "GET /api/v1/chat/sessions/{session_id}/plan": {
@@ -3265,6 +3266,14 @@
   "source_session_id": "string",
   "turn_id": "string",
   "usage_baseline": "object"
+ },
+ "POST /api/v1/chat/sessions/{session_id}/fork-merge": {
+  "__model__": "SessionForkMergeResponse",
+  "family_root": "string",
+  "merged": "boolean",
+  "session_id": "string",
+  "sources": "array<object>",
+  "totals": "object"
  },
  "POST /api/v1/chat/sessions/{session_id}/interaction-events": {
   "__model__": "InteractionIngestResponse",

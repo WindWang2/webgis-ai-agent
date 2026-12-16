@@ -79,6 +79,28 @@ export interface PiObservabilityView {
     status?: string;
     reason_code?: string;
   };
+  /** ADR-0347 WP3：工具面预算（canonical 单域代表查询的代码树治理面）。 */
+  tool_budget?: {
+    available?: boolean;
+    reason?: string;
+    canonical_query?: string;
+    tier2?: {
+      budget_chars?: number;
+      used_chars?: number;
+      headroom_chars?: number;
+      packed_count?: number;
+      evicted_count?: number;
+    };
+    tier2_evicted?: string[];
+    dynamic?: {
+      budget_chars?: number;
+      used_chars?: number;
+      headroom_chars?: number;
+      active_count?: number;
+      dropped_count?: number;
+    };
+    dynamic_dropped?: string[];
+  };
 }
 
 interface Props {
@@ -131,6 +153,35 @@ function CacheBar({ rate, label }: { rate: number | null; label: string }) {
       {pct !== null && (
         <rect x="0" y="0" width={pct} height="8" className="fill-sky-500" />
       )}
+    </svg>
+  );
+}
+
+/** ADR-0347 WP3：预算占用条形（原生 SVG，占用百分比 = used/budget；
+ * 保留带语义下 headroom ≥1KB，条形只呈现占用比例，数值如实）。 */
+function BudgetBar({
+  used,
+  budget,
+  label,
+  testid,
+}: {
+  used: number;
+  budget: number;
+  label: string;
+  testid: string;
+}) {
+  const pct =
+    budget > 0 ? Math.max(0, Math.min(100, Math.round((used / budget) * 100))) : 0;
+  return (
+    <svg
+      viewBox="0 0 100 8"
+      preserveAspectRatio="none"
+      className="h-2 w-full rounded-sm bg-edge-subtle"
+      role="img"
+      aria-label={label}
+      data-testid={testid}
+    >
+      <rect x="0" y="0" width={pct} height="8" className="fill-emerald-500" />
     </svg>
   );
 }
@@ -191,6 +242,13 @@ export function PiObservabilityPanel({ sessionId, ownerToken }: Props) {
     ([, h]) => (h.cooldown_remaining_s ?? 0) > 0,
   ).length;
   const mismatched = healthEntries.filter(([, h]) => h.capability_mismatch).length;
+  const budget = view.tool_budget ?? {};
+  const budgetReady =
+    budget.available === true &&
+    typeof budget.tier2?.budget_chars === 'number' &&
+    typeof budget.dynamic?.budget_chars === 'number';
+  const tier2 = budget.tier2 ?? {};
+  const dyn = budget.dynamic ?? {};
 
   const title = t('chat.piObservability.title', {
     cache: cacheKnown ? `${cachePct}%` : t('chat.piObservability.unknown'),
@@ -346,6 +404,69 @@ export function PiObservabilityPanel({ sessionId, ownerToken }: Props) {
               {t('chat.piObservability.turns', {
                 n: view.usage_summary.turns_recorded ?? 0,
               })}
+            </p>
+          )}
+          {budgetReady && (
+            <div
+              className="space-y-1"
+              data-testid="pi-observability-budget"
+              aria-label={t('chat.piObservability.budgetAria')}
+            >
+              <p className="text-meta text-ink-muted">
+                {t('chat.piObservability.budgetTier2', {
+                  used: tier2.used_chars ?? 0,
+                  budget: tier2.budget_chars ?? 0,
+                  headroom: tier2.headroom_chars ?? 0,
+                })}
+              </p>
+              <BudgetBar
+                used={tier2.used_chars ?? 0}
+                budget={tier2.budget_chars ?? 1}
+                label={t('chat.piObservability.budgetTier2', {
+                  used: tier2.used_chars ?? 0,
+                  budget: tier2.budget_chars ?? 0,
+                  headroom: tier2.headroom_chars ?? 0,
+                })}
+                testid="pi-observability-budget-tier2"
+              />
+              <p className="text-meta text-ink-muted">
+                {t('chat.piObservability.budgetDynamic', {
+                  used: dyn.used_chars ?? 0,
+                  budget: dyn.budget_chars ?? 0,
+                  headroom: dyn.headroom_chars ?? 0,
+                })}
+              </p>
+              <BudgetBar
+                used={dyn.used_chars ?? 0}
+                budget={dyn.budget_chars ?? 1}
+                label={t('chat.piObservability.budgetDynamic', {
+                  used: dyn.used_chars ?? 0,
+                  budget: dyn.budget_chars ?? 0,
+                  headroom: dyn.headroom_chars ?? 0,
+                })}
+                testid="pi-observability-budget-dynamic"
+              />
+              {(budget.tier2_evicted?.length ?? 0) > 0 && (
+                <p className="text-meta text-ink-muted" role="status">
+                  {t('chat.piObservability.budgetEvicted', {
+                    n: tier2.evicted_count ?? 0,
+                    names: (budget.tier2_evicted ?? []).slice(0, 4).join(', '),
+                  })}
+                </p>
+              )}
+              {(budget.dynamic_dropped?.length ?? 0) > 0 && (
+                <p className="text-meta text-ink-muted" role="status">
+                  {t('chat.piObservability.budgetDropped', {
+                    n: dyn.dropped_count ?? 0,
+                    names: (budget.dynamic_dropped ?? []).slice(0, 4).join(', '),
+                  })}
+                </p>
+              )}
+            </div>
+          )}
+          {!budgetReady && budget.available === false && (
+            <p className="text-meta text-ink-muted">
+              {t('chat.piObservability.budgetUnavailable')}
             </p>
           )}
         </div>
