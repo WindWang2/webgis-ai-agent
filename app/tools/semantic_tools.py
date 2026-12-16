@@ -212,7 +212,12 @@ async def _profile_for_payload(
 
     payload: Optional[Dict[str, Any]] = geojson
 
-    if payload is None and geojson_ref and session_id:
+    # 内联没有要素而给了引用 → 按引用取。模型会给每个参数都填值，内联常常只是
+    # 占位的空集合；按「有没有传」判断会把它当成已选内联，随后报「没有提供
+    # 数据」（视觉闭环 QA r22 Case 4）。内联有要素时仍以内联为准。
+    inline_has_features = isinstance(payload, dict) and bool(payload.get("features"))
+
+    if not inline_has_features and geojson_ref and session_id:
 
         from app.tools._utils import resolve_ref_payload
 
