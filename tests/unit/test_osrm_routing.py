@@ -20,6 +20,14 @@ def test_coerce_point_variants():
         _coerce_point("not-a-point", "origin")
 
 
+def test_coerce_point_string_forms():
+    """模型常把坐标写成 JSON 字符串或逗号分隔字符串。"""
+    assert _coerce_point('[139.7669118, 35.6831606]', "origin") == (139.7669118, 35.6831606)
+    assert _coerce_point('{"lng": 139.7, "lat": 35.6}', "origin") == (139.7, 35.6)
+    assert _coerce_point('{"coordinates": [139.7, 35.6]}', "origin") == (139.7, 35.6)
+    assert _coerce_point('139.7669118,35.6831606', "origin") == (139.7669118, 35.6831606)
+
+
 def test_shape_result_real_route():
     data = {
         "routes": [{

@@ -39,6 +39,26 @@ def _cache_key(url: str) -> Path:
 
 def _coerce_point(value: Any, name: str) -> tuple[float, float]:
     """起终点归一化为 (lng, lat)。接受 [lng,lat] / {lng,lat} / {coordinates:[...]}。"""
+def _coerce_point(value: Any, name: str) -> tuple[float, float]:
+    """起终点归一化为 (lng, lat)。接受 [lng,lat] / {lng,lat} / {coordinates:[...]}，
+    以及这些形式的 JSON 字符串或逗号分隔字符串（模型常把数组写成字符串）。
+    """
+    if isinstance(value, str):
+        text = value.strip()
+        # '[lng,lat]' / '{"lng":...}' / '{"coordinates":[...]}' 等 JSON 字符串。
+        if text.startswith("[") or text.startswith("{"):
+            try:
+                value = json.loads(text)
+            except Exception:  # noqa: BLE001 — 非 JSON 则落到后面的错误分支
+                pass
+        elif "," in text:
+            # 'lng,lat' 纯逗号分隔字符串。
+            parts = text.split(",")
+            if len(parts) >= 2:
+                try:
+                    return float(parts[0]), float(parts[1])
+                except ValueError:
+                    pass
     if isinstance(value, (list, tuple)) and len(value) >= 2:
         return float(value[0]), float(value[1])
     if isinstance(value, dict):
