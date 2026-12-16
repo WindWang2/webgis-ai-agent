@@ -65,3 +65,17 @@ def test_authoritative_text_of_a_markup_only_message_is_empty():
         {"type": "text", "text": "已完成。</parameter>\n</function>\n</tool_call_24b82c79>"},
     ]
     assert _extract_text_from_event(event) == "已完成。\n\n"
+
+
+def test_opening_tag_with_attribute_and_its_scalar_value():
+    """r20：调用 list_uploaded_data(limit=1) 之前吐进文本通道的
+    ``"<parameter=limit>\\n1"`` —— 整个增量都是调用语法，随后被拼在终答前面。"""
+    leaked = "<parameter=limit>\n1"
+    assert map_event_to_sse(_text_delta(leaked), session_id="s1") is None
+    assert strip_tool_call_markup("\n" + leaked + "\n已完成，地图已显示。") == "\n已完成，地图已显示。"
+    # 值紧贴正文（没有空白分隔）也只吃掉标量字面量。
+    assert strip_tool_call_markup(leaked + "会话已就绪。") == "会话已就绪。"
+    assert strip_tool_call_markup("<parameter=k>5</parameter>") == ""
+    # 标签后面是正文而不是字面量：只剔标签，文字保留。
+    assert strip_tool_call_markup("<parameter=title>成都市小学分布</parameter>") == "成都市小学分布"
+    assert strip_tool_call_markup("<function=max>3 个区</function>") == "个区"

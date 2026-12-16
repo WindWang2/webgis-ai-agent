@@ -188,11 +188,21 @@ def _text_from_content_blocks(content: Any) -> str:
 #: \n</tool_call_<id>"，没有一句给用户看的话）。这类标记不是答复内容：只含
 #: 标记与空白的增量不进流式投影；夹在文字里的标记在权威文本里剔除。按整
 #: 标签匹配 —— 被切分到两个增量里的标签不在本过滤范围。
+#: 标签可带属性（``<parameter=limit>``）：r20 两个回合各有一个文本增量
+#: ``"<parameter=limit>\n1"``，是模型在调用 list_uploaded_data(limit=1) 之前
+#: 把调用语法吐进了文本通道，随后被拼在终答前面（"1 已完成…"）。
 _TOOL_MARKUP_TAG_RE = re.compile(
-    r"</?(?:parameter|function|argparse|tool_call_[0-9A-Za-z_-]+)>"
+    r"</?(?:parameter|function|argparse|tool_call_[0-9A-Za-z_-]+)(?:=[^<>\s]*)?>"
+)
+#: 「开标签 + 标量参数值」是一个整体：值只认数字 / 布尔 / null 字面量 ——
+#: 标签后面是正文（非字面量）时只剔标签，不动文字。
+_TOOL_MARKUP_PARAM_VALUE_RE = re.compile(
+    r"<(?:parameter|function|argparse)(?:=[^<>\s]*)?>\s*"
+    r"(?:-?\d+(?:\.\d+)?|true|false|null)\s*"
 )
 _PURE_TOOL_MARKUP_RE = re.compile(
-    r"^(?:\s|" + _TOOL_MARKUP_TAG_RE.pattern + r")+$"
+    r"^(?:\s|(?:" + _TOOL_MARKUP_PARAM_VALUE_RE.pattern + r")|"
+    r"(?:" + _TOOL_MARKUP_TAG_RE.pattern + r"))+$"
 )
 
 
@@ -200,6 +210,7 @@ def strip_tool_call_markup(text: str) -> str:
     """剔除混进助手文本的工具调用标记；其余文字原样保留。"""
     if not text or "<" not in text:
         return text or ""
+    text = _TOOL_MARKUP_PARAM_VALUE_RE.sub("", text)
     return _TOOL_MARKUP_TAG_RE.sub("", text)
 
 
