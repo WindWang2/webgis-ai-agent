@@ -15,7 +15,7 @@
 ## 总览
 
 - capability 词表：238 条（图内 238 节点）
-- 图节点 1460 / 边 3722 / graph fingerprint `71c83c73842ef393`
+- 图节点 1460 / 边 3723 / graph fingerprint `2c9fd0b886c45f30`
 - provider 面：algorithm 274，component 24，model 10，provider(adapters) 18，template 8，tool 689，workflow(recipes) 166
 - 域分布：`cartography` 6，`data_access` 4，`general` 106，`geometry` 3，`modelops` 1，`network` 17，`platform` 35，`raster` 61，`statistics` 2，`temporal` 3
 
@@ -266,7 +266,7 @@
 
 | orphan_capability | cycle_detected | unreachable_tool | artifact_no_consumer | exposes_deprecated_tool |
 | --- | --- | --- | --- | --- |
-| 67 | 1 | 352 | 11 | 0 |
+| 67 | 1 | 351 | 11 | 0 |
 
 ### orphan_capability（67）
 
@@ -340,7 +340,7 @@
 ### cycle_detected（1）
 
 - capability:density_surface -> capability:grid_binning -> capability:density_surface (via capability)
-### unreachable_tool（352）
+### unreachable_tool（351）
 
 - tool add_tile_service_layer is not exposed by any algorithm and has no capability/deprecation link
 - tool analyze_vegetation_index is not exposed by any algorithm and has no capability/deprecation link
@@ -425,7 +425,6 @@
 - tool nearest_facility is not exposed by any algorithm and has no capability/deprecation link
 - tool plan_map_scene is not exposed by any algorithm and has no capability/deprecation link
 - tool plan_task_supply is not exposed by any algorithm and has no capability/deprecation link
-- tool polygons_to_points is not exposed by any algorithm and has no capability/deprecation link
 - tool preview_data_delivery is not exposed by any algorithm and has no capability/deprecation link
 - tool project_exchange_export is not exposed by any algorithm and has no capability/deprecation link
 - tool project_exchange_export_plan is not exposed by any algorithm and has no capability/deprecation link
