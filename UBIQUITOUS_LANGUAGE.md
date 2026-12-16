@@ -350,6 +350,16 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **运行 SLA (Run SLA)** | 运行服务等级声明与监控（WP4）：`workflow_slas`（project/workflow 目标维度 × 三项判据 max_duration_ms / min_success_rate / max_queue_minutes，可空 = 不判）；评估 = **终态 run 读路径物化**（不改执行引擎；`last_evaluated_run_id` 每 run 幂等位）；排队判据仅调度 run 有证据面（手工 run `queue_evidence=none` 跳过不造数）；违约/恢复状态机发 typed `sla_breached`/`sla_recovered`；达成率 = 窗口终态 run 判据重放（不消费状态机位；无样本 rate=None）。 | 告警（无外部渠道）、监控大盘（达成率是指标端点字段） |
 | **工作流通知 (Workflow notification)** | 项目级 typed 通知总线（WP5）：`workflow_notifications`（`type` CHECK 四态 budget_threshold_exceeded / sla_breached / sla_recovered / template_version_available；`project_id` 反规范化——来源删除通知仍在账；`payload_json` 引用式证据指针；`read_at` 已读幂等位）。写入面三个（预算/SLA/上游发布），全走 SAVEPOINT 旁路面（失败只回滚通知行，绝不阻断主路径）；读取 = 分页 + 类型过滤 + 已读标记。 | 站内信（无 IM/邮件通道——本波边界）、推送（轮询读面，无 WebSocket） |
 
+## Python Execution Workbench (ADR-0345)
+
+| Term | Definition | Aliases to avoid |
+| ---- | ---------- | ---------------- |
+| **执行单元 (Cell)** | 工作台的一次代码编辑与运行单位（WP4）：受控 textarea + 零依赖高亮预览（不引入编辑器依赖）；运行 = `Ctrl+Enter` 或按钮 → `POST /python/runs`。单元格流操作（新增/上移/下移/删除/运行单个/全部运行）只重排 UI 顺序，沙箱执行按会话锁串行。 | 笔记本（无内核常驻/富文本）、脚本文件（save_as 才落工作区） |
+| **运行记录 (Run record)** | 一次工作台 Python 运行的持久事实（WP1，`python_exec_runs` 表）：状态闭词表 CHECK（running/succeeded/failed/cancelled/timeout）、代码只存 sha256 指纹 + 字节数（**原文不落库**）、stdout/stderr 有界摘要、脱敏公开错误、产物投影冻结快照。runner 意外崩溃也收口为 `PYTHON_RUN_INTERNAL`，不留 running 尸体。 | 执行日志（journal 是 turn 面）、任务（无任务队列语义——同步模型） |
+| **输入引用 (Input refs)** | 把会话数据资产带进沙箱的唯一通道（WP3）：`ref:*` / `upload:N` 经 `stage_inputs` 服务端解析入 `_inputs/`；**前端永远不传路径**——越界路径（`..`/绝对路径/symlink）由 workspace fail-closed 拒绝；未知/失效/非本人会话的引用 typed 拒绝（INPUT_REF_NOT_FOUND / UPLOAD_NOT_FOUND）。 | 文件上传（upload 是其中一档）、数据绑定（那是 workflow input_bindings） |
+| **产物上图 (Artifact to map)** | GeoJSON 产物的两条挂载链（WP2/WP5）：**加入图层** = 既有 `useHudStore.addLayer`（引用式 FC source，`metadata.ref_id` 由地图运行时按会话 ref 取数，不复制字节）；**用于制图** = 挂图层草稿 + `setActiveLeftTab('export_layout')` 打开既有制图面板。表格产物诚实降级为禁用态（无空间锚不给假入口）。 | 数据源绑定（MapSpec source_ref 是另一机制）、导出（export 是渲染产物面） |
+| **取消运行 (Run cancel)** | 同步执行模型下的尽力而为收口（WP1）：`running` 记录标 `cancelled`；终态记录 typed 409（进程不可中断，诚实披露，不冒充已终止）。 | 中断内核（无内核可中断）、强制终止（沙箱超时/洪泛守卫是另一层） |
+| **工作流步骤草稿 (Workflow step draft)** | 「另存为工作流步骤」的产物（WP6）：**WorkflowStepSpec 形状**（复用 workflow_compiler from_session 参数模板化口径——字面默认进 `args_template`、能力语义进 `capability`），前端生成展示 + 复制，不发明第二格式、不新增后端端点。 | 工作流保存（无持久化——草稿是 JSON 面）、配方编译（from_session 是会话轨迹面） |
 ## Ramp Editor & Approval Countersign (ADR-0346)
 
 | Term | Definition | Aliases to avoid |

@@ -12,7 +12,7 @@
    "scope": "global"
   },
   "docs/integration/RELEASE_READINESS.json": {
-   "content_fingerprint": "2c5551b16abfe3624bf726ba2aaaa51198ee6b70989c38fd3fbd2c147c1427a2",
+   "content_fingerprint": "cb78abd5dbd46521d8413cc736bcfb640a0eae5493b76d0844003e9a23bbab57",
    "generator": "scripts/gen_release_readiness.py",
    "generator_version": 1,
    "input_fingerprint": "0173339dc96a438f8db10bfcb5df40941695d03ff1111850948ef666926495f5",
@@ -22,7 +22,7 @@
    "scope": "global"
   },
   "docs/integration/RELEASE_READINESS.md": {
-   "content_fingerprint": "b312a406e8953e9ab27fa903a2d36436f3caac7bdeda6acb03f8e2dd70f3c7ff",
+   "content_fingerprint": "0895c26299e05bf86aa8434e3da3d604b768480601f4cc1a3e3af3f15af43652",
    "generator": "scripts/gen_release_readiness.py",
    "generator_version": 1,
    "input_fingerprint": "0173339dc96a438f8db10bfcb5df40941695d03ff1111850948ef666926495f5",
@@ -35,7 +35,7 @@
    "content_fingerprint": "9e4f2384027f788120ca89c6c2aec21c12681bf2d6d4cda81b105be6f9dba33e",
    "generator": "scripts/gen_frontend_behavior.py",
    "generator_version": 1,
-   "input_fingerprint": "94ad23f1ff7baf9fad8ce25fcb358b1551a7e724c13213bd90228bc9bd7b29db",
+   "input_fingerprint": "2cb99222b191f0ec6ff347343de6aad62de542eb0b3bfba553c59af15cec35d8",
    "inputs": [
     "frontend/tests/behavioral"
    ],
@@ -45,7 +45,7 @@
    "content_fingerprint": "ac962f3a27bb10e39ca8f5a86fc64067927e5ebee392cf42296c5f6d8113aef1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "56a80f0324a47383f78144635621227692ae56eee9897b2372e588157f025ffe",
+   "input_fingerprint": "cbf399ca5b991393b077754d01b862e3535dd1d34b07113a904d78f49c36f2ea",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -153,7 +153,7 @@
    "content_fingerprint": "95739298ee4fde358d134f3b4241ad2303a32c35021ad0ab32efd3a21e3d47c1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "56a80f0324a47383f78144635621227692ae56eee9897b2372e588157f025ffe",
+   "input_fingerprint": "cbf399ca5b991393b077754d01b862e3535dd1d34b07113a904d78f49c36f2ea",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -176,7 +176,7 @@
    "scope": "global"
   },
   "docs/quality/quality-report.json": {
-   "content_fingerprint": "4a14b67ef28e3606cccdda5ebbc2442f81842d13e800356cc81ebc23e43dbb83",
+   "content_fingerprint": "58bc7583daa428ce7b0e8c98db0e5d3c03b28f842264c5b2db7c83ebbc7bb1b4",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
    "input_fingerprint": "ad97239ec4ee917f41419bdfe31ace6c777fe955eb3f8aa1d796823abfe3ca05",

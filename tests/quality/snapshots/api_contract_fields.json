@@ -2181,6 +2181,50 @@
  "GET /api/v1/reports/{report_id}/download": {
   "__type__": "unknown"
  },
+ "GET /api/v1/sessions/{session_id}/python/runs": {
+  "__model__": "PythonRunHistoryResponse",
+  "items": "array<PythonRunDetailResponse>",
+  "session_id": "string",
+  "truncated": "boolean"
+ },
+ "GET /api/v1/sessions/{session_id}/python/runs/{run_id}": {
+  "__model__": "PythonRunDetailResponse",
+  "code_bytes": "integer",
+  "code_sha256": "string",
+  "correction_hint": "null|string",
+  "created_at": "null|string",
+  "duration_ms": "integer|null",
+  "error_code": "null|string",
+  "error_message": "null|string",
+  "exit_code": "integer|null",
+  "finished_at": "null|string",
+  "input_refs": "array<string>",
+  "run_id": "string",
+  "script_label": "string",
+  "session_id": "string",
+  "status": "string",
+  "stderr_summary": "null|string",
+  "stderr_truncated": "boolean",
+  "stdout_summary": "null|string",
+  "stdout_truncated": "boolean"
+ },
+ "GET /api/v1/sessions/{session_id}/python/runs/{run_id}/outputs": {
+  "__model__": "PythonRunOutputsResponse",
+  "artifacts": "array<PythonRunArtifactView>",
+  "created_files": "array<string>",
+  "geojson_refs": "array<string>",
+  "modified_files": "array<string>",
+  "run_id": "string",
+  "session_id": "string",
+  "status": "string"
+ },
+ "GET /api/v1/sessions/{session_id}/python/workspace": {
+  "__model__": "PythonWorkspaceResponse",
+  "files": "array<PythonWorkspaceFileView>",
+  "session_id": "string",
+  "total_bytes": "integer",
+  "truncated": "boolean"
+ },
  "GET /api/v1/sessions/{session_id}/raster/{raster_id}.png": {
   "__type__": "unknown"
  },
@@ -5153,6 +5197,40 @@
   "data": "null|unknown",
   "message": "string",
   "success": "boolean"
+ },
+ "POST /api/v1/sessions/{session_id}/python/runs": {
+  "__model__": "PythonRunResultResponse",
+  "artifacts": "array<PythonRunArtifactView>",
+  "correction_hint": "null|string",
+  "created_at": "null|string",
+  "created_files": "array<string>",
+  "duration_ms": "integer|null",
+  "error_code": "null|string",
+  "error_message": "null|string",
+  "exit_code": "integer|null",
+  "finished_at": "null|string",
+  "geojson_refs": "array<string>",
+  "modified_files": "array<string>",
+  "ok": "boolean",
+  "result_data": "null|unknown",
+  "result_images": "array<unknown>",
+  "run_id": "string",
+  "script": "string",
+  "session_id": "string",
+  "staged_inputs": "array<PythonStagedInputView>",
+  "status": "string",
+  "stderr": "string",
+  "stderr_truncated": "boolean",
+  "stdout": "string",
+  "stdout_truncated": "boolean",
+  "timed_out": "boolean"
+ },
+ "POST /api/v1/sessions/{session_id}/python/runs/{run_id}/cancel": {
+  "__model__": "PythonRunCancelResponse",
+  "cancelled": "boolean",
+  "message": "string",
+  "run_id": "string",
+  "status": "string"
  },
  "POST /api/v1/skill-jobs/prepare": {
   "__model__": "SkillJobPrepareResponse",

@@ -171,6 +171,9 @@ from app.models.yearbook_publication import (  # noqa: F401 — 模型注册 + �
     YearbookPublication,
     YearbookPublicationEvent,
 )
+from app.models.python_exec_run import (  # noqa: F401 — 模型注册 + 再导出（ADR-0345 WP1 运行记录）
+    PythonExecRun,
+)
 from app.models.map_series import (  # noqa: F401 — 模型注册 + 再导出（G30）
     CartographyMapSeries,
     CartographyMapSeriesVersion,

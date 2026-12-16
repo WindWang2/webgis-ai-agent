@@ -1,7 +1,7 @@
 """0122: ramp editor + approval countersign — 色带分级模板 / 审批会签 / 委派（ADR-0346）。
 
 Revision ID: 0122_ramp_editor_approval_countersign
-Revises: 0120_yearbook_local_cartography
+Revises: 0121_python_exec_runs
 Create Date: 2026-12-16
 
 全部 additive 幂等 DDL（0118/0119/0120 同款 ``_table_exists`` /
@@ -27,7 +27,7 @@ import sqlalchemy as sa
 from sqlalchemy import text
 
 revision: str = "0122_ramp_editor_approval_countersign"
-down_revision: Union[str, Sequence[str], None] = "0120_yearbook_local_cartography"
+down_revision: Union[str, Sequence[str], None] = "0121_python_exec_runs"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

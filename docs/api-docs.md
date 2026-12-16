@@ -1111,6 +1111,17 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/yearbook/publications/{publication_id}` | Get Yearbook Publication | YearbookPublicationView |
 | `POST` | `/api/v1/yearbook/publications/{publication_id}/rollback` | Rollback Yearbook Publication | YearbookPublicationView |
 
+### Python 执行工作台
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `POST` | `/api/v1/sessions/{session_id}/python/runs` | Create Python Run | PythonRunResultResponse |
+| `GET` | `/api/v1/sessions/{session_id}/python/runs` | List Python Runs | PythonRunHistoryResponse |
+| `GET` | `/api/v1/sessions/{session_id}/python/runs/{run_id}` | Get Python Run | PythonRunDetailResponse |
+| `GET` | `/api/v1/sessions/{session_id}/python/runs/{run_id}/outputs` | Get Python Run Outputs | PythonRunOutputsResponse |
+| `POST` | `/api/v1/sessions/{session_id}/python/runs/{run_id}/cancel` | Cancel Python Run | PythonRunCancelResponse |
+| `GET` | `/api/v1/sessions/{session_id}/python/workspace` | Get Python Workspace | PythonWorkspaceResponse |
+
 ### 只读地图发布
 
 | 方法 | 路径 | 说明 | 响应模型 |
@@ -1979,6 +1990,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：1007（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：1013（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

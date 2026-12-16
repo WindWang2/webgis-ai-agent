@@ -1,3 +1,130 @@
+# SHARD RED LIST — 2026-12-16 重写（基线 `314a441fa` + 本波 `84cc20bd0`；本地六分片实测）
+
+> **取数**：本地按 CI 分片命令实测（`.github/workflows/production.yml:435-436`；
+> 本地口径 `-n 2` 对齐 2 核 runner 的实效并行度）：`python scripts/backend_test_shards.py
+> --shard N` 清单 + `pytest -n 2 --dist loadfile --no-cov --timeout=180
+> --timeout-method=thread -m "not perf and not cartography and not real_services"`，
+> 每分片 495 模块，**串行一遍**，单分片 40 分钟帽。自 12-13 起 master 无一次完整
+> pipeline 跑完，故本表为 314a441fa 基线在本地的实测读数（CI 分片为 `-n auto`，
+> 结论口径以本地为准、CI 不等）。
+>
+> **归属方法**：分片读数先行；每个失败项在本分支单文件复跑分诊（负载型间歇 =
+> 单跑绿且失败形态为 worker 崩溃/残留任务竞态；确定性 = 单跑同红）。
+> **归属口径**：已跑完的四分片（1/2/5/6）**无归属失败项 = 0**；未跑完的分片 3/4
+> 共观测 5 个 F 标记（1+4），因 summary 未及打印未能归属到具体用例
+> （见 §二「分片 3/4」节）。
+
+## 一、总账（314a441fa + 本波；每分片一遍）
+
+| 分片 | 模块 | 结果 | 失败数 | 归属 |
+|---|---|---|---|---|
+| 1 | 495 | 1 failed / 5944 passed / 24 skipped / 1 xfailed（27:04） | 1 | 负载型间歇 1（worker 崩溃，单跑绿） |
+| 2 | 495 | **0 failed** / 5287 passed / 38 skipped（31:58） | 0 | — |
+| 3 | 495 | **未跑完**：40 分钟帽到时终止（exit 124），进度 97% | 已观测 1 个 F 标记（具体用例未知，summary 未及打印） | 未跑完标注（见 §二） |
+| 4 | 495 | **未跑完**：40 分钟帽到时终止（exit 124），进度 97% | 已观测 4 个 F 标记（具体用例未知，summary 未及打印） | 未跑完标注（见 §二） |
+| 5 | 495 | 2 failed / 5898 passed / 37 skipped / 5 xfailed（26:31） | 2 | P1 残余 1（debt_ratchet）+ 负载型间歇 1（单跑绿） |
+| 6 | 495 | 2 failed / 5967 passed / 24 skipped（35:01） | 2 | 跨波归属 1（structural_perf，#2446 域）+ 负载型间歇 1（worker 段错误，单跑绿） |
+| **合计（已跑完 4 分片）** | | | **5** | 确定性残余 2（均跨波所有）+ 负载型间歇 3 |
+
+与 12-14 版（基线 `8e78987a1`，run 49074182547 的 52 项）的关系：52 项的终态逐项见
+本波 `planning/GOAL-20261215-P2-SHARD-REDLIST-FINAL/BASELINE.md`（49 绿 + #2443 清偿 1 +
+本波根因隔离 1 + 归属记录 2）。其中两项归属记录在本次分片实测中仍红
+（`test_debt_ratchet::test_checked_in_baseline_passes`（分片 5）、
+`test_context_schema_bytes_gate[multi_domain_turn]`（分片 6）），
+`test_live_registry_completeness_ratchet` 已绿，`test_golden_surface_quality_gate`
+在分片 1 同批同 worker 串跑下 8 例全绿（本波隔离夹具生效证据）。
+
+## 二、逐项归属（分片失败集 5 项 + 未跑完分片的已观测标记）
+
+### 分片 1（1 项）
+
+| 失败项 | 归属 | 证据 |
+|---|---|---|
+| `tests/unit/test_ws_collab_reauth.py::test_disabled_account_closes_on_periodic_reauth` | **负载型间歇**（xdist worker 崩溃） | 分片读数：`[gw1] node down: Not properly terminated`、`worker 'gw1' crashed while running`——进程级崩溃而非断言失败；同文件单跑（与 chaos 合跑）10 passed（含本例） |
+
+### 分片 2（0 项）
+
+六分片中唯一全绿分片（5287 passed）。52 项对账中分片 2 的 4 项历史红
+（g34 字形 ×2 系、generated_artifact_graph、adr_numbering、simulation geoparquet）
+全部保持绿。
+
+### 分片 3 / 4（未跑完）
+
+- 40 分钟帽到时终止（exit 124），进度各 97%；`-rfE` summary 未及打印，
+  junitxml 未落盘，故已观测失败标记（分片 3：1 个 F；分片 4：4 个 F）
+  **无法归属到具体用例**。任务书口径允许「未能跑完的分片如实标注」：
+  本清单将其标注为**未跑完**，不虚构文件级归属。后续波次可在 CI 或
+  带 per-test 超时的分片命令下补跑（建议：`--timeout=180` 已在用；
+  97% 尾巴疑为少数重型文件 loadfile 尾行，非挂死——分片 1/5/6 同清单量
+  分别在 27/27/35 分钟内跑完）。
+- **无归属失败项统计口径**：本节两个未跑完分片的观测标记按「未跑完」整体
+  标注，不计入下方归属统计（统计仅覆盖四个跑完的分片）。
+
+### 分片 5（2 项）
+
+| 失败项 | 归属 | 证据 |
+|---|---|---|
+| `tests/unit/test_debt_ratchet.py::TestCheckGate::test_checked_in_baseline_passes` | **P1**（残余，仍红） | `debt_ratchet check`：dict_str_any 9538>9530(+8)、assertless_tests 65>58(+7)、frontend_explicit_any 386>382(+4)、god_modules semantic_checks.py 2717 超 slack；逐项引入 commit 与持有文件见 BASELINE §二.1；基线文件归 P1，本波零接触 |
+| `tests/test_runtime_chaos_plan_mode.py::test_f6_cancel_mid_wave_cancels_pending_tasks_and_converges_status` | **负载型间歇** | 失败形态：`asyncio.all_tasks() - baseline == set()` 残留 2 个 `to_thread` pending task（Task-9530/9536）——取消收敛竞态在分片负载下显形；单跑（含 ws_collab 合跑）10 passed |
+
+### 分片 6（2 项）
+
+| 失败项 | 归属 | 证据 |
+|---|---|---|
+| `tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]` | **#2446 qa 视觉域**（仍红，逐字节归属） | 39940>39467（+473）；环境等效已证（#2443 钉基线树同 venv 实测恰 39467）；+473 = `switch_base_layer` 描述 +389 与 `update_layer_appearance` +84（#2446 刻意文本，见 BASELINE §二.3）；基线保持 39467 本波不动，需该域显式抬基线 |
+| `tests/unit/data_fusion_authoring/test_scale.py::test_scale_20k_recall_and_bounded_time` | **负载型间歇**（worker 段错误） | 分片读数：`Fatal Python error: Segmentation fault`，崩溃栈顶在 `app/services/data_fusion_authoring/matching.py:_score_pair`（纯 Python 行，下层为 C 调用），同形态与 12-12 波 V2 披露的「分片首趟 worker 段错误、不复现、判 VOID」同族（线程池 C 可调用在分片负载下崩溃）；本文件单跑 4 passed（147s） |
+
+**归属统计（四个跑完分片）**：5 = 确定性残余 2（P1 debt_ratchet、#2446 structural_perf，均有
+逐字节/逐 commit 归属记录）+ 负载型间歇 3（ws_collab worker 崩溃、chaos 取消竞态、
+scale_20k worker 段错误，单跑全部绿）。**四个跑完分片无归属失败项 = 0**；
+未跑完的分片 3/4 的 5 个观测标记单独计数为「未能归属」，见 §二。
+
+## 三、跨波残余 4 项终态（12-14 版 → 本版）
+
+1. **P1 debt_ratchet**——仍红（分片 5）。违规 4 类全部他波带入：dict_str_any +8
+   （workflow_runtime 家族 +19 等净持有）、assertless_tests +7（#2444 的分页契约测试 ×7 +
+   #2438 波 journeys ×1）、frontend_explicit_any +4（#2446 layerCommands.test.ts）、
+   god_modules semantic_checks.py +109（#2446 `bf669a1a6`）。处置：记录归 P1，基线
+   `scripts/debt_ratchet_baseline.json` 本波零接触，需 P1 在新头部重钉。
+2. **live_registry binding_unbacked**——**已清偿**：#2443 披露进位 254→256 后，
+   本基线定向复跑 6 passed；本波上限零改动（256→256）。
+3. **structural_perf multi_domain_turn**——仍红（分片 6），+473 逐字节归属 #2446
+   （见上表）；基线 39467 本波不动，需 #2446 域显式抬基线。
+4. **golden_surface 间歇**——**根因已定 + 隔离修复**：可用性快照缓存
+   （`capability_availability_cache`）结构键不含 descriptor status/lifecycle，
+   同 worker 先序毒快照同键命中 → finalize_display 被投影抑制且重钉被
+   `skip=avail_suppressed` 拦下。探针两例确定性复现与 CI（run 49074182547
+   shard6 gw3）失败形状逐位一致；`test_pi_surface_metrics.py` 已加 autouse
+   失效夹具 + 两例回归守卫，本次分片 1 同批串跑 8 例全绿。
+   根因链与处置见 `planning/GOAL-20261215-P2-SHARD-REDLIST-FINAL/BASELINE.md` §二.4。
+
+## 四、本波记账要点（棘轮只降不升；本波改动不抬任何上限）
+
+| 面 | 314a441fa（进波） | 本波后 | 说明 |
+|---|---|---|---|
+| live_registry `binding_unbacked` 上限 | 256（#2443 钉） | **256**（未动） | 实测 ≤256，6 passed |
+| structural `context_chars_multi_domain_turn` 基线 | 39467 | **39467**（未动） | 实测 39940，归属 #2446（§三.3） |
+| debt_ratchet 基线（P1 所有） | dict_str_any 9530 等 | **未触碰** | 四类违规记录归 P1（§三.1）；本波 diff 对 app/ 零改动，债务面零净增 |
+| golden_surface 门 | 间歇红（披露） | **隔离后稳定绿** | 夹具 + 2 回归守卫；分片 1 实测 8/8 |
+| frontend-behavior 扫描上限（既有缺陷） | 800（再生成退化为 0 behaviors 的弱化产物） | **1600** | #2445/#2446 后达 809 文件，排尾 @behavior 文件被截断；behavior_count=2 如实恢复——这是**堵弱化**而非放宽断言 |
+| 依赖声明面（pypdf/dateutil/pandas） | #2449/#2450/#2451 放宽后 | 测试契约重钉对齐（不断言放宽） | pypdf 下限平移（等强）；dateutil 闸由「跨组合禁止」退役为「单窗有界 + 锁定对探针」——跨组合（pandas 2.3.3 × dateutil 3/4）声明面单独解析的风险由依赖波承担，运行时靠 lock 钉版兜底（见 PR body 风险节） |
+| ruff 存量 | 5 处（master 既有） | **0** | REPO 笔误（潜伏 NameError）+ F401×4 清偿 |
+
+## 五、纪律与证据文件
+
+- 分片原始日志与 junitxml：执行机 `/tmp/p2final-shards/`（临时件，供复核；
+  分片 3/4 因超时帽无 junitxml）。
+- 逐包根因与决策：`planning/GOAL-20261215-P2-SHARD-REDLIST-FINAL/{BASELINE,DECISIONS,LEDGER}.md`。
+- 构建节流：完整构建 0 次；后端全量测试仅收尾六分片各 1 遍（单分片 40 分钟帽，
+  分片 3/4 未跑完已标注）；其余验证全部单文件/定向运行。
+- 负载型间歇口径：不以 retries 掩盖——三例均以单跑全绿证据归类为间歇，
+  并保留分片原始失败形态（worker 崩溃/任务残留竞态）于本清单，不改其测试
+  期望、不加 skip、不动阈值。
+
+---
+
+## 历史存档：2026-12-14 版（基线 `8e78987a1`，取数 run `49074182547`；其 52 项逐项终态见本波 BASELINE.md §一，以下原文保留）
+
 # SHARD RED LIST — 2026-12-14 重写（基线 `8e78987a1`；取数 run `49074182547`）
 
 > **取数**：CI/CD Pipeline run [`49074182547`](https://github.com/WindWang2/webgis-ai-agent/actions/runs/49074182547)

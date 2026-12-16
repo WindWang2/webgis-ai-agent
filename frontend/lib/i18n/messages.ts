@@ -144,6 +144,8 @@ import enWorkflowEditor from '@/messages/en-US/workflowEditor.json'
 import enWorkflowSchedule from '@/messages/en-US/workflowSchedule.json'
 import zhYearbook from '@/messages/zh-CN/yearbook.json'
 import enYearbook from '@/messages/en-US/yearbook.json'
+import zhPythonWorkbench from '@/messages/zh-CN/pythonWorkbench.json'  // GOAL-20261215-P3 Python 执行工作台（ADR-0345）
+import enPythonWorkbench from '@/messages/en-US/pythonWorkbench.json'
 import type { AppLocale } from './config'
 
 export interface AppMessages {
@@ -215,6 +217,7 @@ export interface AppMessages {
   workflowEditor: typeof zhWorkflowEditor
   workflowSchedule: typeof zhWorkflowSchedule
   yearbook: typeof zhYearbook
+  pythonWorkbench: typeof zhPythonWorkbench
 }
 
 export const messages: Record<AppLocale, AppMessages> = {
@@ -287,6 +290,7 @@ export const messages: Record<AppLocale, AppMessages> = {
     workflowEditor: zhWorkflowEditor,
     workflowSchedule: zhWorkflowSchedule,
     yearbook: zhYearbook,
+    pythonWorkbench: zhPythonWorkbench,
   },
   'en-US': {
     // en 与 zh 的 catalog 结构由 test/i18n/key-completeness.test.ts 强制一致。
@@ -358,5 +362,6 @@ export const messages: Record<AppLocale, AppMessages> = {
     workflowEditor: enWorkflowEditor as unknown as AppMessages['workflowEditor'],
     workflowSchedule: enWorkflowSchedule as unknown as AppMessages['workflowSchedule'],
     yearbook: enYearbook as unknown as AppMessages['yearbook'],
+    pythonWorkbench: enPythonWorkbench as unknown as AppMessages['pythonWorkbench'],
   },
 }
