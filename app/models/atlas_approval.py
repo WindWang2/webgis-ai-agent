@@ -43,6 +43,11 @@ class AtlasApproval(Base):
     owner_token = Column(String(64), nullable=True)
     #: draft | review | approved | published（终态）。
     approval_status = Column(String(16), nullable=False, default="draft")
+    #: single（缺省/NULL = 存量单审批语义）| countersign（ADR-0346 WP6：
+    #: N 个不同评审者批准才可 approved；计数行在 approval_countersign_* 表）。
+    approval_mode = Column(String(16), nullable=True)
+    #: 会签门槛数（approval_mode='countersign' 时 ≥ 2；其余 NULL）。
+    required_approvals = Column(Integer, nullable=True)
     submitted_by = Column(String(255), nullable=True)
     submitted_at = Column(DateTime, nullable=True)
     reviewed_by = Column(String(255), nullable=True)

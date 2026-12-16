@@ -1482,6 +1482,26 @@
     "title": "AtlasApprovalResponse",
     "type": "object"
    },
+   "AtlasApprovalSubmitRequest": {
+    "description": "提交评审：可选会签门槛（ADR-0346 WP6，≥2 = N 人不同评审者会签）。",
+    "properties": {
+     "countersign_required": {
+      "default": 0,
+      "maximum": 20.0,
+      "minimum": 0.0,
+      "title": "Countersign Required",
+      "type": "integer"
+     },
+     "detail": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Detail",
+      "type": "string"
+     }
+    },
+    "title": "AtlasApprovalSubmitRequest",
+    "type": "object"
+   },
    "AtlasApprovalView": {
     "description": "审批态投影（含审计时间线）。",
     "properties": {
@@ -1576,6 +1596,63 @@
      "job_id"
     ],
     "title": "AtlasApprovalView",
+    "type": "object"
+   },
+   "AtlasCountersignProgressResponse": {
+    "description": "会签进度（批准明细 + 委派台账 + 缺口；ADR-0346 WP6 可查询面）。",
+    "properties": {
+     "progress": {
+      "additionalProperties": true,
+      "title": "Progress",
+      "type": "object"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "title": "AtlasCountersignProgressResponse",
+    "type": "object"
+   },
+   "AtlasDelegationRequest": {
+    "description": "委派评审：被委派方需同项目 reviewer 授权（或 owner）；理由必填。",
+    "properties": {
+     "delegatee": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Delegatee",
+      "type": "string"
+     },
+     "reason": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "delegatee",
+     "reason"
+    ],
+    "title": "AtlasDelegationRequest",
+    "type": "object"
+   },
+   "AtlasDelegationResponse": {
+    "description": "委派台账行（撤回 = status=withdrawn 留账）。",
+    "properties": {
+     "delegation": {
+      "additionalProperties": true,
+      "title": "Delegation",
+      "type": "object"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "title": "AtlasDelegationResponse",
     "type": "object"
    },
    "AtlasGridPreviewRequest": {
@@ -7798,6 +7875,135 @@
      "questions"
     ],
     "title": "ClarificationEnvelope",
+    "type": "object"
+   },
+   "ClassificationResultModel": {
+    "description": "分级结果：breaks + 各级计数 + 空级/越界/降采样披露。",
+    "properties": {
+     "breaks": {
+      "items": {
+       "type": "number"
+      },
+      "title": "Breaks",
+      "type": "array"
+     },
+     "counts": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Counts",
+      "type": "array"
+     },
+     "disclosures": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Disclosures",
+      "type": "array"
+     },
+     "empty_classes": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Empty Classes",
+      "type": "array"
+     },
+     "finite_total": {
+      "title": "Finite Total",
+      "type": "integer"
+     },
+     "k": {
+      "title": "K",
+      "type": "integer"
+     },
+     "k_effective": {
+      "title": "K Effective",
+      "type": "integer"
+     },
+     "method": {
+      "title": "Method",
+      "type": "string"
+     },
+     "out_of_range": {
+      "title": "Out Of Range",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "method",
+     "k",
+     "k_effective",
+     "breaks",
+     "counts",
+     "empty_classes",
+     "finite_total",
+     "out_of_range",
+     "disclosures"
+    ],
+    "title": "ClassificationResultModel",
+    "type": "object"
+   },
+   "ClassifyRequest": {
+    "description": "分级计算：值序列 + 方法 + 分级数（manual 另附 breaks）。",
+    "properties": {
+     "k": {
+      "maximum": 16.0,
+      "minimum": 2.0,
+      "title": "K",
+      "type": "integer"
+     },
+     "manual_breaks": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "number"
+        },
+        "maxItems": 17,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Manual Breaks"
+     },
+     "method": {
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Method",
+      "type": "string"
+     },
+     "values": {
+      "items": {
+       "type": "number"
+      },
+      "maxItems": 100000,
+      "title": "Values",
+      "type": "array"
+     }
+    },
+    "required": [
+     "method",
+     "k"
+    ],
+    "title": "ClassifyRequest",
+    "type": "object"
+   },
+   "ClassifyResponse": {
+    "properties": {
+     "result": {
+      "$ref": "#/components/schemas/ClassificationResultModel"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "title": "ClassifyResponse",
     "type": "object"
    },
    "ClearSessionResponse": {
@@ -29330,55 +29536,6 @@
     "title": "PreviewRefreshRequest",
     "type": "object"
    },
-   "PreviewResponse": {
-    "properties": {
-     "degraded": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Degraded",
-      "type": "array"
-     },
-     "estimated_rows_after": {
-      "default": 0,
-      "title": "Estimated Rows After",
-      "type": "integer"
-     },
-     "plan_id": {
-      "title": "Plan Id",
-      "type": "string"
-     },
-     "quality_delta_sample": {
-      "additionalProperties": {
-       "type": "integer"
-      },
-      "title": "Quality Delta Sample",
-      "type": "object"
-     },
-     "sampled_rows": {
-      "default": 0,
-      "title": "Sampled Rows",
-      "type": "integer"
-     },
-     "steps": {
-      "items": {
-       "$ref": "#/components/schemas/PlanStepOut"
-      },
-      "title": "Steps",
-      "type": "array"
-     },
-     "truncated": {
-      "default": false,
-      "title": "Truncated",
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "plan_id"
-    ],
-    "title": "PreviewResponse",
-    "type": "object"
-   },
    "PrintLayoutAuthorContextClearResponse": {
     "additionalProperties": true,
     "description": "DELETE /author-context 回执（cleared；带墓碑序号时可选字段在场）。",
@@ -33165,6 +33322,314 @@
      "detail"
     ],
     "title": "RagTestResponse",
+    "type": "object"
+   },
+   "RampCatalogResponse": {
+    "description": "内置色带目录（分族 + 色盲安全 + 颜色样例）。",
+    "properties": {
+     "catalog": {
+      "additionalProperties": true,
+      "title": "Catalog",
+      "type": "object"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "title": "RampCatalogResponse",
+    "type": "object"
+   },
+   "RampIssueModel": {
+    "description": "校验问题条目（error/warning 统一形状；code 闭词表）。",
+    "properties": {
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "index": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Index"
+     },
+     "message": {
+      "title": "Message",
+      "type": "string"
+     },
+     "min_delta_e": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Min Delta E"
+     }
+    },
+    "required": [
+     "code",
+     "message"
+    ],
+    "title": "RampIssueModel",
+    "type": "object"
+   },
+   "RampTemplateCreateRequest": {
+    "description": "保存模板：色带（目录名或自定义色带）+ 分级方法 + breaks。",
+    "properties": {
+     "breaks": {
+      "items": {
+       "type": "number"
+      },
+      "maxItems": 17,
+      "minItems": 2,
+      "title": "Breaks",
+      "type": "array"
+     },
+     "custom_colors": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 17,
+        "minItems": 2,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Custom Colors"
+     },
+     "method": {
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Method",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "palette": {
+      "anyOf": [
+       {
+        "maxLength": 32,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Palette"
+     }
+    },
+    "required": [
+     "name",
+     "method",
+     "breaks"
+    ],
+    "title": "RampTemplateCreateRequest",
+    "type": "object"
+   },
+   "RampTemplateCreateResponse": {
+    "properties": {
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "template": {
+      "$ref": "#/components/schemas/RampTemplateModel"
+     }
+    },
+    "required": [
+     "template"
+    ],
+    "title": "RampTemplateCreateResponse",
+    "type": "object"
+   },
+   "RampTemplateListResponse": {
+    "properties": {
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "templates": {
+      "items": {
+       "$ref": "#/components/schemas/RampTemplateModel"
+      },
+      "title": "Templates",
+      "type": "array"
+     }
+    },
+    "title": "RampTemplateListResponse",
+    "type": "object"
+   },
+   "RampTemplateModel": {
+    "description": "制图样式模板（色带 + 分级 + 断点一组一模板）。",
+    "properties": {
+     "breaks": {
+      "items": {
+       "type": "number"
+      },
+      "title": "Breaks",
+      "type": "array"
+     },
+     "class_count": {
+      "title": "Class Count",
+      "type": "integer"
+     },
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "created_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created By"
+     },
+     "custom_colors": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Custom Colors"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "method": {
+      "title": "Method",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "palette_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Palette Name"
+     },
+     "updated_at": {
+      "default": "",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "method",
+     "class_count",
+     "breaks"
+    ],
+    "title": "RampTemplateModel",
+    "type": "object"
+   },
+   "RampValidationModel": {
+    "description": "色带校验面：valid=False 不抛错（错误列表是一等响应体）。",
+    "properties": {
+     "class_count": {
+      "title": "Class Count",
+      "type": "integer"
+     },
+     "colorblind_safe": {
+      "default": false,
+      "title": "Colorblind Safe",
+      "type": "boolean"
+     },
+     "colors": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Colors",
+      "type": "array"
+     },
+     "errors": {
+      "items": {
+       "$ref": "#/components/schemas/RampIssueModel"
+      },
+      "title": "Errors",
+      "type": "array"
+     },
+     "interpolation": {
+      "default": "none",
+      "title": "Interpolation",
+      "type": "string"
+     },
+     "kind": {
+      "default": "sequential",
+      "title": "Kind",
+      "type": "string"
+     },
+     "palette": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Palette"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "valid": {
+      "title": "Valid",
+      "type": "boolean"
+     },
+     "warnings": {
+      "items": {
+       "$ref": "#/components/schemas/RampIssueModel"
+      },
+      "title": "Warnings",
+      "type": "array"
+     }
+    },
+    "required": [
+     "valid",
+     "source",
+     "class_count"
+    ],
+    "title": "RampValidationModel",
     "type": "object"
    },
    "RasterBandMeta": {
@@ -44577,6 +45042,111 @@
     "title": "TemplateBody",
     "type": "object"
    },
+   "TemplateCountersignActionRequest": {
+    "description": "会签批准备注（可选）。",
+    "properties": {
+     "detail": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Detail",
+      "type": "string"
+     }
+    },
+    "title": "TemplateCountersignActionRequest",
+    "type": "object"
+   },
+   "TemplateCountersignConfigRequest": {
+    "description": "配置模板发布会签：N（≥2）个不同评审者批准后方可发布。\n\n``recreate``（review P2-2，缺省 False）：显式开启才撤销旧 active 配置\n重建新周期（清零在途批准）；缺省幂等——已存在 active 配置原样返回，\n不吞掉既有批准。",
+    "properties": {
+     "recreate": {
+      "default": false,
+      "title": "Recreate",
+      "type": "boolean"
+     },
+     "required_approvals": {
+      "maximum": 20.0,
+      "minimum": 2.0,
+      "title": "Required Approvals",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "required_approvals"
+    ],
+    "title": "TemplateCountersignConfigRequest",
+    "type": "object"
+   },
+   "TemplateCountersignConfigResponse": {
+    "properties": {
+     "config": {
+      "additionalProperties": true,
+      "title": "Config",
+      "type": "object"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "title": "TemplateCountersignConfigResponse",
+    "type": "object"
+   },
+   "TemplateCountersignProgressResponse": {
+    "properties": {
+     "progress": {
+      "additionalProperties": true,
+      "title": "Progress",
+      "type": "object"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "title": "TemplateCountersignProgressResponse",
+    "type": "object"
+   },
+   "TemplateDelegationRequest": {
+    "description": "委派评审：被委派方需同项目 reviewer 授权（或 owner）；理由必填。",
+    "properties": {
+     "delegatee": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Delegatee",
+      "type": "string"
+     },
+     "reason": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "delegatee",
+     "reason"
+    ],
+    "title": "TemplateDelegationRequest",
+    "type": "object"
+   },
+   "TemplateDelegationResponse": {
+    "properties": {
+     "delegation": {
+      "additionalProperties": true,
+      "title": "Delegation",
+      "type": "object"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "title": "TemplateDelegationResponse",
+    "type": "object"
+   },
    "TemplateDeleteResponse": {
     "description": "DELETE /templates/{template_id} 返回。",
     "examples": [
@@ -46640,6 +47210,87 @@
      "email"
     ],
     "title": "UserInfo",
+    "type": "object"
+   },
+   "ValidateRequest": {
+    "description": "色带校验：目录名或自定义色带恰给其一；分级数由 breaks/k 推导。",
+    "properties": {
+     "breaks": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "number"
+        },
+        "maxItems": 17,
+        "minItems": 2,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Breaks"
+     },
+     "custom_colors": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 17,
+        "minItems": 2,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Custom Colors"
+     },
+     "k": {
+      "anyOf": [
+       {
+        "maximum": 17.0,
+        "minimum": 2.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "K"
+     },
+     "palette": {
+      "anyOf": [
+       {
+        "maxLength": 32,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Palette"
+     }
+    },
+    "title": "ValidateRequest",
+    "type": "object"
+   },
+   "ValidateResponse": {
+    "properties": {
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "validation": {
+      "$ref": "#/components/schemas/RampValidationModel"
+     }
+    },
+    "required": [
+     "validation"
+    ],
+    "title": "ValidateResponse",
     "type": "object"
    },
    "ValidationError": {
@@ -51456,6 +52107,55 @@
     "title": "PreviewRequest",
     "type": "object"
    },
+   "app__schemas__data_preparation_schema__PreviewResponse": {
+    "properties": {
+     "degraded": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Degraded",
+      "type": "array"
+     },
+     "estimated_rows_after": {
+      "default": 0,
+      "title": "Estimated Rows After",
+      "type": "integer"
+     },
+     "plan_id": {
+      "title": "Plan Id",
+      "type": "string"
+     },
+     "quality_delta_sample": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Quality Delta Sample",
+      "type": "object"
+     },
+     "sampled_rows": {
+      "default": 0,
+      "title": "Sampled Rows",
+      "type": "integer"
+     },
+     "steps": {
+      "items": {
+       "$ref": "#/components/schemas/PlanStepOut"
+      },
+      "title": "Steps",
+      "type": "array"
+     },
+     "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "plan_id"
+    ],
+    "title": "PreviewResponse",
+    "type": "object"
+   },
    "app__schemas__feature_edit_schema__DatasetCreateRequest": {
     "additionalProperties": false,
     "description": "V01：创建空 typed 矢量数据集。",
@@ -51612,6 +52312,132 @@
      "project_id"
     ],
     "title": "ProposalListResponse",
+    "type": "object"
+   },
+   "app__schemas__ramp_editor_schema__PreviewRequest": {
+    "description": "预览：layer 表达（field + breaks + 色带）+ 可选候选 MapSpec 文档。\n\n候选文档在场 → 经既有 MapSpec 解析 + SVG 编译链产出预览产物引用\n（零突变：候选文档不落会话存储）；缺席 → 仅图例投影（诚实披露\ncompile 未执行）。",
+    "properties": {
+     "breaks": {
+      "items": {
+       "type": "number"
+      },
+      "maxItems": 17,
+      "minItems": 2,
+      "title": "Breaks",
+      "type": "array"
+     },
+     "custom_colors": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 17,
+        "minItems": 2,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Custom Colors"
+     },
+     "field": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Field",
+      "type": "string"
+     },
+     "height": {
+      "default": 320,
+      "maximum": 1600.0,
+      "minimum": 120.0,
+      "title": "Height",
+      "type": "integer"
+     },
+     "layer_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Layer Id",
+      "type": "string"
+     },
+     "mapspec": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mapspec"
+     },
+     "palette": {
+      "anyOf": [
+       {
+        "maxLength": 32,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Palette"
+     },
+     "width": {
+      "default": 480,
+      "maximum": 1600.0,
+      "minimum": 160.0,
+      "title": "Width",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "layer_id",
+     "field",
+     "breaks"
+    ],
+    "title": "PreviewRequest",
+    "type": "object"
+   },
+   "app__schemas__ramp_editor_schema__PreviewResponse": {
+    "properties": {
+     "colors": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Colors",
+      "type": "array"
+     },
+     "legend_spec": {
+      "additionalProperties": true,
+      "title": "Legend Spec",
+      "type": "object"
+     },
+     "preview": {
+      "additionalProperties": true,
+      "title": "Preview",
+      "type": "object"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "validation": {
+      "$ref": "#/components/schemas/RampValidationModel"
+     },
+     "zero_mutation": {
+      "default": true,
+      "title": "Zero Mutation",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "validation"
+    ],
+    "title": "PreviewResponse",
     "type": "object"
    },
    "app__schemas__report_schema__ShareRequest": {
@@ -52423,8 +53249,90 @@
   },
   "/api/v1/atlas/jobs/{job_id}/approvals/approve": {
    "post": {
-    "description": "批准（review→approved；评审面 = 认证用户；事件入账）。",
+    "description": "批准（review→approved；评审面 = 认证用户；事件入账）。\n\n会签模式（ADR-0346 WP6）：批准 = 记账；达到 N 个不同评审者才翻转\napproved（重复批准 typed 409 ``approval_countersign_duplicate``）。",
     "operationId": "approve_atlas_job_api_v1_atlas_jobs__job_id__approvals_approve_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/AtlasApprovalActionRequest"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasApprovalResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Approve Atlas Job",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/jobs/{job_id}/approvals/countersign": {
+   "get": {
+    "description": "会签进度（ADR-0346 WP6 可查询面）：required / 已批 n / 缺口 /\n批准明细（含 delegated_by 委派链）/ 委派台账。\n\n无 active 会签配置 = 单审批模式诚实投影（progress.countersign_mode\n= false 面：空 required 0）。",
+    "operationId": "get_atlas_countersign_progress_api_v1_atlas_jobs__job_id__approvals_countersign_get",
     "parameters": [
      {
       "in": "path",
@@ -52457,7 +53365,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/AtlasApprovalResponse"
+         "$ref": "#/components/schemas/AtlasCountersignProgressResponse"
         }
        }
       },
@@ -52479,7 +53387,156 @@
       "HTTPBearer": []
      }
     ],
-    "summary": "Approve Atlas Job",
+    "summary": "Get Atlas Countersign Progress",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/jobs/{job_id}/approvals/delegations": {
+   "post": {
+    "description": "委派评审（ADR-0346 WP7）：把本评审周期的批准权转移给同项目\nreviewer 授权成员（或项目 owner）——理由必填、审计入账、可撤回。\n\n仅会签模式的 review 态可委派；活跃委派期间原评审者自批 typed 409。",
+    "operationId": "create_atlas_delegation_api_v1_atlas_jobs__job_id__approvals_delegations_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AtlasDelegationRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasDelegationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Atlas Delegation",
+    "tags": [
+     "地图制图",
+     "地图制图"
+    ]
+   }
+  },
+  "/api/v1/atlas/jobs/{job_id}/approvals/delegations/{delegation_id}": {
+   "delete": {
+    "description": "撤回委派（ADR-0346 WP7）：delegator 本人（owner 亦可）；行留账\nactive→withdrawn（审计只增不减）；撤回后批准权回到原评审者。",
+    "operationId": "withdraw_atlas_delegation_api_v1_atlas_jobs__job_id__approvals_delegations__delegation_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "delegation_id",
+      "required": true,
+      "schema": {
+       "title": "Delegation Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AtlasDelegationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Withdraw Atlas Delegation",
     "tags": [
      "地图制图",
      "地图制图"
@@ -52638,7 +53695,7 @@
   },
   "/api/v1/atlas/jobs/{job_id}/approvals/submit": {
    "post": {
-    "description": "提交评审（draft→review；actor = 提交者；事件入账）。",
+    "description": "提交评审（draft→review；actor = 提交者；事件入账）。\n\n``countersign_required ≥ 2``（ADR-0346 WP6）= 会签模式：N 个不同\n评审者批准才可进入 approved。",
     "operationId": "submit_atlas_approval_api_v1_atlas_jobs__job_id__approvals_submit_post",
     "parameters": [
      {
@@ -52667,6 +53724,23 @@
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/AtlasApprovalSubmitRequest"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
     "responses": {
      "201": {
       "content": {
@@ -57746,6 +58820,316 @@
     "tags": [
      "制图符号资产工作台（G40）",
      "制图符号资产（G40）"
+    ]
+   }
+  },
+  "/api/v1/cartography/ramp-editor/catalog": {
+   "get": {
+    "description": "内置色带目录（只读权威投影：COLOR_PALETTES + PALETTE_KINDS）。",
+    "operationId": "ramp_catalog_endpoint_api_v1_cartography_ramp_editor_catalog_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RampCatalogResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Ramp Catalog Endpoint",
+    "tags": [
+     "Ramp Editor",
+     "Ramp Editor"
+    ]
+   }
+  },
+  "/api/v1/cartography/ramp-editor/classify": {
+   "post": {
+    "description": "分级计算（ADR-0346 WP1）：五方法，breaks + 各级计数 + 空级披露。\n\n确定性：同输入两次调用输出逐项相等（自然断点/标准差去重时以\n``k_effective`` 如实披露）。typed 422：``classify_*`` 词表。",
+    "operationId": "classify_values_endpoint_api_v1_cartography_ramp_editor_classify_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ClassifyRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ClassifyResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Classify Values Endpoint",
+    "tags": [
+     "Ramp Editor",
+     "Ramp Editor"
+    ]
+   }
+  },
+  "/api/v1/cartography/ramp-editor/preview": {
+   "post": {
+    "description": "预览（ADR-0346 WP3）：图例投影 + 可选候选 MapSpec 编译产物引用。\n\n- 图例投影 = ``build_graduated_spec_from_breaks``（既有权威写回\n  形状，method=manual 口径）；\n- ``mapspec`` 候选文档在场 → ``parse_mapspec`` 校验 →\n  ``compile_mapspec_to_svg_detailed`` 编译 → exports 落盘（零会话\n  突变）；编译器缺席/失败 = typed 披露不伪装（``preview_unavailable``）。",
+    "operationId": "preview_ramp_endpoint_api_v1_cartography_ramp_editor_preview_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/app__schemas__ramp_editor_schema__PreviewRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/app__schemas__ramp_editor_schema__PreviewResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Preview Ramp Endpoint",
+    "tags": [
+     "Ramp Editor",
+     "Ramp Editor"
+    ]
+   }
+  },
+  "/api/v1/cartography/ramp-editor/templates": {
+   "get": {
+    "description": "模板清单（归属守卫：本人创建或同 owner_token；project 域读面）。",
+    "operationId": "list_ramp_templates_api_v1_cartography_ramp_editor_templates_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RampTemplateListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Ramp Templates",
+    "tags": [
+     "Ramp Editor",
+     "Ramp Editor"
+    ]
+   },
+   "post": {
+    "description": "保存模板（ADR-0346 WP3）：色带 + 分级方法 + breaks 一组一模板。\n\n写前校验（WP2 同源）：breaks 严格递增 + 条数 = 分级数 + 1；色带\n词表/格式校验失败 typed 422（不落半非法模板）。",
+    "operationId": "create_ramp_template_api_v1_cartography_ramp_editor_templates_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RampTemplateCreateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RampTemplateCreateResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Ramp Template",
+    "tags": [
+     "Ramp Editor",
+     "Ramp Editor"
+    ]
+   }
+  },
+  "/api/v1/cartography/ramp-editor/validate": {
+   "post": {
+    "description": "色带校验（ADR-0346 WP2）：目录名存在性 / 自定义格式与数量 /\n可辨性告警（不阻断）。``valid=false`` 走 200 校验面（错误列表\n一等响应体，前端逐条定位）；结构性请求错误 pydantic 422。",
+    "operationId": "validate_ramp_endpoint_api_v1_cartography_ramp_editor_validate_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ValidateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ValidateResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Validate Ramp Endpoint",
+    "tags": [
+     "Ramp Editor",
+     "Ramp Editor"
     ]
    }
   },
@@ -80283,7 +81667,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/PreviewResponse"
+         "$ref": "#/components/schemas/app__schemas__data_preparation_schema__PreviewResponse"
         }
        }
       },
@@ -102113,6 +103497,340 @@
      }
     ],
     "summary": "List Workflow Templates",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign": {
+   "get": {
+    "description": "会签进度（ADR-0346 WP6 可查询面）：批准明细 + 委派台账 + 缺口。",
+    "operationId": "get_workflow_template_countersign_api_v1_projects__project_id__workflow_templates__template_id__countersign_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "template_id",
+      "required": true,
+      "schema": {
+       "title": "Template Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TemplateCountersignProgressResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Workflow Template Countersign",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   },
+   "post": {
+    "description": "会签批准（ADR-0346 WP6）：一评审者一行（重复 typed 409）；\n委派链（delegated_by）入账；返回最新进度。",
+    "operationId": "countersign_workflow_template_api_v1_projects__project_id__workflow_templates__template_id__countersign_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "template_id",
+      "required": true,
+      "schema": {
+       "title": "Template Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/TemplateCountersignActionRequest"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Req"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TemplateCountersignProgressResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Countersign Workflow Template",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign-config": {
+   "post": {
+    "description": "配置模板发布会签（ADR-0346 WP6「提交会签评审」）：\nN 个不同评审者批准后方可发布；publish 角色可配置（约束自身发布权）。",
+    "operationId": "configure_workflow_template_countersign_api_v1_projects__project_id__workflow_templates__template_id__countersign_config_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "template_id",
+      "required": true,
+      "schema": {
+       "title": "Template Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TemplateCountersignConfigRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TemplateCountersignConfigResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Configure Workflow Template Countersign",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign/delegations": {
+   "post": {
+    "description": "委派模板会签（ADR-0346 WP7）：批准权转移（理由必填、审计入账、\n可撤回）；被委派方批准计入会签。",
+    "operationId": "delegate_workflow_template_countersign_api_v1_projects__project_id__workflow_templates__template_id__countersign_delegations_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "template_id",
+      "required": true,
+      "schema": {
+       "title": "Template Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TemplateDelegationRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TemplateDelegationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Delegate Workflow Template Countersign",
+    "tags": [
+     "Workflow Templates",
+     "Workflow Templates"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign/delegations/{delegation_id}": {
+   "delete": {
+    "description": "撤回模板会签委派（ADR-0346 WP7）：active→withdrawn 行留账；\n撤回后批准权回到原评审者。",
+    "operationId": "withdraw_workflow_template_delegation_api_v1_projects__project_id__workflow_templates__template_id__countersign_delegations__delegation_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "template_id",
+      "required": true,
+      "schema": {
+       "title": "Template Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "delegation_id",
+      "required": true,
+      "schema": {
+       "title": "Delegation Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TemplateDelegationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Withdraw Workflow Template Delegation",
     "tags": [
      "Workflow Templates",
      "Workflow Templates"

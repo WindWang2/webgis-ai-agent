@@ -20,6 +20,7 @@ import {
   asThematicError, commitThematicPlan, inspectThematicLayer, previewThematicPlan,
   type ThematicApiContext,
 } from '@/lib/thematic-authoring/api';
+import { RampEditorDialog, type RampEditorApplyResult } from '@/components/cartography/ramp-editor/ramp-editor-dialog';
 import {
   GRADUATED_METHODS, MODES, PALETTES, assignClass,
   type ClassRow, type InspectReceipt, type PlanBody, type PreviewReceipt,
@@ -66,6 +67,7 @@ export function ThematicAuthoringPanel({ layerId }: Props) {
   const [breaksDraft, setBreaksDraft] = useState<BreakDraft[]>([]);
   const [labelsDraft, setLabelsDraft] = useState<string[]>([]);
   const [colorsDraft, setColorsDraft] = useState<string[]>([]);
+  const [rampEditorOpen, setRampEditorOpen] = useState(false);
   const [center, setCenter] = useState<string>('0');
   const [unit, setUnit] = useState<string>('');
   const [nodataColor, setNodataColor] = useState<string>('#cccccc');
@@ -275,6 +277,37 @@ export function ThematicAuthoringPanel({ layerId }: Props) {
   // ── 派生量（非 hooks 常量；在早退之前，供 localCounts 使用） ──
   const dist = inspect?.distribution;
   const hist = dist?.numeric?.histogram;
+
+  // 色带编辑器（ADR-0346 WP5）：直方图加权样本（有界）供分级重算。
+  const rampEditorValues = useMemo(() => {
+    if (!hist || !hist.counts?.length || !hist.bin_edges?.length) return [];
+    const out: number[] = [];
+    for (let i = 0; i < hist.counts.length && out.length < 20000; i++) {
+      const a = hist.bin_edges[i];
+      const b = hist.bin_edges[i + 1];
+      if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+      const mid = (a + b) / 2;
+      for (let c = 0; c < hist.counts[i] && out.length < 20000; c++) out.push(mid);
+    }
+    return out;
+  }, [hist]);
+
+  const applyRampEditor = useCallback((r: RampEditorApplyResult) => {
+    if (r.palette) setPalette(r.palette);
+    if (r.custom_colors?.length) setColorsDraft(r.custom_colors);
+    setBreaksDraft(r.breaks.map((b) => ({ text: String(b) })));
+    setK(r.k);
+    // 手动断点 / 自定义色带 / 微调过的断点 → manual 模式原样保留
+    // （auto 重算会丢微调）；纯方法选择 → auto（服务端按数据重算）。
+    if (r.method !== 'manual' && !r.custom_colors?.length && !r.breaks_adjusted) {
+      setMethod(r.method);
+      setMode('graduated_auto');
+    } else {
+      setMode('graduated_manual');
+    }
+    setRampEditorOpen(false);
+    setPreview(null);
+  }, []);
   const numeric = dist?.numeric ?? {};
   const breaks = breaksDraft.map((b) => Number(b.text)).filter((n) => Number.isFinite(n));
   const isGraduated = mode === 'graduated_auto' || mode === 'graduated_manual';
@@ -399,6 +432,15 @@ export function ThematicAuthoringPanel({ layerId }: Props) {
             disabled={mode === 'categorical' || mode === 'revert_auto'}>
             {PALETTES.map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
+          <button
+            type="button"
+            className="mt-1 w-full rounded-md border border-edge-subtle px-2 py-1 text-caption text-ink hover:bg-surface-hover focus:outline-none focus:ring-2 focus:ring-status-accent"
+            data-testid="thematic-open-ramp-editor"
+            disabled={mode === 'categorical' || mode === 'revert_auto'}
+            onClick={() => setRampEditorOpen(true)}
+          >
+            {t('thematicAuthoring.openRampEditor')}
+          </button>
         </div>
       </div>
       {mode !== 'categorical' && mode !== 'revert_auto' && (
@@ -695,11 +737,13 @@ export function ThematicAuthoringPanel({ layerId }: Props) {
 
       {/* 动作 */}
       <div className="flex gap-2">
-        <button type="button" className={btnCls} disabled={busy} onClick={() => void runPreview()}>
+        <button type="button" className={btnCls} disabled={busy} data-testid="thematic-preview-btn"
+          onClick={() => void runPreview()}>
           {t('thematicAuthoring.previewBtn')}
         </button>
         <button type="button" className={btnCls + ' border-status-accent text-status-accent'}
-          disabled={busy || !preview} onClick={() => void runCommit()}>
+          disabled={busy || !preview} data-testid="thematic-commit-btn"
+          onClick={() => void runCommit()}>
           {t('thematicAuthoring.applyBtn')}
         </button>
         <button type="button" className={btnCls} disabled={busy} onClick={cancelDraft}>
@@ -723,6 +767,20 @@ export function ThematicAuthoringPanel({ layerId }: Props) {
           {t('thematicAuthoring.localCounts')}: {localCounts.join(' / ')}
         </p>
       )}
+      <RampEditorDialog
+        open={rampEditorOpen}
+        onClose={() => setRampEditorOpen(false)}
+        onApply={applyRampEditor}
+        initial={{
+          palette,
+          breaks: breaksDraft.map((b) => Number(b.text)).filter((n) => Number.isFinite(n)),
+          method: method as RampEditorApplyResult['method'],
+          k,
+          values: rampEditorValues,
+          layerId,
+          field: field || inspectLegendField,
+        }}
+      />
     </div>
   );
 }

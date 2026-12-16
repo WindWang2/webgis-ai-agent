@@ -1464,6 +1464,11 @@ app.include_router(storymap_routes.router, prefix="/api/v1", tags=["StoryMap"])
 from app.api.routes import brief as brief_routes  # noqa: E402
 
 app.include_router(brief_routes.router, prefix="/api/v1", tags=["MapBrief"])
+
+# 色带与分级编辑器（ADR-0346 WP3）—— classify/validate/preview/templates。
+from app.api.routes import ramp_editor as ramp_editor_routes  # noqa: E402
+
+app.include_router(ramp_editor_routes.router, prefix="/api/v1", tags=["Ramp Editor"])
 # 05 线工程包交换与可移植复现（inspect/plan/export 双入口挂载 + 导入面）
 from app.api.routes import project_exchange as project_exchange_routes  # noqa: E402
 

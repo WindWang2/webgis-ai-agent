@@ -1076,6 +1076,9 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/atlas/jobs/{job_id}/approvals/reject` | Reject Atlas Job | AtlasApprovalResponse |
 | `POST` | `/api/v1/atlas/jobs/{job_id}/approvals/publish` | Publish Atlas Job | AtlasApprovalResponse |
 | `GET` | `/api/v1/atlas/jobs/{job_id}/approvals` | Get Atlas Approval | AtlasApprovalResponse |
+| `GET` | `/api/v1/atlas/jobs/{job_id}/approvals/countersign` | Get Atlas Countersign Progress | AtlasCountersignProgressResponse |
+| `POST` | `/api/v1/atlas/jobs/{job_id}/approvals/delegations` | Create Atlas Delegation | AtlasDelegationResponse |
+| `DELETE` | `/api/v1/atlas/jobs/{job_id}/approvals/delegations/{delegation_id}` | Withdraw Atlas Delegation | AtlasDelegationResponse |
 | `GET` | `/api/v1/atlas/jobs/{job_id}/qa-report-diff` | Diff Atlas Qa Reports | AtlasQaReportDiffResponse |
 | `GET` | `/api/v1/atlas/templates/subscriptions` | List Atlas Template Subscriptions | AtlasSubscriptionListResponse |
 | `PUT` | `/api/v1/atlas/templates/subscriptions/{subscription_id}` | Update Atlas Template Subscription | AtlasSubscriptionView |
@@ -1153,7 +1156,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 |---|---|---|---|
 | `POST` | `/api/v1/data-preparation/inspect` | Inspect | InspectResponse |
 | `POST` | `/api/v1/data-preparation/plan` | Create Plan | PlanResponse |
-| `POST` | `/api/v1/data-preparation/plan/{plan_id}/preview` | Preview Plan | PreviewResponse |
+| `POST` | `/api/v1/data-preparation/plan/{plan_id}/preview` | Preview Plan | app__schemas__data_preparation_schema__PreviewResponse |
 | `POST` | `/api/v1/data-preparation/plan/{plan_id}/execute` | Execute | ExecuteResponse |
 | `GET` | `/api/v1/data-preparation/plans` | Plans | PlanListResponse |
 | `DELETE` | `/api/v1/data-preparation/plan/{plan_id}` | Discard | DiscardPlanResponse |
@@ -1355,6 +1358,11 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/projects/{project_id}/workflow-templates/{template_id}/instantiate` | Instantiate Workflow Template | TemplateInstantiateResponse |
 | `GET` | `/api/v1/projects/{project_id}/workflow-template-market` | List Workflow Template Market | TemplateMarketListResponse |
 | `POST` | `/api/v1/projects/{project_id}/workflow-templates/{template_id}/publish` | Publish Workflow Template | TemplateSaveResponse |
+| `POST` | `/api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign-config` | Configure Workflow Template Countersign | TemplateCountersignConfigResponse |
+| `POST` | `/api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign` | Countersign Workflow Template | TemplateCountersignProgressResponse |
+| `GET` | `/api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign` | Get Workflow Template Countersign | TemplateCountersignProgressResponse |
+| `POST` | `/api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign/delegations` | Delegate Workflow Template Countersign | TemplateDelegationResponse |
+| `DELETE` | `/api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign/delegations/{delegation_id}` | Withdraw Workflow Template Delegation | TemplateDelegationResponse |
 | `POST` | `/api/v1/projects/{project_id}/workflow-templates/{template_id}/deprecate` | Deprecate Workflow Template | TemplateSaveResponse |
 | `POST` | `/api/v1/projects/{project_id}/workflow-templates/{template_id}/subscribe` | Subscribe Workflow Template | TemplateSaveResponse |
 | `GET` | `/api/v1/projects/{project_id}/template-subscriptions` | List Template Subscriptions | SubscriptionListResponse |
@@ -1816,6 +1824,17 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/briefs/shared/{share_code}` | Shared Brief Info | object |
 | `GET` | `/api/v1/briefs/shared/{share_code}/view` | Shared Brief View | object |
 
+### Ramp Editor
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `POST` | `/api/v1/cartography/ramp-editor/classify` | Classify Values Endpoint | ClassifyResponse |
+| `POST` | `/api/v1/cartography/ramp-editor/validate` | Validate Ramp Endpoint | ValidateResponse |
+| `GET` | `/api/v1/cartography/ramp-editor/catalog` | Ramp Catalog Endpoint | RampCatalogResponse |
+| `POST` | `/api/v1/cartography/ramp-editor/preview` | Preview Ramp Endpoint | app__schemas__ramp_editor_schema__PreviewResponse |
+| `GET` | `/api/v1/cartography/ramp-editor/templates` | List Ramp Templates | RampTemplateListResponse |
+| `POST` | `/api/v1/cartography/ramp-editor/templates` | Create Ramp Template | RampTemplateCreateResponse |
+
 ### Project Exchange / 工程包交换
 
 | 方法 | 路径 | 说明 | 响应模型 |
@@ -1971,6 +1990,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：999（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：1013（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

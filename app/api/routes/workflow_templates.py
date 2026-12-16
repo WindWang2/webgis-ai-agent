@@ -24,6 +24,8 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from typing import TYPE_CHECKING
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -31,6 +33,9 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import actor_ids, get_current_user
 from app.core.database import get_db
+
+if TYPE_CHECKING:
+    from app.services.workflow_runtime.approvals_countersign import CountersignError
 from app.models.project import Workflow
 from app.schemas.project_schema import WorkflowGraphSpec, WorkflowResponse
 from app.services.project_service import ProjectService
@@ -326,6 +331,20 @@ def publish_workflow_template(
     _ensure_template_publish_role(db, project_id=project_id, user_id=user_id,
                                   org_id=org_id if isinstance(org_id, int) else None,
                                   action="publish")
+    # 会签发布门禁（ADR-0346 WP6）：active 会签未达阈值 → typed 409
+    # ``workflow_template_countersign_insufficient``；无配置零干预。
+    from app.services.workflow_runtime.approvals_countersign import (
+        CountersignError,
+        publish_gate,
+    )
+
+    try:
+        publish_gate(db, domain="workflow", target_id=str(template_id),
+                     error_code="workflow_template_countersign_insufficient")
+    except CountersignError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": exc.code, "message": exc.detail}) from exc
     try:
         row = publish_template(
             db, project_id, template_id,
@@ -333,6 +352,276 @@ def publish_workflow_template(
     except TemplateError as exc:
         _raise_template_error(exc)
     return TemplateSaveResponse(template=_template_view(row))
+
+
+# ── v6（ADR-0346 WP6/WP7）：工作流模板发布会签 ─────────────────────────
+
+
+class TemplateCountersignConfigRequest(BaseModel):
+    """配置模板发布会签：N（≥2）个不同评审者批准后方可发布。
+
+    ``recreate``（review P2-2，缺省 False）：显式开启才撤销旧 active 配置
+    重建新周期（清零在途批准）；缺省幂等——已存在 active 配置原样返回，
+    不吞掉既有批准。"""
+
+    required_approvals: int = Field(ge=2, le=20)
+    recreate: bool = False
+
+
+class TemplateCountersignActionRequest(BaseModel):
+    """会签批准备注（可选）。"""
+
+    detail: str = Field(default="", max_length=2000)
+
+
+class TemplateDelegationRequest(BaseModel):
+    """委派评审：被委派方需同项目 reviewer 授权（或 owner）；理由必填。"""
+
+    delegatee: str = Field(min_length=1, max_length=255)
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class TemplateCountersignConfigResponse(BaseModel):
+    success: bool = True
+    config: Dict[str, object] = Field(default_factory=dict)
+
+
+class TemplateCountersignProgressResponse(BaseModel):
+    success: bool = True
+    progress: Dict[str, object] = Field(default_factory=dict)
+
+
+class TemplateDelegationResponse(BaseModel):
+    success: bool = True
+    delegation: Dict[str, object] = Field(default_factory=dict)
+
+
+def _countersign_error(exc: "CountersignError") -> HTTPException:
+    """typed 会签错误 → HTTP（404 不泄露 / 409 冲突 / 422 证据面）。"""
+    from app.services.workflow_runtime.approvals_countersign import (
+        NOT_FOUND,
+        TRANSFERRED,
+        DUPLICATE,
+        DELEGATION_ACTIVE,
+        DELEGATION_NOT_FOUND,
+        DELEGATION_WITHDRAWN,
+        INSUFFICIENT_WORKFLOW,
+    )
+
+    if exc.code in (NOT_FOUND, DELEGATION_NOT_FOUND):
+        status = 404
+    elif exc.code in (TRANSFERRED, DUPLICATE, DELEGATION_ACTIVE,
+                      DELEGATION_WITHDRAWN, INSUFFICIENT_WORKFLOW):
+        status = 409
+    else:
+        status = 422
+    return HTTPException(
+        status_code=status, detail={"code": exc.code, "message": exc.detail})
+
+
+def _workflow_target_access(
+    db: Session, project_id: str, user: Dict[str, Any],
+    action: str,
+) -> tuple[Optional[str], bool]:
+    """模板域会签目标可达性（与 _ensure_template_publish_role 同纪律）。
+
+    返回 (user_id, is_privileged)；无关者 404（不泄漏）。is_privileged =
+    写权限面（owner ∨ 同 org editor/admin）——RBAC owner 超集同源。"""
+    user_id, org_id = actor_ids(user)
+    if ProjectService.get_project_with_auth(
+            db, project_id, user_id,
+            org_id if isinstance(org_id, int) else None) is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    privileged = ProjectService.get_project_for_write(
+        db, project_id, user_id, org_id if isinstance(org_id, int) else None)
+    if not privileged:
+        from app.services.workflow_runtime.approval_rbac import (
+            ApprovalRbacError,
+            ensure_approval_role,
+        )
+
+        try:
+            ensure_approval_role(db, project_id=project_id, user_id=user_id,
+                                 action=action, is_owner=False)
+        except ApprovalRbacError as exc:
+            if exc.code == "approval_role_required":
+                # 无角色授权的项目成员 = 与 publish 面同款 404（不泄漏）。
+                raise HTTPException(
+                    status_code=404, detail="Project not found") from exc
+            raise HTTPException(
+                status_code=422,
+                detail={"code": exc.code, "message": exc.detail}) from exc
+    return user_id, privileged
+
+
+@router.post(
+    "/workflow-templates/{template_id}/countersign-config",
+    response_model=TemplateCountersignConfigResponse,
+    status_code=201,
+)
+def configure_workflow_template_countersign(
+    project_id: str,
+    template_id: str,
+    req: TemplateCountersignConfigRequest,
+    db: Session = Depends(get_db),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> TemplateCountersignConfigResponse:
+    """配置模板发布会签（ADR-0346 WP6「提交会签评审」）：
+    N 个不同评审者批准后方可发布；publish 角色可配置（约束自身发布权）。"""
+    from app.services.workflow_runtime.approvals_countersign import (
+        CountersignError,
+        ensure_config,
+    )
+
+    user_id, _privileged = _workflow_target_access(
+        db, project_id, user, action="publish")
+    try:
+        config = ensure_config(
+            db, domain="workflow", target_id=str(template_id),
+            project_id=project_id, required_approvals=req.required_approvals,
+            created_by=user_id or "", recreate=bool(req.recreate))
+    except CountersignError as exc:
+        raise _countersign_error(exc) from exc
+    return TemplateCountersignConfigResponse(config={
+        "id": config.id, "domain": config.domain,
+        "target_id": config.target_id,
+        "required_approvals": int(config.required_approvals),
+        "status": config.status,
+    })
+
+
+@router.post(
+    "/workflow-templates/{template_id}/countersign",
+    response_model=TemplateCountersignProgressResponse,
+)
+def countersign_workflow_template(
+    project_id: str,
+    template_id: str,
+    req: TemplateCountersignActionRequest | None = None,
+    db: Session = Depends(get_db),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> TemplateCountersignProgressResponse:
+    """会签批准（ADR-0346 WP6）：一评审者一行（重复 typed 409）；
+    委派链（delegated_by）入账；返回最新进度。"""
+    from app.services.workflow_runtime.approvals_countersign import (
+        CountersignError,
+        get_active_config,
+        progress as countersign_progress,
+        record_approval,
+    )
+
+    user_id, _privileged = _workflow_target_access(
+        db, project_id, user, action="approve")
+    config = get_active_config(db, domain="workflow", target_id=str(template_id))
+    if config is None:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "approval_countersign_not_found",
+                    "message": "该模板无 active 会签配置（先配置 countersign-config）"})
+    try:
+        record_approval(db, config=config, reviewer=user_id or "",
+                        detail=str(getattr(req, "detail", "") or ""))
+    except CountersignError as exc:
+        raise _countersign_error(exc) from exc
+    return TemplateCountersignProgressResponse(
+        progress=countersign_progress(db, config=config))
+
+
+@router.get(
+    "/workflow-templates/{template_id}/countersign",
+    response_model=TemplateCountersignProgressResponse,
+)
+def get_workflow_template_countersign(
+    project_id: str,
+    template_id: str,
+    db: Session = Depends(get_db),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> TemplateCountersignProgressResponse:
+    """会签进度（ADR-0346 WP6 可查询面）：批准明细 + 委派台账 + 缺口。"""
+    from app.services.workflow_runtime.approvals_countersign import (
+        get_active_config,
+        progress as countersign_progress,
+    )
+
+    user_id, _privileged = _workflow_target_access(
+        db, project_id, user, action="approve")
+    config = get_active_config(db, domain="workflow", target_id=str(template_id))
+    if config is None:
+        return TemplateCountersignProgressResponse(progress={
+            "countersign_mode": False, "domain": "workflow",
+            "target_id": str(template_id), "required_approvals": 0,
+            "approval_count": 0, "outstanding": 0,
+            "threshold_reached": False, "approvals": [], "delegations": [],
+        })
+    data = countersign_progress(db, config=config)
+    data["countersign_mode"] = True
+    return TemplateCountersignProgressResponse(progress=data)
+
+
+@router.post(
+    "/workflow-templates/{template_id}/countersign/delegations",
+    response_model=TemplateDelegationResponse,
+    status_code=201,
+)
+def delegate_workflow_template_countersign(
+    project_id: str,
+    template_id: str,
+    req: TemplateDelegationRequest,
+    db: Session = Depends(get_db),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> TemplateDelegationResponse:
+    """委派模板会签（ADR-0346 WP7）：批准权转移（理由必填、审计入账、
+    可撤回）；被委派方批准计入会签。"""
+    from app.services.workflow_runtime.approvals_countersign import (
+        CountersignError,
+        create_delegation,
+        delegation_view,
+        get_active_config,
+    )
+
+    user_id, _privileged = _workflow_target_access(
+        db, project_id, user, action="approve")
+    config = get_active_config(db, domain="workflow", target_id=str(template_id))
+    if config is None:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "approval_countersign_not_found",
+                    "message": "该模板无 active 会签配置（先配置 countersign-config）"})
+    try:
+        row = create_delegation(db, config=config, delegator=user_id or "",
+                                delegatee=str(req.delegatee), reason=req.reason)
+    except CountersignError as exc:
+        raise _countersign_error(exc) from exc
+    return TemplateDelegationResponse(delegation=delegation_view(row))
+
+
+@router.delete(
+    "/workflow-templates/{template_id}/countersign/delegations/{delegation_id}",
+    response_model=TemplateDelegationResponse,
+)
+def withdraw_workflow_template_delegation(
+    project_id: str,
+    template_id: str,
+    delegation_id: str,
+    db: Session = Depends(get_db),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> TemplateDelegationResponse:
+    """撤回模板会签委派（ADR-0346 WP7）：active→withdrawn 行留账；
+    撤回后批准权回到原评审者。"""
+    from app.services.workflow_runtime.approvals_countersign import (
+        CountersignError,
+        delegation_view,
+        withdraw_delegation,
+    )
+
+    user_id, privileged = _workflow_target_access(
+        db, project_id, user, action="approve")
+    try:
+        row = withdraw_delegation(db, delegation_id=delegation_id,
+                                  actor=user_id or "", is_owner=bool(privileged))
+    except CountersignError as exc:
+        raise _countersign_error(exc) from exc
+    return TemplateDelegationResponse(delegation=delegation_view(row))
 
 
 @router.post(

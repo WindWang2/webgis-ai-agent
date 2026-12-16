@@ -7,7 +7,16 @@
 - submit:  draft   → review
 - approve: review  → approved
 - reject:  review  → draft
-- publish: approved→ published（**门禁**：QA 第 1–8 门全通过 + job 已完成）
+- publish: approved→ published（**门禁**：QA 第 1–8 门全通过 + job 已完成
+  + 会签门槛达标（ADR-0346 WP6，人数不足 typed 409））
+
+**会签模式（ADR-0346 WP6/WP7）**：``submit(countersign_required=N≥2)``
+建 active 会签配置（``approval_countersign_*`` 表，引擎在
+``workflow_runtime.approvals_countersign``）；review 态下的 approve =
+记账（每评审者一行，重复批准 typed 409，活跃委派转移批准权），
+**达到 N 个不同评审者**才翻转 approved；驳回撤销会签配置（重提周期
+零陈旧批准）。单审批路径（countersign_required ≤1 / 无配置）行为
+与 ADR-0338 完全一致（存量零变化）。
 
 发布门禁（``qa_gates_ok``）：``result_summary.qa`` 的每扇 applicable 门
 （value 非 None）必须 True，``passed`` 必须 True——``preflight_passed``
@@ -218,29 +227,92 @@ def submit_for_review(
     session_id: Optional[str] = None,
     owner_token: Optional[str] = None,
     detail: str = "",
+    countersign_required: int = 0,
 ) -> AtlasApproval:
-    """提交评审（draft→review；actor = 提交者）。"""
+    """提交评审（draft→review；actor = 提交者）。
+
+    ``countersign_required >= 2``（ADR-0346 WP6）= 会签模式：建 active
+    会签配置（recreate——重提周期零陈旧批准）并把审批行投影为
+    countersign 形态；``<=1`` 保持单审批语义（存量行为零变化）。"""
     approval = ensure_approval(db, job_id=job_id, project_id=project_id,
                                session_id=session_id, owner_token=owner_token)
-    return transition(db, approval, "submit", actor=actor, detail=detail)
+    # 转移先行（review P1-1）：非法转移 typed 409 时不得留下会签脏状态
+    # （否则一次被拒绝的 submit 已静默重建配置/清零在途批准）。
+    result = transition(db, approval, "submit", actor=actor, detail=detail)
+    if countersign_required is not None and countersign_required >= 2:
+        from app.services.workflow_runtime.approvals_countersign import (
+            ensure_config,
+        )
+
+        ensure_config(
+            db, domain="atlas", target_id=str(approval.id),
+            project_id=project_id, required_approvals=int(countersign_required),
+            created_by=actor, recreate=True)
+        db.execute(
+            update(AtlasApproval)
+            .where(AtlasApproval.id == approval.id)
+            .values(approval_mode="countersign",
+                    required_approvals=int(countersign_required),
+                    updated_at=_utcnow())
+        )
+        db.commit()
+        db.refresh(result)
+    return result
 
 
 def approve(db: Session, *, job_id: int, actor: str, detail: str = "") -> AtlasApproval:
-    """批准（review→approved）。"""
+    """批准（review→approved；单审批语义）。
+
+    会签模式下（ADR-0346 WP6）：批准 = 记账（每评审者一行，重复批准
+    typed 409）；达到 ``required_approvals`` 才在本调用内翻转 approved
+    （阈值前的批准不翻转状态、不写 approve 事件——审计事实在会签
+    批准行，状态翻转移保持条件 UPDATE 语义）。"""
     approval = get_approval(db, job_id)
     if approval is None:
         raise AtlasApprovalError(
             "atlas_approval_not_found", f"job {job_id} 无审批行")
+    from app.services.workflow_runtime.approvals_countersign import (
+        CountersignError,
+        get_active_config,
+        record_approval,
+    )
+
+    config = get_active_config(db, domain="atlas", target_id=str(approval.id))
+    if config is not None and (approval.approval_status or "draft") == "review":
+        try:
+            _config, _delegated_by, reached = record_approval(
+                db, config=config, reviewer=actor, detail=detail)
+        except CountersignError as exc:
+            # 引擎 typed 错误（重复批准 / 批准权已委派）映射为审批域
+            # 同码 typed 错误（路由状态面共用 _approval_error_status）。
+            raise AtlasApprovalError(exc.code, exc.detail)
+        if reached:
+            return transition(db, approval, "approve", actor=actor,
+                              detail=detail or "countersign threshold reached")
+        db.refresh(approval)
+        return approval
     return transition(db, approval, "approve", actor=actor, detail=detail)
 
 
 def reject(db: Session, *, job_id: int, actor: str, reason: str = "") -> AtlasApproval:
-    """驳回（review→draft；reason 入事件账与审批行）。"""
+    """驳回（review→draft；reason 入事件账与审批行）。
+
+    驳回同时撤销 active 会签配置（重提周期零陈旧批准；配置行留账
+    cancelled，DECISIONS D5 审计只增不减）。"""
     approval = get_approval(db, job_id)
     if approval is None:
         raise AtlasApprovalError(
             "atlas_approval_not_found", f"job {job_id} 无审批行")
-    return transition(db, approval, "reject", actor=actor, reason=reason)
+    from app.services.workflow_runtime.approvals_countersign import (
+        cancel_config,
+        get_active_config,
+    )
+
+    result = transition(db, approval, "reject", actor=actor, reason=reason)
+    config = get_active_config(db, domain="atlas", target_id=str(approval.id))
+    if config is not None:
+        cancel_config(db, config)
+    return result
 
 
 def publish(
@@ -251,11 +323,24 @@ def publish(
     result_summary: Any,
     detail: str = "",
 ) -> AtlasApproval:
-    """发布（approved→published；**门禁**：QA 1–8 全过，证据入事件账）。"""
+    """发布（approved→published；**门禁**：QA 1–8 全过 + 会签门槛达
+    标，证据入事件账）。"""
     approval = get_approval(db, job_id)
     if approval is None:
         raise AtlasApprovalError(
             "atlas_approval_not_found", f"job {job_id} 无审批行")
+    from app.services.workflow_runtime.approvals_countersign import (
+        CountersignError,
+        publish_gate,
+    )
+
+    # 会签门槛（ADR-0346 WP6）：active 配置未达阈值 → typed 409
+    # （人数不足即发布被拒绝；进度在 detail 披露）。
+    try:
+        publish_gate(db, domain="atlas", target_id=str(approval.id),
+                     error_code="atlas_approval_countersign_insufficient")
+    except CountersignError as exc:
+        raise AtlasApprovalError(exc.code, exc.detail)
     ok, failed = qa_gates_ok(result_summary)
     if not ok:
         # 门禁失败是 422（证据面），不是 409（转移面）——语义分离。

@@ -110,6 +110,9 @@
     ],
     "zcode/p3-python-execution-workbench-20261215-314a441f": [
       "0121"
+    ],
+    "zcode/p4-ramp-editor-approval-countersign-20261215-314a441f": [
+      "0122"
     ]
   },
   "legacy_merged": {
@@ -234,6 +237,11 @@
       "branch": "zcode/p3-python-execution-workbench-20261215-314a441f",
       "revision": "0121_python_exec_runs",
       "down_revision": "0120_yearbook_local_cartography"
+    },
+    "0122": {
+      "branch": "zcode/p4-ramp-editor-approval-countersign-20261215-314a441f",
+      "revision": "0122_ramp_editor_approval_countersign",
+      "down_revision": "0121_python_exec_runs"
     }
   }
 }

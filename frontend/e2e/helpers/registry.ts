@@ -364,6 +364,8 @@ export const JOURNEYS: JourneyEntry[] = [
   { id: 'j77', file: 'journeys/j77-pi-session-fork-tree.journey.ts', title: 'Pi 会话分叉族 v2：检查点定位 turn 分叉→恢复 resumed→分叉族树 2 节点→跳转分叉会话（mock 档；ADR-0344）', smoke: true, modes: ['mock'], owner: 'p5-pi-fork-family-v2' },
   { id: 'j78', file: 'journeys/j78-python-workbench-run.journey.ts', title: 'Python 执行工作台：写单元格→Ctrl+Enter 运行→表格输出→产物入库（mock 档；ADR-0345）', smoke: true, modes: ['mock'], owner: 'p3-python-execution-workbench' },
   { id: 'j79', file: 'journeys/j79-python-output-to-map.journey.ts', title: 'Python 产物上图：GeoJSON 产物→加入图层→用于制图打开制图面板（mock 档；ADR-0345）', smoke: true, modes: ['mock'], owner: 'p3-python-execution-workbench' },
+  { id: 'j80', file: 'journeys/j80-ramp-editor.journey.ts', title: '色带与分级编辑器：打开编辑器→分位数 5 级→断点微调→实时预览→写回面板草稿→提交 MapSpec→保存为模板（mock 档；ADR-0346）', smoke: true, modes: ['mock'], owner: 'p4-ramp-editor-approval-countersign' },
+  { id: 'j81', file: 'journeys/j81-approval-countersign.journey.ts', title: '审批会签与委派：会签提交→评审者批准 1/2→人数不足发布 typed 拒绝→委派→被委派者批准 2/2→发布→重复批准 409（mock 档；ADR-0346）', smoke: true, modes: ['mock'], owner: 'p4-ramp-editor-approval-countersign' },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);
