@@ -324,9 +324,47 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | ---- | ---------- | ---------------- |
 | **模板市场 (Template market)** | 图集 / 工作流模板的跨项目共享面（ADR-0338 WP2/WP8）：模板行带 `visibility ∈ (private, project, org)` × `status ∈ (draft, published, deprecated)`；市场列表 = 订阅方项目视角的 published 并集（project 域 = 同项目；org 域 = 同组织）；**订阅 = 复制为私有新行**（图集：新版本族 v1；工作流：新哨兵行，`template_source_id` 溯源），发布方后续版本不自动传播。 | 应用商店（无评分/分发）、公开目录（不是全库可见，域严格受限） |
 | **模板版本族 (Template version lineage)** | 图集模板的版本化（WP1）：同 `lineage_id` 行集合，`(lineage_id, version)` 唯一，族内恰好一行 `is_latest`；新版本 = 追加行（旧版**只读保留**，改删 typed 409）；实例化可指定 `template_version`（缺省最新）。旧行回填 `lineage_id=id, version=1`——单版语义无损升级。 | 分支（无分支语义）、草稿箱（旧版是历史证据不是草稿） |
-| **审批流 (Approval workflow)** | 图集 job 的发布状态机（WP3）：`draft → review → approved → published`，四动作 submit/approve/reject/publish；**闭集合转移表**（非法转移 typed 409）；每步入 `atlas_approval_events` 审计账（actor/from/to 同事务落库）；**发布门禁 = QA 第 1–8 门全 applicable 且 True**（证据不全 422，不是转移非法的 409——语义分离）。 | 工作流引擎（那是 WorkflowRuntime）、签核流（无委托/会签） |
+| **审批流 (Approval workflow)** | 图集 job 的发布状态机（WP3）：`draft → review → approved → published`，四动作 submit/approve/reject/publish；**闭集合转移表**（非法转移 typed 409）；每步入 `atlas_approval_events` 审计账（actor/from/to 同事务落库）；**发布门禁 = QA 第 1–8 门全 applicable 且 True**（证据不全 422，不是转移非法的 409——语义分离）。 | 工作流引擎（那是 WorkflowRuntime）、无会签单审批（会签/委派见「审批会签/评审委派」条目） |
 | **QA 报告对比 (QA report diff)** | 两份 `atlas_qa_report.v1` 的三维结构化 diff（WP4 纯函数）：门结果（field 配对）、预检（check id 配对）、图幅集合（page_id 配对 added/removed/页码变化）+ passed/violations 总览；同输入逐字节相等；前端并排表格 + JSON 导出。 | 计划对比（plan_diff 是参数/计划面）、回归报告（非测试语义） |
 | **运行成本 (Run cost)** | WorkflowRun 的用量归集投影（WP5）：三级归因 `cost_scope ∈ (run, session, none)`（run_id 精确切片 → 会话摊派 → 无记录不造数），金额 micro-USD、`cost_source` 四态闭合（ADR-0329 口径）；物化点 = 终态 run 的第一次读路径（幂等写 `cost_perf_summary["cost"]`，不改执行引擎）。 | 计费账单（无支付语义）、引擎耗时（cost_perf_summary 的 duration 是另一维） |
 | **预算阈值 (Budget threshold)** | project/workflow 作用域的成本预算（WP6）：`threshold_micro_usd>0` + opt-in `pause_scheduling`；超阈产生 typed 事件 `budget_threshold_exceeded`（`(budget_id, run_id)` 唯一 = 每 run 至多一次；`project_id` 反规范化——预算删除事件仍在账）。基数 = **已物化运行成本合计**（不含未物化 run 与非 run 消耗）。 | 配额（quota admission 是会话 token 面 g37）、硬限流（超阈不拒绝运行，只事件+可选暂停调度） |
 | **预算暂停 (Budget scheduling pause)** | tick 认领阶段的实时判定（WP6）：启用 + opt-in + 事件在账的作用域，到期调度落账 `status=skipped, error_code=budget_paused` 不触发；禁用/删除/调高阈值即实时解除（事件是历史证据，暂停是实时判定）。 | 暂停调度（pause_schedule 是手动单行操作）、misfire（那是丢失到期时刻的收敛披露） |
 | **重导入幂等 (Idempotent re-import)** | portable overwrite 策略的 upsert 语义（WP7，ADR-0336 P2-1 后续项实装）：调度身份 = `(workflow, kind, expr, timezone, misfire)`、钩子身份 = `(workflow, algo)`；命中原位更新（运行时状态与**凭证摘要**不动——secret 不迁移红线），未命中新建；同一 bundle 连续两次导入结果一致（行身份/定义/运行时状态逐字节稳定）。定义变化（如 expr 改）= 新行。 | 覆盖导入（v4 旧语义：无条件复制调度/钩子）、同步（无双向语义） |
+
+## Yearbook & Local Cartography Workbench (ADR-0340)
+
+| Term | Definition | Aliases to avoid |
+| ---- | ---------- | ---------------- |
+| **年鉴指标 (Yearbook indicator)** | 年鉴库的查询 key（ADR-0340 WP1）：乡镇卷 15 个内置指标（`INDICATOR_UNITS`，带单位）+ 县域面板动态词表（入库时从 xlsx 列名生成，`meta.panel_indicators`）。指标名即查询 key，REST 目录 / LLM 工具 / 工作台三面同源；匹配 = 精确 key 优先 + 大小写不敏感子串回退。 | 字段名（那是数据集 schema 层）、统计项（无口径元数据） |
+| **专题制图模板 (Thematic map template)** | 查询结果 + 制图规范 → MapSpec 草稿的三构造器（`local_cartography/templates.py`，闭词表 `choropleth / share / ranked`）：分级图复用既有 quantile class breaks 与 join；占比图 = 区域占总量的 donut；排名图 = 值降序有界 12 类 bar。**确定性红线**：同输入两次输出逐字节相同；**编译复用既有 mapspec_to_svg 链，零新渲染器**。 | 图表类型（chart kind 是 chart_panel 词表）、配色方案（palette 是规范入参非模板） |
+| **年鉴质量门 (Yearbook QA gate)** | 批量出图的结构化 QA（`yearbook_qa_report.v1`）：分级有效性（零方差 / 空值主导 / 极值主导）、标注遮挡、色带可辨性（WCAG 相对亮度）；原因码闭词表（`DISCLOSURE_CODES`），severity ∈ (failure, warning)——**failure 阻断发布，warning 披露不阻断**；失败项逐条披露原因码，不假成功。 | 图集 QA 8 门（那是 atlas_batch 的出版预检面，本波复用不改）、数据校验（那是入库面） |
+| **发布回滚 (Publication rollback)** | 年鉴发布版本的 **revert 语义**（WP6，照 lakehouse rollback_branch 先例）：回滚 = 以上一发布版本的快照内容建**新版本行**（append-only，历史不删），`rollback_of` 血缘留痕，`is_current` 单列指针翻转；无上一发布版本 typed 409（首版不可回滚）。每步入 `yearbook_publication_events` 审计账（publish/rollback 闭词表，actor/from/to 入账）。 | 撤销发布（历史版本不被显式撤销）、版本降级（是新建行不是指针回拨） |
+## Workflow Runtime v6 (ADR-0341)
+
+| Term | Definition | Aliases to avoid |
+| ---- | ---------- | ---------------- |
+| **订阅跟踪 (Subscription tracking)** | 跨项目模板订阅的自动跟踪上游版本面（WP1）：`template_subscriptions` 登记行（`(domain, subscriber_template_id)` 唯一）× `tracking ∈ (latest, pinned)`（默认 pinned = 手动固定版本，上游发布零影响）× `auto_upgrade`（opt-in 自动升级草稿）× `last_seen_version` 事件基线。上游发布新版本 → tracking=latest 订阅方收到 typed `template_version_available` 通知（`last_seen_version >= new_version` 幂等跳过）。存量订阅无登记行 = 不跟踪（诚实降级，不回填假订阅）。 | 自动同步（升级是显式/授权动作，不是静默覆盖）、全量跟随（pinned 行零影响） |
+| **升级草稿 (Upgrade draft)** | 订阅副本向上游新版本内容的升级产物（WP1）：工作流 = 哨兵行原位更新 + revision 发布（param_values metadata 保留）；图集 = 订阅副本族追加新版本行（is_latest 同事务翻转）。升级前兼容性判定 `parameter_schema_compatibility`（breaking 四词表：field_removed / type_changed / enum_narrowed / required_added + 工作流旧 param_values 对新 schema 复验）——不兼容 typed 422 `template_upgrade_incompatible`（字段级原因）；自动升级不兼容 = 拒绝升级但事件仍发出（payload 披露 reasons）。 | 覆盖更新（兼容性门在前）、强制升级（pinned 行永不自动升级） |
+| **统一预算口径 (Unified budget usage scope)** | 预算的成本基数维度（WP2）：`usage_scope ∈ (workflow_runs, chat_sessions, all)`——workflow_runs = v5 已物化运行成本基数（默认，语义零漂移）；chat_sessions = 会话聊天合流口径（session_source_policies 项目桥 → chat 台账只读聚合，不改 chat 实现）；all = 合计 + `usage_breakdown_json` 来源拆分。chat_sessions/all 仅项目级预算承载（聊天用量无 workflow 归属面）；chat 口径评估走读路径（合成触发键 `chat:YYYY-MM-DD` = 每预算每日至多一次）。 | scope（那是预算目标维度 project/workflow——两维正交）、配额（quota admission 是会话 token 面） |
+| **审批角色 (Approval roles)** | 项目审批动作的细粒度授权（WP3）：`approval_role_grants`（`(project_id, user_id)` 唯一 × roles 逗号多值 ⊆ {submitter, reviewer, publisher}）；动作映射 submit→submitter、approve/reject→reviewer、publish/deprecate→publisher；**owner/项目写权限恒超集**（v5 零回归）；有授权行的只读成员按角色判定，缺角色 typed 403 `approval_role_required`；无授权行 404 不泄露存在性。 | project_members（无成员体系——授权表是新增面）、全局角色（User.role 是平台面） |
+| **运行 SLA (Run SLA)** | 运行服务等级声明与监控（WP4）：`workflow_slas`（project/workflow 目标维度 × 三项判据 max_duration_ms / min_success_rate / max_queue_minutes，可空 = 不判）；评估 = **终态 run 读路径物化**（不改执行引擎；`last_evaluated_run_id` 每 run 幂等位）；排队判据仅调度 run 有证据面（手工 run `queue_evidence=none` 跳过不造数）；违约/恢复状态机发 typed `sla_breached`/`sla_recovered`；达成率 = 窗口终态 run 判据重放（不消费状态机位；无样本 rate=None）。 | 告警（无外部渠道）、监控大盘（达成率是指标端点字段） |
+| **工作流通知 (Workflow notification)** | 项目级 typed 通知总线（WP5）：`workflow_notifications`（`type` CHECK 四态 budget_threshold_exceeded / sla_breached / sla_recovered / template_version_available；`project_id` 反规范化——来源删除通知仍在账；`payload_json` 引用式证据指针；`read_at` 已读幂等位）。写入面三个（预算/SLA/上游发布），全走 SAVEPOINT 旁路面（失败只回滚通知行，绝不阻断主路径）；读取 = 分页 + 类型过滤 + 已读标记。 | 站内信（无 IM/邮件通道——本波边界）、推送（轮询读面，无 WebSocket） |
+
+## Python Execution Workbench (ADR-0345)
+
+| Term | Definition | Aliases to avoid |
+| ---- | ---------- | ---------------- |
+| **执行单元 (Cell)** | 工作台的一次代码编辑与运行单位（WP4）：受控 textarea + 零依赖高亮预览（不引入编辑器依赖）；运行 = `Ctrl+Enter` 或按钮 → `POST /python/runs`。单元格流操作（新增/上移/下移/删除/运行单个/全部运行）只重排 UI 顺序，沙箱执行按会话锁串行。 | 笔记本（无内核常驻/富文本）、脚本文件（save_as 才落工作区） |
+| **运行记录 (Run record)** | 一次工作台 Python 运行的持久事实（WP1，`python_exec_runs` 表）：状态闭词表 CHECK（running/succeeded/failed/cancelled/timeout）、代码只存 sha256 指纹 + 字节数（**原文不落库**）、stdout/stderr 有界摘要、脱敏公开错误、产物投影冻结快照。runner 意外崩溃也收口为 `PYTHON_RUN_INTERNAL`，不留 running 尸体。 | 执行日志（journal 是 turn 面）、任务（无任务队列语义——同步模型） |
+| **输入引用 (Input refs)** | 把会话数据资产带进沙箱的唯一通道（WP3）：`ref:*` / `upload:N` 经 `stage_inputs` 服务端解析入 `_inputs/`；**前端永远不传路径**——越界路径（`..`/绝对路径/symlink）由 workspace fail-closed 拒绝；未知/失效/非本人会话的引用 typed 拒绝（INPUT_REF_NOT_FOUND / UPLOAD_NOT_FOUND）。 | 文件上传（upload 是其中一档）、数据绑定（那是 workflow input_bindings） |
+| **产物上图 (Artifact to map)** | GeoJSON 产物的两条挂载链（WP2/WP5）：**加入图层** = 既有 `useHudStore.addLayer`（引用式 FC source，`metadata.ref_id` 由地图运行时按会话 ref 取数，不复制字节）；**用于制图** = 挂图层草稿 + `setActiveLeftTab('export_layout')` 打开既有制图面板。表格产物诚实降级为禁用态（无空间锚不给假入口）。 | 数据源绑定（MapSpec source_ref 是另一机制）、导出（export 是渲染产物面） |
+| **取消运行 (Run cancel)** | 同步执行模型下的尽力而为收口（WP1）：`running` 记录标 `cancelled`；终态记录 typed 409（进程不可中断，诚实披露，不冒充已终止）。 | 中断内核（无内核可中断）、强制终止（沙箱超时/洪泛守卫是另一层） |
+| **工作流步骤草稿 (Workflow step draft)** | 「另存为工作流步骤」的产物（WP6）：**WorkflowStepSpec 形状**（复用 workflow_compiler from_session 参数模板化口径——字面默认进 `args_template`、能力语义进 `capability`），前端生成展示 + 复制，不发明第二格式、不新增后端端点。 | 工作流保存（无持久化——草稿是 JSON 面）、配方编译（from_session 是会话轨迹面） |
+## Ramp Editor & Approval Countersign (ADR-0346)
+
+| Term | Definition | Aliases to avoid |
+| ---- | ---------- | ---------------- |
+| **分级方法 (Classification method)** | 编辑器五法闭词表（ADR-0346 WP1）：`quantiles / equal_interval / natural_breaks / std_dev / manual`；自动四法直接复用 `classify_values` 权威实现（零算法重写），`manual` = 服务层校验调用方断点（有限值 / 严格递增 / 恰 k+1 条）后原样采纳。k 域 [2,16]（breaks ≤ 17 = MapSpec 容器上限）；确定性红线：同输入两次输出逐项相等。 | head_tail（在 classify 库内但不进编辑器词表）、聚类（无聚类语义） |
+| **色带模板 (Ramp template)** | 「色带 + 分级方法 + 断点」一组一模板（`cartography_ramp_templates`，ADR-0346 WP3）：palette 是目录名字引用或自定义 `#rrggbb` 列表（互斥）；保存前经同源校验 + 图例可构建性裁决（不存半非法模板）；归属 = 本人创建 / 同 owner_token。 | 配色方案（palette 是模板的一个字段非同义词）、符号资产（那是 G40 点符号面） |
+| **审批会签 (Approval countersign)** | N 个不同评审者批准才可进入 approved / 允许发布（ADR-0346 WP6）：active 会签配置（`(domain, target_id)` 部分唯一索引——cancelled 行留账不占位）是唯一事实源；approve = 记账式（每评审者一行，重复批准 typed 409），达阈值才翻转状态；人数不足发布 typed 409（进度 n/N 披露）；单审批语义零变化（无配置 = 既有四动作）。 | 联合签发（无文档签名语义）、多数投票（是「恰 N 个」不是过半） |
+| **评审委派 (Review delegation)** | reviewer 把本评审周期的批准权**转移**给同项目另一 reviewer 授权成员（或 owner）（ADR-0346 WP7）：理由必填、活跃委派唯一、原评审者自批 409（批准权已转移）；被委派者批准计入会签（delegated_by 委派链入账）；撤回 = active→withdrawn 行态翻转（行不删，审计只增不减）。 | 代理投票（无权重语义）、转发（非通知语义）、跨组织评审（边界外——资格锚定同 project） |

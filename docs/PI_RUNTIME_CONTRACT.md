@@ -849,3 +849,272 @@ digest：漂移 → 开 issue（只报告；升 pin 须矩阵 §3 六步证据�
 2 漂移 / 3 无法判定）。上游事实（2026-12-12）：v1.9.x 聚合器 digest
 `843110b7616ae3bb` ≠ pin 的 `3f775249b6724b8b`；本仓 pin 内目录未变
 （NO DRIFT）。
+
+## 21. 会话分叉 / 分叉对比 / 切换归属 / 自适应 tier2（ADR-0342，pin 不变 v1.8.0）
+
+> 12-12 ADR-0339 之后的宿主语义扩展。pin/gitlink `867444aa6` 不变；本节
+> 全部为宿主编排面（上游无对应协议面），扩展纪律与 §19/§20 同：闭合词
+> 表、typed 降级、不建第二事实源、不产假值。
+
+### 21.1 provider 切换事件会话归属（WP1）
+
+`record_provider_switch` 的 session 归属链（闭合，逐级回退）：
+**显式参数 > RuntimeContext（HTTP 入口/chat_stream 已绑）>
+`bind_out_of_band_scope` 带外作用域（工具直调 / runtime / 调度等非
+HTTP 通道；读取器 = 用量台账 `current_out_of_band_session` 单一实现）>
+空串（无法归属 —— 绝不编造）**。台账三桶计数：`attributed` /
+`unattributed` / `unattributed_by_design`（failback 进程级恢复事实，
+`attribute_session=False` 既有语义，**不进归属率分母**）；
+`attributed_ratio = attributed/(attributed+unattributed)`，分母 0 →
+`None`（不写假值）。消费面：pi-observability 端点 provider_switch 块
+加性键、前端面板（unknown 态明示）、pi_doctor surface 域
+`provider_switch_attributed_ratio`（decision_log JSONL 跨进程同口径三
+桶扫描；无事件 → `unavailable`）。
+
+### 21.2 决策摘要分页全量 / 去截断（WP2）
+
+`export_session` 的 `decision_log_summary`：`pages` 游标链（页
+`DECISION_SUMMARY_PAGE_SIZE=256` 条，页数不限；页游标 `p0` 连续递增；
+尾页 `next_cursor=null` 收口；`sum(page.count) == len(decisions) ==
+total_decisions`）+ `decisions` 平面全量（v1 兼容面）+ `recent`（尾窗
+≤16，语义不变）。**`truncated` 仅在显式 `max_entries` 限制时出现**并带
+`truncation_reason=explicit_limit`（保尾携带最新段）。导入侧
+`validate_bundle` 游标完整性校验：缺页/断链/尾页未收口/计数矛盾 →
+`ValueError`（端点 422）；旧 v1 包（无 `pages` 键）向后兼容。
+
+### 21.3 会话分叉（WP3）
+
+`POST /chat/sessions/{id}/fork {turn_id}`（`require_owned_session` +
+`get_current_user`；匿名在依赖层 401）。语义：
+
+- **新会话**：`fork-<uuid12>`，Conversation 行立即落库、归属调用者
+  （匿名 caller 必须带 owner_token —— SEC-08，与 portable import
+  同款）；
+- **检查点继承**：latest 检查点 `task.turn_id` 匹配（历史序列被
+  `save_continuation_checkpoint` 原地覆写不保留 —— 非 latest turn 分叉
+  → `restore=absent + checkpoint_absent_for_turn` 如实空位，不伪造恢复
+  点）；继承载荷按 target 身份重算（sequence=1 / checkpoint_id /
+  fingerprint）+ 加性 `fork` 事实键（source/turn/inherited）；
+- **revalidate**（对 **source** 世界状态核验 —— fork target 是全新
+  会话，对 target 核验的 unchanged 是无证据断言，review P1-1）：恢复接
+  缝词表（`resumed`（计划可续作）/ `requires_replan`（漂移，逐项
+  verdict 披露）/ `absent` / `blocked` 透传）；`verdict` 从证据派生：
+  `unchanged` 仅在 map_verdict 证据在场且相等时成立，证据缺席 →
+  `unknown` 如实披露（restore 仍可 resumed），漂移 → `rebind_required`
+  —— alias 不继承（首次 settle 以 sequence=1 重建，既有纪律）；
+- **用量起点清零**：新 session_id 三本账（turn runtime / 带外行 / Pi
+  台账）天然无行；source 分叉时刻用量仅作 `usage_baseline.source_at_fork`
+  披露，`cost_not_inherited: true`；
+- **决策日志**：`recovery_action=session_forked`，`tool_args.fork` 携带
+  source/turn/fork_session_id/restore（分叉点与来源会话单一事实）；
+- **幂等**：同 (source, turn) 重复分叉 → 返回既有分叉会话
+  （`idempotent=true`），零重复行；元数据 `session-fork:meta`
+  （fork 侧）/ `session-fork:index`（source 侧，≤16 条有界）；
+- **typed 拒绝**：`turn_not_found` → 404（存在性不泄漏）；匿名无凭证
+  → 422。分叉后两会话独立演进（各自治账、各自检查点 alias）。
+
+### 21.4 分叉对比（WP4）
+
+`GET /chat/sessions/{id}/fork-compare?other=`（只读）。守卫：路径会话
+`require_owned_session`；`other` 经 `verify_session_owner`（越权/缺席
+统一 404，存在性不泄漏）。族判定：`fork_family_root`（有 fork meta →
+其 source；否则自身）相等才可比，否则 422 `fork_family_mismatch`
+（workflow compare RUN_WORKFLOW_MISMATCH 同款）。差异投影（有界、确
+定、不建第二事实源）：各侧 `total_decisions` / `decisions_after_fork`
+/ `recent_after_fork`（≤64 尾窗；fork 侧自身全部条目 —— 诞生即分叉点；
+族根侧取 ts ≥ 对侧 fork created_at 的秒截断下界）、`usage`（totals +
+cost）+ `cost_delta_micro_usd`（other − self；双侧整数才计）、
+`checkpoint` 状态（inspect 四态压缩投影）。
+
+### 21.5 tier2 饱和轮自适应（WP5）
+
+`tool_catalog._tier2_schema_budget_bytes(n_relevant) = base +
+min(max(n_relevant-1, 0) × 2KB, +6KB)`（base = `_TIER2_SCHEMA_BUDGET_
+BYTES` 18KB；n_relevant = 本轮 fresh ∪ declared 域数）。装入次序与
+tie-break 不变（显式标识符 → 域 → 前门 → 名字）；tier1 + surface
+preferred 必发不截。**canonical 单相关域轮预算 = base（逐字节零漂移）**
+；multi_domain 结构基线显式重锚（36210→39459 chars；count 55 在旧
+基线 +3 slack 内）。回退开关：`TOOL_SCHEMA_TIER2_ADAPTIVE=0` → 固定
+预算；显式 `TOOL_SCHEMA_TIER2_BUDGET_KB` → 固定预算（语义不变）。
+
+### 21.6 线上精度采样管道（WP6）
+
+armed（`PI_REAL_PROVIDER_JOURNEY=1` + 真实 `LLM_API_KEY`）nightly 经
+`test_fallback_signal_live_sample_capture` 把线上台账
+（`strict_compat.fallback_signal_stats`）的 `fallback_signal_precision`
+样本落盘 `planning/PI_FALLBACK_SIGNAL_LIVE_SAMPLES/latest.md`（附读取
+说明；台账空 → `none_observed` 空态，不写假值）。读取方式见
+`PI_UPSTREAM_SENTINEL.md` §9；chaos 兜底口径（`sample_source=chaos`，
+五类 ×≥10）由 pi_doctor 承担，不与线上样本混装。
+
+## 22. 会话分叉族 v2（ADR-0344，pin 不变 v1.8.0）
+
+> §21 之后的宿主语义扩展。pin/gitlink `867444aa6` 不变；本节全部为宿主
+> 编排面（上游无对应协议面），闭合词表、typed 降级、不建第二事实源、
+> 不产假值的纪律与 §19–§21 同。
+
+### 22.1 逐 turn 检查点保留（WP1）
+
+§21.3 的「历史序列被原地覆写不保留」残余清偿：`continuation-checkpoint:latest`
+最新指针语义**不变**（现有恢复路径零影响）；turn 结算写入点
+（`save_continuation_checkpoint`，生产 seam = `refresh_after_settle`）
+把同一载荷另落**独立新 ref** + 逐 turn 别名
+**`continuation-checkpoint:<turn_id>`**。保留索引
+`continuation-checkpoint:index` 按写入顺序记账，每会话保留最近 **8** 个
+（`MAX_RETAINED_TURN_CHECKPOINTS`）；写入第 9 个时从最旧端清理（
+`delete_ref`：删 ref 连带删指向它的全部别名）。别名保留字守卫：turn_id
+为空或命中 `latest` / `index` 不落逐 turn 别名。存储既有事实（LRU 淘汰 /
+Redis TTL / 悬空 alias 自愈）下保留数 < 8 时如实降级（读面 typed
+absent，不冒充）；全链 never-raise（增值投影，绝不阻断结算）。已披露的
+有界降级（review P3-9）：保留索引为读-改-写无锁 —— 并发结算不同 turn
+可丢索引条目（只朝超量保留方向，读路径走别名不受影响）；同 turn 重存
+会遗留孤儿 ref（无别名指向，由既有 LRU/TTL 兜底）；后端缺 `delete_ref`
+（旧替身）时保留数可超 8（方向是超量保留非假缺席）。
+
+### 22.2 任意 turn 分叉的真实恢复点（WP2）
+
+`load_continuation_checkpoint_at_turn`：先查逐 turn 别名 → 命中返回该
+turn 结算时刻的真实恢复点；缺席回落「latest `task.turn_id` 匹配」（功能
+上线前既有会话兼容面）；两路缺席 → `None`。分叉响应恢复结果词表不变
+（`RESTORE_OUTCOMES = resumed / requires_replan / absent / blocked`）：
+保留期内 turn → `resumed`（计划可续作）或 `requires_replan`（漂移）；
+超出保留窗口 / 早于功能上线 → `absent + checkpoint_absent_for_turn`；
+unavailable / unknown_version → `blocked`（两态不变）。
+**revalidate 语义修正**：`revalidate_continuation` 新增可选
+`checkpoint` 参数 —— 分叉核验**分叉点时刻的检查点**（§21.3 核验的是
+source 的 latest；source 在分叉 turn 后继续演进时 latest 与分叉点漂移）。
+分叉响应形状不变（本节为语义修正 + 加性，无 breaking）。
+
+### 22.3 分叉族树读面（WP3）
+
+`GET /api/v1/chat/sessions/{id}/fork-tree`（只读；独立路由文件
+`app/api/routes/session_fork_views.py`，`require_owned_session` +
+`get_current_user` auth-enforcing 守卫）。族判定沿 fork meta 链上行到
+无 meta 的会话（环防护 + 链深上限 32），自族根向下按 fork index BFS；
+响应：`{family_root, members: [{session_id, parent_session_id,
+forked_from_turn, created_at, restore, checkpoint_found, depth}],
+truncated}`。恢复结果为**创建时快照**披露（fork meta 单一事实源，不重算
+revalidate）；成员可见性 = 行存在且归属调用者（缺席/越权如实跳过，
+存在性不泄漏）；成员触界 64 → `truncated=true`（不静默丢）。前端
+`fork-tree-panel.tsx`（零新依赖）：非分叉族（单族根）/拉取失败整卡
+隐藏；节点点击走宿主注入 `onOpenSession`（page `selectSession` 链路）；
+分叉入口补全 —— ContinuationPanel 在宿主未传 `forkTurnId` 时从同一
+runtime 投影的 `turn_id` 派生（服务器事实，面板不发明 turn），分叉成功
+广播 `webgis:fork-tree-changed` 驱动族树即时重拉。
+
+### 22.4 #2428 / #2429 清偿（WP4）
+
+**#2428**：桥接三类跳过路径（错会话 / 控制门超时 / 目标 turn 已交接）
+返回显式 `{"skipped": True, "reason_code": abort_skip_wrong_session |
+abort_skip_gate_timeout | abort_skip_turn_handed_over}`（空字典不再
+冒充 aborted）；取消接缝区分「已发送取消 RPC 并确认」（非 skipped →
+`aborted=True`）与「桥接跳过」（→ `aborted=False` + `skipped=True` +
+`reason_code`），调用方据此重试或上报。**#2429**：
+`_pending_end_turns` 硬顶 `_PENDING_END_TURNS_MAX = 256`（与收据缓存 /
+turn 锁同量级）；超限拒绝新的挂起（取消本次 end_turn 任务 + 失败收据
+`pending_end_turns_saturated`），已挂起的 Future 一律不驱逐
+（`complete_settlement` 仍等待）；同键重试不触发拒绝。
+
+## 23. 上下文预算治理 / 分叉族合并（ADR-0347，pin 不变 v1.8.0）
+
+> §22 之后的宿主治理面扩展。pin/gitlink `867444aa6` 不变；预算治理全部为
+> 宿主编排面（上游无对应协议面），不产假值、typed 拒绝、不建第二事实源
+> 的纪律与 §19–§22 同。
+
+### 23.1 装入保留带（WP2：把临界余量变成可维护预算）
+
+两道 schema 预算（tier-2 `_TIER2_SCHEMA_BUDGET_BYTES` 18KB 自适应、动态面
+`_DEFAULT_SURFACE_BYTE_BUDGET` 32KB）自 #2446 起贴边运行（历史口径余量
+11/24 字符）。按序贪心装入会把预算填到「最小未装入候选 schema」以内 ——
+单纯压缩说明释放的空间立刻被贪心回填（#2446 已知：变短也会放进新的），
+临界不可由压缩本身解除。**装入保留带**：贪心在 `预算 − reserve` 收口
+（tier-2 `TOOL_SCHEMA_TIER2_HEADROOM_RESERVE_KB`、动态面
+`PI_SURFACE_HEADROOM_RESERVE_KB`，默认 1KB，`=0` 精确回滚既有行为），
+装入结果按构造满足 `预算 − 实际占用 ≥ 1KB`：任何单件说明变长 ≤1KB 不挤
+掉已装入工具，说明漂移在保留带内被吸收，不再逐波重锚基线。代价如实
+披露：密集候选面尾部 1-2 件 tier-2 不进首轮投影（list_available_tools
+自救与 tool_search 发现通道不变；ADR-0339 WP4 的「预算下调落到 face」
+为同方向先例）。多域饱和轮 tier-2 门保持 count 55 不涨（保留带吸收的
+正是会触发回填的空隙）。
+
+### 23.2 工具说明长度护栏与压缩（WP2）
+
+说明（description）长度按层级封顶：tier-1 ≤ 512 字符（必发面 33 件，
+上限 = 现存最大者 ~1.2 倍）、tier-2 ≤ 640 字符（≈ 预算 3.5%）。护栏
+测试 `tests/quality/test_tool_description_guardrail.py` + 脚本
+`scripts/pi_tool_description_budget.py --check|--report [--json]`，测量
+单一来源 `pi_surface_budget_report`（与 pi_doctor surface 域 budget
+facts、pi-observability `tool_budget` 块、前端预算区同源防漂移）。超限
+输出给「截断到多少、canonical 面当前被挤出谁」的可读提示。ADR-0347
+压缩三件历史违例（不改语义，字段描述/summary 承载细节）：
+`webgis_component_update` 1307→615、`spawn_subagent` 1009→压缩（role
+预算清单移入 role 参数描述）、`vector_change_proposal_create` 804→压缩
+（中英去重，检索词句保留）。structural gate 三 case 字节随保留带回落
+回绿，基线文件零改动（`tests/quality/structural_baselines.json` 未动）。
+
+### 23.3 预算报告与装入顺序稳定性（WP3/WP4）
+
+pi_doctor surface 域新增 budget facts（`tier2_budget_chars` /
+`tier2_used_chars` / `tier2_headroom_chars` / `tier2_evicted[:16]` /
+`surface_*` 同构；观测查询 = canonical 单域代表，--json 可被前端直接
+读取）；`GET /chat/sessions/{id}/pi-observability` 加性 `tool_budget`
+块（registry 缺席 → `available=false` typed 降级），前端
+PiObservabilityPanel 预算区（原生 SVG 双条 + 挤出名单，键盘可达，
+chat.json 两语种）。装入顺序稳定性：tier-2 rank
+`(-显式标识符命中, min(域排名), front_door, name)` 与 V3 动态面
+`(-score, name)` 均为全序（name 兜底，与 registry 插入顺序无关）——
+同一代码树的独立目录实例对同一 query 产出逐位一致的装入序
+（`test_pack_order_stable_across_catalog_instances` 钉住）。
+
+### 23.4 分叉族合并（WP5/WP6）
+
+`POST /chat/sessions/{id}/fork-merge {source_session_ids}`（1..8 个，
+保序去重；`require_owned_session` + `get_current_user` auth-enforcing
+守卫）：把一个或多个同族分叉会话在分叉点之后产生的决策日志条目、用量
+与成本台账、登记的产物血缘合并回本会话（fork 会话账自诞生即分叉点，
+三面以来源会话自身账为「分叉后」全量）。冲突策略：
+
+- **决策日志按时间追加并标注来源**：来源条目按 ts 升序跨来源归并追加，
+  `tool_args.fork_merge = {source_session_id, original_ts}`；幂等 =
+  per-source「内容+扫描序位置」sha256 指纹记账（`session-fork:merge-index`
+  alias，存 target 侧，有界 512/来源）—— 同秒同工具真实重复不被误吞；
+- **产物以来源登记为准**：`artifact_registry.merge_session_artifacts`
+  把来源条目原样落入 target 账本（status / replaces / created_at /
+  inputs 全保留，session_id 改写），血缘边随落地在 target 图中重建；
+  同 artifact_id 幂等跳过；
+- **用量与成本行复制**：`ChatTurnRuntime.turn_id` 是全局唯一列，来源行
+  复制时 turn_id 改写为确定性派生 id `mg-<sha256(target|turn)[:16]>`
+  （**掺入 target**：同一来源行合并进不同 target 得到不同 id —— 全局
+  唯一约束下跨 target 二次合并不再撞键；同 (target, 来源行) 重复合并得
+  同一 id —— 幂等；`(turn_id, call_seq)` 明细随 turn 同批改写）。
+  **`mg-` 前缀行不作为来源事实再传播**：链式合并（S→F→T）中 F 账本里
+  既往并入的副本不复制进 T，同一用量事实不逐级翻倍（事实的原始行仍在
+  原会话）。source 行只读不删；合并成本合计在报告中披露；
+- **两阶段纪律**：全部来源的存在性/归属/分叉/族根校验先于任何 mutation
+  与指纹记账 —— 中途拒绝不留下「已记账未落账」的指纹（重试不静默丢决
+  策条目）；
+- **族判定 = 真族根**：meta 链上行到无 meta 会话（fork-tree 同口径，
+  环防护 + 链深 32）—— depth ≥2 的分叉可合并回族根（fork-compare 的
+  单跳口径不变）；
+- **决策幂等双保险**：一级 = merge-index「内容+扫描序位置」指纹；二级
+  = target 日志里已并条目的现场键（原始 ts + 工具 + 结果 + 恢复动作）
+  兜底 index 裁界（16 来源 / 512 指纹 FIFO）与读失败场景 —— 重复合并
+  不重复追加；
+- **续作检查点不合并**：target 保持自己的检查点（§18.2/§21.3 契约禁止
+  静默继承 —— 每会话单一 latest 别名 + 单调 sequence）；对来源检查点给
+  只读 `revalidate_continuation` 披露，报告显式携带
+  `checkpoint_merged=false`；
+- **合并事件入账**：target 决策日志追加 `recovery_action=session_merged`
+  结构化条目（session_forked 同款先例）。
+
+typed 拒绝：来源不存在 / 非本人 → `verify_session_owner` 统一 404
+（存在性不泄漏）；非同族（来源无 fork meta 或真族根不等）、来源=自身、
+剥离空白后为空 → `SessionForkRefused(fork_family_mismatch)` → 422
+（schema 条目级 1..255 约束 + 服务层兜底）。前端 fork-tree-panel
+在「当前会话 = 族根」时分叉节点呈现「合并回主会话」动作 + 结果摘要
+（合并计数 + 幂等披露 + 检查点披露），i18n 两语种。测试面
+`tests/unit/test_session_fork_merge.py` 21 用例（同族三面合并、按时间
+归并与来源标注、血缘重建、终态保留、检查点披露、幂等、指纹防误吞、
+四类 typed 拒绝、多来源 ts 归并、端点契约与空来源 422，+ 独立 review
+回归五件：校验前置不丢决策 / 跨 target 二次合并 / depth≥2 深族根 /
+mg 行不传播 / 全空白 422）。

@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from pydantic import BaseModel, Field
 
@@ -44,7 +44,10 @@ class DiagramSymbolApplyArgs(BaseModel):
     block: DictArg = Field(
         ..., description="diagram_symbol.v1 块（同 plan；null=解绑恢复既有表达）")
     mode: str = Field("preview", description="preview（零突变）| commit（单笔 CAS）")
-    expected_revision: int = Field(
+    # 可省略（agent preview 不带基线）。声明为非可空 ``int`` 却以 None 为
+    # 缺省值时，线上 schema 不接受显式 null，且对「校验后 dump 出的 None」
+    # 再校验（如工具函数内重建参数模型）会被拒 —— 类型须与缺省值一致。
+    expected_revision: Optional[int] = Field(
         None, description="CAS 基线（origin=user 的 commit 必填；agent 建议携带）")
     note: str = Field("", description="变更说明（进 provenance）")
 
@@ -100,7 +103,13 @@ def register_diagram_symbol_tools(registry: ToolRegistry) -> None:
         result_size_policy="inline_small",
         map_mutations=(),
     )
-    async def _inspect(args: DiagramSymbolInspectArgs) -> Dict[str, Any]:
+    # registry 在 dispatch 里用 args_model 校验后，把**字段展开成关键字**调用
+    # 工具函数（ToolRegistry.dispatch 的调用形状）—— 函数签名必须逐字对齐
+    # 参数模型的字段名。写成单个 ``args: XxxArgs`` 形参时每次调用都是
+    # ``unexpected keyword argument 'layer'``：工具面自 2d51d663d 起不可达
+    # （零 dispatch 测试盖住的缺陷）。
+    async def _inspect(session_id: str = "", layer: str = "") -> Dict[str, Any]:
+        args = DiagramSymbolInspectArgs(session_id=session_id, layer=layer)
         return _status_payload(await _guard(
             inspect_diagram_symbol(args.session_id, args.layer)))
 
@@ -128,7 +137,13 @@ def register_diagram_symbol_tools(registry: ToolRegistry) -> None:
         result_size_policy="bounded",
         map_mutations=(),
     )
-    async def _plan(args: DiagramSymbolPlanArgs) -> Dict[str, Any]:
+    async def _plan(
+        session_id: str = "", layer: str = "", block: DictArg = None,
+        layout_policy: DictArg = None,
+    ) -> Dict[str, Any]:
+        args = DiagramSymbolPlanArgs(
+            session_id=session_id, layer=layer, block=block or {},
+            layout_policy=layout_policy or {})
         return _status_payload(await _guard(plan_diagram_symbol(
             args.session_id, args.layer, args.block,
             layout_policy=args.layout_policy or None)))
@@ -157,7 +172,14 @@ def register_diagram_symbol_tools(registry: ToolRegistry) -> None:
         map_mutations=("style_layer", "component"),
         contract_version=2,
     )
-    async def _apply(args: DiagramSymbolApplyArgs) -> Dict[str, Any]:
+    async def _apply(
+        session_id: str = "", layer: str = "", block: DictArg = None,
+        mode: str = "preview", expected_revision: Optional[int] = None,
+        note: str = "",
+    ) -> Dict[str, Any]:
+        args = DiagramSymbolApplyArgs(
+            session_id=session_id, layer=layer, block=block or {},
+            mode=mode, expected_revision=expected_revision, note=note)
         block = args.block if isinstance(args.block, dict) and args.block else None
         return _status_payload(await _guard(apply_diagram_symbol(
             args.session_id, args.layer, block,

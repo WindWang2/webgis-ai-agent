@@ -141,7 +141,7 @@ weasyprint>=70.0  # V6 ADR-0120: publication vector PDF（可选依赖，缺席�
 # `pip install -c requirements.lock -r requirements.txt` 无法解析。
 # pypdf 上界 <7.3：7.3.0 改变页码文本抽取空白（如「第2 / 13 页」vs「第 2 / 13 页」），
 # 击穿 Cartography atlas flagship 页码断言。保持 7.2.x 直到断言/抽取两侧对齐。
-pypdf>=7.2.0,<7.3  # V6 ADR-0120: PDF 结构化读取（页数/文本提取验证）
+pypdf>=7.3.1,<7.4  # V6 ADR-0120: PDF 结构化读取（页数/文本提取验证）
 
 # RAG & Vector Search
 # audit ISSUE-060（#1343）：下界提到 5.6.0 —— CVE-2026-68770 本地模型加载
@@ -170,4 +170,4 @@ prometheus-fastapi-instrumentator>=7.0.0
 # prometheus-client: app/core/auth_metrics.py 直接 import（#618-35）。
 # instrumentator 的传递依赖可随时被上游调整 —— 直接使用的库必须直接声明。
 prometheus-client>=0.20.0
-osmium>=4.3.2
+osmium>=4.4.0

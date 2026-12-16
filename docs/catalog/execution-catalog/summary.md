@@ -5,15 +5,15 @@
 > ToolRegistry / RecipeRegistry（F07：docs/dev/f07-execution-catalog-design.md）。
 
 - catalog_version: 1
-- generation_fingerprint: `4acfb80f12b5aada1bfc9b56ebedd55d`
-- 条目：capability 237 / algorithm 274 / tool 687 / recipe 166
+- generation_fingerprint: `8c7b3e9856a3d8ffd919f7df7ca6b534`
+- 条目：capability 238 / algorithm 274 / tool 689 / recipe 166
 - deprecated 条目：0
-- provider 分布：{"core": 1364}
-- conformance：fatal 0 / warning 505（truncate=False）
+- provider 分布：{"core": 1367}
+- conformance：fatal 0 / warning 506（truncate=False）
 
 ## conformance 码分布
 
-- `capability_binding_unbacked`: 273
+- `capability_binding_unbacked`: 274
 - `catalog_output_contract_mismatch`: 43
 - `descriptor_metadata_incomplete`: 152
 - `provider_output_contract_divergence`: 37

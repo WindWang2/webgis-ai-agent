@@ -98,6 +98,21 @@
       "0115",
       "0116",
       "0117"
+    ],
+    "zcode/p4-atlas-v5-workflow-v5": [
+      "0118"
+    ],
+    "zcode/p4-workflow-v6-governance": [
+      "0119"
+    ],
+    "zcode/p3-yearbook-local-cartography": [
+      "0120"
+    ],
+    "zcode/p3-python-execution-workbench-20261215-314a441f": [
+      "0121"
+    ],
+    "zcode/p4-ramp-editor-approval-countersign-20261215-314a441f": [
+      "0122"
     ]
   },
   "legacy_merged": {
@@ -205,6 +220,28 @@
       "revision": "0109_data_join_runs_job_id_bigint",
       "down_revision": "0108_layers_org_fk_ondelete",
       "file": "0109_data_join_runs_job_id_bigint.py"
+    },
+    "0119": {
+      "branch": "zcode/p4-workflow-v6-governance",
+      "revision": "0119_workflow_v6_governance",
+      "down_revision": "0118_atlas_v5_workflow_v5",
+      "file": "0119_workflow_v6_governance.py"
+    },
+    "0120": {
+      "branch": "zcode/p3-yearbook-local-cartography",
+      "revision": "0120_yearbook_local_cartography",
+      "down_revision": "0119_workflow_v6_governance",
+      "file": "0120_yearbook_local_cartography.py"
+    },
+    "0121": {
+      "branch": "zcode/p3-python-execution-workbench-20261215-314a441f",
+      "revision": "0121_python_exec_runs",
+      "down_revision": "0120_yearbook_local_cartography"
+    },
+    "0122": {
+      "branch": "zcode/p4-ramp-editor-approval-countersign-20261215-314a441f",
+      "revision": "0122_ramp_editor_approval_countersign",
+      "down_revision": "0121_python_exec_runs"
     }
   }
 }

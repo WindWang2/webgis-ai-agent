@@ -16,6 +16,20 @@ to the GIS Algorithm Registry (app/lib/gis). CAPABILITY_TOOLS is now a
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _fresh_runtime_manifest_cache():
+    """registry 派生的 runtime manifest 是进程级缓存：同 worker 更早的文件把
+    全局 registry 换绑到夹具（pi_surface_abi_route / pi_integration 等）时，
+    manifest 缓存可能由夹具 registry 构建并残留——本文件读 manifest 前必须
+    重置，否则多 provider/派生视图断言随配对漂移（GOAL-20261210-P3 D7）。
+    """
+    from app.lib.gis.runtime_manifest import invalidate_runtime_manifest_cache
+
+    invalidate_runtime_manifest_cache()
+    yield
+    invalidate_runtime_manifest_cache()
+
+
 @pytest.fixture(scope="module")
 def registry_names():
     from app.tools.registry import ToolRegistry

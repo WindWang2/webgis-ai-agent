@@ -241,11 +241,18 @@ def _render_window(
     from app.lib.geo_raster.env import open_raster, rasterio_env
 
     with rasterio_env(), open_raster(path) as src:
-        # 与瓦片服务同语义：无 CRS → 视为已处 EPSG:3857（warn-once）。
-        crs_less = src.crs is None
-        src_crs = "EPSG:3857" if crs_less else str(src.crs)
-        if crs_less:
-            notes.append("no_crs_assumed_3857")
+        # 与瓦片服务同语义（#2433）：无 CRS → typed 拒绝（NO_CRS），不再
+        # 假定 EPSG:3857 —— 假定错时经纬度被当 3857 米，与视图不相交会
+        # 导出透明图且 notes 被 no_overlap_with_view 覆盖、连说明都不剩。
+        if src.crs is None:
+            raise RasterExpressionError(
+                "NO_CRS",
+                "source raster has no CRS tag; refusing to assume EPSG:3857 "
+                "(the old no_crs_assumed_3857 path would misplace the export). "
+                "Assign a CRS to the file or register it with an explicit CRS.",
+                correction_hint="Register the raster with a supported CRS (e.g. gdal_edit -a_srs) or export without this layer.",
+            )
+        src_crs = str(src.crs)
 
         # 目标网格 = 视图（EPSG:4326）的 3857 包络（proj_x 线性 lon、
         # proj_y 线性 merc_y ⇒ 画布对 3857 为仿射）。

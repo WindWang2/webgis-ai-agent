@@ -43,25 +43,22 @@ def register_subagent_tools(registry: ToolRegistry):
         tier=2,
         domains=["meta", "what_if"],
         description=(
-            "委派一个隔离的子代理执行子任务。子代理拥有自己的工具子集和短轮次预算，"
-            "完成后只把简洁摘要 + 新增 ref 列表回传，**主上下文保持精简**。\n"
-            "何时用：(1) 主任务包含一段可独立完成的子工作（『先把这 50 个 POI 一个个找最近地铁站』）"
-            "(2) 同一类批处理需要重复推理（不同区县做同一分析）"
-            "(3) 长任务（≥10 轮）容易把主上下文塞满。\n"
-            "何时不用：(1) 一两步就能完成 → 直接调工具；"
-            "(2) 子任务依赖大量主任务上下文 → 上下文割裂反而错失关键信息；"
-            "(3) 已经在 propose_plan 流程里 → 不要再嵌套。\n"
-            "role（可选）：专家角色。角色约束只会收紧调用方参数（域取交集、预算取更严者），"
-            "不会放宽。未知角色会被拒绝。\n"
-            "可用 role 及预算：\n"
-            + _role_budget_lines() + "\n"
-            "重要：subagent 看不到 propose_plan/spawn_subagent/execute_plan 这几个元工具，"
-            "防止递归与计划嵌套。"
+            "委派一个隔离的子代理执行子任务：子代理有自己的工具子集与短轮次预算，"
+            "完成后只回传简洁摘要 + 新增 ref 列表，**主上下文保持精简**。\n"
+            "何时用：主任务含可独立完成的子工作 / 同类批处理需重复推理 / 长任务"
+            "（≥10 轮）易塞满主上下文。\n"
+            "何时不用：一两步可完成（直接调工具）；子任务强依赖主上下文；"
+            "已在 propose_plan 流程内（勿嵌套）。\n"
+            "role 只收紧不放宽（域取交集、预算取更严者），未知角色拒绝，"
+            "可用 role 及预算明细见 role 参数。\n"
+            "重要：subagent 看不到 propose_plan/spawn_subagent/execute_plan "
+            "元工具，防止递归与计划嵌套。"
         ),
         param_descriptions={
             "task": "用一段自然语言准确描述子任务的目标、输入、期望输出格式。子代理只看这一段，要写充分。",
             "role": "可选：专家角色名（如 spatial_scientist/algorithm_reviewer/map_observer/"
-                    "result_verifier/doc_crosschecker/planner/corpus_worker）。不传 = 无角色的通用子代理。",
+                    "result_verifier/doc_crosschecker/planner/corpus_worker）。不传 = 无角色的通用子代理。"
+                    "可用 role 及预算：\n" + _role_budget_lines(),
             "domains": "可选：要给子代理开放的 tier-2 工具域列表，如 ['network','chinese']。默认空表示只给 tier-1 基础工具。parallel_tasks 并行派发时对每个子代理同时生效。",
             "extra_tools": "可选：强制纳入工具白名单（按名字），无视 tier/domain。用于强制带上某个具体工具。parallel_tasks 并行派发时对每个子代理同时生效。",
             "max_rounds": "可选：子代理最大对话轮次，默认 10（比主 30 短）。复杂子任务可以调高。",

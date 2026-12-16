@@ -163,6 +163,17 @@ async def _wait_job(job_id: str) -> None:
         await runner
 
 
+async def _until(predicate, what: str, timeout: float = 15.0) -> None:
+    """让出事件循环轮询到条件成立（阻塞等待会把 runner 一起卡死）。"""
+    import time
+
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        if time.monotonic() > deadline:
+            raise AssertionError(f"timeout waiting for {what}")
+        await asyncio.sleep(0.002)
+
+
 async def test_j1_j2_delivery_generation_to_verified_download(journey_env):
     """真实交付：pending 可见 → ready 成员（大小/sha）→ 票据原生下载 →
     独立 sha256 对账 → Range 206。"""
@@ -228,9 +239,110 @@ async def test_j1_j2_delivery_generation_to_verified_download(journey_env):
     assert ranged.content == redeem.content[:4]
 
 
-async def test_j2_cancelled_delivery_never_mints_url(journey_env):
+async def test_catalog_visible_when_delivery_completes_between_its_two_reads(
+        journey_env, monkeypatch):
+    """目录读序回归：作业恰在「未完成行」读之后、「已完成交付」读之前完成
+    —— 目录可见的是已完成成员，且不留过期的未完成行。
+
+    两次读若恢复并发，「已完成」读会赶在状态提交之前、而「未完成」读在其后，
+    作业两侧都不出现（上一条用例因此偶发红）；在本例的桩下，未修复的代码
+    表现为只剩过期的未完成行。"""
+    import threading
+
+    from app.models.db_model import AnalysisTask
+    from app.services.data_delivery import service as dl_service
+    from app.services.generated_files import catalog
+
+    entered, release = threading.Event(), threading.Event()
+    real_exec = dl_service._execute_delivery_sync
+
+    def gated_exec(*a, **k):
+        entered.set()
+        release.wait(15)
+        return real_exec(*a, **k)
+
+    monkeypatch.setattr(dl_service, "_execute_delivery_sync", gated_exec)
+
+    def completed() -> bool:
+        with journey_env["sync_factory"]() as db:
+            statuses = [r.status for r in db.query(AnalysisTask).filter(
+                AnalysisTask.session_id == "sess-1").all()]
+        return statuses == ["completed"]
+
+    real_pending = catalog._pending_delivery_rows
+
+    async def pending_then_finish(session_id):
+        rows = await real_pending(session_id)      # 此刻作业尚未 completed
+        await _until(entered.is_set, "the writer")
+        release.set()                              # 写盘 → 回执 → completed
+        await _until(completed, "completion")
+        return rows
+
+    monkeypatch.setattr(catalog, "_pending_delivery_rows", pending_then_finish)
+
+    try:
+        job_id, catalog_ids = await _assert_job_completed_between_reads(journey_env)
+        # 本用例自身的直接断言（读序修复后的不变量）：目录里可见的是
+        # 已完成成员（带 :download 后缀），过期的未完成行绝不残留。
+        assert any(i.startswith(f"delivery:{job_id}:") for i in catalog_ids), catalog_ids
+        assert f"delivery:{job_id}" not in catalog_ids
+    finally:
+        # 断言提前失败时 runner 可能仍在飞：放行并等它收尾，不把对模块级
+        # _WRITER_SEMAPHORE 的占用和在飞任务留给后面的用例。
+        release.set()
+        from app.services.data_delivery.service import _ACTIVE_RUNNERS
+
+        in_flight = list(_ACTIVE_RUNNERS.values())
+        if in_flight:
+            await asyncio.wait(in_flight, timeout=15)
+
+
+async def _assert_job_completed_between_reads(journey_env):
+    client = journey_env["client"]
+    ref = await _seed_fc("sess-1")
+    submit = await client.post(
+        "/api/v1/data-delivery/jobs",
+        json={"spec": {"source": {"kind": "session_ref", "session_id": "sess-1",
+                                  "ref": ref},
+                       "format": "csv", "filename": "读序回归",
+                       "crs": {"allow_unknown_source_crs": True}},
+              "acknowledged_losses": ["crs_label_unknown"]},
+        headers={"X-Test-User": "user-1"},
+    )
+    assert submit.status_code in (200, 202), submit.text
+    job_id = submit.json()["job_id"]
+
+    page = await client.get(CATALOG_V2.format(sid="sess-1"), headers={"X-Test-User": "user-1"})
+    assert page.status_code == 200
+    ids = [i["id"] for i in page.json()["items"]]
+    assert any(i.startswith(f"delivery:{job_id}:") for i in ids), ids   # 已完成成员可见
+    assert f"delivery:{job_id}" not in ids                               # 未完成行已过期
+    await _wait_job(job_id)
+    return job_id, ids
+
+
+async def test_j2_cancelled_delivery_never_mints_url(journey_env, monkeypatch):
     """真实取消路径：提交合法作业 → 服务级 request_cancel → 目录
-    cancelled 且无下载 URL（晚到 success 不复活，无假 ready）。"""
+    cancelled 且无下载 URL（晚到 success 不复活，无假 ready）。
+
+    2026-12-12 随动：小 fixture 的 worker 有时在取消落地前已完成（合法的
+    completed 竞态会让断言二义）——按同库 slow_commit 先例把执行体阻塞到
+    取消受理之后再放行，使「晚到 success 不复活」路径确定性被执行。
+    """
+    import threading
+
+    from app.services.data_delivery import service as dl_service
+
+    entered = threading.Event()
+    release = threading.Event()
+    real_exec = dl_service._execute_delivery_sync
+
+    def slow_exec(*a, **k):
+        entered.set()
+        release.wait(15)
+        return real_exec(*a, **k)
+
+    monkeypatch.setattr(dl_service, "_execute_delivery_sync", slow_exec)
     client = journey_env["client"]
     ref = await _seed_fc("sess-1")
     submit = await client.post(
@@ -244,6 +356,7 @@ async def test_j2_cancelled_delivery_never_mints_url(journey_env):
     )
     assert submit.status_code in (200, 202), submit.text
     job_id = submit.json()["job_id"]
+    assert await asyncio.to_thread(entered.wait, 5), "交付 worker 未进入执行体"
 
     from app.core.database import SessionLocal
     from app.services.jobs.store import DurableJobStore
@@ -252,13 +365,42 @@ async def test_j2_cancelled_delivery_never_mints_url(journey_env):
     for _ in range(20):
         with SessionLocal() as db:
             _ok, status = DurableJobStore.request_cancel_sync(db, job_id)
+            # request_cancel_sync 只在调用方事务内 UPDATE（不内部 commit）：
+            # 缺 commit 则会话退出即回滚、取消从未落库 —— 作业合法跑完
+            # completed 并铸币，被误读成「产品契约缺口」。与
+            # test_georeferencing_jobs / test_execute_flow 的调用纪律一致。
+            db.commit()
         if _ok:
             cancelled = True
             break
         await asyncio.sleep(0.05)
     assert cancelled, "运行中作业必须可取消"
+    release.set()  # 取消已受理 → 放行 worker 走晚到 success 收敛路径
 
-    catalog = await client.get(CATALOG_V2.format(sid="sess-1"), headers={"X-Test-User": "user-1"})
+    # 等 worker 收敛到终态：lingering worker 会在本测试结束后继续跑，
+    # 其 SessionLocal 已随 monkeypatch 还原指向下一用例的 DB —— 必须在此
+    # 收口（同 slow_commit 先例的收尾纪律），否则污染后续 journey 用例。
+    from app.services.jobs.store import DurableJobStore
+
+    for _ in range(240):
+        with SessionLocal() as db:
+            converged = DurableJobStore._status_sync(db, job_id)
+        if str(getattr(converged, "value", converged)) in (
+                "cancelled", "completed", "failed"):
+            break
+        await asyncio.sleep(0.25)
+
+    # 收敛后目录面还要等 discard_final 清掉已发布终态目录（DB 状态先落、
+    # 目录清理随后，同一 worker 任务内）——有界轮询到「无可下载 URL」再断言。
+    catalog = None
+    for _ in range(120):
+        catalog = await client.get(CATALOG_V2.format(sid="sess-1"),
+                                   headers={"X-Test-User": "user-1"})
+        items = catalog.json()["items"]
+        group_or_members = [i for i in items if i["id"].startswith(f"delivery:{job_id}")]
+        if not any(i.get("download_url") for i in group_or_members):
+            break
+        await asyncio.sleep(0.25)
     items = catalog.json()["items"]
     group_or_members = [i for i in items if i["id"].startswith(f"delivery:{job_id}")]
     assert group_or_members, "取消作业必须仍在目录（不是隐身）"

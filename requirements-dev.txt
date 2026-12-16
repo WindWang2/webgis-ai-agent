@@ -14,7 +14,7 @@ pytest-asyncio>=1.5.0
 pytest-cov>=7.1.0
 pytest-timeout>=2.4.0
 # 里程碑并行门禁（`pytest tests/unit -q -n 2 ...`，ADR-0153 门禁书命令）
-pytest-xdist>=3.8.0
+pytest-xdist>=3.9.0
 # Strict JSON Schema validation for the visual-critic export harness.
 jsonschema>=4.26.0
 # 类型契约回归会通过当前解释器运行 mypy（正/负 fixture）；backend lane
@@ -30,4 +30,4 @@ openpyxl>=3.1.5
 python-calamine>=0.10.0
 
 # 与 requirements.txt / requirements.lock 同步，避免 CI 约束安装冲突。
-pypdf>=7.2.0,<7.3  # WeasyPrint 70 ObjStm 页对象结构化读取（test_report_service_vector_svg）；与 requirements.txt 同窗
+pypdf>=7.3.1,<7.4  # WeasyPrint 70 ObjStm 页对象结构化读取（test_report_service_vector_svg）；与 requirements.txt 同窗

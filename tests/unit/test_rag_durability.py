@@ -702,6 +702,61 @@ def test_recovery_pads_orphan_slots_when_index_is_ahead():
             f"orphan slots leaked into search results: {[r.get('content') for r in results]}"
         )
         assert not any(r.get("unavailable") for r in results)
+
+    finally:
+        import shutil
+        shutil.rmtree(dir_, ignore_errors=True)
+
+
+def test_recovery_invalidates_metadata_cache_on_same_mtime_tick(monkeypatch):
+    """#2434：恢复写盘成功后必须失效 ``_metadata_cache``。
+
+    ``load_metadata`` 只以 ``st_mtime_ns`` 判断文件是否变化；恢复把修复
+    后的 metadata.json ``os.replace`` 落盘，若替换发生在同一时间刻度
+    （inode 已变、mtime 未变），同进程下一次 ``load_metadata`` 仍命中
+    修复前的缓存 —— 随后 ``add_vectors`` 以 ntotal != chunks 误拒入库。
+    本测试用 ``os.utime`` 把每次恢复写盘后的 mtime 拨回缓存里的旧值，
+    确定性复现同一时间刻度。
+    """
+    from app.services.rag import faiss_store as faiss_store_module
+
+    store, dir_ = _tmp_store()
+    try:
+        store.add_vectors(_fake_vectors(2), [
+            {"document_id": "d1", "content": "alpha", "user_id": "alice"},
+            {"document_id": "d2", "content": "beta", "user_id": "alice"},
+        ])
+        meta_file = os.path.join(dir_, "metadata.json")
+        stale_mtime_ns = os.stat(meta_file).st_mtime_ns
+
+        # index ahead（+2 orphan）→ 下一次操作触发 pad 恢复并重写 metadata。
+        _crash_window_index_ahead(dir_, _fake_vectors(4))
+        store._index = None
+
+        real_write = faiss_store_module._atomic_write_json
+
+        def same_tick_write(target_path, payload):
+            # 「同一时间刻度」：真实落盘后把 mtime 拨回缓存旧值 ——
+            # inode 已换、mtime 未变，正是 load_metadata 缓存判定的盲区。
+            real_write(target_path, payload)
+            os.utime(target_path, ns=(os.stat(target_path).st_atime_ns, stale_mtime_ns))
+
+        monkeypatch.setattr(faiss_store_module, "_atomic_write_json", same_tick_write)
+
+        # 修复前：恢复写盘不清缓存 → 这里的 add_vectors 读到修复前
+        # 的 2 条元数据，以 ntotal=4 != chunks=2 误拒（RagPersistenceError）。
+        store.add_vectors(_fake_vectors(1), [
+            {"document_id": "d3", "content": "gamma", "user_id": "alice"},
+        ])
+
+        meta = store.load_metadata()
+        assert len(meta["chunks"]) == 5, (
+            f"#2434: post-recovery add must see the padded metadata (4 recovered "
+            f"+ 1 new); got {len(meta['chunks'])} chunks"
+        )
+        assert meta["chunks"][2].get("unavailable") is True
+        assert meta["chunks"][3].get("unavailable") is True
+        assert meta["chunks"][4]["document_id"] == "d3"
     finally:
         import shutil
         shutil.rmtree(dir_, ignore_errors=True)

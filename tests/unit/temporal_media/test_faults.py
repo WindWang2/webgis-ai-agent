@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import resource
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -149,12 +151,63 @@ def test_scenario_24_precheck_caps_are_effective_and_measurable(media_env):
     assert MAX_ENCODE_RAW_BYTES > 0 and MAX_TOTAL_DISPLAY_MS == 120_000
 
 
+class _RssGrowth:
+    """本测试自身的 RSS 增量峰值（KB）—— 不是 worker 的生命期高水位。
+
+    ``ru_maxrss`` 是进程**生命期**峰值：xdist worker 长驻，同 worker 先序重测试
+    的堆会被整笔记到本测试头上（12-13 分片 3 终验：2280892KB > 2GiB，而管线只是
+    5 帧 480×270，功能断言全过；另两遍换了个 worker 相邻关系就绿）。这里以进入
+    时的 RSS 为基线，取「采样峰值 − 基线」与「高水位抬升」的较大者：量的仍是
+    管线自身的内存，预算阈值不变。与 ``data_operations/test_scale.py`` 的 ``_RSS``
+    同族量具（多一项高水位抬升，兜住采样间隙之外、又刷新了进程高水位的瞬时峰值）。
+    """
+
+    def __init__(self):
+        self.peak_kb = 0
+        self.growth_kb = 0
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    @staticmethod
+    def _sample_kb() -> int:
+        try:
+            with open("/proc/self/status") as f:
+                for line in f:
+                    if line.startswith("VmRSS:"):
+                        return int(line.split()[1])
+        except OSError:
+            pass
+        return 0
+
+    def _run(self):
+        while not self._stop.is_set():
+            self.peak_kb = max(self.peak_kb, self._sample_kb())
+            time.sleep(0.05)
+
+    def __enter__(self):
+        # 基线同步取「进入时的进程 RSS」：采样线程启动前 peak_kb 恒为 0。
+        self._start_kb = self._sample_kb()
+        self._start_hwm_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        self.peak_kb = self._start_kb
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._thread.join(timeout=1)
+        # 末次采样补齐线程 50ms 间隔内可能错过的峰值；高水位抬升兜住采样看不到的
+        # 瞬时峰值（仅当本测试刷新了进程高水位时为正）。
+        self.peak_kb = max(self.peak_kb, self._sample_kb())
+        hwm_growth = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - self._start_hwm_kb
+        self.growth_kb = max(self.peak_kb - self._start_kb, hwm_growth)
+
+
 def test_resource_measurement_unique_frames_vs_encoded_frames(media_env):
     """唯一渲染帧不随 fps 重复增长；记录 RSS/磁盘/解码像素。"""
     _, _, plan = make_plan(width=480, height=270, dwell_ms=1000, fps=4)
     tmp = media_env["tmp"] / "resources"
-    plan, digital, encoded, media, frames_dir, svgs_dir = run_pipeline(plan, tmp)
-    rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    with _RssGrowth() as rss:
+        plan, digital, encoded, media, frames_dir, svgs_dir = run_pipeline(plan, tmp)
     disk_bytes = sum(p.stat().st_size for p in frames_dir.glob("*.png"))
     assert len({d["digital_frame_id"] for d in digital}) == 5  # 唯一渲染帧
     assert len(encoded) == 20                                  # 编码重复帧
@@ -163,11 +216,13 @@ def test_resource_measurement_unique_frames_vs_encoded_frames(media_env):
     decoded = decode_container(Path(media["path"]), "apng")
     decoded_pixels = decoded["n_frames"] * 480 * 270
     assert decoded_pixels == 20 * 480 * 270
-    assert rss_kb < 2 * 1024 * 1024  # 2 GiB 预算内（实测断言，不是声明）
+    assert rss.growth_kb < 2 * 1024 * 1024  # 2 GiB 预算内（实测断言，不是声明）
     (media_env["tmp"] / "resources.json").write_text(json.dumps({
         "unique_rendered_frames": 5, "encoded_frames": len(encoded),
         "container_bytes": media["bytes"], "frame_disk_bytes": disk_bytes,
-        "decoded_pixels": decoded_pixels, "peak_rss_kb": rss_kb,
+        "decoded_pixels": decoded_pixels,
+        "pipeline_rss_growth_kb": rss.growth_kb,
+        "process_lifetime_peak_rss_kb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
     }, indent=2))
 
 

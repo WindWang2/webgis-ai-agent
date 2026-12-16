@@ -679,7 +679,7 @@ export async function subscribeAtlasTemplate(
 export async function actAtlasApproval(
   jobId: string,
   action: 'submit' | 'approve' | 'reject' | 'publish',
-  req: { reason?: string; detail?: string } = {},
+  req: { reason?: string; detail?: string; countersign_required?: number } = {},
   options: { signal?: AbortSignal } = {},
 ): Promise<AtlasApprovalResponse> {
   return apiFetch<AtlasApprovalResponse>(
@@ -687,6 +687,84 @@ export async function actAtlasApproval(
     {
       method: 'POST',
       body: req,
+      signal: options.signal,
+      label: MARKET_LABEL,
+    },
+  );
+}
+
+/** 会签进度（ADR-0346 WP6：批准明细 + 委派台账 + 缺口）。 */
+export interface AtlasCountersignWire {
+  countersign_mode: boolean;
+  domain: string;
+  target_id: string;
+  required_approvals: number;
+  approval_count: number;
+  outstanding: number;
+  threshold_reached: boolean;
+  approvals: Array<{
+    reviewer: string;
+    delegated_by: string | null;
+    detail: string;
+    created_at: string;
+  }>;
+  delegations: Array<{
+    id: string;
+    delegator: string;
+    delegatee: string;
+    reason: string;
+    status: string;
+    created_at: string;
+    withdrawn_at: string;
+    withdrawn_by: string | null;
+  }>;
+}
+
+/** 会签进度（review 态轮询/加载面；单审批模式 countersign_mode=false）。 */
+export async function getAtlasCountersign(
+  jobId: string,
+  options: { ownerToken?: string | null; signal?: AbortSignal } = {},
+): Promise<{ success: boolean; progress: AtlasCountersignWire }> {
+  return apiFetch<{ success: boolean; progress: AtlasCountersignWire }>(
+    `/api/v1/atlas/jobs/${encodeURIComponent(jobId)}/approvals/countersign`,
+    {
+      method: 'GET',
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: MARKET_LABEL,
+    },
+  );
+}
+
+/** 委派评审（ADR-0346 WP7：被委派方需 reviewer 资格；理由必填）。 */
+export async function delegateAtlasApproval(
+  jobId: string,
+  req: { delegatee: string; reason: string },
+  options: { ownerToken?: string | null; signal?: AbortSignal } = {},
+): Promise<{ success: boolean; delegation: AtlasCountersignWire['delegations'][number] }> {
+  return apiFetch(
+    `/api/v1/atlas/jobs/${encodeURIComponent(jobId)}/approvals/delegations`,
+    {
+      method: 'POST',
+      body: req,
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: MARKET_LABEL,
+    },
+  );
+}
+
+/** 撤回委派（active→withdrawn 行留账）。 */
+export async function withdrawAtlasDelegation(
+  jobId: string,
+  delegationId: string,
+  options: { ownerToken?: string | null; signal?: AbortSignal } = {},
+): Promise<{ success: boolean; delegation: AtlasCountersignWire['delegations'][number] }> {
+  return apiFetch(
+    `/api/v1/atlas/jobs/${encodeURIComponent(jobId)}/approvals/delegations/${encodeURIComponent(delegationId)}`,
+    {
+      method: 'DELETE',
+      ownerToken: options.ownerToken ?? undefined,
       signal: options.signal,
       label: MARKET_LABEL,
     },

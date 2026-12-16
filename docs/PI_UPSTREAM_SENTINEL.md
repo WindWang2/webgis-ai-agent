@@ -255,3 +255,155 @@ feature 门控消费（扩展能力探测 + 宿主能力位），v1.7.0 checkout
   （跳过 v1.9.0 单独验证义务不可免 —— 本次 v1.9.0 构建失败是评估环境
   网络超时，不能据此断言 v1.9.0 不可构建；升级 PR 须在缓存播种
   `843110b7616ae3bb` 后复跑第 1–4 步）。
+
+## 8. 前瞻扫描 + v1.10.0 六步评估（2026-12-13，GOAL-20261212-P5 / ADR-0342 WP7）
+
+> 工具：`scripts/pi_upstream_sentinel.py`（隔离克隆，串行；报告原文见
+> `planning/GOAL-20261212-P5-PI-SESSION-FORK-ATTRIBUTION-ADAPTIVE-TIER2/
+> sentinel-v1.8.0-to-main-20261213.md` 与
+> `sentinel-v1.8.0-to-v1.10.0-20261213.md`）。pin（`867444aa6` / v1.8.0）
+> 与 floor（`v1.5.1`）**均不变**。
+
+### 8.1 上游事实（2026-12-13 实测）
+
+- 已发布 tag：v1.9.0 / v1.9.1（12-10 已评估，§7）→ **v1.10.0**（本波新
+  评估，隔离 checkout `23b38e60d`）；`main` = `cd45ff1aa`，领先 v1.8.0
+  **2004 commits**（均为未发布候选 + v1.9.x/v1.10.0 已发布段）；
+- **协议四文档（json/rpc/rpc-commands/rpc-extension-ui）逐字节零 diff**
+  （v1.8.0 → main 与 v1.8.0 → v1.10.0 双向实测一致）；`modes/rpc` 源码
+  无变更；
+- 关键宿主关注文件有变更：`packages/coding-agent/package.json`
+  （`engines.node >= 22.19.0`、`typescript 7.0.2`）、
+  `core/agent-session.ts`、`extensions/types.ts`（main 面待 release
+  notes 对照 C 项逐一甄别）。
+
+### 8.2 隔离验证实测
+
+| 步骤 | v1.8.0 → main | v1.8.0 → v1.10.0 |
+|---|---|---|
+| 1. 隔离构建 | PASS（rc=0, bundle=ready） | PASS（rc=0, bundle=ready） |
+| 2. pi_doctor | vendor=WARN（隔离 checkout 与主仓 pin 不一致的预期口径）+ build/extension/surface/rpc/env/continuation 全 PASS | 同左（全 PASS） |
+| 3. 契约测试 | 23 passed | 23 passed |
+| 4. PI_JOURNEY_E2E | 未在哨兵默认路径执行（进入升级 PR 前补跑） | 同左 |
+| 5. C 项逐条复核 | 四文档 0-byte diff=true；core_ext 变更待人工对照（保留 `[ ]`） | 同左（30 文件，含 3 个关键宿主路径） |
+| 6. 发布守卫 | main 无正式 tag → 禁止升 pin | 已具正式 tag，**本波裁决：不升 pin**（无消费需求 + 零协议 diff） |
+
+### 8.3 四栏裁决（矩阵 §4 口径）
+
+- **已消费协议**：零 diff —— v1.8.0 消费面（C17–C20、C33/C34 用量通道）
+  在 v1.9.0/v1.9.1/v1.10.0/main 全部保持；
+- **新能力**：无已确认的宿主必接能力（v1.10.0 release notes 细节待上游
+  发布页核对；`coding_agent_core_ext` 的 30 文件变更无协议文档佐证破坏）；
+- **破坏性变化**：无（协议面）；`engines.node>=22.19.0` 是构建环境事实
+  （本机 node v24.21.0 满足）；
+- **项目策略**：**不升 pin、不改 floor**。升级到 v1.10.0 的前置 = 矩阵
+  §3 六步全绿 + 升级 PR（当前第 4/5 步未完成，义务未清）。
+## 9. 线上 fallback_signal_precision 样本读取说明（ADR-0342 WP6，管道就绪）
+
+**状态（2026-12-13）**：仓库 secret 仍无真实 `LLM_API_KEY` —— nightly
+real-provider lane 维持诚实 `not_run`（不伪造）。本节是**armed 即生效**
+的读取说明：secret 配置后 nightly 自动开始落盘线上样本，无需再改代码。
+
+**落盘位置**：`planning/PI_FALLBACK_SIGNAL_LIVE_SAMPLES/latest.md`
+（由 `tests/integration/test_continuation_real_provider.py::test_
+fallback_signal_live_sample_capture` 在 armed 运行时写入，每次覆盖）。
+
+**读取方式**：
+
+1. `sample_source: live` → 文件内 `precision` 即**线上精度**（来源 =
+   `strict_compat` 进程台账；pi_doctor 同指标的线上口径）；
+   `fallbacks_observed` 是本进程观测到的回落事件数；
+2. `sample_source: none_observed` → 本轮真实 provider 旅程未触发任何
+   400 观测（**非失败**）—— 诚实空态，chaos 兜底口径
+   （`sample_source=chaos`，五类 ×≥11）由 pi_doctor surface 域承担，
+   **不与线上样本混装**；
+3. 混装禁令不变：pi_doctor 线上台账非空时优先 `live`，合成值降为披露性
+   事实（ADR-0337 WP2 既有口径）。
+
+**chaos 语料现状（本波 WP6 扩容）**：五类 ×11 例（55 条），
+`fallback_signal_precision=1.0 (chaos 55/55; sample_source=chaos)`；
+逐类 ≥10 的钉子测试在 `tests/unit/chat/test_fallback_signal_precision.py`。
+
+
+## 10. 哨兵复跑：`v1.8.0` → `main` 与 `v1.8.0` → `v1.10.0`（2026-12-15，GOAL-20261214-P5 / ADR-0344 WP6）
+
+> 工具：`scripts/pi_upstream_sentinel.py`（隔离克隆，串行；报告原文见
+> `planning/GOAL-20261214-P5-PI-FORK-FAMILY-V2/sentinel-v1.8.0-to-main-20261215.md`
+> 与 `sentinel-v1.8.0-to-v1.10.0-20261215.md`）。pin（`867444aa6` /
+> v1.8.0）与 floor（`v1.5.1`）**均不变**。工具顺带修正：报告的四栏裁决
+> 版本标签此前硬编码 `v1.7.0`（未随 v1.8.0 pin 上移漂移）—— 改为从
+> gitlink 实测派生（SHA 为准，tag 为披露）。
+
+### 10.1 上游事实（2026-12-15 实测）
+
+- 已发布 tag 仍为 v1.9.0 / v1.9.1 / v1.10.0；`main` = `036562183`
+  （`v1.10.0-1040-g036562183`，**无正式 release tag —— 未发布 rev，禁止
+  升 pin**）；v1.8.0 → main 领先 **2919 commits** / 4939 files，
+  v1.8.0 → v1.10.0 领先 **1879 commits** / 4248 files；
+- **协议四文档（json/rpc/rpc-commands/rpc-extension-ui）逐字节零 diff**
+  （两向实测一致）；`modes/rpc` 源码无变更 —— 已消费协议面
+  （C1–C26/C33/C34）零漂移；
+- `coding-agent` 元数据 `1.8.0` → `1.10.0`；`engines.node >=22.19.0` 与
+  `typescript 7.0.2` 均无漂移（本机 node v24.21.0 满足）。
+
+### 10.2 隔离验证实测
+
+| 步骤 | v1.8.0 → main | v1.8.0 → v1.10.0 |
+|---|---|---|
+| 1. 隔离构建 | PASS（rc=0, bundle=ready, 40.95s） | PASS（rc=0, bundle=ready, 41s 级） |
+| 2. pi_doctor | vendor=WARN（隔离 checkout 与主仓 pin 不一致的预期口径）+ build/extension/surface/rpc/env/continuation 全 PASS | 同左（全 PASS） |
+| 3. 契约测试 | 23 passed / 140.33s | 23 passed / 139.14s |
+| 4. PI_JOURNEY_E2E | 未在哨兵默认路径执行（进入升级 PR 前补跑） | 同左 |
+| 5. C 项逐条复核 | 四文档 0-byte diff=true；宿主关注路径 `agent-session.ts`（+28/−4）、`agent-session-runtime.ts`（+17/−4）、`extensions/types.ts`（+44/−59）、`session-manager.ts`（+18/−7）、`package.json`（+7/−7）等待 release notes 甄别（保留 `[ ]`） | 同左（v1.10.0 为正式 tag；`agent-session.ts`（+28/−4）/ `extensions/types.ts` 等核心路径变更待升级 PR 甄别） |
+| 6. 发布守卫 | main 无正式 tag → 禁止升 pin | 已具正式 tag，**本波裁决：不升 pin**（无消费需求 + 零协议 diff） |
+
+### 10.3 四栏裁决（矩阵 §4 口径）
+
+- **已消费协议**：零 diff —— v1.8.0 消费面（C1–C26、C33/C34 用量通道）
+  在 v1.9.x/v1.10.0/main 全部保持；
+- **新能力**：无已确认的宿主必接能力（`coding_agent_core_ext` 变更无
+  协议文档佐证破坏；release notes 甄别义务挂在升级 PR）；
+- **破坏性变化**：无（协议面）；`engines.node>=22.19.0` 是构建环境事实；
+- **项目策略**：**不升 pin、不改 floor**。升级到 v1.10.0+ 的前置 = 矩阵
+  §3 六步全绿 + 升级 PR（当前第 4 步未完成，义务未清）。
+
+## 11. 哨兵复跑：`v1.8.0` → `main`（2026-12-16，GOAL-20261215-P5 / ADR-0347 WP7）
+
+> 工具：`scripts/pi_upstream_sentinel.py --from v1.8.0 --to main`（隔离克隆，
+> 串行）。报告原文 =
+> `planning/GOAL-20261215-P5-PI-BUDGET-GOVERNANCE-FORK-MERGE/sentinel-v1.8.0-to-main-20261216.md`。
+> pin（`867444aa6` / v1.8.0）与 floor（`v1.5.1`）**均不变**。
+
+### 11.1 上游事实（2026-12-16 实测，报告生成 2026-12-15T19:40:04Z）
+
+- 已发布 tag 仍为 v1.9.0 / v1.9.1 / v1.10.0（自 §10 以来**无新正式 release**）；
+  `main` = `43445a305`（`v1.10.0-1586-g43445a305`，**无正式 release tag ——
+  未发布 rev，禁止升 pin**）；v1.8.0 → main 领先 **3465 commits** /
+  5734 files（§10 时为 2919 commits，上游持续前移）；
+- **协议四文档（json/rpc/rpc-commands/rpc-extension-ui）逐字节零 diff**；
+  `modes/rpc` 源码无变更 —— 已消费协议面（C1–C26/C33/C34）零漂移；
+- `coding-agent` 元数据 `1.8.0` → `1.10.0`；`engines.node >=22.19.0` 与
+  `typescript 7.0.2` 均无漂移（本机 node v24.21.0 满足）。
+
+### 11.2 隔离验证实测
+
+| 步骤 | v1.8.0 → main |
+|---|---|
+| 1. 隔离构建 | PASS（rc=0, bundle=ready, 25.22s；model-data 缓存键 `843110b7616ae3bb` 主仓无缓存 → 在线路径成功） |
+| 2. pi_doctor | vendor=WARN（隔离 checkout 与主仓 pin 不一致的预期口径）+ build/extension/surface/rpc/env/continuation 全 PASS（mode=native） |
+| 3. 契约测试 | 23 passed / 139.99s |
+| 4. PI_JOURNEY_E2E | 未在哨兵默认路径执行（进入升级 PR 前补跑） |
+| 5. C 项逐条复核 | 四文档 0-byte diff=true；`coding_agent_core_ext` 41 文件（含 5 个关键宿主路径：`agent-session.ts` +28/−4、`extensions/types.ts` +44/−59 等）待正式 release notes 甄别（保留 `[ ]`） |
+| 6. 发布守卫 | main 无正式 tag → 禁止升 pin |
+
+### 11.3 四栏裁决与六步义务（矩阵 §3/§4 口径）
+
+- **已消费协议**：零 diff —— v1.8.0 消费面在 v1.9.x / v1.10.0 / main 全部
+  保持；
+- **新能力**：无已确认的宿主必接能力（`coding_agent_core_ext` 变更待
+  release notes；甄别义务挂在升级 PR）；
+- **破坏性变化**：无（协议面）；`engines.node>=22.19.0` 是构建环境事实；
+- **项目策略**：**不升 pin（`867444aa6`）、不改 floor（`v1.5.1`）**。
+  v1.9.0 触发的 §3 六步评估义务已于 §7（v1.9.0/v1.9.1）与 §8/§10
+  （v1.10.0）清偿；本波复跑确认自 §10 以来无新正式 release tag —— 无新
+  升级对象，义务不新增。

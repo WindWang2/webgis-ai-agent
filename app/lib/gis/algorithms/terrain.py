@@ -1589,6 +1589,17 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
         input_artifact_types=["raster_surface", "terrain_surface"],
         output_artifact_type="raster_surface",
         tool_candidates=["cost_distance_analysis"],
+        # heavy（memory_cost=high）的规模窗口：取实现活守卫
+        # cost_surface._MAX_CELLS（先拒绝后分配；本描述符的 ResourceEnvelope
+        # 未声明 hard_max_cells，硬顶只在实现常量上）。
+        backend_variants=[
+            BackendVariant(
+                id="numpy_heapq_dijkstra", backend="numpy",
+                tool="cost_distance_analysis",
+                min_features=1, max_features=50_000_000,
+                notes="max_features 按像元数：≤50M（_MAX_CELLS，超限 ResourceScaleMismatch）；堆序 Dijkstra 全栅格驻留",
+            ),
+        ],
         cpu_cost="high",
         memory_cost="high",
         io_cost="low",

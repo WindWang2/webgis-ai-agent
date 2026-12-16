@@ -55,7 +55,11 @@ async def abort_active_pi_turn(
     system/policy → ``aborted``). Defaults to ``user``: every current
     caller cancels on behalf of the user.
 
-    Returns ``{"aborted": bool, "detail": str}``; abort failures are logged
+    Returns ``{"aborted": bool, "detail": str}`` plus a typed skip block
+    (``skipped`` + ``reason_code``) when the bridge skipped the abort
+    without issuing any cancel RPC (#2428: the bridge's skip paths return
+    ``{"skipped": True, "reason_code": ...}`` — an empty dict can no longer
+    be misreported as ``aborted=True``). Abort failures are logged
     and reported, never raised (cancellation must not fail because its
     subprocess was already gone).
     """
@@ -71,6 +75,25 @@ async def abort_active_pi_turn(
             result = await asyncio.wait_for(
                 entry.bridge.abort(session_id, source=source), timeout=timeout
             )
+            # #2428：区分「已发送取消 RPC 并确认（桥接只有真正发出 abort
+            # RPC 才会返回非 skipped 结果）」与「桥接跳过（未发送 RPC，
+            # 带显式 skipped 标记 + 原因码）」。跳过时如实报告未中止及
+            # 原因，调用方据此决定是否重试或上报，绝不冒充已中止。
+            # 标记识别走闭合词表前缀（abort_skip_）—— vendor 原始响应
+            # 携带同键同值字段不会被误分（review P3-11）。
+            reason = result.get("reason_code") if isinstance(result, dict) else None
+            if isinstance(result, dict) and result.get("skipped") is True \
+                    and isinstance(reason, str) and reason.startswith("abort_skip_"):
+                logger.warning(
+                    "[SessionCancel] abort skipped for session %s: %s",
+                    session_id, reason,
+                )
+                return {
+                    "aborted": False,
+                    "skipped": True,
+                    "reason_code": reason,
+                    "detail": str(result)[:200],
+                }
             return {"aborted": True, "detail": str(result)[:200]}
         except asyncio.TimeoutError:
             logger.warning(

@@ -575,7 +575,15 @@ class TestO12PerformanceBudget:
         # G13（capability-execution）：+2 —— raster.zonal.quantile_conditional
         # 与 network.service_coverage.consistency 为 G06 两原语补真实算法
         # 绑定（planner 面 binding_unbacked → algorithm_backed）。
-        assert contracts == get_algorithm_registry().count == 255
+        # 255→274（2026-12-13 对 55aff956c 重钉；设钉提交 94be1d3e1 之后合入的
+        # +19，逐一核对集合差）：coordinate.operations.reproject +1（1510f84d9）、
+        # data.join.authoring +1（6070fa717）、data.linked_exploration.preview +1
+        # （cca048317）、interpolation.support_transform +1（dda2f61b6）、
+        # moving_object ×4（afc5b922c）、network.temporal_* ×3（8f984bf38）、
+        # spatial.cluster.{kmeans,dbscan} +2（0683461c3）、spatial_query_view
+        # ×2（7f768aa99）、survey ×3（615cebc8f）、platform.evidence_map_brief
+        # +1（e7b9e8f77）。契约数 == 算法数的不变量原样。
+        assert contracts == get_algorithm_registry().count == 274
         assert resolves > 0
         assert elapsed < 2.0, f"{get_algorithm_registry().count} 算法 resolve+契约投影 {elapsed:.2f}s 超预算"
 

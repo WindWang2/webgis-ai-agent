@@ -77,6 +77,10 @@ def wf_env():
             status="published",
             owner_scope="u:a",
             org_id="1",
+            # c7d1feee8（12-03）起 resolve 按 (owner_scope, project_id) 项目域
+            # 过滤 —— 实例携带 project_id="proj-1"，包行必须同域，否则
+            # _instance_dag 结构性 PACKAGE_MISSING（失效桥端到端 no-op）。
+            project_id="proj-1",
             created_at=_dt.now(_tz.utc).replace(tzinfo=None),
         ))
         db.commit()
@@ -222,6 +226,8 @@ class TestInvalidationEndToEnd:
                 status="published",
                 owner_scope="u:a",
                 org_id="1",
+                # 同 wf_env：包行与实例同项目域（resolve 项目域过滤）。
+                project_id="proj-many",
                 created_at=datetime.now(timezone.utc).replace(tzinfo=None),
             ))
             db.commit()

@@ -178,6 +178,73 @@ def test_wfs_has_more_survives_local_remainder_on_full_page(monkeypatch):
     assert res.has_more is True and res.truncated is True
 
 
+def test_wfs_last_page_has_more_uses_pre_filter_remote_window(monkeypatch):
+    """#2425：末页（远端已耗尽）在本地过滤丢行后，has_more 曾用过滤后的
+    returned 与 numberMatched 比较（5 > 0+3）→ 误报真、客户端多翻一个
+    空页。必须用过滤前定格的远端窗口（与 STAC 同口径：5 > 0+5 为假）。
+
+    场景：远端窗口 5、limit=10、numberMatched=5、本地 like 过滤后返回 3。"""
+    from unittest.mock import MagicMock
+
+    from app.services.data_fabric.adapters import wfs_adapter as _wfs_mod
+
+    orig_caps = _wfs_mod.get_capabilities
+
+    def _caps(source_type, overrides=None):
+        c = orig_caps(source_type, overrides)
+        if source_type == "wfs":
+            c = c.model_copy(update={"filter_ops_local": ["like"]})
+        return c
+
+    monkeypatch.setattr(_wfs_mod, "get_capabilities", _caps)
+
+    profile = ConnectionProfile(provider_type="wfs", endpoint="")
+    profile.url = "https://example.com/wfs"
+    adapter = WFSAdapter(profile)
+    s = MagicMock()
+    s.calls = []
+
+    def _doc(number_matched: int) -> dict:
+        return {
+            "type": "FeatureCollection",
+            "numberMatched": number_matched,
+            "features": [
+                {"type": "Feature", "properties": {"name": "alpha"}, "geometry": None},
+                {"type": "Feature", "properties": {"name": "beta"}, "geometry": None},
+                {"type": "Feature", "properties": {"name": "alpha2"}, "geometry": None},
+                {"type": "Feature", "properties": {"name": "beta2"}, "geometry": None},
+                {"type": "Feature", "properties": {"name": "alpha3"}, "geometry": None},
+            ],
+        }
+
+    def route(url, params=None, timeout=None, **kwargs):
+        s.calls.append({"url": url, "params": dict(params or {})})
+        if "capabilities" in url.lower():
+            return FakeResponse(content=WFS_CAPABILITIES)
+        return FakeResponse(json_data=s.response_doc)
+
+    s.get = route
+    adapter.session = s
+
+    spec = QuerySpec(limit=10, filter_expr={"op": "like", "field": "name", "pattern": "alpha%"})
+
+    # 末页：numberMatched=5 == 远端窗口 5 —— 过滤后 returned=3，但远端
+    # 已耗尽，has_more 必须为假（修复前误报真）。
+    s.response_doc = _doc(5)
+    res = adapter.query("roads", spec)
+    assert [f["properties"]["name"] for f in res.features] == ["alpha", "alpha2", "alpha3"]
+    assert res.has_more is False and res.truncated is False, (
+        f"#2425: exhausted remote must not report has_more; got "
+        f"has_more={res.has_more} truncated={res.truncated}"
+    )
+    assert res.total_matching is None  # 本地余项在场 → 不冒充总数
+
+    # 对照：下一页仍有数据（numberMatched=15 > 0 + 窗口 5）→ has_more 真。
+    s.response_doc = _doc(15)
+    res_more = adapter.query("roads", spec)
+    assert res_more.has_more is True and res_more.truncated is True
+
+
 # ── OGC API ─────────────────────────────────────────────────────────────────
 
 

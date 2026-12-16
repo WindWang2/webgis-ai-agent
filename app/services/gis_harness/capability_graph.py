@@ -117,7 +117,12 @@ MAX_NODES = 4096
 MAX_EDGES = 20000
 MAX_INDEX_CAPS = 512
 MAX_INDEX_ALGOS = 640
-MAX_INDEX_TOOLS = 640
+# 注册表实测 685 工具（12-09 波披露的扩容后现实）：640 预算按字母序截断
+# 把尾段工具（webgis_scenario_* 等 45 个）整体排除出图 —— catalog↔graph
+# 对账（execution_catalog.reconcile 第三条腿）全数报 catalog_graph_node_
+# missing，V8 候选规划面永久不可见。640 → 768 恢复全覆盖（+45 节点，
+# 远低于 MAX_NODES 余量）；再次扩容撞限时按截断 issues 披露处理。
+MAX_INDEX_TOOLS = 768
 MAX_INDEX_MODELS = 256
 MAX_INDEX_ARTIFACTS = 128
 MAX_INDEX_RECIPES = 320

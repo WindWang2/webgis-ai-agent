@@ -38,7 +38,7 @@ Logical dataset attachment inside a `Project`, pointing to source layers or uplo
 ### Workflow & WorkflowRun
 A `Workflow` is a persistent, versioned DAG recipe composed of tool steps, parameter templates, input bindings, dependency edges, and execution policies. Can be created from a successful `Plan`, and can also be compiled from a session's successful tool-call trace (`workflow_compiler`, ADR-0317) as a user-confirmed draft, edited in the zero-dependency DAG editor, saved as a reusable template (sentinel row in the same table, zero migration), and instantiated from the template gallery back into a fresh version-1 draft with identical step fingerprints (ADR-0324). A `WorkflowRun` is an immutable execution record producing versioned output artifacts and metrics; any two runs of the same workflow can be compared step-by-step (`diff_runs`: added/removed/reordered steps, status/duration/artifact-fingerprint/params/bindings changes with honest `unavailable` disclosure) via the read-only compare route beside the run-inspector (ADR-0324). Editor saves publish revisions conditionally on `base_revision`; a stale base returns 409 and the UI prompts a newer-version warning. Scheduled execution (调度 / ADR-0331): a `WorkflowSchedule` row (cron expression or fixed interval + IANA timezone + misfire policy skip/run_once) is polled by a single tick pathway — SELECT … FOR UPDATE SKIP LOCKED claim, then runs are created through the same engine entry as POST run; pause/resume/run-now manage the beat without changing execution semantics. Webhook triggering (Webhook 钩子 / ADR-0331): `POST /api/v1/hooks/workflows/{token}` is unauthenticated by design (signature is the credential) — HMAC-SHA256 with the stored secret digest as key, ±300s timestamp window, and a unique delivery id ledger for replay defense; template rows are refused at every entry (POST run / schedule / webhook) with a typed 409 pointing at the instantiation endpoint. Run metrics (指标 / ADR-0331): the per-workflow metrics endpoint aggregates window run count, success rate, p50/p95 duration, reuse-hit rate (run-fingerprint repetition proxy) and failure-reason distribution with honest nulls when data is insufficient; the sidebar workflow view exposes 调度/指标 tabs (zero-dependency SVG bars). Runtime v3 (运行时 v3 / ADR-0334): schedule ticks dispatch durable jobs keyed by (schedule_id, slot) — a claimed due occurrence survives worker restarts through the analysis_tasks row and the workflow_schedule_runs execution history ledger (per-trigger row: slot, run_id, status, error_code) exposed as a 历史 tab in the schedule panel; webhook hook secrets rotate in place with a grace window (old signature accepted until grace_until, rotation recorded in the delivery ledger); a failed run can be resumed from a specific node (resume + from_node: that node and its descendants re-execute, upstream completed steps are reused under the engine's fingerprint gates) or rerun-diffed against a peer run (selected differing steps re-execute with the peer's parameters); resumed/rerun runs record parent_run_id/resume_from_node lineage; the metrics endpoint additionally returns a bucketed time series (hour/day) rendered as a zero-dependency SVG line; template instantiation validates param_values against the template's inputs_schema (required/type/enum, server-authoritative 422 + client-side field errors) before a draft is created.
 
-Runtime v4 (运行时 v4 / ADR-0336): the resume endpoint's from_node gains a UI entry — the run inspector's recovery section offers 从此节点续跑 (failed-step candidates from the run manifest, two-step confirm, workspace navigates to the child run via the same action lock), beside the unchanged no-anchor 续跑 button; misfire-skip convergence now writes honest ledger rows (workflow_schedule_runs status=skipped, error_code=misfire_skipped, run_id NULL, slot = the claimed missed occurrence) visible in the 历史 tab; the schedule panel gains a 日历 tab backed by a read-only preview endpoint (GET …/schedules/{id}/preview?n=, clamped 1..20, timezone-aware, shares the tick pathway's compute_next_run — no second parser) plus structured humanize fields the frontend localizes; and the workflow face becomes portable via workflow_bundle.v1 (GET …/workflows/export, POST …/workflows/import with skip/rename/overwrite conflict policies keyed on same-name workflows, canonical graph fingerprints verified byte-identical on roundtrip, webhook token/secret digests never exported — import re-issues fresh credentials returned once). Atlas workbench v4 (图集 v4 / ADR-0336): atlas templates (atlas_templates table — reusable submission presets with {{param}} marker substitution validated against a workflow-templates-shaped param schema, apply = server-side dry-run plan draft, no job), plan version diff (two completed atlas jobs diffed on sheet set / label overrides / page numbers / QA with an honest single diff face), the QA report product (atlas_qa_report.v1 as JSON or WeasyPrint PDF with the eight gates plus re-run preflight, entering the ref:export lineage and the generated-files panel), and the interactive SVG index map (keyboard-navigable roving tabindex, disabled cells grayed and inert) fed by an additive index_map_source projection on the job detail response. Frontend guards go full-surface: the a11y lane derives its route set from the frontend/app route table (new routes without fixtures fail the derivation guard) with an explicit color-contrast=0 gate, and i18n dynamic-key concatenation in the atlas/workflow owned directories is pinned to zero. Atlas workbench v5 / Workflow runtime v5 (v5 / ADR-0338): atlas templates gain version lineages (lineage_id/version/is_latest — append-only versions, older versions read-only, apply may pin template_version), a cross-project template market (visibility private/project/org × status draft/published/deprecated; subscribe = copy into the subscriber project as a private new lineage with provenance; org scope needs the project's org domain), a publication approval state machine on atlas jobs (draft → review → approved → published with submit/approve/reject/publish, closed transition table typed-409, append-only audit events, publish gate = all eight QA gates applicable-and-true), and a QA report diff (pure-function three-dimension diff — gate results, preflight checks, sheet set — exposed side-by-side with JSON export). Workflow runtime v5 materializes per-run costs into cost_perf_summary["cost"] at first read of a terminal run (three-tier attribution run/session/none with ADR-0329 cost_source closure; the engine itself is untouched), adds cost columns to metrics and run-compare, introduces project/workflow budgets with typed budget_threshold_exceeded events ((budget, run) idempotent, project denormalized so the ledger survives budget deletion) and an opt-in scheduling pause (tick converges due schedules as skipped/budget_paused while active; disabling the budget releases in real time), makes overwrite re-import idempotent (schedules upserted by (workflow, kind, expr, timezone, misfire) and hooks by (workflow, algo) — runtime state and credential digests never rewritten; two consecutive imports leave identical rows), and gives workflow templates the same sharing vocabulary (template_visibility/template_status on the sentinel rows with publish/deprecate/market/subscribe endpoints).
+Runtime v4 (运行时 v4 / ADR-0336): the resume endpoint's from_node gains a UI entry — the run inspector's recovery section offers 从此节点续跑 (failed-step candidates from the run manifest, two-step confirm, workspace navigates to the child run via the same action lock), beside the unchanged no-anchor 续跑 button; misfire-skip convergence now writes honest ledger rows (workflow_schedule_runs status=skipped, error_code=misfire_skipped, run_id NULL, slot = the claimed missed occurrence) visible in the 历史 tab; the schedule panel gains a 日历 tab backed by a read-only preview endpoint (GET …/schedules/{id}/preview?n=, clamped 1..20, timezone-aware, shares the tick pathway's compute_next_run — no second parser) plus structured humanize fields the frontend localizes; and the workflow face becomes portable via workflow_bundle.v1 (GET …/workflows/export, POST …/workflows/import with skip/rename/overwrite conflict policies keyed on same-name workflows, canonical graph fingerprints verified byte-identical on roundtrip, webhook token/secret digests never exported — import re-issues fresh credentials returned once). Atlas workbench v4 (图集 v4 / ADR-0336): atlas templates (atlas_templates table — reusable submission presets with {{param}} marker substitution validated against a workflow-templates-shaped param schema, apply = server-side dry-run plan draft, no job), plan version diff (two completed atlas jobs diffed on sheet set / label overrides / page numbers / QA with an honest single diff face), the QA report product (atlas_qa_report.v1 as JSON or WeasyPrint PDF with the eight gates plus re-run preflight, entering the ref:export lineage and the generated-files panel), and the interactive SVG index map (keyboard-navigable roving tabindex, disabled cells grayed and inert) fed by an additive index_map_source projection on the job detail response. Frontend guards go full-surface: the a11y lane derives its route set from the frontend/app route table (new routes without fixtures fail the derivation guard) with an explicit color-contrast=0 gate, and i18n dynamic-key concatenation in the atlas/workflow owned directories is pinned to zero. Atlas workbench v5 / Workflow runtime v5 (v5 / ADR-0338): atlas templates gain version lineages (lineage_id/version/is_latest — append-only versions, older versions read-only, apply may pin template_version), a cross-project template market (visibility private/project/org × status draft/published/deprecated; subscribe = copy into the subscriber project as a private new lineage with provenance; org scope needs the project's org domain), a publication approval state machine on atlas jobs (draft → review → approved → published with submit/approve/reject/publish, closed transition table typed-409, append-only audit events, publish gate = all eight QA gates applicable-and-true), and a QA report diff (pure-function three-dimension diff — gate results, preflight checks, sheet set — exposed side-by-side with JSON export). Workflow runtime v5 materializes per-run costs into cost_perf_summary["cost"] at first read of a terminal run (three-tier attribution run/session/none with ADR-0329 cost_source closure; the engine itself is untouched), adds cost columns to metrics and run-compare, introduces project/workflow budgets with typed budget_threshold_exceeded events ((budget, run) idempotent, project denormalized so the ledger survives budget deletion) and an opt-in scheduling pause (tick converges due schedules as skipped/budget_paused while active; disabling the budget releases in real time), makes overwrite re-import idempotent (schedules upserted by (workflow, kind, expr, timezone, misfire) and hooks by (workflow, algo) — runtime state and credential digests never rewritten; two consecutive imports leave identical rows), and gives workflow templates the same sharing vocabulary (template_visibility/template_status on the sentinel rows with publish/deprecate/market/subscribe endpoints). Workflow runtime v6 (v6 / ADR-0341): template subscriptions gain auto-tracking of upstream versions (template_subscriptions registry — tracking latest/pinned with pinned subscribers untouched by upstream releases, typed template_version_available notifications on upstream publish, opt-in auto-upgrade drafts, and typed template_upgrade_incompatible rejection with field-level reasons via parameter_schema_compatibility), budgets gain a unified usage_scope basis (workflow_runs = v5 run-cost base unchanged / chat_sessions = read-only consumption of the ADR-0329 merged chat ledger via the session_source_policies bridge, never touching chat services / all with a usage_breakdown split; chat-basis budgets are project-scoped only and evaluate on the costs read path with a daily synthetic trigger key), approvals gain fine-grained RBAC (approval_role_grants per project × user with submitter/reviewer/publisher multi-roles; owner/write-permission superset semantics unchanged, granted read-level members reach actions by role, wrong-role actions typed 403 approval_role_required), runs gain SLA monitoring (workflow_slas declaring max_duration_ms / min_success_rate / max_queue_minutes, evaluated on the terminal-run read path with a per-run idempotency bit, manual runs disclosing queue_evidence=none, typed sla_breached/sla_recovered events, and additive sla_compliance_rate on the metrics endpoint), and all four event kinds land in one project-level notification bus (workflow_notifications with a four-member CHECK vocabulary, denormalized project, read-marking, paginated typed list endpoint — every write through a savepoint side-path that never blocks the main path).
 
 ### Artifact & ArtifactLineage
 `Artifact` is the unified logical representation for datasets, raster analysis, maps, and reports produced in a Project. `ArtifactLineage` tracks the DAG execution provenance graph (`parents -> artifact -> consumers`), recording producing tool, parameters, CRS, quality state, and execution run IDs.
@@ -704,6 +704,9 @@ NetworkDataset 1 ── * Node / Edge (Spatial & Graph Topology)
 NetworkGraphEngine ── 1 LRU GraphCache (Fingerprint + Profile)
 TemporalDatasetProfile ◄── TemporalEngine (Time Analysis & Raster Sequences)
 MapSpec 1 ── 0..1 MapSpec Time Dimension (Timeline UI & Temporal Rendering)
+YearbookPublication * ── 1 product_id (yb-{batch_job_id} 版本族; is_current 单列指针)
+YearbookPublicationEvent (append-only) ── * YearbookPublication.product_id
+AnalysisTask (job_kind=yearbook_batch) 1 ── * YearbookPublication.batch_job_id
 ```
 
 ## Request Correlation (#691)
@@ -720,3 +723,85 @@ marketplace/sdk/worker）；`app/extensions/webgis-tools/index.mjs` 是部署面
 `examples/extensions/`，经 `EXTENSIONS_DIRS` 显式选择加载。新示例一律放
 `examples/extensions/`，不要在仓库根新建 `extensions/`。
 
+## Yearbook & local cartography workbench (ADR-0340)
+
+年鉴能力的产品面（REST + 前端 + 发布语义），服务层三件套在
+`app/services/local_cartography/`：`templates.py`（三模板构造器：
+choropleth/share/ranked → MapSpec 草稿，**确定性红线** = 同输入两次输出
+逐字节相同；零方差/空值/极值以披露码返回而非假分级）、`qa.py`
+（`yearbook_qa_report.v1`，原因码闭词表 `DISCLOSURE_CODES`，failure 阻断
+发布 / warning 披露不阻断）、`batch.py` + `tasks.py`（durable job
+`JobKind.yearbook_batch`，逐图产物 + `.owner` 侧车 + 批次索引清单）。
+REST = `app/api/routes/local_yearbook.py`（8 端点，全部
+`Depends(get_current_user)`；`app/main.py` 仅 +1 行挂载；scope 域规则
+`"yearbook": ("gis:read","gis:write")`）。发布 = `YearbookPublication`
+（迁移 `0119`，`(product_id, version)` 唯一 + `is_current` 指针 + snapshot
+冻结；product = `yb-{job_id}`），审批复用 ADR-0338 的
+`/atlas/jobs/{id}/approvals/*` 与 `qa_gates_ok`（8 门字段单一事实源直
+import），发布端点**双门禁**（审批 published + 年鉴 QA 同源复核）；
+回滚 = revert 新版本行（`rollback_of` 血缘，历史只增不减）。审批/事件
+服务函数只读复用，`atlas_batch/**` 与 `atlas_approval` 模型零接触。
+前端 `frontend/components/yearbook/**`（零新依赖，挂载于 map-studio-tab
+一处 StudioSection；i18n ns=yearbook zh/en 同键集）；旅程 j73/j74。
+边界：不做自定义色带编辑器 / 服务端 headless MapLibre / 跨组织共享。
+
+## Python execution workbench (ADR-0345)
+
+Python 执行能力的产品面：把只有 Agent 工具形态的执行能力做成可视化工作
+台，执行本体**只**转发 `app/services/python_exec/runner.py::
+run_python_in_session`（沙箱/资源上限/路径围栏/产物登记全部既有实现，
+`_sandbox_entry.py` 与 `python_tools.py` 零改动、不另建第二沙箱）。
+REST = `app/api/routes/python_exec.py`（6 端点，全部
+`require_owned_session`；scope 走既有 `sessions` 域规则 GET=session:read /
+POST=session:write；`app/main.py` +2 行挂载）。同步执行模型（POST 等终态
+≤120s；cancel 尽力而为，终态 typed 409）。运行事实 = `PythonExecRun`
+（迁移 **0121** `python_exec_runs`，状态闭词表 CHECK；代码只存 sha256
+指纹不落原文；公开错误 runner 同源脱敏）。产物经
+`collect_and_register_outputs` 既有链登记（`ref:export/*` 短时下载 +
+`producer_tool="execute_python"` 血缘 + FeatureCollection 会话 ref）。
+前端 `frontend/components/python-workbench/**`（零新依赖：textarea +
+既有 code-highlight CodeBlock 预览；挂载 context-panel 的 `python` rail
+tab，全模式可见 append-only；i18n ns=pythonWorkbench zh/en 同键集）；
+GeoJSON 产物「加入图层」复用 `useHudStore.addLayer`（引用式 FC source
+`metadata.ref_id`），「用于制图」= 挂图层 + 打开 export_layout 制图面板，
+表格产物诚实禁用；「另存为工作流步骤」生成 WorkflowStepSpec 形状草稿
+（from_session 参数模板化口径）。旅程 j78/j79。
+边界：不做协作编辑 / 交互式内核常驻 / 包安装接口；新端点零进入
+PUBLIC_MUTATING_ALLOWLIST。
+## Ramp editor & approval countersign (ADR-0346)
+
+色带与分级编辑器 + 审批会签/委派的产品面（ADR-0346，基线 `314a441fa`，
+迁移 **0122**）。分级/色带服务层两件套在 `app/services/cartography_ramp_editor/`：
+`classify.py`（五法闭词表 quantiles/equal_interval/natural_breaks/std_dev/manual
+——自动四法直接复用 `app/lib/cartography/classify.py::classify_values` 权威
+实现零重写，manual = 服务端校验断点后采纳；k∈[2,16]，breaks=k+1≤17；空级/
+越界/去重披露；确定性红线 = 同输入两次输出逐项相等）、`ramps.py`（目录 =
+`COLOR_PALETTES`+`PALETTE_KINDS` 只读投影；自定义 `#rrggbb` 校验；可辨性
+ΔE00 告警**不阻断**）。REST = `app/api/routes/ramp_editor.py`
+（classify/validate/catalog/preview/templates 六端点，全部
+`Depends(get_current_user)`，PUBLIC_MUTATING_ALLOWLIST 零新增；preview
+**零突变** = 候选 MapSpec 只进既有 `compile_mapspec_to_svg_detailed` 编译链、
+产物写 exports、不触会话存储；`app/main.py` 仅 +1 行挂载）。前端
+`frontend/components/cartography/ramp-editor/**`（原生 SVG 色带条零新依赖；
+断点 ↑↓ 键盘步进；i18n ns=rampEditor zh/en 同键集）——「应用写回」只写回
+thematic-authoring-panel **草稿态**，MapSpec 落库仍走面板既有单笔提交链
+（preview→commit CAS+undo），编辑器自身零直接提交；写回前经 WP2 校验。
+
+审批会签/委派引擎 `app/services/workflow_runtime/approvals_countersign.py`
+（跨域共享：domain ∈ atlas/workflow）：会签 = active 配置
+（`approval_countersign_configs`，`(domain,target_id)` **部分唯一索引
+WHERE status='active'**——cancelled 行留账不占位）是唯一事实源；approve =
+记账式（每评审者一行 `(config_id,reviewer)` 唯一，重复 typed 409），达
+`required_approvals` 才翻转 approved；publish 前置门禁 typed 409
+（`atlas_approval_countersign_insufficient` / `workflow_template_countersign_insufficient`，
+进度 n/N 披露）；单审批语义零变化（无 active 配置 = ADR-0338 原行为）。
+委派 = 批准权**转移**（`approval_delegations`：理由必填 ≤2000、活跃唯一、
+原评审者自批 409、被委派者批准计入会签 delegated_by 入账、撤回 =
+active→withdrawn 行态翻转**行不删**——不扩 atlas_approval_events 闭词表
+CHECK）。图集接线 = `approvals.py`（submit 加 `countersign_required`、
+approve/publish/reject 会签分支）+ `atlas_jobs_v5.py` 3 端点（countersign
+进度/委派/撤回）；工作流域 = `workflow_templates.py` 5 端点 + publish 门禁
+钩子（≤5 行）。RBAC 零变化（复用 `approval_rbac.ensure_approval_role`）。
+迁移 0122 = 4 新表 + atlas_approvals 加列（可空 = 存量不变），
+`_MANAGED_WATERMARK` 0119→0122。旅程 j80/j81。
+边界：不做协作实时编辑 / 服务端 headless MapLibre 预览 / 跨组织评审。

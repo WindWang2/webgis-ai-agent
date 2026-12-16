@@ -77,6 +77,9 @@ class JobKind(str, Enum):
     batch_production = "batch_production"
     # GOAL-20261201-07：任务驱动地理数据供给（复用 durable job 运行时）
     task_data_supply = "task_data_supply"
+    # GOAL-20261212-P3（ADR-0340）：年鉴批量专题制图 job（Celery；逐图
+    # checkpoint/取消；每图一份产物与 QA 结果，复用 durable job 运行时）
+    yearbook_batch = "yearbook_batch"
 
 
 #: 终态集合：执行已结束，不再有 worker 在推进它。

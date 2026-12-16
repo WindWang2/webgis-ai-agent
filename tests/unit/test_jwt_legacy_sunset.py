@@ -87,6 +87,14 @@ async def test_new_token_unaffected_by_sunset(_reject_mode, monkeypatch):
 @pytest.mark.asyncio
 async def test_optional_degrades_to_anon_when_sunset(_reject_mode, monkeypatch):
     monkeypatch.setattr(auth, "auth_bypass_enabled", lambda: False)
+    # 2026-12-12 随动：#2388 M3（security F-07）起默认
+    # OPTIONAL_AUTH_REJECT_INVALID_BEARER=True —— 曾出示 Bearer 但校验失败
+    # 与强依赖一致硬 401（不再静默降级匿名；软降级会掩盖已吊销凭据）。
+    with pytest.raises(HTTPException) as ei:
+        await get_current_user_optional(_creds(_legacy_token()))
+    assert ei.value.status_code == 401
+    # 显式关闭该开关时旧降级语义仍在（部署回退面可用）。
+    monkeypatch.setattr(settings, "OPTIONAL_AUTH_REJECT_INVALID_BEARER", False)
     user = await get_current_user_optional(_creds(_legacy_token()))
     assert user["user_id"] == "anonymous"
 

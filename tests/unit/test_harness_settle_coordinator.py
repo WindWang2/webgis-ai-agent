@@ -783,3 +783,96 @@ async def test_legacy_failed_turn_settles_reduced(_isolated_effects, monkeypatch
     assert "workflow" in _isolated_effects.calls        # 但投影/链照常收口
     turn_ids = [t for s, t, c in settle_classes]
     assert await _status_of(sid, turn_ids[-1]) == "failed"
+
+
+async def test_end_turn_leg_saturated_refuses_new_pending(_isolated_effects,
+                                                          monkeypatch):
+    """#2429：挂起 end_turn 达硬顶时**拒绝新的挂起**——如实失败收据
+    （pending_end_turns_saturated）+ 不入账；已挂起的 Future 一律不被
+    驱逐/取消（complete_settlement 仍会等待）。修复前：字典无上限，
+    调用方异常退出或重复超时键堆积时可无限增长。"""
+    from app.services.harness_kernel import runtime as hk_runtime
+    from app.services.harness_kernel.settle import (
+        EFFECT_KERNEL_END_TURN,
+        HarnessSettleInput,
+    )
+
+    sid, turn = _sid(), "t-sat-1"
+    fill: dict[tuple[str, str], asyncio.Future] = {}
+    try:
+        for i in range(hks._PENDING_END_TURNS_MAX):
+            key = (sid, f"t-fill-{i}")
+            hks._pending_end_turns[key] = (
+                asyncio.get_running_loop().create_future())
+            fill[key] = hks._pending_end_turns[key]
+
+        class _SlowEndRuntime:
+            def end_turn(self, turn_id, *, host, status, settle_token=""):
+                async def _slow():
+                    await asyncio.sleep(1.0)
+                    return {"ok": True}
+                return _slow()
+
+        def _fake_get_runtime(_sid):
+            return _SlowEndRuntime()
+
+        monkeypatch.setattr(hk_runtime, "get_runtime", _fake_get_runtime)
+        monkeypatch.setattr(hks, "_END_TURN_BUDGET_S", 0.01)
+
+        receipt = await hks._end_turn_leg(
+            HarnessSettleInput(session_id=sid, turn_id=turn),
+            "applied", was_running=True, claim_token="tok-sat",
+        )
+        assert receipt.effect == EFFECT_KERNEL_END_TURN
+        assert receipt.status == "failed"
+        assert receipt.detail == "pending_end_turns_saturated"
+        # 新挂起被拒绝入账；既有挂起原样保留（未被驱逐）
+        assert (sid, turn) not in hks._pending_end_turns
+        assert len(hks._pending_end_turns) == hks._PENDING_END_TURNS_MAX
+        probe = fill[(sid, "t-fill-0")]
+        assert not probe.cancelled() and not probe.done()
+    finally:
+        for key in fill:
+            hks._pending_end_turns.pop(key, None)
+
+
+async def test_end_turn_leg_under_cap_still_retains_pending(_isolated_effects,
+                                                            monkeypatch):
+    """未达硬顶时既有行为不变：超时 end_turn 照常挂起等待
+    complete_settlement 接续（#2429 只在满载时改变行为）。"""
+    from app.services.harness_kernel import runtime as hk_runtime
+    from app.services.harness_kernel.settle import (
+        EFFECT_KERNEL_END_TURN,
+        HarnessSettleInput,
+    )
+
+    sid, turn = _sid(), "t-pending-cap-1"
+    retained: dict[tuple[str, str], asyncio.Future] = {}
+    try:
+        class _SlowEndRuntime:
+            def end_turn(self, turn_id, *, host, status, settle_token=""):
+                async def _slow():
+                    await asyncio.sleep(1.0)
+                    return {"ok": True}
+                return _slow()
+
+        def _fake_get_runtime(_sid):
+            return _SlowEndRuntime()
+
+        monkeypatch.setattr(hk_runtime, "get_runtime", _fake_get_runtime)
+        monkeypatch.setattr(hks, "_END_TURN_BUDGET_S", 0.01)
+        receipt = await hks._end_turn_leg(
+            HarnessSettleInput(session_id=sid, turn_id=turn),
+            "applied", was_running=True, claim_token="tok-cap",
+        )
+        assert receipt.effect == EFFECT_KERNEL_END_TURN
+        assert receipt.status == "failed"
+        assert receipt.detail == "shielded settle timed out"
+        assert (sid, turn) in hks._pending_end_turns
+        retained[(sid, turn)] = hks._pending_end_turns[(sid, turn)]
+        assert not retained[(sid, turn)].done()
+    finally:
+        for key, task in retained.items():
+            hks._pending_end_turns.pop(key, None)
+            if not task.done():
+                task.cancel()

@@ -1,0 +1,73 @@
+{
+  "title": "Python Workbench",
+  "subtitle": "Run code in the session sandbox; artifacts are registered and map-ready",
+  "cell": {
+    "add": "New cell",
+    "addAria": "Add a Python cell",
+    "run": "Run",
+    "runAll": "Run all",
+    "runCellAria": "Run this cell",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "remove": "Delete cell",
+    "edit": "Edit",
+    "preview": "Preview",
+    "editorAria": "Python code",
+    "placeholder": "Enter Python code… (numpy/pandas/matplotlib available in the sandbox)",
+    "inputsLabel": "Input refs (comma-separated ref / upload id)",
+    "inputsPlaceholder": "ref:geojson-… or upload:1",
+    "timeoutLabel": "Timeout (s, 1–120)",
+    "runHint": "Ctrl+Enter runs this cell"
+  },
+  "status": {
+    "running": "Running",
+    "succeeded": "Succeeded",
+    "failed": "Failed",
+    "cancelled": "Cancelled",
+    "timeout": "Timed out",
+    "idle": "Pending",
+    "cancel": "Cancel",
+    "cancelAria": "Cancel this run",
+    "duration": "{ms} ms"
+  },
+  "outputs": {
+    "empty": "Output appears here after a run",
+    "stdout": "stdout",
+    "stderr": "stderr",
+    "resultData": "Structured result",
+    "images": "Preview images",
+    "artifacts": "Artifacts",
+    "stagedInputs": "Staged inputs",
+    "download": "Download",
+    "downloadAria": "Download artifact {name}",
+    "addToMap": "Add as layer",
+    "addToMapAria": "Add {name} as a session layer",
+    "useForCartography": "Use for cartography",
+    "useForCartographyAria": "Draft a map from {name}",
+    "cartographyDisabledHint": "Table artifacts must be converted to GeoJSON before they can be used for cartography",
+    "addedToLayers": "Added to layers",
+    "mapPanelOpened": "Cartography panel opened"
+  },
+  "workspace": {
+    "title": "Workspace files",
+    "empty": "Workspace is empty",
+    "refresh": "Refresh workspace",
+    "fileBytes": "{bytes} bytes"
+  },
+  "history": {
+    "title": "Run history",
+    "empty": "No runs yet",
+    "refresh": "Refresh history",
+    "saveAsStep": "Save as workflow step",
+    "saveAsStepAria": "Save run {runId} as a workflow step",
+    "stepDraftTitle": "Workflow step draft (WorkflowStepSpec args-template contract)",
+    "copyDraft": "Copy draft",
+    "copied": "Copied",
+    "detail": "Details"
+  },
+  "errors": {
+    "runFailed": "Run request failed",
+    "cancelConflict": "The run already finished and cannot be cancelled",
+    "loadFailed": "Failed to load"
+  }
+}

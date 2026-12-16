@@ -224,12 +224,21 @@ class LocalFileAdapter(GeospatialDataSourceAdapter):
             selected = query_spec.fields if query_spec.fields is not None else query_spec.columns
             if selected is not None:
                 features = [{**feature, "properties": {key: value for key, value in (feature.get("properties") or {}).items() if key in selected}} for feature in features]
+            # #2423：分页契约字段必须显式赋值 —— schema 默认 returned_count=0、
+            # has_more=False 会把仍有后续页的结果当成已结束（静默截断）。
+            # total 是过滤后精确计数（可证），limit=0 → 空页、has_more 按
+            # 总数可证真值（ADR-0343）。
+            returned = len(features)
+            has_more = offset + returned < total
             return QueryResult(
                 dataset_id=dataset_id,
                 query_spec=query_spec,
                 features=features,
+                total_count=total, returned_count=returned,
+                total_matching=total, has_more=has_more, truncated=has_more,
                 metadata={"adapter": "ads.local_file", "source": "local_file",
-                          "is_demo": False, "count": len(features), "total_matched": total},
+                          "is_demo": False, "count": returned, "total_matched": total,
+                          "total_matched_exact": True},
             )
         if query_spec.bbox:
             raise InvalidQueryError("local sqlite tables do not support bbox predicates")
@@ -259,19 +268,30 @@ class LocalFileAdapter(GeospatialDataSourceAdapter):
                 cols = [d[0] for d in conn.execute(
                     "SELECT " + col_sql + " FROM " + _quote_ident(table) + " LIMIT 0"  # nosec B608 — ditto
                 ).description]
+                # #2423：sqlite 分支同样要给分页契约字段（此前 has_more 恒
+                # False，LIMIT/OFFSET 翻页永远谎称末页）。无谓词路径的匹配
+                # 总数 = 表行数，COUNT(*) 一次可得（O(1) 内存，不进页窗口）。
+                total = int(conn.execute(
+                    "SELECT COUNT(*) FROM " + _quote_ident(table)  # nosec B608 — ditto
+                ).fetchone()[0])
             except sqlite3.OperationalError as e:
                 raise InvalidQueryError(
                     f"sqlite query failed: {e}",
                     details={"table": table},
                 ) from e
         features = [{"type": "Feature", "geometry": None, "properties": dict(zip(cols, row))} for row in rows]
+        returned = len(features)
+        has_more = offset + returned < total
         return QueryResult(
             dataset_id=dataset_id,
             query_spec=query_spec,
-            total_count=len(features), returned_count=len(features),
+            total_count=total, returned_count=returned,
+            total_matching=total, has_more=has_more, truncated=has_more,
             features=features,
             metadata={"adapter": "ads.local_file", "source": "local_sqlite",
-                      "is_demo": False, "count": len(features), "fields": [{"name": c, "type": "text"} for c in cols]},
+                      "is_demo": False, "count": returned, "total_matched": total,
+                      "total_matched_exact": True,
+                      "fields": [{"name": c, "type": "text"} for c in cols]},
         )
 
     def health(self) -> DataFabricHealth:

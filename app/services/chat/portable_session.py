@@ -17,7 +17,9 @@
   同款词表 + ``sanitize_error_msg``）；**内网地址**：绝对路径 → ``<path>``
   （``redact_paths``）+ 私网 host/DSN → ``<intranet>``（``_INTRANET_RE``）。
 - bundle 级有界：checkpoint 受检查点构造纪律约束（goal≤480 / steps≤16 /
-  refs≤16 / receipts≤16 / jobs≤8），决策摘要分页全量（≤4096 条截断如实披露）、自由文本零携带。
+  refs≤16 / receipts≤16 / jobs≤8），决策摘要**分页全量**（ADR-0342 WP2：
+  去截断 —— 页面结构 + 游标链完整携带，导入侧按游标校验完整性；
+  ``truncated`` 仅在调用方显式限制时出现并带原因），自由文本零携带。
 
 往返指纹：``bundle_fingerprint`` = checkpoint payload（去挥发键）的内容
 指纹（``content_fingerprint`` 单一来源）—— export → import → 再 export
@@ -37,7 +39,7 @@ import logging
 import re
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Mapping, Optional, TypedDict, Union
 
 logger = logging.getLogger(__name__)
 
@@ -45,11 +47,14 @@ logger = logging.getLogger(__name__)
 BUNDLE_FORMAT = "webgis.portable_session"
 BUNDLE_VERSION = 1
 
-#: 决策摘要分页边界（ADR-0339 WP5：摘要从尾窗改为**分页全量**——扫描恒
-#: 全量（总数与日志一致），内容按页携带；页面上界如实披露 truncated，
-#: 绝不让超长日志把导出包撑爆 2 MiB import 闸）。
+#: 决策摘要分页边界（ADR-0339 WP5 引入；ADR-0342 WP2 改语义：页面大小
+#: 保留 —— 摘要恒**分页全量**（页数不限），超长日志不再截断；
+#: ``truncated`` 仅在显式 ``max_entries`` 限制时出现并带原因）。
 DECISION_SUMMARY_PAGE_SIZE = 256
-DECISION_SUMMARY_MAX_PAGES = 16
+
+#: ADR-0342 WP2：显式限制的截断原因词（封闭词表；``truncated=true`` 时
+#: 必带 ``truncation_reason``）。
+DECISION_SUMMARY_TRUNCATION_EXPLICIT_LIMIT = "explicit_limit"
 
 #: 既有尾窗兼容面（bundle v1 读面保留：recent = 最后 ≤16 条）。
 DECISION_SUMMARY_WINDOW = 16
@@ -75,6 +80,96 @@ _INTRANET_RE = re.compile(
 
 _REDACTED = "[REDACTED]"
 _INTRANET_MARK = "<intranet>"
+
+
+# ── bundle 形状（TypedDict：仅静态类型面，运行时 JSON 形状逐字节不变） ──────
+
+
+class UsageSummaryAvailable(TypedDict):
+    """usage_summary 白名单投影（available=true；usage_ledger 聚合子集，
+    无 recent_turns——运营诊断不出包）。嵌套聚合保持不透明 object 形。"""
+
+    available: Literal[True]
+    totals: Dict[str, object]
+    turns_recorded: Optional[int]
+    turns_incomplete: Optional[int]
+    cost_total_micro_usd: Optional[int]
+    cost_source: Optional[str]
+    budget: Dict[str, object]
+    coverage: Dict[str, object]
+    pi_side: Dict[str, object]
+    out_of_band: Dict[str, object]
+
+
+class UsageSummaryUnavailable(TypedDict):
+    """usage_summary 缺席降级形状（如实 unavailable，不产假零值）。"""
+
+    available: Literal[False]
+    reason: str
+
+
+UsageSummary = Union[UsageSummaryAvailable, UsageSummaryUnavailable]
+
+
+class DecisionSummaryEntry(TypedDict):
+    """决策日志引用条目（自由文本零携带的白名单投影；防御性读取 →
+    数值字段可能缺席为 None，与 JSONL 行的写入面 ToolDecisionRecord 对齐）。"""
+
+    ts: str
+    round: Optional[int]
+    tool_chosen: str
+    result_quality: str
+    failure_class: Optional[str]
+    subset_size: Optional[int]
+    total_tools: Optional[int]
+
+
+class DecisionSummaryPage(TypedDict):
+    """分页游标链页（ADR-0342 WP2：页大小固定，尾页 next_cursor=null 收口）。"""
+
+    cursor: str
+    offset: int
+    count: int
+    next_cursor: Optional[str]
+
+
+class _DecisionLogSummaryBase(TypedDict):
+    """decision_log_summary 必备键（分页全量语义）。"""
+
+    available: bool
+    total_decisions: int
+    page_size: int
+    page_count: int
+    pages: list[DecisionSummaryPage]
+    decisions: list[DecisionSummaryEntry]
+
+
+class DecisionLogSummary(_DecisionLogSummaryBase, total=False):
+    """decision_log_summary 顶层形状。
+
+    - ``recent``：bundle v1 兼容面，导出恒在（最后 ≤16 条），仅构造时序上
+      晚于必备键，故列可选；
+    - ``truncated`` / ``truncation_reason``：仅在显式 ``max_entries`` 限制
+      时出现（零截断语义下键缺席）。
+    """
+
+    recent: list[DecisionSummaryEntry]
+    truncated: bool
+    truncation_reason: Optional[str]
+
+
+class PortableSessionBundle(TypedDict):
+    """export_session 产出的 bundle 顶层形状（format/version 校验闸 + 三
+    投影 + 往返指纹）。导入侧 ``validate_bundle`` 的成功返回类型。"""
+
+    format: str
+    version: int
+    exported_at: str
+    source_session_id: str
+    continuation_checkpoint: Optional[Dict[str, object]]
+    usage_summary: UsageSummary
+    decision_log_summary: DecisionLogSummary
+    bundle_fingerprint: str
 
 
 # ── 净化（确定性、幂等——往返指纹的稳定性前提） ────────────────────────────
@@ -120,7 +215,7 @@ def sanitize_bundle_node(value: Any) -> Any:
 # ── 指纹（往返一致性的唯一度量；content_fingerprint 单一来源） ───────────────
 
 
-def bundle_fingerprint(bundle: Dict[str, object]) -> str:
+def bundle_fingerprint(bundle: Mapping[str, object]) -> str:
     """包指纹 = checkpoint payload（去挥发键）内容指纹；缺席 → 空串。"""
     from app.services.chat.continuation_checkpoint import (
         _VOLATILE_KEYS,
@@ -137,14 +232,14 @@ def bundle_fingerprint(bundle: Dict[str, object]) -> str:
 # ── 导出 ────────────────────────────────────────────────────────────────────
 
 
-async def export_session(session_id: str, *, db: Any = None) -> Dict[str, Any]:
+async def export_session(session_id: str, *, db: Any = None) -> PortableSessionBundle:
     """会话 → portable bundle（脱敏 + 有界；只读——零写入）。"""
     from app.services.chat.continuation_checkpoint import (
         load_continuation_checkpoint,
     )
 
     checkpoint = await load_continuation_checkpoint(session_id)
-    checkpoint_clean: Optional[Dict[str, Any]] = None
+    checkpoint_clean: Optional[Dict[str, object]] = None
     if isinstance(checkpoint, dict) and not checkpoint.get("_unavailable") \
             and not checkpoint.get("_unknown_version"):
         checkpoint_clean = sanitize_bundle_node(checkpoint)
@@ -152,7 +247,7 @@ async def export_session(session_id: str, *, db: Any = None) -> Dict[str, Any]:
     usage = await _usage_summary_projection(session_id, db=db)
     decisions = _decision_summary_projection(session_id)
 
-    bundle: Dict[str, Any] = {
+    bundle: PortableSessionBundle = {
         "format": BUNDLE_FORMAT,
         "version": BUNDLE_VERSION,
         "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -160,12 +255,16 @@ async def export_session(session_id: str, *, db: Any = None) -> Dict[str, Any]:
         "continuation_checkpoint": checkpoint_clean,
         "usage_summary": usage,
         "decision_log_summary": decisions,
+        # 指纹按全 bundle 内容计算，先占位再覆写（对外形状不变）。
+        "bundle_fingerprint": "",
     }
     bundle["bundle_fingerprint"] = bundle_fingerprint(bundle)
     return bundle
 
 
-async def _usage_summary_projection(session_id: str, *, db: Any = None) -> Dict[str, Any]:
+async def _usage_summary_projection(
+    session_id: str, *, db: Any = None,
+) -> UsageSummary:
     """用量聚合的有界白名单投影（无 recent_turns——运营诊断不出包）。"""
     gen = None
     try:
@@ -181,7 +280,10 @@ async def _usage_summary_projection(session_id: str, *, db: Any = None) -> Dict[
         summary = await session_usage_summary(db, session_id)
     except Exception as exc:  # noqa: BLE001 — 用量缺席如实 unavailable
         logger.debug("[portable] usage summary unavailable", exc_info=True)
-        return {"available": False, "reason": type(exc).__name__[:40]}
+        unavailable: UsageSummaryUnavailable = {
+            "available": False, "reason": type(exc).__name__[:40],
+        }
+        return unavailable
     finally:
         if gen is not None:
             # brief_tools 同款：驱动 get_async_db 生成器走清理分支（归还
@@ -192,7 +294,7 @@ async def _usage_summary_projection(session_id: str, *, db: Any = None) -> Dict[
                     await gen.__anext__()
             except Exception:  # noqa: BLE001 — 归还失败不掩盖主流程
                 logger.debug("[portable] db release failed", exc_info=True)
-    return sanitize_bundle_node({
+    projected: UsageSummaryAvailable = {
         "available": True,
         "totals": summary.get("totals", {}),
         "turns_recorded": summary.get("turns_recorded"),
@@ -203,22 +305,33 @@ async def _usage_summary_projection(session_id: str, *, db: Any = None) -> Dict[
         "coverage": summary.get("coverage", {}),
         "pi_side": summary.get("pi_side", {}),
         "out_of_band": summary.get("out_of_band", {}),
-    })
+    }
+    return sanitize_bundle_node(projected)
 
 
-def _decision_summary_projection(session_id: str) -> Dict[str, Any]:
-    """决策日志摘要（ADR-0339 WP5）：JSONL 按 session 过滤的**分页全量**
-    扫描（自由文本零携带）。
+def _decision_summary_projection(
+    session_id: str, *, max_entries: Optional[int] = None,
+) -> DecisionLogSummary:
+    """决策日志摘要（ADR-0339 WP5 → ADR-0342 WP2 去截断）：JSONL 按
+    session 过滤的**分页全量**扫描（自由文本零携带）。
 
     - 扫描恒全量（流式逐行，不整读进内存）→ ``total_decisions`` 与决策
       日志条数一致（导出包摘要 = 日志事实，不再只是尾窗）；
-    - 内容分页携带（``page_size``×``page_count``），超长日志在
-      ``DECISION_SUMMARY_MAX_PAGES`` 处截断并 ``truncated=true`` 如实披露；
-    - ``recent``（最后 ≤16 条）保留 —— bundle v1 读面兼容（只增不改）。
+    - **分页全量（ADR-0342 WP2）**：``pages`` 携带完整决策日志引用 ——
+      每页 ``{cursor, offset, count, next_cursor}``（页大小
+      ``DECISION_SUMMARY_PAGE_SIZE``，页数不限，最后一页
+      ``next_cursor=null`` 收口）；``decisions`` 平面列表 = 全量条目
+      （bundle v1 读面兼容，只是不再截断）。导入侧
+      （:func:`validate_bundle`）按游标链校验完整性：页游标连续、
+      ``sum(count)==len(decisions)==total_decisions``、尾页收口；
+    - ``truncated`` **仅在显式 ``max_entries`` 限制时出现**，带
+      ``truncation_reason=explicit_limit``（保尾：携带最新 max_entries
+      条 —— recent 在任何日志长度下都是日志真实的最后 16 条）；默认
+      无限制 → 键缺席（零截断语义的事实面）。
     """
     from app.services.chat.decision_log import _LOG_PATH
 
-    matched: list[Dict[str, Any]] = []
+    matched: list[DecisionSummaryEntry] = []
     try:
         if _LOG_PATH.exists():
             with _LOG_PATH.open("r", encoding="utf-8", errors="replace") as fh:
@@ -248,20 +361,39 @@ def _decision_summary_projection(session_id: str) -> Dict[str, Any]:
         matched = []
     total = len(matched)
     page_size = DECISION_SUMMARY_PAGE_SIZE
-    max_entries = page_size * DECISION_SUMMARY_MAX_PAGES
-    # 保尾截断（review P1-4）：携带**最新** max_entries 条 —— recent（最后
-    # ≤16 条）在任何日志长度下都是日志真实的最后 16 条；超长日志被截掉的
-    # 是最旧段（truncated=true 如实披露），最新事实不丢。
-    carried = matched[-max_entries:] if total > max_entries else matched
+    # 显式限制（默认无）：保尾携带最新 max_entries 条（review P1-4 语义
+    # 保留 —— 被截掉的是最旧段，最新事实不丢），truncated + 原因如实。
+    if max_entries is not None and max_entries >= 0 and total > max_entries:
+        carried = matched[-max_entries:] if max_entries else []
+        truncated = True
+        truncation_reason = DECISION_SUMMARY_TRUNCATION_EXPLICIT_LIMIT
+    else:
+        carried = matched
+        truncated = False
+        truncation_reason = None
     page_count = (len(carried) + page_size - 1) // page_size
-    summary: Dict[str, Any] = {
+    pages: list[DecisionSummaryPage] = []
+    for idx in range(page_count):
+        offset = idx * page_size
+        count = min(page_size, len(carried) - offset)
+        pages.append({
+            "cursor": f"p{idx}",
+            "offset": offset,
+            "count": count,
+            "next_cursor": None if idx == page_count - 1 else f"p{idx + 1}",
+        })
+    summary: DecisionLogSummary = {
         "available": True,
         "total_decisions": total,
         "page_size": page_size,
         "page_count": page_count,
-        "truncated": total > len(carried),
+        # ADR-0342 WP2：完整决策日志引用（游标链；页数不限零截断）。
+        "pages": pages,
         "decisions": sanitize_bundle_node(carried),
     }
+    if truncated:
+        summary["truncated"] = True
+        summary["truncation_reason"] = truncation_reason
     # bundle v1 兼容面：recent = 最后 ≤16 条（语义不变，只是不再是唯一内容）。
     summary["recent"] = summary["decisions"][-DECISION_SUMMARY_WINDOW:]
     return summary
@@ -270,7 +402,7 @@ def _decision_summary_projection(session_id: str) -> Dict[str, Any]:
 # ── 导入 ────────────────────────────────────────────────────────────────────
 
 
-async def validate_bundle(bundle: Any) -> Dict[str, Any]:
+async def validate_bundle(bundle: Any) -> PortableSessionBundle:
     """导入校验：format/version/schema 三闸；返回（可能为空的）规范化视图。
 
     校验失败 raise ``ValueError``（端点层转 typed 422）——不产假值、不
@@ -296,17 +428,68 @@ async def validate_bundle(bundle: Any) -> Dict[str, Any]:
         if checkpoint.get("schema") != CHECKPOINT_SCHEMA or \
                 checkpoint.get("v") != CHECKPOINT_VERSION:
             raise ValueError("continuation_checkpoint schema/version mismatch")
+    _validate_decision_summary_cursors(bundle.get("decision_log_summary"))
     return bundle
 
 
+def _validate_decision_summary_cursors(summary: Any) -> None:
+    """导入侧游标完整性校验（ADR-0342 WP2）：缺页/断链/计数矛盾 typed 拒绝。
+
+    bundle 携带 ``pages``（分页游标链）时：
+    - 页游标从 ``p0`` 连续递增、尾页 ``next_cursor=null``；
+    - ``sum(page.count) == len(decisions) == total_decisions``；
+    任一不满足 → ``ValueError``（端点层 422）—— 不产假完整性。
+    无 ``pages`` 键（旧 bundle v1 形状）→ 跳过（向后兼容）。
+    """
+    if not isinstance(summary, dict) or "pages" not in summary:
+        return
+    pages = summary.get("pages")
+    decisions = summary.get("decisions")
+    total = summary.get("total_decisions")
+    if not isinstance(pages, list):
+        raise ValueError("decision_log_summary.pages must be a list")
+    if not isinstance(decisions, list) or not isinstance(total, int):
+        raise ValueError(
+            "decision_log_summary must carry decisions list and total count")
+    expected_total = len(decisions)
+    carried = 0
+    for idx, page in enumerate(pages):
+        if not isinstance(page, dict):
+            raise ValueError(f"decision_log_summary page {idx} must be an object")
+        cursor = str(page.get("cursor") or "")
+        if cursor != f"p{idx}":
+            raise ValueError(
+                "decision_log_summary cursor chain broken at page "
+                f"{idx}: got {cursor!r}, expected {'p' + str(idx)!r}")
+        count = page.get("count")
+        if not isinstance(count, int) or count < 0:
+            raise ValueError(f"decision_log_summary page {idx} count invalid")
+        carried += count
+        next_cursor = page.get("next_cursor")
+        is_last = idx == len(pages) - 1
+        if is_last and next_cursor is not None:
+            raise ValueError(
+                "decision_log_summary cursor chain does not terminate: "
+                f"last page {cursor!r} must carry next_cursor=null")
+        if not is_last and next_cursor != f"p{idx + 1}":
+            raise ValueError(
+                "decision_log_summary cursor chain broken after page "
+                f"{idx}: expected next_cursor={'p' + str(idx + 1)!r}")
+    if carried != expected_total or expected_total != total:
+        raise ValueError(
+            "decision_log_summary incomplete: pages carry "
+            f"{carried} entries, decisions={expected_total}, "
+            f"total_decisions={total}")
+
+
 async def import_session(
-    bundle: Dict[str, Any],
+    bundle: PortableSessionBundle,
     *,
     conflict_policy: str = "rename",
     user_id: Optional[str] = None,
     owner_token: Optional[str] = None,
     db: Any = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """bundle → 会话（冲突策略 skip/rename/overwrite；ADR-0337 WP4）。
 
     - 校验（:func:`validate_bundle`）→ ``ValueError``；
@@ -414,7 +597,11 @@ def export_import_probe() -> Dict[str, object]:
         "bundle_version": BUNDLE_VERSION == 1,
     }
     try:
-        from app.api.routes import session_model_views as _smv
+        # ADR-0216 h01 逃生口（登记于 tests/test_import_boundaries.py 的清单）：
+        # doctor 探针函数级惰性 introspect 路由表的 path 在场性（零写副作用）。
+        # 路由表是 api 层事实，改由上层注入需调整本模块的调用契约 —— 暂按
+        # 门文档登记，待模块所有者裁决是否改为上层注入路由表。
+        from app.api.routes import session_model_views as _smv  # h01:allow 见上
 
         paths = [getattr(r, "path", "") for r in _smv.router.routes]
         checks["export_route"] = any(p.endswith("/export") for p in paths)

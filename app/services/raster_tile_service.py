@@ -796,8 +796,11 @@ def render_terrarium_tile(
       编码为 0 高程。
     - 窗口越界 → 全透明瓦片（无数据 ≠ 0 高程）。
 
-    瓦片缓存复用模块内 LRU，键为 **8 元组**（末位 ``"terrain"`` 模式槽），
-    与 7 元组的 color 键结构不相交。错误路径不缓存。
+    瓦片缓存复用模块内 LRU，键为 **9 元组**（路径 + 文件指纹 + 瓦片坐标 +
+    末槽 ``"terrain"`` 字面量），与彩色键（同为 9 元组，末槽为 source_crs）
+    以末槽不相交。文件指纹 (#2431) 与彩色路径
+    （``_raster_file_fingerprint``）同源：DEM 被原地覆盖后旧键失效，不再
+    返回旧的地形编码 PNG。错误路径不缓存。
     """
     from app.lib.cartography.terrain_encoding import (
         DEM_SENTINEL_NODATA,
@@ -808,7 +811,8 @@ def render_terrarium_tile(
     if z < 0 or z > 22 or x < 0 or y < 0 or x >= (1 << z) or y >= (1 << z):
         return _transparent_tile_png(tile_size)
 
-    key = (raster_path, z, x, y, tile_size, "", (), "terrain")
+    key = (raster_path, _raster_file_fingerprint(raster_path), z, x, y,
+           tile_size, "", (), "terrain")
     cached = _get_cached_tile(key)
     if cached is not None:
         return cached

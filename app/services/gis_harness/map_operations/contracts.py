@@ -178,7 +178,7 @@ class MapOperationEffect(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _lift_parameter(cls, data):
+    def _lift_parameter(cls, data: object) -> object:
         """模型常把效果字段包在 parameter 里。展开后再按闭合词表校验。"""
         if isinstance(data, dict) and isinstance(data.get("parameter"), dict):
             lifted = {key: value for key, value in data.items() if key != "parameter"}

@@ -355,32 +355,6 @@ def register_local_stats_tools(registry: ToolRegistry):
 
     @tool(
         registry,
-        tier=2, domains=["chinese"], name="get_township_center",
-        description=(
-            "乡镇中心点查询：返回乡镇/街道的 WGS84 坐标点（来自高德乡镇级地名），"
-            "年鉴乡镇行空间定位用。"
-            "✅ 用于：『唐昌镇在哪里』、给 query_local_yearbook 结果挂点坐标。"
-        ),
-        param_descriptions={
-            "name": "乡镇/街道名，如 '唐昌镇'、'春熙街道'",
-            "adcode": "可选：所属区县编码消歧（跨省同名乡镇）",
-        },
-        execution_policy=ToolExecutionPolicy.INLINE,
-        side_effect="pure",
-        network=False,
-        deterministic=True,
-        latency_class="fast",
-        memory_class="light",
-        scale_class="small",
-        crs_semantics="wgs84",
-        tags=["乡镇", "中心点", "坐标", "地名", "township", "街道"],
-        output_semantic_type="text",
-        result_size_policy="inline_small",
-        failure_modes=["empty_result"],
-        capabilities=["poi_query"],
-    )
-    @tool(
-        registry,
         tier=1,
         domains=["statistics", "chinese"],
         name="map_local_yearbook_choropleth",
@@ -486,6 +460,37 @@ def register_local_stats_tools(registry: ToolRegistry):
             }
         return result
 
+    # 装饰器必须紧贴其函数：#2410（3fc7a342b）把 map_local_yearbook_choropleth
+    # 整段插进了本工具的 @tool(...) 与 def 之间 —— 装饰器自下而上套用，
+    # 「get_township_center」被注册成分级图函数（参数模型 indicator/region/
+    # region_level/year），按文档传 name 即 VALIDATION_ERROR；真函数成了未注册
+    # 死代码。归位后两者各归其位。
+    @tool(
+        registry,
+        tier=2, domains=["chinese"], name="get_township_center",
+        description=(
+            "乡镇中心点查询：返回乡镇/街道的 WGS84 坐标点（来自高德乡镇级地名），"
+            "年鉴乡镇行空间定位用。"
+            "✅ 用于：『唐昌镇在哪里』、给 query_local_yearbook 结果挂点坐标。"
+        ),
+        param_descriptions={
+            "name": "乡镇/街道名，如 '唐昌镇'、'春熙街道'",
+            "adcode": "可选：所属区县编码消歧（跨省同名乡镇）",
+        },
+        execution_policy=ToolExecutionPolicy.INLINE,
+        side_effect="pure",
+        network=False,
+        deterministic=True,
+        latency_class="fast",
+        memory_class="light",
+        scale_class="small",
+        crs_semantics="wgs84",
+        tags=["乡镇", "中心点", "坐标", "地名", "township", "街道"],
+        output_semantic_type="text",
+        result_size_policy="inline_small",
+        failure_modes=["empty_result"],
+        capabilities=["poi_query"],
+    )
     def get_township_center(name: str, adcode: Union[str, int] = "") -> dict:
         hit = lookup_township_center(name, _to_str(adcode))
         if hit is None:

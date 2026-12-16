@@ -1,0 +1,496 @@
+"""Session-scoped workspace isolation, path containment, and file CRUD."""
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timezone
+import hashlib
+import os
+from pathlib import Path
+import re
+import threading
+from typing import Optional
+import weakref
+
+from app.core.config import settings
+from app.services.python_exec.models import (
+    PythonExecLimits,
+    WorkspaceActionResult,
+    WorkspaceFileEntry,
+)
+
+_INTERNAL_TOP_DIRS = frozenset({"_inputs", "__pycache__"})
+_DRIVE_OR_UNC_RE = re.compile(r"^(?:[A-Za-z]:|\\\\|//)")
+_SESSION_LOCKS: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[str, asyncio.Lock]
+] = weakref.WeakKeyDictionary()
+_SESSION_LOCKS_GUARD = threading.Lock()
+
+
+class WorkspaceError(ValueError):
+    """Typed workspace validation or quota error."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def workspaces_base_dir() -> Path:
+    """Return the canonical base directory for all Python session workspaces."""
+    raw_data_dir = str(getattr(settings, "DATA_DIR", "") or "").strip() or "./data"
+    return Path(os.path.realpath(raw_data_dir)) / "python_workspaces"
+
+
+def safe_session_segment(session_id: str) -> str:
+    """Normalize a session_id into a deterministic, traversal-free directory name."""
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise WorkspaceError("MISSING_SESSION", "session_id must be a non-empty string")
+    cleaned = re.sub(r"[^A-Za-z0-9._-]", "_", session_id.strip()).strip("._")
+    prefix = (cleaned[:48] or "session")
+    digest = hashlib.sha256(session_id.encode("utf-8")).hexdigest()[:12]
+    return f"{prefix}_{digest}"
+
+
+def get_workspace_root(session_id: str) -> Path:
+    """Resolve the canonical workspace root for ``session_id`` without creating it."""
+    base = workspaces_base_dir()
+    segment = safe_session_segment(session_id)
+    candidate = base / segment
+    resolved = Path(os.path.realpath(candidate))
+    if resolved == base or not resolved.is_relative_to(base):
+        raise WorkspaceError("INVALID_WORKSPACE", "Workspace root escapes base directory")
+    return resolved
+
+
+def session_workspace_lock(session_id: str) -> asyncio.Lock:
+    """Return a per-session ``asyncio.Lock`` scoped to the current running event loop."""
+    segment = safe_session_segment(session_id)
+    loop = asyncio.get_running_loop()
+    with _SESSION_LOCKS_GUARD:
+        per_loop = _SESSION_LOCKS.get(loop)
+        if per_loop is None:
+            per_loop = {}
+            _SESSION_LOCKS[loop] = per_loop
+        lock = per_loop.get(segment)
+        if lock is None:
+            lock = asyncio.Lock()
+            per_loop[segment] = lock
+        return lock
+
+
+def _is_reparse_or_external_link(path: Path, root_real: Path) -> bool:
+    """True if ``path`` is a symlink, Windows NTFS junction, or resolves outside ``root_real``."""
+    try:
+        if path.is_symlink():
+            return True
+        if hasattr(os.path, "isjunction") and os.path.isjunction(path):
+            return True
+        resolved = Path(os.path.realpath(path))
+        return not resolved.is_relative_to(root_real)
+    except OSError:
+        return True
+
+
+def ensure_workspace(session_id: str) -> Path:
+    """Create (if absent) and verify the session workspace root and ``_inputs/``."""
+    base = workspaces_base_dir()
+    base.mkdir(parents=True, exist_ok=True)
+    base_real = Path(os.path.realpath(base))
+    segment = safe_session_segment(session_id)
+    candidate = base_real / segment
+    if os.path.lexists(candidate) or (hasattr(os.path, "isjunction") and os.path.isjunction(candidate)):
+        if _is_reparse_or_external_link(candidate, base_real):
+            raise WorkspaceError("INVALID_WORKSPACE", "Workspace root link escapes base directory")
+    candidate.mkdir(parents=True, exist_ok=True)
+    root_real = Path(os.path.realpath(candidate))
+    if root_real == base_real or not root_real.is_relative_to(base_real):
+        raise WorkspaceError("INVALID_WORKSPACE", "Workspace root escapes base directory")
+    inputs_dir = root_real / "_inputs"
+    if os.path.lexists(inputs_dir) or (hasattr(os.path, "isjunction") and os.path.isjunction(inputs_dir)):
+        if _is_reparse_or_external_link(inputs_dir, root_real):
+            raise WorkspaceError("INVALID_WORKSPACE", "_inputs link escapes workspace")
+    inputs_dir.mkdir(parents=True, exist_ok=True)
+    return root_real
+
+
+def resolve_workspace_path(
+    workspace_root: Path,
+    rel_path: str,
+    *,
+    allow_internal: bool = False,
+) -> Path:
+    """Resolve ``rel_path`` strictly inside ``workspace_root`` (fail-closed)."""
+    if not isinstance(rel_path, str):
+        raise WorkspaceError("VALIDATION_ERROR", "Path must be a string")
+    if "\x00" in rel_path:
+        raise WorkspaceError("VALIDATION_ERROR", "Path contains NUL byte")
+    stripped = rel_path.strip()
+    if not stripped:
+        raise WorkspaceError("VALIDATION_ERROR", "Path must not be empty")
+    if stripped.startswith(("/", "\\")) or _DRIVE_OR_UNC_RE.match(stripped) or os.path.isabs(stripped):
+        raise WorkspaceError("VALIDATION_ERROR", f"Absolute path is not allowed: {rel_path}")
+
+    parts = [p for p in re.split(r"[\\/]+", stripped) if p not in ("", ".")]
+    if not parts:
+        raise WorkspaceError("VALIDATION_ERROR", f"Invalid workspace relative path: {rel_path}")
+    if any(part == ".." for part in parts):
+        raise WorkspaceError("VALIDATION_ERROR", f"Path traversal ('..') is not allowed: {rel_path}")
+    if not allow_internal and parts[0] in _INTERNAL_TOP_DIRS:
+        raise WorkspaceError(
+            "VALIDATION_ERROR",
+            f"Access to internal directory '{parts[0]}' is not permitted for this operation",
+        )
+
+    root_real = Path(os.path.realpath(workspace_root))
+    candidate = root_real.joinpath(*parts)
+
+    # Walk each existing prefix component so symlinks/junctions (even dangling ones) cannot escape.
+    cursor = root_real
+    for part in parts:
+        cursor = cursor / part
+        if os.path.lexists(cursor) or (hasattr(os.path, "isjunction") and os.path.isjunction(cursor)):
+            try:
+                cursor_real = Path(os.path.realpath(cursor))
+            except OSError as exc:
+                raise WorkspaceError(
+                    "VALIDATION_ERROR",
+                    f"Link target cannot be resolved inside workspace: {rel_path}",
+                ) from exc
+            if not cursor_real.is_relative_to(root_real):
+                raise WorkspaceError(
+                    "VALIDATION_ERROR",
+                    f"Symlink target escapes workspace boundary: {rel_path}",
+                )
+
+    resolved = Path(os.path.realpath(candidate))
+    if resolved == root_real or not resolved.is_relative_to(root_real):
+        raise WorkspaceError("VALIDATION_ERROR", f"Path escapes workspace root: {rel_path}")
+    if not allow_internal:
+        resolved_parts = resolved.relative_to(root_real).parts
+        if resolved_parts and resolved_parts[0] in _INTERNAL_TOP_DIRS:
+            raise WorkspaceError(
+                "VALIDATION_ERROR",
+                f"Resolved path enters protected directory '{resolved_parts[0]}'",
+            )
+    return resolved
+
+
+def _is_ignored_artifact_name(filename: str) -> bool:
+    return filename.endswith((".pyc", ".pyo"))
+
+
+def workspace_snapshot(
+    workspace_root: Path,
+    *,
+    include_inputs: bool = False,
+) -> dict[str, tuple[int, int]]:
+    """Capture ``{rel_posix_path: (size, mtime_ns)}`` for diffing created/modified outputs."""
+    root_real = Path(os.path.realpath(workspace_root))
+    if not root_real.is_dir():
+        return {}
+    snapshot: dict[str, tuple[int, int]] = {}
+    for current_dir, dirnames, filenames in os.walk(root_real, followlinks=False):
+        dir_path = Path(current_dir)
+        kept_dirs: list[str] = []
+        for dname in sorted(dirnames):
+            if dname == "__pycache__":
+                continue
+            if not include_inputs and dir_path == root_real and dname == "_inputs":
+                continue
+            if _is_reparse_or_external_link(dir_path / dname, root_real):
+                continue
+            kept_dirs.append(dname)
+        dirnames[:] = kept_dirs
+
+        for fname in sorted(filenames):
+            if _is_ignored_artifact_name(fname):
+                continue
+            fpath = dir_path / fname
+            if _is_reparse_or_external_link(fpath, root_real):
+                continue
+            try:
+                st = fpath.stat()
+            except OSError:
+                continue
+            rel_posix = fpath.relative_to(root_real).as_posix()
+            snapshot[rel_posix] = (int(st.st_size), int(st.st_mtime_ns))
+    return snapshot
+
+
+def compute_workspace_usage(workspace_root: Path) -> tuple[int, int]:
+    """Return ``(file_count, total_bytes)`` across the workspace (excluding ``__pycache__``)."""
+    root_real = Path(os.path.realpath(workspace_root))
+    if not root_real.is_dir():
+        return 0, 0
+    file_count = 0
+    total_bytes = 0
+    for current_dir, dirnames, filenames in os.walk(root_real, followlinks=False):
+        dir_path = Path(current_dir)
+        dirnames[:] = [
+            d for d in dirnames
+            if d != "__pycache__" and not _is_reparse_or_external_link(dir_path / d, root_real)
+        ]
+        for fname in filenames:
+            if _is_ignored_artifact_name(fname):
+                continue
+            fpath = dir_path / fname
+            if _is_reparse_or_external_link(fpath, root_real):
+                continue
+            try:
+                st = fpath.stat()
+            except OSError:
+                continue
+            file_count += 1
+            total_bytes += int(st.st_size)
+    return file_count, total_bytes
+
+
+def enforce_workspace_quota(
+    workspace_root: Path,
+    limits: PythonExecLimits,
+    *,
+    incoming_bytes: int = 0,
+    incoming_files: int = 0,
+) -> tuple[int, int]:
+    """Verify file count and total bytes fit inside ``limits``; raise ``WorkspaceError`` if not."""
+    file_count, total_bytes = compute_workspace_usage(workspace_root)
+    if file_count + incoming_files > limits.max_workspace_files:
+        raise WorkspaceError(
+            "WORKSPACE_QUOTA_EXCEEDED",
+            f"Workspace file limit exceeded ({file_count + incoming_files} > {limits.max_workspace_files})",
+        )
+    if total_bytes + incoming_bytes > limits.max_workspace_bytes:
+        raise WorkspaceError(
+            "WORKSPACE_QUOTA_EXCEEDED",
+            f"Workspace byte limit exceeded ({total_bytes + incoming_bytes} > {limits.max_workspace_bytes})",
+        )
+    return file_count, total_bytes
+
+
+def list_files(
+    workspace_root: Path,
+    subdir: Optional[str] = None,
+) -> WorkspaceActionResult:
+    """List regular files inside the workspace or an optional workspace subdirectory."""
+    root_real = Path(os.path.realpath(workspace_root))
+    if subdir is not None and subdir.strip() not in ("", "."):
+        try:
+            scan_root = resolve_workspace_path(root_real, subdir, allow_internal=True)
+        except WorkspaceError as exc:
+            return WorkspaceActionResult(
+                ok=False,
+                action="list",
+                path=subdir,
+                error_code=exc.code,
+                error_message=exc.message,
+                summary=exc.message,
+            )
+        if not scan_root.is_dir():
+            return WorkspaceActionResult(
+                ok=False,
+                action="list",
+                path=subdir,
+                error_code="NOT_FOUND",
+                error_message=f"Directory not found: {subdir}",
+                summary=f"Directory not found: {subdir}",
+            )
+    else:
+        scan_root = root_real
+
+    entries: list[WorkspaceFileEntry] = []
+    total_bytes = 0
+    for current_dir, dirnames, filenames in os.walk(scan_root, followlinks=False):
+        dir_path = Path(current_dir)
+        dirnames[:] = sorted(
+            d for d in dirnames
+            if d != "__pycache__" and not _is_reparse_or_external_link(dir_path / d, root_real)
+        )
+        for fname in sorted(filenames):
+            if _is_ignored_artifact_name(fname):
+                continue
+            fpath = dir_path / fname
+            if _is_reparse_or_external_link(fpath, root_real):
+                continue
+            try:
+                st = fpath.stat()
+            except OSError:
+                continue
+            rel_posix = fpath.relative_to(root_real).as_posix()
+            mtime_iso = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat()
+            entries.append(
+                WorkspaceFileEntry(
+                    path=rel_posix,
+                    bytes=int(st.st_size),
+                    modified_at=mtime_iso,
+                )
+            )
+            total_bytes += int(st.st_size)
+
+    return WorkspaceActionResult(
+        ok=True,
+        action="list",
+        path=subdir.strip() if subdir and subdir.strip() not in ("", ".") else ".",
+        files=entries,
+        bytes=total_bytes,
+        summary=f"Listed {len(entries)} file(s) ({total_bytes} bytes).",
+    )
+
+
+def read_text_file(
+    workspace_root: Path,
+    rel_path: str,
+    max_bytes: int = 16384,
+) -> WorkspaceActionResult:
+    """Read a UTF-8 text file from the workspace (bounded by ``max_bytes``)."""
+    capped_bytes = max(256, min(int(max_bytes), 65536))
+    try:
+        target = resolve_workspace_path(workspace_root, rel_path, allow_internal=True)
+    except WorkspaceError as exc:
+        return WorkspaceActionResult(
+            ok=False,
+            action="read",
+            path=rel_path,
+            error_code=exc.code,
+            error_message=exc.message,
+            summary=exc.message,
+        )
+
+    if not target.is_file():
+        msg = f"File not found: {rel_path}"
+        return WorkspaceActionResult(
+            ok=False,
+            action="read",
+            path=rel_path,
+            error_code="NOT_FOUND",
+            error_message=msg,
+            summary=msg,
+        )
+
+    raw_size = int(target.stat().st_size)
+    with target.open("rb") as handle:
+        chunk = handle.read(capped_bytes + 1)
+    truncated = len(chunk) > capped_bytes
+    if truncated:
+        chunk = chunk[:capped_bytes]
+    text = chunk.decode("utf-8", errors="replace")
+    rel_posix = target.relative_to(Path(os.path.realpath(workspace_root))).as_posix()
+    return WorkspaceActionResult(
+        ok=True,
+        action="read",
+        path=rel_posix,
+        content=text,
+        truncated=truncated,
+        bytes=raw_size,
+        summary=f"Read {rel_posix} ({len(chunk)} of {raw_size} bytes){' [truncated]' if truncated else ''}.",
+    )
+
+
+def write_text_file(
+    workspace_root: Path,
+    rel_path: str,
+    content: str,
+    limits: Optional[PythonExecLimits] = None,
+) -> WorkspaceActionResult:
+    """Write UTF-8 text to a workspace-relative path (disallows ``_inputs/`` & ``__pycache__/``)."""
+    active_limits = limits or PythonExecLimits()
+    if not isinstance(content, str):
+        return WorkspaceActionResult(
+            ok=False,
+            action="write",
+            path=rel_path,
+            error_code="VALIDATION_ERROR",
+            error_message="content must be a string",
+            summary="content must be a string",
+        )
+    encoded = content.encode("utf-8")
+    if len(encoded) > active_limits.max_code_bytes:
+        msg = f"File content exceeds max allowed size ({len(encoded)} > {active_limits.max_code_bytes} bytes)"
+        return WorkspaceActionResult(
+            ok=False,
+            action="write",
+            path=rel_path,
+            error_code="VALIDATION_ERROR",
+            error_message=msg,
+            summary=msg,
+        )
+
+    try:
+        target = resolve_workspace_path(workspace_root, rel_path, allow_internal=False)
+        root_real = Path(os.path.realpath(workspace_root))
+        existing_size = int(target.stat().st_size) if target.exists() and target.is_file() else 0
+        delta_bytes = max(0, len(encoded) - existing_size)
+        delta_files = 0 if target.exists() else 1
+        enforce_workspace_quota(
+            root_real,
+            active_limits,
+            incoming_bytes=delta_bytes,
+            incoming_files=delta_files,
+        )
+    except WorkspaceError as exc:
+        return WorkspaceActionResult(
+            ok=False,
+            action="write",
+            path=rel_path,
+            error_code=exc.code,
+            error_message=exc.message,
+            summary=exc.message,
+        )
+
+    if target.exists() and target.is_dir():
+        msg = f"Target path is a directory: {rel_path}"
+        return WorkspaceActionResult(
+            ok=False,
+            action="write",
+            path=rel_path,
+            error_code="VALIDATION_ERROR",
+            error_message=msg,
+            summary=msg,
+        )
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(encoded)
+    rel_posix = target.relative_to(Path(os.path.realpath(workspace_root))).as_posix()
+    return WorkspaceActionResult(
+        ok=True,
+        action="write",
+        path=rel_posix,
+        bytes=len(encoded),
+        summary=f"Wrote {rel_posix} ({len(encoded)} bytes).",
+    )
+
+
+def delete_file(workspace_root: Path, rel_path: str) -> WorkspaceActionResult:
+    """Delete a regular file inside the workspace (disallows ``_inputs/`` & ``__pycache__/``)."""
+    try:
+        target = resolve_workspace_path(workspace_root, rel_path, allow_internal=False)
+    except WorkspaceError as exc:
+        return WorkspaceActionResult(
+            ok=False,
+            action="delete",
+            path=rel_path,
+            error_code=exc.code,
+            error_message=exc.message,
+            summary=exc.message,
+        )
+
+    if not target.exists() or target.is_dir():
+        msg = f"File not found: {rel_path}"
+        return WorkspaceActionResult(
+            ok=False,
+            action="delete",
+            path=rel_path,
+            error_code="NOT_FOUND",
+            error_message=msg,
+            summary=msg,
+        )
+
+    size = int(target.stat().st_size)
+    target.unlink()
+    rel_posix = target.relative_to(Path(os.path.realpath(workspace_root))).as_posix()
+    return WorkspaceActionResult(
+        ok=True,
+        action="delete",
+        path=rel_posix,
+        bytes=size,
+        summary=f"Deleted {rel_posix}.",
+    )

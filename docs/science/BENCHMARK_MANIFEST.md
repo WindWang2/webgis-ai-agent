@@ -14,7 +14,7 @@
 | 算法 | 复杂度 | 精度 | 资源包络 | 变体(窗口) | 取消 | 容差 | 成本 cpu/mem | 执行策略 |
 |---|---|---|---|---|---|---|---|---|
 | `data.ingest.pipeline` | — | — | — | pure_python_inline(pure_python,[1,50000]) | — | — | medium/high | ASYNC |
-| `data.linked_exploration.preview` | — | — | — | — | — | — | medium/high | ASYNC |
+| `data.linked_exploration.preview` | — | — | 96B/feat | pure_python_bounded_scan(pure_python,[1,250000]) | none | rtol=1e-09,atol=1e-09 | medium/high | ASYNC |
 | `density.analytical.mixed` | — | approximate | — | — | — | — | high/medium | CELERY |
 | `ecology.habitat_suitability` | — | — | 48B/feat | — | none | — | low/low | THREAD |
 | `ecology.landscape_metrics` | — | — | 24B/cell cells≤50000000 | — | chunk_boundary | — | medium/medium | THREAD |
@@ -72,8 +72,8 @@
 | `network.route_optimization` | — | — | — | — | — | — | high/medium | ASYNC |
 | `network.service_area.multi` | — | — | — | — | — | — | high/medium | ASYNC |
 | `network.shortest_path` | — | — | — | — | — | — | high/medium | ASYNC |
-| `network.temporal_accessibility` | — | — | — | — | — | — | high/high | ASYNC |
-| `network.temporal_route` | — | — | — | — | — | — | medium/high | ASYNC |
+| `network.temporal_accessibility` | — | — | 96B/feat | nx_e2sfca_windowed(networkx,[1,200]) | none | rtol=1e-09,atol=1e-09 | high/high | ASYNC |
+| `network.temporal_route` | — | — | 64B/feat | nx_walk_td_dijkstra_csa(networkx,[1,400]) | none | rtol=1e-09,atol=1e-09 | medium/high | ASYNC |
 | `point_pattern.cross_pcf` | — | — | — | — | — | — | high/medium | THREAD |
 | `point_pattern.ripley_k_env` | — | — | — | numpy_permutation_envelopes(numpy,[1,20000]) | — | — | medium/high | THREAD |
 | `point_pattern.space_time_k` | — | — | — | — | — | — | high/medium | THREAD |
@@ -117,7 +117,7 @@
 | `terrain.aspect` | — | — | 40B/cell | numpy_horn_gradient(numpy,[1,25000000]) | none | rtol=1e-06,atol=1e-09 | medium/high | THREAD |
 | `terrain.breach` | O(N log N)（priority-flood ×2 + 逐洼地路径切沟） | approximate | 32B/cell cells≤50000000 | numpy_priority_flood(numpy,[1,50000000],approximate) | chunk_boundary | rtol=1e-09,atol=0 | medium/high | — |
 | `terrain.contours` | — | — | 16B/cell | — | none | rtol=1e-06,atol=1e-09 | low/low | INLINE |
-| `terrain.cost_distance` | — | — | 40B/cell cells≤50000000 | — | chunk_boundary | rtol=1e-09,atol=1e-09 | high/high | THREAD |
+| `terrain.cost_distance` | — | — | 40B/cell cells≤50000000 | numpy_heapq_dijkstra(numpy,[1,50000000]) | chunk_boundary | rtol=1e-09,atol=1e-09 | high/high | THREAD |
 | `terrain.curvature` | — | — | 48B/cell | — | none | rtol=1e-06,atol=1e-09 | medium/medium | THREAD |
 | `terrain.cut_fill_volume` | — | approximate | 24B/cell | — | none | rtol=1e-06,atol=1e-09 | low/medium | THREAD |
 | `terrain.dinf_flow` | O(N log N) | — | 40B/cell cells≤50000000 | — | chunk_boundary | rtol=1e-06,atol=1e-09 | medium/medium | THREAD |

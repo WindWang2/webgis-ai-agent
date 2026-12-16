@@ -29,26 +29,37 @@ class _RSS:
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
 
+    @staticmethod
+    def _sample_kb() -> int:
+        try:
+            with open("/proc/self/status") as f:
+                for line in f:
+                    if line.startswith("VmRSS:"):
+                        return int(line.split()[1])
+        except OSError:
+            pass
+        return 0
+
     def _run(self):
         while not self._stop.is_set():
-            try:
-                with open("/proc/self/status") as f:
-                    for line in f:
-                        if line.startswith("VmRSS:"):
-                            self.peak_kb = max(self.peak_kb, int(line.split()[1]))
-                            break
-            except OSError:
-                pass
+            self.peak_kb = max(self.peak_kb, self._sample_kb())
             time.sleep(0.05)
 
     def __enter__(self):
-        self._start_kb = self.peak_kb
+        # 基线必须同步取「进入时的进程 RSS」：采样线程启动前 peak_kb 恒为 0，
+        # 拿它当基线量到的是 worker 的**绝对** RSS 峰值。xdist worker 是长驻进程，
+        # 同 worker 先序测试常驻的堆会被整笔记到本测试头上 —— 单跑绿、分片必红
+        # （12-13 分片 6 纯净基线两遍均为 2679.8MB > 1200MB，功能断言全过）。
+        self._start_kb = self._sample_kb()
+        self.peak_kb = self._start_kb
         self._thread.start()
         return self
 
     def __exit__(self, *exc):
         self._stop.set()
         self._thread.join(timeout=1)
+        # 末次采样补齐线程 50ms 间隔内可能错过的峰值。
+        self.peak_kb = max(self.peak_kb, self._sample_kb())
 
     @property
     def delta_mb(self) -> float:

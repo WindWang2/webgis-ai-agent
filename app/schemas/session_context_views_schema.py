@@ -7,9 +7,9 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 
 # ── G37 会话模型视图 ──────────────────────────────────────────────────────
@@ -190,6 +190,10 @@ class PiObservabilityResponse(BaseModel):
     usage_summary: Dict[str, Any] = Field(default_factory=dict)
     cache_hit_rate: Dict[str, Any] = Field(default_factory=dict)
     continuation_checkpoint: Dict[str, Any] = Field(default_factory=dict)
+    #: ADR-0347 WP3：工具面预算（两道 schema 预算的占用/余量/被挤出名单，
+    #: canonical 单域代表查询 —— 代码树治理面，非会话事实；registry 缺席
+    #: → available=false typed 降级）。
+    tool_budget: Dict[str, Any] = Field(default_factory=dict)
 
 
 # ── G43 上下文资料视图 ────────────────────────────────────────────────────
@@ -327,3 +331,88 @@ class PortableSessionImportResponse(BaseModel):
     identity_preserved: bool = False
     source_session_id: str = ""
     bundle_fingerprint: str = ""
+
+
+# ── ADR-0342 WP3/WP4：会话分叉 / 分叉对比契约 ──────────────────────────────
+
+
+class SessionForkRequest(BaseModel):
+    """``POST /chat/sessions/{id}/fork`` 请求体（turn 定位分叉点）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    turn_id: str = Field(
+        ..., min_length=1, max_length=64,
+        description="source 会话中作为分叉点的 turn id",
+    )
+
+
+class SessionForkResponse(BaseModel):
+    """分叉结果（typed：新会话 + 检查点继承四态 + 用量起点披露）。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    forked: bool = False
+    idempotent: bool = False
+    session_id: str = ""
+    source_session_id: str = ""
+    turn_id: str = ""
+    #: restore typed 四态（resumed / requires_replan / absent / blocked）
+    #: —— 与 restore_continuation 同词表（检查点继承 + revalidate 结果）。
+    continuation: Dict[str, Any] = Field(default_factory=dict)
+    #: 用量起点：inherited=False / cost_not_inherited=True +
+    #: source_at_fork（分叉时刻 source 用量，informational）。
+    usage_baseline: Dict[str, Any] = Field(default_factory=dict)
+
+
+class SessionForkCompareResponse(BaseModel):
+    """``GET /chat/sessions/{id}/fork-compare?other=``（只读对比）。
+
+    同族判定（family root 相等）在服务层；差异模型风格对齐 workflow
+    compare：各侧决策日志（分叉后新增）/ 用量与成本（含 cost delta）/
+    检查点状态，全部为既有权威的有界投影。
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    session_id: str = ""
+    other_session_id: str = ""
+    family_root: str = ""
+    sessions: Dict[str, Any] = Field(default_factory=dict)
+    decision_delta: Optional[int] = None
+    cost_delta_micro_usd: Optional[int] = None
+
+
+class SessionForkMergeRequest(BaseModel):
+    """``POST /chat/sessions/{id}/fork-merge`` 请求体（ADR-0347 WP5）。
+
+    一个或多个同族分叉会话合并回本会话；空列表拒绝，单次 ≤ 8 来源
+    （服务层同款有界纪律，输入面双重兜底）。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_session_ids: List[Annotated[str, StringConstraints(
+        min_length=1, max_length=255)]] = Field(
+        ..., min_length=1, max_length=8,
+        description="同族分叉会话 id 列表（保序去重后逐个合并；条目级 "
+                    "非空——全空白由服务层 typed 422 兜底）",
+    )
+
+
+class SessionForkMergeResponse(BaseModel):
+    """分叉族合并结果（typed：per-source 报告 + 全局合计 + 检查点披露）。
+
+    决策日志按时间追加并标注来源；产物以来源登记为准重建血缘边；续作
+    检查点不合并（``checkpoint_revalidate.checkpoint_merged=false`` 显式
+    在场），仅对来源检查点给只读 revalidate 披露。幂等：同一来源重复
+    合并不重复计入（``idempotent=true``）。
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    merged: bool = False
+    session_id: str = ""
+    family_root: str = ""
+    sources: List[Dict[str, Any]] = Field(default_factory=list)
+    totals: Dict[str, Any] = Field(default_factory=dict)

@@ -194,18 +194,22 @@ class TestExecutor:
         eng = self._engine()
         n1 = _filter_node()
         plan_a = ExecutionPlan(plan_id="pa", nodes=[n1])
-        run_a = eng.execute_plan(plan_a)
+        # 2026-12-12 随动：f1a53effb（#2063/#2045）起匿名域零缓存参与
+        # （cache_owner_isolated）—— 复用面必须带真实 caller 才有 owner 域；
+        # completed/reused/completed 三态断言原样。
+        caller = {"user_id": "exec-reuse-user", "role": "editor"}
+        run_a = eng.execute_plan(plan_a, caller=caller)
         assert run_a.evidence["f1"].status == "completed"
 
         plan_b = ExecutionPlan(plan_id="pb", nodes=[_filter_node()])
-        run_b = eng.execute_plan(plan_b)
+        run_b = eng.execute_plan(plan_b, caller=caller)
         assert run_b.evidence["f1"].status == "reused"
 
         changed = ExecutionPlan(
             plan_id="pc",
             nodes=[_filter_node(predicate={"op": "eq", "field": "kind", "value": "b"})],
         )
-        run_c = eng.execute_plan(changed)
+        run_c = eng.execute_plan(changed, caller=caller)
         assert run_c.evidence["f1"].status == "completed"
 
     def test_failure_skips_descendants(self):

@@ -219,6 +219,41 @@ class GeoPackageAdapter(GeospatialDataSourceAdapter):
                 from pyproj import Transformer
 
                 bbox = Transformer.from_crs("EPSG:4326", info["crs"], always_xy=True).transform_bounds(*bbox)
+            if limit <= 0:
+                # #2424：limit=0 与 local_file（空页）同一语义，绝不当
+                # 「不限页大小」读出整层（50k 预算内的全层并不等于空页）。
+                # has_more 按 ADR-0343 取可证值：非 bbox → read_info 整层
+                # 计数（零行传输）；bbox → 1 行探针（skip_features=offset,
+                # max_features=1，总数不可知）。
+                total_hint = info.get("features")
+                if not isinstance(total_hint, int) or total_hint < 0:
+                    total_hint = None
+                if bbox:
+                    probe = pyogrio.read_dataframe(
+                        str(path), layer=layer, bbox=bbox, columns=columns,
+                        skip_features=offset, max_features=1,
+                    )
+                    matched: Optional[int] = None
+                    has_more = len(probe) > 0
+                else:
+                    matched = total_hint
+                    has_more = bool(matched is not None and matched > offset)
+                return QueryResult(
+                    dataset_id=dataset_id,
+                    query_spec=query_spec,
+                    features=[],
+                    returned_count=0, total_count=matched, total_matching=matched,
+                    has_more=has_more, truncated=has_more,
+                    metadata={
+                        "adapter": "ads.geopackage",
+                        "source": "local_gpkg",
+                        "is_demo": False,
+                        "count": 0,
+                        "total_matched": matched,
+                        "total_matched_exact": matched is not None,
+                        "delivered_crs": None,
+                    },
+                )
             if limit:
                 # #2233：页窗口直读（skip/max，+1 行判 has_more）—— >50k
                 # 层配小 limit 不再被 50,001 行整幅扫描预算误杀。bbox 只读
@@ -255,37 +290,10 @@ class GeoPackageAdapter(GeospatialDataSourceAdapter):
                         ),
                     },
                 )
-            gdf = pyogrio.read_dataframe(
-                str(path), layer=layer, bbox=bbox, columns=columns,
-                max_features=_MAX_QUERY_FEATURES + 1,
-            )
-            if hasattr(gdf, "crs") and gdf.crs is not None:
-                gdf = gdf.to_crs("EPSG:4326")
         except InvalidQueryError:
             raise
         except Exception as e:  # noqa: BLE001
             raise SourceBadResponseError(f"GeoPackage read failed for '{layer}': {e}") from e
-        if len(gdf) > _MAX_QUERY_FEATURES:
-            raise QueryBudgetExceededError("GeoPackage result exceeds bounded scan budget")
-        page = gdf.iloc[offset: offset + limit] if limit else gdf.iloc[offset:]
-        has_more = bool(limit and offset + len(page) < len(gdf))
-        return QueryResult(
-            dataset_id=dataset_id,
-            query_spec=query_spec,
-            features=_as_features(page),
-            returned_count=len(page), total_count=len(gdf), total_matching=len(gdf),
-            has_more=has_more, truncated=has_more,
-            metadata={
-                "adapter": "ads.geopackage",
-                "source": "local_gpkg",
-                "is_demo": False,
-                "count": int(len(page)),
-                "total_matched": int(len(gdf)),
-                "delivered_crs": (
-                    "EPSG:4326" if hasattr(gdf, "crs") and gdf.crs is not None else None
-                ),
-            },
-        )
 
     def health(self) -> DataFabricHealth:
         reachable = self.probe()

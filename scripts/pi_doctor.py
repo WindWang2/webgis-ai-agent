@@ -676,6 +676,72 @@ def check_surface() -> Report:
     # 值风险由防御性解析规避，读不了文件才 0）。
     facts["provider_switch_count"] = _count_provider_switch_events()
     switch_note = f"provider_switch_count={facts['provider_switch_count']} (decision_log)"
+    # ADR-0342 WP8：provider_switch_attributed_ratio —— 同源 JSONL 的归属
+    # 统计（三桶口径；无事件 → unavailable，不写假 0/假 1）。
+    attribution = _provider_switch_attribution()
+    facts["provider_switch_attributed_ratio"] = (
+        attribution["ratio"] if attribution["ratio"] is not None
+        else "unavailable"
+    )
+    facts["provider_switch_attribution"] = attribution
+    if attribution["ratio"] is not None:
+        switch_note += (
+            f"; provider_switch_attributed_ratio={attribution['ratio']} "
+            f"(attributed={attribution['attributed']}/"
+            f"{attribution['attributed'] + attribution['unattributed']}, "
+            f"by_design={attribution['unattributed_by_design']})"
+        )
+    else:
+        switch_note += "; provider_switch_attributed_ratio=unavailable"
+    # ADR-0347 WP3：两道 schema 预算的占用/余量/被挤出名单（单一测量源
+    # pi_surface_budget_report；--json facts 可直接被前端读取）。观测查询
+    # = canonical 单域代表（structural gate 同源）。报告面不设 FAIL/WARN
+    # 闸 —— 余量治理由保留带按构造保证（RESERVE=0 的回滚态如实披露）。
+    budget_note = "budget=unavailable"
+    try:
+        from app.services.chat.pi_surface_budget_report import (
+            CANONICAL_QUERY,
+            dynamic_surface_budget_report,
+            tier2_budget_report,
+        )
+        from app.services.tool_catalog import ToolCatalog
+
+        budget_catalog = ToolCatalog(registry)
+        t2 = tier2_budget_report(
+            budget_catalog, CANONICAL_QUERY,
+            session_id="pi-doctor", turn_id="t-doctor-budget")
+        dyn = dynamic_surface_budget_report(
+            CANONICAL_QUERY, session_id="pi-doctor",
+            turn_id="t-doctor-budget", registry=registry)
+        if t2.get("available"):
+            facts["tier2_budget_chars"] = t2["budget_chars"]
+            facts["tier2_used_chars"] = t2["used_chars"]
+            facts["tier2_headroom_chars"] = t2["headroom_chars"]
+            facts["tier2_reserve_chars"] = _tier2_reserve_disclosure()
+            facts["tier2_evicted"] = t2["evicted"][:16]
+            facts["tier2_packed_count"] = t2["packed_count"]
+            facts["tier2_evicted_count"] = t2["evicted_count"]
+        if dyn.get("available"):
+            facts["surface_budget_chars"] = dyn["budget_chars"]
+            facts["surface_used_chars"] = dyn["used_chars"]
+            facts["surface_headroom_chars"] = dyn["headroom_chars"]
+            facts["surface_reserve_chars"] = _surface_reserve_disclosure()
+            facts["surface_dropped"] = dyn["dropped"][:16]
+            facts["surface_active_count"] = dyn["active_count"]
+            facts["surface_dropped_count"] = dyn["dropped_count"]
+        if t2.get("available") and dyn.get("available"):
+            budget_note = (
+                f"tier2_budget={t2['used_chars']}/{t2['budget_chars']} "
+                f"(headroom={t2['headroom_chars']}, "
+                f"evicted={t2['evicted_count']}); "
+                f"surface_budget={dyn['used_chars']}/{dyn['budget_chars']} "
+                f"(headroom={dyn['headroom_chars']}, "
+                f"dropped={dyn['dropped_count']})"
+            )
+        else:
+            facts["budget"] = "unavailable"
+    except Exception as exc:  # noqa: BLE001 — 诊断恒可产出，不产假值
+        facts["budget"] = f"unavailable ({type(exc).__name__})"
     return Report(
         "surface", status,
         f"{len(tools)} tools; native 7/7; proxy={EXECUTE_PROXY_NAME}; "
@@ -684,10 +750,32 @@ def check_surface() -> Report:
         f"deferred={exposure_counts['deferred']}; {strict_note}; "
         f"{constrained_note}; {provider_strict_note}; "
         f"strict_fallbacks_observed={facts.get('strict_fallbacks_observed', 0)}; "
-        f"{precision_note}; {cache_note}; {switch_note}",
+        f"{precision_note}; {cache_note}; {switch_note}; {budget_note}",
         remediation,
         facts,
     )
+
+
+def _tier2_reserve_disclosure() -> int:
+    """tier-2 保留带配置值（char；诊断披露，不重算预算）。"""
+    try:
+        from app.services.tool_catalog import _tier2_headroom_reserve_chars
+
+        return int(_tier2_headroom_reserve_chars())
+    except Exception:  # noqa: BLE001 — 诊断恒可产出
+        return 0
+
+
+def _surface_reserve_disclosure() -> int:
+    """动态面保留带配置值（char；诊断披露）。"""
+    try:
+        from app.services.chat.pi_native_surface import (
+            _surface_headroom_reserve_chars,
+        )
+
+        return int(_surface_headroom_reserve_chars())
+    except Exception:  # noqa: BLE001 — 诊断恒可产出
+        return 0
 
 
 def _count_provider_switch_events() -> int:
@@ -722,6 +810,65 @@ def _count_provider_switch_events() -> int:
         return count
     except Exception:  # noqa: BLE001 — 诊断恒可产出
         return 0
+
+
+def _provider_switch_attribution() -> dict:
+    """decision_log JSONL 的 provider_switched 归属统计（ADR-0342 WP8）。
+
+    与 routing.provider_switch_stats 三桶同口径（跨进程面）：
+    - ``attributed``：session_id 非空的事件；
+    - ``unattributed_by_design``：direction=failback（进程级恢复事实，
+      设计性不归属）；
+    - ``unattributed``：其余无归属事件（通道未覆盖）；
+    - ``ratio`` = attributed / (attributed + unattributed)（分母不含
+      设计性不归属；0 事件 → None，不写假值）。
+    """
+    attributed = unattributed = by_design = 0
+    try:
+        from app.services.chat.decision_log import _LOG_PATH
+
+        if _LOG_PATH.exists():
+            with _LOG_PATH.open("r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if '"provider_switch"' not in line \
+                            and "provider_switched" not in line:
+                        continue
+                    try:
+                        record = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(record, dict):
+                        continue
+                    is_switch = (
+                        record.get("recovery_action") == "provider_switched"
+                        or (isinstance(record.get("tool_args"), dict)
+                            and "provider_switch" in record["tool_args"])
+                    )
+                    if not is_switch:
+                        continue
+                    payload = {}
+                    if isinstance(record.get("tool_args"), dict):
+                        payload = record["tool_args"].get("provider_switch") \
+                            or {}
+                    direction = str(payload.get("direction") or "")
+                    session_id = str(record.get("session_id") or "")
+                    if direction == "failback":
+                        by_design += 1
+                    elif session_id:
+                        attributed += 1
+                    else:
+                        unattributed += 1
+    except Exception:  # noqa: BLE001 — 诊断恒可产出
+        return {"total": 0, "attributed": 0, "unattributed": 0,
+                "unattributed_by_design": 0, "ratio": None}
+    denom = attributed + unattributed
+    return {
+        "total": attributed + unattributed + by_design,
+        "attributed": attributed,
+        "unattributed": unattributed,
+        "unattributed_by_design": by_design,
+        "ratio": round(attributed / denom, 4) if denom else None,
+    }
 
 
 def _probe_constrained_sampling(extension_path: Path) -> bool:
@@ -1127,10 +1274,57 @@ def check_continuation_restore() -> Report:
             "",
             facts=facts,
         )
+    # ADR-0342 WP8：fork_seam —— 会话分叉产品化接缝（supported/unavailable）：
+    # 服务层 fork/compare 函数 + fork 双路由在表 → supported；任一缺席 →
+    # unavailable + WARN（探针漂移，诚实披露不产假 ok）。
+    try:
+        from app.services.chat.session_fork import (
+            compare_fork_sessions,
+            fork_session_from_turn,
+        )
+        from app.api.routes import session_model_views as _smv
+
+        paths = [getattr(r, "path", "") for r in _smv.router.routes]
+        checks = {
+            "fork_service": callable(fork_session_from_turn),
+            "fork_compare_service": callable(compare_fork_sessions),
+            "fork_route": any(p.endswith("/fork") for p in paths),
+            "fork_compare_route": any(
+                p.endswith("/fork-compare") for p in paths),
+        }
+        if all(checks.values()):
+            facts["fork_seam"] = "supported"
+        else:
+            facts["fork_seam"] = "unavailable"
+            facts["fork_seam_checks"] = checks
+            return Report(
+                "continuation", WARN,
+                "fork seam probe mismatch: "
+                + ",".join(k for k, v in checks.items() if not v),
+                "check app/services/chat/session_fork.py + session_model_views routes",
+                facts=facts,
+            )
+    except ImportError as exc:
+        facts["fork_seam"] = "unavailable"
+        facts["fork_seam_checks"] = {"import": str(exc)[:80]}
+        return Report(
+            "continuation", WARN,
+            f"session fork seam unavailable: {exc}",
+            "restore app/services/chat/session_fork.py",
+            facts=facts,
+        )
+    except Exception as exc:  # noqa: BLE001 — 探针绝不崩 doctor
+        facts["fork_seam"] = "unavailable"
+        return Report(
+            "continuation", WARN,
+            f"fork seam probe crashed: {type(exc).__name__}",
+            "",
+            facts=facts,
+        )
     return Report(
         "continuation", PASS,
         "restore seam supported (entries: "
-        f"{len(entries)}); export_import_check=ok",
+        f"{len(entries)}); export_import_check=ok; fork_seam=supported",
         "",
         facts=facts,
     )

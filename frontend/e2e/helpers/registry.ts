@@ -357,6 +357,15 @@ export const JOURNEYS: JourneyEntry[] = [
   { id: 'j70', file: 'journeys/j70-workflow-resume-calendar-export.journey.ts', title: '工作流运行时 v4：失败 run→从此节点续跑（UI）→调度日历预览→导出包 JSON（mock 档；ADR-0336）', smoke: true, modes: ['mock'], owner: 'p4-atlas-v4-workflow-v4-frontend-guards' },
   { id: 'j71', file: 'journeys/j71-atlas-market-approval.journey.ts', title: '图集工作台 v5：发布模板到组织→另一项目订阅（版本选择）→提交评审→批准→发布→QA 对比导出（mock 档；ADR-0338）', smoke: true, modes: ['mock'], owner: 'p4-atlas-v5-workflow-v5-sharing-approval-cost' },
   { id: 'j72', file: 'journeys/j72-workflow-cost-budget-reimport.journey.ts', title: '工作流运行时 v5：成本归集视图→预算阈值事件→重导入幂等（两次导入零新增）（mock 档；ADR-0338）', smoke: true, modes: ['mock'], owner: 'p4-atlas-v5-workflow-v5-sharing-approval-cost' },
+  { id: 'j73', file: 'journeys/j73-yearbook-choropleth.journey.ts', title: '年鉴工作台：选指标→批量查询→分级图模板→单图出图→QA 报告（mock 档；ADR-0340）', smoke: true, modes: ['mock'], owner: 'p3-yearbook-local-cartography-workbench' },
+  { id: 'j74', file: 'journeys/j74-yearbook-batch-approve-rollback.journey.ts', title: '年鉴批量→审批流→发布 v1→首版回滚 409→再发布→回滚 revert（mock 档；ADR-0340 + ADR-0338）', smoke: true, modes: ['mock'], owner: 'p3-yearbook-local-cartography-workbench' },
+  { id: 'j75', file: 'journeys/j75-template-subscription-upgrade.journey.ts', title: '工作流运行时 v6：订阅跟踪开关→上游发新版→可用徽标→升级草稿→不兼容 typed 拒绝（mock 档；ADR-0341）', smoke: true, modes: ['mock'], owner: 'p4-workflow-v6-subscription-budget-rbac-sla' },
+  { id: 'j76', file: 'journeys/j76-sla-notifications.journey.ts', title: '工作流运行时 v6：创建 SLA→达成率环→sla_breached 通知→已读→recovered 在账→预算口径切换（mock 档；ADR-0341）', smoke: true, modes: ['mock'], owner: 'p4-workflow-v6-subscription-budget-rbac-sla' },
+  { id: 'j77', file: 'journeys/j77-pi-session-fork-tree.journey.ts', title: 'Pi 会话分叉族 v2：检查点定位 turn 分叉→恢复 resumed→分叉族树 2 节点→跳转分叉会话（mock 档；ADR-0344）', smoke: true, modes: ['mock'], owner: 'p5-pi-fork-family-v2' },
+  { id: 'j78', file: 'journeys/j78-python-workbench-run.journey.ts', title: 'Python 执行工作台：写单元格→Ctrl+Enter 运行→表格输出→产物入库（mock 档；ADR-0345）', smoke: true, modes: ['mock'], owner: 'p3-python-execution-workbench' },
+  { id: 'j79', file: 'journeys/j79-python-output-to-map.journey.ts', title: 'Python 产物上图：GeoJSON 产物→加入图层→用于制图打开制图面板（mock 档；ADR-0345）', smoke: true, modes: ['mock'], owner: 'p3-python-execution-workbench' },
+  { id: 'j80', file: 'journeys/j80-ramp-editor.journey.ts', title: '色带与分级编辑器：打开编辑器→分位数 5 级→断点微调→实时预览→写回面板草稿→提交 MapSpec→保存为模板（mock 档；ADR-0346）', smoke: true, modes: ['mock'], owner: 'p4-ramp-editor-approval-countersign' },
+  { id: 'j81', file: 'journeys/j81-approval-countersign.journey.ts', title: '审批会签与委派：会签提交→评审者批准 1/2→人数不足发布 typed 拒绝→委派→被委派者批准 2/2→发布→重复批准 409（mock 档；ADR-0346）', smoke: true, modes: ['mock'], owner: 'p4-ramp-editor-approval-countersign' },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

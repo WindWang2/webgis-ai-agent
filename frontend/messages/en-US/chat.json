@@ -553,7 +553,30 @@
     "restoreResumed": "Restore verified: checkpoint matches current world state; resume via the plan",
     "restoreRequiresReplan": "Replan required: world state drifted from the checkpoint (see revalidation)",
     "restoreAbsent": "The source session has no continuation checkpoint",
-    "restoreBlocked": "Restore unavailable: {reason}"
+    "restoreBlocked": "Restore unavailable: {reason}",
+    "fork": "Fork from this checkpoint",
+    "forking": "Forking…",
+    "forkAria": "Fork a new session from the turn located by this checkpoint",
+    "forkedResult": "Forked new session {session} (checkpoint inherit: {restore})",
+    "forkIdempotent": "existing fork returned, no duplicate created"
+  },
+  "forkTree": {
+    "title": "Fork family · {n} sessions",
+    "rootLabel": "Family root",
+    "forkAria": "Fork family tree: view forks and jump to a session",
+    "nodeAria": "Open forked session (from turn {turn}, restore: {restore})",
+    "restoreResumed": "resumable",
+    "restoreRequiresReplan": "replan required",
+    "restoreAbsent": "no checkpoint",
+    "restoreBlocked": "restore unavailable",
+    "truncated": "member cap reached — partial view",
+    "mergeAction": "Merge into main",
+    "mergeActionAria": "Merge this fork (from turn {turn}) into the main session: decisions, usage and artifact lineage",
+    "mergeBusy": "Merging…",
+    "mergeDone": "Merged: {decisions} decisions · {turns} usage turns · {artifacts} artifacts",
+    "mergeIdempotent": "Already merged — nothing new (idempotent)",
+    "mergeCheckpointNote": "Checkpoints not merged (main session keeps its own; source status: {status})",
+    "mergeFail": "Merge failed: {code}"
   },
   "piObservability": {
     "title": "Pi runtime · cache {cache} · switches {switches}",
@@ -574,7 +597,15 @@
     "refresh": "Refresh",
     "refreshing": "Refreshing…",
     "refreshAria": "Refresh Pi runtime observability",
-    "detailAria": "Pi runtime observability details"
+    "detailAria": "Pi runtime observability details",
+    "providerSwitchAttribution": "Switch attribution {percent}% (attributed {attributed} · unattributed {unattributed})",
+    "providerSwitchAttributionUnknown": "Switch attribution unknown (no event samples)",
+    "budgetAria": "Tool surface budget: tier-2 packing and per-turn dynamic surface occupancy",
+    "budgetTier2": "Tier-2 budget: {used} / {budget} chars (headroom {headroom})",
+    "budgetDynamic": "Dynamic surface: {used} / {budget} chars (headroom {headroom})",
+    "budgetEvicted": "Tier-2 evicted: {n} (e.g. {names})",
+    "budgetDropped": "Dynamic dropped: {n} (e.g. {names})",
+    "budgetUnavailable": "Tool budget: unavailable (registry not injected)"
   },
   "sources": {
     "label": "Session materials",

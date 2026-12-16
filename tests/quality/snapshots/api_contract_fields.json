@@ -1,4 +1,9 @@
 {
+ "DELETE /api/v1/atlas/jobs/{job_id}/approvals/delegations/{delegation_id}": {
+  "__model__": "AtlasDelegationResponse",
+  "delegation": "object",
+  "success": "boolean"
+ },
  "DELETE /api/v1/atlas/templates/{template_id}": {
   "__model__": "AtlasTemplateMutationResponse",
   "success": "boolean",
@@ -149,10 +154,21 @@
   "project_id": "string",
   "snapshot_id": "string"
  },
+ "DELETE /api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign/delegations/{delegation_id}": {
+  "__model__": "TemplateDelegationResponse",
+  "delegation": "object",
+  "success": "boolean"
+ },
  "DELETE /api/v1/projects/{project_id}/workflows/budgets/{budget_id}": {
   "__model__": "BudgetListResponse",
   "budgets": "array<BudgetView>",
   "project_id": "string",
+  "success": "boolean"
+ },
+ "DELETE /api/v1/projects/{project_id}/workflows/workflow-slas/{sla_id}": {
+  "__model__": "SlaListResponse",
+  "project_id": "string",
+  "slas": "array<SlaView>",
   "success": "boolean"
  },
  "DELETE /api/v1/projects/{project_id}/workflows/{workflow_id}/hooks/{hook_id}": {
@@ -227,6 +243,11 @@
   "approval": "AtlasApprovalView",
   "success": "boolean"
  },
+ "GET /api/v1/atlas/jobs/{job_id}/approvals/countersign": {
+  "__model__": "AtlasCountersignProgressResponse",
+  "progress": "object",
+  "success": "boolean"
+ },
  "GET /api/v1/atlas/jobs/{job_id}/plan-diff": {
   "__model__": "AtlasPlanDiffResponse",
   "diff": "object",
@@ -247,6 +268,12 @@
   "project_id": "string",
   "success": "boolean",
   "templates": "array<AtlasTemplateView>"
+ },
+ "GET /api/v1/atlas/templates/subscriptions": {
+  "__model__": "AtlasSubscriptionListResponse",
+  "project_id": "string",
+  "subscriptions": "array<AtlasSubscriptionView>",
+  "success": "boolean"
  },
  "GET /api/v1/atlas/templates/{template_id}": {
   "__model__": "AtlasTemplateMutationResponse",
@@ -429,6 +456,16 @@
   "success": "boolean",
   "viewbox": "array<number>|null"
  },
+ "GET /api/v1/cartography/ramp-editor/catalog": {
+  "__model__": "RampCatalogResponse",
+  "catalog": "object",
+  "success": "boolean"
+ },
+ "GET /api/v1/cartography/ramp-editor/templates": {
+  "__model__": "RampTemplateListResponse",
+  "success": "boolean",
+  "templates": "array<RampTemplateModel>"
+ },
  "GET /api/v1/chat/sessions": {
   "__model__": "SessionListResponse",
   "has_more": "boolean",
@@ -604,6 +641,21 @@
   "receipt": "null|object",
   "verdict": "string"
  },
+ "GET /api/v1/chat/sessions/{session_id}/fork-compare": {
+  "__model__": "SessionForkCompareResponse",
+  "cost_delta_micro_usd": "integer|null",
+  "decision_delta": "integer|null",
+  "family_root": "string",
+  "other_session_id": "string",
+  "session_id": "string",
+  "sessions": "object"
+ },
+ "GET /api/v1/chat/sessions/{session_id}/fork-tree": {
+  "__model__": "SessionForkTreeResponse",
+  "family_root": "string",
+  "members": "array<ForkTreeNodeView>",
+  "truncated": "boolean"
+ },
  "GET /api/v1/chat/sessions/{session_id}/generated-files": {
   "__model__": "SessionGeneratedFilesResponse",
   "items": "array<GeneratedFileItem>"
@@ -650,6 +702,7 @@
   "provider_switch": "object",
   "session_id": "string",
   "strict_fallback": "object",
+  "tool_budget": "object",
   "usage_summary": "object"
  },
  "GET /api/v1/chat/sessions/{session_id}/plan": {
@@ -1606,6 +1659,12 @@
   "status": "string",
   "updated_at": "string"
  },
+ "GET /api/v1/projects/{project_id}/approval-roles": {
+  "__model__": "ApprovalRoleListResponse",
+  "grants": "array<ApprovalRoleGrantView>",
+  "project_id": "string",
+  "success": "boolean"
+ },
  "GET /api/v1/projects/{project_id}/artifacts": {
   "__model__": "Page_ArtifactSummary_",
   "has_more": "boolean",
@@ -1774,6 +1833,12 @@
   "snapshot_id": "string",
   "status": "string"
  },
+ "GET /api/v1/projects/{project_id}/template-subscriptions": {
+  "__model__": "SubscriptionListResponse",
+  "project_id": "string",
+  "subscriptions": "array<SubscriptionView>",
+  "success": "boolean"
+ },
  "GET /api/v1/projects/{project_id}/usage-summary": {
   "__model__": "ProjectUsageSummaryResponse",
   "calls": "integer",
@@ -1790,6 +1855,14 @@
   "unattributed_calls": "integer",
   "window_days": "integer"
  },
+ "GET /api/v1/projects/{project_id}/workflow-notifications": {
+  "__model__": "NotificationListResponse",
+  "items": "array<NotificationView>",
+  "limit": "integer",
+  "offset": "integer",
+  "project_id": "string",
+  "success": "boolean"
+ },
  "GET /api/v1/projects/{project_id}/workflow-template-market": {
   "__model__": "TemplateMarketListResponse",
   "project_id": "string",
@@ -1798,6 +1871,11 @@
  "GET /api/v1/projects/{project_id}/workflow-templates": {
   "__model__": "TemplateListResponse",
   "templates": "array<WorkflowTemplateView>"
+ },
+ "GET /api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign": {
+  "__model__": "TemplateCountersignProgressResponse",
+  "progress": "object",
+  "success": "boolean"
  },
  "GET /api/v1/projects/{project_id}/workflows": {
   "__model__": "Page_WorkflowSummary_",
@@ -1822,6 +1900,23 @@
  "GET /api/v1/projects/{project_id}/workflows/export": {
   "__model__": "WorkflowExportResponse",
   "bundle": "WorkflowBundle",
+  "success": "boolean"
+ },
+ "GET /api/v1/projects/{project_id}/workflows/workflow-sla-compliance": {
+  "__model__": "SlaComplianceResponse",
+  "breach_reasons": "object",
+  "compliant_runs": "integer",
+  "evaluated_runs": "integer",
+  "project_id": "string",
+  "rate": "null|number",
+  "sla_count": "integer",
+  "success": "boolean",
+  "window_days": "integer"
+ },
+ "GET /api/v1/projects/{project_id}/workflows/workflow-slas": {
+  "__model__": "SlaListResponse",
+  "project_id": "string",
+  "slas": "array<SlaView>",
   "success": "boolean"
  },
  "GET /api/v1/projects/{project_id}/workflows/{workflow_id}": {
@@ -1866,6 +1961,10 @@
   "reuse_hit_rate": "null|number",
   "run_count": "integer",
   "series": "array<MetricSeriesPoint>",
+  "sla_breach_reasons": "object",
+  "sla_compliance_rate": "null|number",
+  "sla_count": "integer",
+  "sla_evaluated_runs": "integer",
   "success_rate": "null|number",
   "window_days": "integer",
   "workflow_id": "string"
@@ -2082,6 +2181,50 @@
  },
  "GET /api/v1/reports/{report_id}/download": {
   "__type__": "unknown"
+ },
+ "GET /api/v1/sessions/{session_id}/python/runs": {
+  "__model__": "PythonRunHistoryResponse",
+  "items": "array<PythonRunDetailResponse>",
+  "session_id": "string",
+  "truncated": "boolean"
+ },
+ "GET /api/v1/sessions/{session_id}/python/runs/{run_id}": {
+  "__model__": "PythonRunDetailResponse",
+  "code_bytes": "integer",
+  "code_sha256": "string",
+  "correction_hint": "null|string",
+  "created_at": "null|string",
+  "duration_ms": "integer|null",
+  "error_code": "null|string",
+  "error_message": "null|string",
+  "exit_code": "integer|null",
+  "finished_at": "null|string",
+  "input_refs": "array<string>",
+  "run_id": "string",
+  "script_label": "string",
+  "session_id": "string",
+  "status": "string",
+  "stderr_summary": "null|string",
+  "stderr_truncated": "boolean",
+  "stdout_summary": "null|string",
+  "stdout_truncated": "boolean"
+ },
+ "GET /api/v1/sessions/{session_id}/python/runs/{run_id}/outputs": {
+  "__model__": "PythonRunOutputsResponse",
+  "artifacts": "array<PythonRunArtifactView>",
+  "created_files": "array<string>",
+  "geojson_refs": "array<string>",
+  "modified_files": "array<string>",
+  "run_id": "string",
+  "session_id": "string",
+  "status": "string"
+ },
+ "GET /api/v1/sessions/{session_id}/python/workspace": {
+  "__model__": "PythonWorkspaceResponse",
+  "files": "array<PythonWorkspaceFileView>",
+  "session_id": "string",
+  "total_bytes": "integer",
+  "truncated": "boolean"
  },
  "GET /api/v1/sessions/{session_id}/raster/{raster_id}.png": {
   "__type__": "unknown"
@@ -2388,6 +2531,47 @@
   "success": "boolean|null",
   "versions": "array<object>"
  },
+ "GET /api/v1/yearbook/batch/{job_id}": {
+  "__model__": "YearbookBatchStatusResponse",
+  "approval": "YearbookApprovalView",
+  "cancel_url": "string",
+  "job": "YearbookJobView",
+  "poll_url": "string",
+  "publications": "array<YearbookPublicationSummary>",
+  "result": "null|object"
+ },
+ "GET /api/v1/yearbook/indicators": {
+  "__model__": "YearbookIndicatorsResponse",
+  "available": "boolean",
+  "correction_hint": "string",
+  "datasets": "array<YearbookDatasetCatalog>",
+  "error": "string",
+  "note": "string",
+  "q": "string",
+  "total": "integer"
+ },
+ "GET /api/v1/yearbook/publications/{publication_id}": {
+  "__model__": "YearbookPublicationView",
+  "events": "array<YearbookEventView>",
+  "publication": "YearbookPublicationDetailView"
+ },
+ "GET /api/v1/yearbook/query": {
+  "__model__": "YearbookQueryResponse",
+  "count": "integer",
+  "dataset": "string",
+  "note": "string",
+  "rows": "array<object>",
+  "truncated": "boolean"
+ },
+ "GET /api/v1/yearbook/regions": {
+  "__model__": "YearbookRegionsResponse",
+  "available": "boolean",
+  "count": "integer",
+  "dataset": "string",
+  "error": "string",
+  "regions": "array<object>",
+  "truncated": "boolean"
+ },
  "GET /api/v2/geocompute/cluster/metrics": {
   "__model__": "ClusterMetricsResponse"
  },
@@ -2569,6 +2753,11 @@
   "approval": "AtlasApprovalView",
   "success": "boolean"
  },
+ "POST /api/v1/atlas/jobs/{job_id}/approvals/delegations [201]": {
+  "__model__": "AtlasDelegationResponse",
+  "delegation": "object",
+  "success": "boolean"
+ },
  "POST /api/v1/atlas/jobs/{job_id}/approvals/publish": {
   "__model__": "AtlasApprovalResponse",
   "approval": "AtlasApprovalView",
@@ -2607,6 +2796,14 @@
   "__model__": "AtlasTemplateMutationResponse",
   "success": "boolean",
   "template": "AtlasTemplateView"
+ },
+ "POST /api/v1/atlas/templates/subscriptions/{subscription_id}/upgrade": {
+  "__model__": "AtlasSubscriptionUpgradeResponse",
+  "copy_id": "null|string",
+  "domain": "string",
+  "status": "string",
+  "success": "boolean",
+  "version": "integer|null"
  },
  "POST /api/v1/atlas/templates/{template_id}/apply": {
   "__model__": "AtlasTemplateApplyResponse",
@@ -2918,6 +3115,30 @@
   "status": "null|string",
   "success": "boolean"
  },
+ "POST /api/v1/cartography/ramp-editor/classify": {
+  "__model__": "ClassifyResponse",
+  "result": "ClassificationResultModel",
+  "success": "boolean"
+ },
+ "POST /api/v1/cartography/ramp-editor/preview": {
+  "__model__": "app__schemas__ramp_editor_schema__PreviewResponse",
+  "colors": "array<string>",
+  "legend_spec": "object",
+  "preview": "object",
+  "success": "boolean",
+  "validation": "RampValidationModel",
+  "zero_mutation": "boolean"
+ },
+ "POST /api/v1/cartography/ramp-editor/templates [201]": {
+  "__model__": "RampTemplateCreateResponse",
+  "success": "boolean",
+  "template": "RampTemplateModel"
+ },
+ "POST /api/v1/cartography/ramp-editor/validate": {
+  "__model__": "ValidateResponse",
+  "success": "boolean",
+  "validation": "RampValidationModel"
+ },
  "POST /api/v1/chat/completions": {
   "__model__": "ChatResponse",
   "content": "string",
@@ -3035,6 +3256,24 @@
   "proposal": "FeatureProposalSummaryResponse",
   "rebased_to": "null|object",
   "recovered_to": "null|string"
+ },
+ "POST /api/v1/chat/sessions/{session_id}/fork": {
+  "__model__": "SessionForkResponse",
+  "continuation": "object",
+  "forked": "boolean",
+  "idempotent": "boolean",
+  "session_id": "string",
+  "source_session_id": "string",
+  "turn_id": "string",
+  "usage_baseline": "object"
+ },
+ "POST /api/v1/chat/sessions/{session_id}/fork-merge": {
+  "__model__": "SessionForkMergeResponse",
+  "family_root": "string",
+  "merged": "boolean",
+  "session_id": "string",
+  "sources": "array<object>",
+  "totals": "object"
  },
  "POST /api/v1/chat/sessions/{session_id}/interaction-events": {
   "__model__": "InteractionIngestResponse",
@@ -3664,7 +3903,7 @@
   "receipt": "ReceiptSummaryOut"
  },
  "POST /api/v1/data-preparation/plan/{plan_id}/preview": {
-  "__model__": "PreviewResponse",
+  "__model__": "app__schemas__data_preparation_schema__PreviewResponse",
   "degraded": "array<string>",
   "estimated_rows_after": "integer",
   "plan_id": "string",
@@ -4635,6 +4874,34 @@
   "source_session_id": "string",
   "status": "string"
  },
+ "POST /api/v1/projects/{project_id}/template-subscriptions/{subscription_id}/upgrade": {
+  "__model__": "SubscriptionUpgradeResponse",
+  "copy_id": "null|string",
+  "domain": "string",
+  "status": "string",
+  "success": "boolean",
+  "version": "integer|null"
+ },
+ "POST /api/v1/projects/{project_id}/workflow-notifications/{notification_id}/read": {
+  "__model__": "NotificationReadResponse",
+  "notification": "NotificationView",
+  "success": "boolean"
+ },
+ "POST /api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign": {
+  "__model__": "TemplateCountersignProgressResponse",
+  "progress": "object",
+  "success": "boolean"
+ },
+ "POST /api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign-config [201]": {
+  "__model__": "TemplateCountersignConfigResponse",
+  "config": "object",
+  "success": "boolean"
+ },
+ "POST /api/v1/projects/{project_id}/workflow-templates/{template_id}/countersign/delegations [201]": {
+  "__model__": "TemplateDelegationResponse",
+  "delegation": "object",
+  "success": "boolean"
+ },
  "POST /api/v1/projects/{project_id}/workflow-templates/{template_id}/deprecate": {
   "__model__": "TemplateSaveResponse",
   "template": "WorkflowTemplateView"
@@ -4684,6 +4951,11 @@
   "schedules": "object",
   "success": "boolean",
   "webhooks": "object"
+ },
+ "POST /api/v1/projects/{project_id}/workflows/workflow-slas [201]": {
+  "__model__": "SlaMutationResponse",
+  "sla": "SlaView",
+  "success": "boolean"
  },
  "POST /api/v1/projects/{project_id}/workflows/{workflow_id}/hooks [201]": {
   "__model__": "HookCreateResponse",
@@ -4934,6 +5206,40 @@
   "data": "null|unknown",
   "message": "string",
   "success": "boolean"
+ },
+ "POST /api/v1/sessions/{session_id}/python/runs": {
+  "__model__": "PythonRunResultResponse",
+  "artifacts": "array<PythonRunArtifactView>",
+  "correction_hint": "null|string",
+  "created_at": "null|string",
+  "created_files": "array<string>",
+  "duration_ms": "integer|null",
+  "error_code": "null|string",
+  "error_message": "null|string",
+  "exit_code": "integer|null",
+  "finished_at": "null|string",
+  "geojson_refs": "array<string>",
+  "modified_files": "array<string>",
+  "ok": "boolean",
+  "result_data": "null|unknown",
+  "result_images": "array<unknown>",
+  "run_id": "string",
+  "script": "string",
+  "session_id": "string",
+  "staged_inputs": "array<PythonStagedInputView>",
+  "status": "string",
+  "stderr": "string",
+  "stderr_truncated": "boolean",
+  "stdout": "string",
+  "stdout_truncated": "boolean",
+  "timed_out": "boolean"
+ },
+ "POST /api/v1/sessions/{session_id}/python/runs/{run_id}/cancel": {
+  "__model__": "PythonRunCancelResponse",
+  "cancelled": "boolean",
+  "message": "string",
+  "run_id": "string",
+  "status": "string"
  },
  "POST /api/v1/skill-jobs/prepare": {
   "__model__": "SkillJobPrepareResponse",
@@ -5195,6 +5501,26 @@
   "__model__": "PackagePublishResponse",
   "success": "boolean|null"
  },
+ "POST /api/v1/yearbook/batch [201]": {
+  "__model__": "YearbookBatchSubmitResponse",
+  "idempotent_reuse": "boolean",
+  "job_id": "string",
+  "message": "string",
+  "plan": "YearbookBatchPlanView",
+  "poll_url": "string",
+  "status": "string",
+  "success": "boolean"
+ },
+ "POST /api/v1/yearbook/batch/{job_id}/publish [201]": {
+  "__model__": "YearbookPublicationView",
+  "events": "array<YearbookEventView>",
+  "publication": "YearbookPublicationDetailView"
+ },
+ "POST /api/v1/yearbook/publications/{publication_id}/rollback [201]": {
+  "__model__": "YearbookPublicationView",
+  "events": "array<YearbookEventView>",
+  "publication": "YearbookPublicationDetailView"
+ },
  "POST /api/v2/geocompute/cluster/ledger/limits": {
   "__model__": "LedgerLimitsResponse"
  },
@@ -5263,6 +5589,23 @@
   "isError": "boolean",
   "toolCallId": "string"
  },
+ "PUT /api/v1/atlas/templates/subscriptions/{subscription_id}": {
+  "__model__": "AtlasSubscriptionView",
+  "auto_upgrade": "boolean",
+  "created_at": "string",
+  "created_by": "null|string",
+  "domain": "string",
+  "id": "string",
+  "last_seen_version": "integer",
+  "source_lineage_id": "string",
+  "source_template_id": "string",
+  "subscriber_project_id": "string",
+  "subscriber_template_id": "string",
+  "tracking": "string",
+  "updated_at": "string",
+  "upstream_version": "integer|null",
+  "version_available": "boolean"
+ },
  "PUT /api/v1/chat/sessions/{session_id}/context-policy": {
   "__model__": "ContextPolicyResponse",
   "effective_when": "null|string",
@@ -5307,9 +5650,37 @@
   "status": "string",
   "updated_at": "string"
  },
+ "PUT /api/v1/projects/{project_id}/approval-roles": {
+  "__model__": "ApprovalRoleSetResponse",
+  "grant": "ApprovalRoleGrantView",
+  "project_id": "string",
+  "success": "boolean"
+ },
+ "PUT /api/v1/projects/{project_id}/template-subscriptions/{subscription_id}": {
+  "__model__": "SubscriptionView",
+  "auto_upgrade": "boolean",
+  "created_at": "string",
+  "created_by": "null|string",
+  "domain": "string",
+  "id": "string",
+  "last_seen_version": "integer",
+  "source_lineage_id": "string",
+  "source_template_id": "string",
+  "subscriber_project_id": "string",
+  "subscriber_template_id": "string",
+  "tracking": "string",
+  "updated_at": "string",
+  "upstream_version": "integer|null",
+  "version_available": "boolean"
+ },
  "PUT /api/v1/projects/{project_id}/workflows/budgets/{budget_id}": {
   "__model__": "BudgetMutationResponse",
   "budget": "BudgetView",
+  "success": "boolean"
+ },
+ "PUT /api/v1/projects/{project_id}/workflows/workflow-slas/{sla_id}": {
+  "__model__": "SlaMutationResponse",
+  "sla": "SlaView",
   "success": "boolean"
  },
  "PUT /api/v1/projects/{project_id}/workflows/{workflow_id}": {

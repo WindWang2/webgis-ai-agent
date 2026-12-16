@@ -77,21 +77,48 @@ def test_chinese_road_tools_visible_without_network_keywords():
 
 # ── #981: schema 硬预算 + 粘性域上限 ───────────────────────────────────────
 
-def test_schema_budget_bounds_tier2_bytes():
-    """多域查询的 tier-2 schema 增量字节必须有界（budget 默认 24KB）。"""
-    from app.services.tool_catalog import _TIER2_SCHEMA_BUDGET_BYTES
+def test_schema_budget_bounds_tier2_bytes(monkeypatch):
+    """多域查询的 tier-2 schema 增量字节必须有界。
 
-    r = _prod_registry()
-    catalog = ToolCatalog(r, sticky_ttl=0)
-    schemas = catalog.select_schemas("成都市的医院 NDVI 分布并算下热点", session_id="t-budget")
-    all_meta = r.all_metadata()
-    tier2_bytes = sum(
-        len(json.dumps(s, ensure_ascii=False))
-        for s in schemas
-        if int(all_meta.get(s["function"]["name"], {}).get("tier", 1)) != 1
+    ADR-0342 WP5 起预算按相关域数伸缩（基础 18KB + 每多一个相关域 2KB，封顶
+    +6KB）：默认口径下断言「≤ 自适应预算」；回滚开关 ``TOOL_SCHEMA_TIER2_ADAPTIVE=0``
+    的固定预算口径下，原「≤ 基础预算」硬断言原样保留（12-13 P2 终验把只钉固定
+    常量的旧断言拆成这两条——并行波次合并后多域查询合法装入 20.7KB，旧断言
+    对新契约误红）。
+    """
+    from app.services import tool_catalog
+    from app.services.tool_catalog import (
+        _TIER2_SCHEMA_BUDGET_BYTES,
+        _tier2_schema_budget_bytes,
     )
-    assert tier2_bytes <= _TIER2_SCHEMA_BUDGET_BYTES, (
-        f"tier-2 schema 增量 {tier2_bytes} 字节超过硬预算 {_TIER2_SCHEMA_BUDGET_BYTES}"
+
+    query = "成都市的医院 NDVI 分布并算下热点"
+    r = _prod_registry()
+    all_meta = r.all_metadata()
+
+    def tier2_bytes_of(schemas):
+        return sum(
+            len(json.dumps(s, ensure_ascii=False))
+            for s in schemas
+            if int(all_meta.get(s["function"]["name"], {}).get("tier", 1)) != 1
+        )
+
+    catalog = ToolCatalog(r, sticky_ttl=0)
+    schemas = catalog.select_schemas(query, session_id="t-budget")
+    relevant = len(catalog.detect_domains(query))
+    adaptive_budget = _tier2_schema_budget_bytes(relevant)
+    adaptive_bytes = tier2_bytes_of(schemas)
+    assert adaptive_bytes <= adaptive_budget, (
+        f"tier-2 schema 增量 {adaptive_bytes} 字节超过自适应预算 {adaptive_budget}"
+        f"（相关域 {relevant} 个）"
+    )
+    assert adaptive_budget <= _TIER2_SCHEMA_BUDGET_BYTES + tool_catalog._TIER2_ADAPTIVE_MAX_BONUS_BYTES
+
+    monkeypatch.setenv(tool_catalog._TIER2_ADAPTIVE_ENV, "0")
+    fixed_bytes = tier2_bytes_of(
+        ToolCatalog(r, sticky_ttl=0).select_schemas(query, session_id="t-budget-fixed"))
+    assert fixed_bytes <= _TIER2_SCHEMA_BUDGET_BYTES, (
+        f"tier-2 schema 增量 {fixed_bytes} 字节超过硬预算 {_TIER2_SCHEMA_BUDGET_BYTES}"
     )
     # tier-1 必发不截断
     tier1_names = {n for n, m in all_meta.items() if int(m.get("tier", 1)) == 1}

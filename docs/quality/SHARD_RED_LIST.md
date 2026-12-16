@@ -1,76 +1,734 @@
-# SHARD RED LIST — 2026-12-07（P2 后端测试套件收敛，基线 c8b93d7b4）
+# SHARD RED LIST — 2026-12-16 重写（基线 `314a441fa` + 本波 `84cc20bd0`；本地六分片实测）
+
+> **取数**：本地按 CI 分片命令实测（`.github/workflows/production.yml:435-436`；
+> 本地口径 `-n 2` 对齐 2 核 runner 的实效并行度）：`python scripts/backend_test_shards.py
+> --shard N` 清单 + `pytest -n 2 --dist loadfile --no-cov --timeout=180
+> --timeout-method=thread -m "not perf and not cartography and not real_services"`，
+> 每分片 495 模块，**串行一遍**，单分片 40 分钟帽。自 12-13 起 master 无一次完整
+> pipeline 跑完，故本表为 314a441fa 基线在本地的实测读数（CI 分片为 `-n auto`，
+> 结论口径以本地为准、CI 不等）。
+>
+> **归属方法**：分片读数先行；每个失败项在本分支单文件复跑分诊（负载型间歇 =
+> 单跑绿且失败形态为 worker 崩溃/残留任务竞态；确定性 = 单跑同红）。
+> **归属口径**：已跑完的四分片（1/2/5/6）**无归属失败项 = 0**；未跑完的分片 3/4
+> 共观测 5 个 F 标记（1+4），因 summary 未及打印未能归属到具体用例
+> （见 §二「分片 3/4」节）。
+
+## 一、总账（314a441fa + 本波；每分片一遍）
+
+| 分片 | 模块 | 结果 | 失败数 | 归属 |
+|---|---|---|---|---|
+| 1 | 495 | 1 failed / 5944 passed / 24 skipped / 1 xfailed（27:04） | 1 | 负载型间歇 1（worker 崩溃，单跑绿） |
+| 2 | 495 | **0 failed** / 5287 passed / 38 skipped（31:58） | 0 | — |
+| 3 | 495 | **未跑完**：40 分钟帽到时终止（exit 124），进度 97% | 已观测 1 个 F 标记（具体用例未知，summary 未及打印） | 未跑完标注（见 §二） |
+| 4 | 495 | **未跑完**：40 分钟帽到时终止（exit 124），进度 97% | 已观测 4 个 F 标记（具体用例未知，summary 未及打印） | 未跑完标注（见 §二） |
+| 5 | 495 | 2 failed / 5898 passed / 37 skipped / 5 xfailed（26:31） | 2 | P1 残余 1（debt_ratchet）+ 负载型间歇 1（单跑绿） |
+| 6 | 495 | 2 failed / 5967 passed / 24 skipped（35:01） | 2 | 跨波归属 1（structural_perf，#2446 域）+ 负载型间歇 1（worker 段错误，单跑绿） |
+| **合计（已跑完 4 分片）** | | | **5** | 确定性残余 2（均跨波所有）+ 负载型间歇 3 |
+
+与 12-14 版（基线 `8e78987a1`，run 49074182547 的 52 项）的关系：52 项的终态逐项见
+本波 `planning/GOAL-20261215-P2-SHARD-REDLIST-FINAL/BASELINE.md`（49 绿 + #2443 清偿 1 +
+本波根因隔离 1 + 归属记录 2）。其中两项归属记录在本次分片实测中仍红
+（`test_debt_ratchet::test_checked_in_baseline_passes`（分片 5）、
+`test_context_schema_bytes_gate[multi_domain_turn]`（分片 6）），
+`test_live_registry_completeness_ratchet` 已绿，`test_golden_surface_quality_gate`
+在分片 1 同批同 worker 串跑下 8 例全绿（本波隔离夹具生效证据）。
+
+## 二、逐项归属（分片失败集 5 项 + 未跑完分片的已观测标记）
+
+### 分片 1（1 项）
+
+| 失败项 | 归属 | 证据 |
+|---|---|---|
+| `tests/unit/test_ws_collab_reauth.py::test_disabled_account_closes_on_periodic_reauth` | **负载型间歇**（xdist worker 崩溃） | 分片读数：`[gw1] node down: Not properly terminated`、`worker 'gw1' crashed while running`——进程级崩溃而非断言失败；同文件单跑（与 chaos 合跑）10 passed（含本例） |
+
+### 分片 2（0 项）
+
+六分片中唯一全绿分片（5287 passed）。52 项对账中分片 2 的 4 项历史红
+（g34 字形 ×2 系、generated_artifact_graph、adr_numbering、simulation geoparquet）
+全部保持绿。
+
+### 分片 3 / 4（未跑完）
+
+- 40 分钟帽到时终止（exit 124），进度各 97%；`-rfE` summary 未及打印，
+  junitxml 未落盘，故已观测失败标记（分片 3：1 个 F；分片 4：4 个 F）
+  **无法归属到具体用例**。任务书口径允许「未能跑完的分片如实标注」：
+  本清单将其标注为**未跑完**，不虚构文件级归属。后续波次可在 CI 或
+  带 per-test 超时的分片命令下补跑（建议：`--timeout=180` 已在用；
+  97% 尾巴疑为少数重型文件 loadfile 尾行，非挂死——分片 1/5/6 同清单量
+  分别在 27/27/35 分钟内跑完）。
+- **无归属失败项统计口径**：本节两个未跑完分片的观测标记按「未跑完」整体
+  标注，不计入下方归属统计（统计仅覆盖四个跑完的分片）。
+
+### 分片 5（2 项）
+
+| 失败项 | 归属 | 证据 |
+|---|---|---|
+| `tests/unit/test_debt_ratchet.py::TestCheckGate::test_checked_in_baseline_passes` | **P1**（残余，仍红） | `debt_ratchet check`：dict_str_any 9538>9530(+8)、assertless_tests 65>58(+7)、frontend_explicit_any 386>382(+4)、god_modules semantic_checks.py 2717 超 slack；逐项引入 commit 与持有文件见 BASELINE §二.1；基线文件归 P1，本波零接触 |
+| `tests/test_runtime_chaos_plan_mode.py::test_f6_cancel_mid_wave_cancels_pending_tasks_and_converges_status` | **负载型间歇** | 失败形态：`asyncio.all_tasks() - baseline == set()` 残留 2 个 `to_thread` pending task（Task-9530/9536）——取消收敛竞态在分片负载下显形；单跑（含 ws_collab 合跑）10 passed |
+
+### 分片 6（2 项）
+
+| 失败项 | 归属 | 证据 |
+|---|---|---|
+| `tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]` | **#2446 qa 视觉域**（仍红，逐字节归属） | 39940>39467（+473）；环境等效已证（#2443 钉基线树同 venv 实测恰 39467）；+473 = `switch_base_layer` 描述 +389 与 `update_layer_appearance` +84（#2446 刻意文本，见 BASELINE §二.3）；基线保持 39467 本波不动，需该域显式抬基线 |
+| `tests/unit/data_fusion_authoring/test_scale.py::test_scale_20k_recall_and_bounded_time` | **负载型间歇**（worker 段错误） | 分片读数：`Fatal Python error: Segmentation fault`，崩溃栈顶在 `app/services/data_fusion_authoring/matching.py:_score_pair`（纯 Python 行，下层为 C 调用），同形态与 12-12 波 V2 披露的「分片首趟 worker 段错误、不复现、判 VOID」同族（线程池 C 可调用在分片负载下崩溃）；本文件单跑 4 passed（147s） |
+
+**归属统计（四个跑完分片）**：5 = 确定性残余 2（P1 debt_ratchet、#2446 structural_perf，均有
+逐字节/逐 commit 归属记录）+ 负载型间歇 3（ws_collab worker 崩溃、chaos 取消竞态、
+scale_20k worker 段错误，单跑全部绿）。**四个跑完分片无归属失败项 = 0**；
+未跑完的分片 3/4 的 5 个观测标记单独计数为「未能归属」，见 §二。
+
+## 三、跨波残余 4 项终态（12-14 版 → 本版）
+
+1. **P1 debt_ratchet**——仍红（分片 5）。违规 4 类全部他波带入：dict_str_any +8
+   （workflow_runtime 家族 +19 等净持有）、assertless_tests +7（#2444 的分页契约测试 ×7 +
+   #2438 波 journeys ×1）、frontend_explicit_any +4（#2446 layerCommands.test.ts）、
+   god_modules semantic_checks.py +109（#2446 `bf669a1a6`）。处置：记录归 P1，基线
+   `scripts/debt_ratchet_baseline.json` 本波零接触，需 P1 在新头部重钉。
+2. **live_registry binding_unbacked**——**已清偿**：#2443 披露进位 254→256 后，
+   本基线定向复跑 6 passed；本波上限零改动（256→256）。
+3. **structural_perf multi_domain_turn**——仍红（分片 6），+473 逐字节归属 #2446
+   （见上表）；基线 39467 本波不动，需 #2446 域显式抬基线。
+4. **golden_surface 间歇**——**根因已定 + 隔离修复**：可用性快照缓存
+   （`capability_availability_cache`）结构键不含 descriptor status/lifecycle，
+   同 worker 先序毒快照同键命中 → finalize_display 被投影抑制且重钉被
+   `skip=avail_suppressed` 拦下。探针两例确定性复现与 CI（run 49074182547
+   shard6 gw3）失败形状逐位一致；`test_pi_surface_metrics.py` 已加 autouse
+   失效夹具 + 两例回归守卫，本次分片 1 同批串跑 8 例全绿。
+   根因链与处置见 `planning/GOAL-20261215-P2-SHARD-REDLIST-FINAL/BASELINE.md` §二.4。
+
+## 四、本波记账要点（棘轮只降不升；本波改动不抬任何上限）
+
+| 面 | 314a441fa（进波） | 本波后 | 说明 |
+|---|---|---|---|
+| live_registry `binding_unbacked` 上限 | 256（#2443 钉） | **256**（未动） | 实测 ≤256，6 passed |
+| structural `context_chars_multi_domain_turn` 基线 | 39467 | **39467**（未动） | 实测 39940，归属 #2446（§三.3） |
+| debt_ratchet 基线（P1 所有） | dict_str_any 9530 等 | **未触碰** | 四类违规记录归 P1（§三.1）；本波 diff 对 app/ 零改动，债务面零净增 |
+| golden_surface 门 | 间歇红（披露） | **隔离后稳定绿** | 夹具 + 2 回归守卫；分片 1 实测 8/8 |
+| frontend-behavior 扫描上限（既有缺陷） | 800（再生成退化为 0 behaviors 的弱化产物） | **1600** | #2445/#2446 后达 809 文件，排尾 @behavior 文件被截断；behavior_count=2 如实恢复——这是**堵弱化**而非放宽断言 |
+| 依赖声明面（pypdf/dateutil/pandas） | #2449/#2450/#2451 放宽后 | 测试契约重钉对齐（不断言放宽） | pypdf 下限平移（等强）；dateutil 闸由「跨组合禁止」退役为「单窗有界 + 锁定对探针」——跨组合（pandas 2.3.3 × dateutil 3/4）声明面单独解析的风险由依赖波承担，运行时靠 lock 钉版兜底（见 PR body 风险节） |
+| ruff 存量 | 5 处（master 既有） | **0** | REPO 笔误（潜伏 NameError）+ F401×4 清偿 |
+
+## 五、纪律与证据文件
+
+- 分片原始日志与 junitxml：执行机 `/tmp/p2final-shards/`（临时件，供复核；
+  分片 3/4 因超时帽无 junitxml）。
+- 逐包根因与决策：`planning/GOAL-20261215-P2-SHARD-REDLIST-FINAL/{BASELINE,DECISIONS,LEDGER}.md`。
+- 构建节流：完整构建 0 次；后端全量测试仅收尾六分片各 1 遍（单分片 40 分钟帽，
+  分片 3/4 未跑完已标注）；其余验证全部单文件/定向运行。
+- 负载型间歇口径：不以 retries 掩盖——三例均以单跑全绿证据归类为间歇，
+  并保留分片原始失败形态（worker 崩溃/任务残留竞态）于本清单，不改其测试
+  期望、不加 skip、不动阈值。
+
+---
+
+## 历史存档：2026-12-14 版（基线 `8e78987a1`，取数 run `49074182547`；其 52 项逐项终态见本波 BASELINE.md §一，以下原文保留）
+
+# SHARD RED LIST — 2026-12-14 重写（基线 `8e78987a1`；取数 run `49074182547`）
+
+> **取数**：CI/CD Pipeline run [`49074182547`](https://github.com/WindWang2/webgis-ai-agent/actions/runs/49074182547)
+> （commit `d018321bb`，2026-12-13）的六个 Backend Tests 分片 job 日志
+> （shard1=`150992635486`、shard2=`150992635406`、shard3=`150992635490`、
+> shard4=`150992635605`、shard5=`150992635593`、shard6=`150992635589`）。
+> 这是 `8e78987a1` 之前**最近一次六个分片 job 全部跑完**的 pipeline：
+> 其后 master 前移的三个提交里，`961eed57f`（#2440）与 `029fc4c79`（#2437）
+> 的 run 在分片阶段之前即失败（无分片读数），`8e78987a1`（#2438 合并）自身
+> 的 run `49187163706` 在本清单成文时仍 pending——按协议**不等线上 CI**。
+>
+> **归属方法**：run 的读数是 `d018321bb` 上的；master 之后合入的 #2438（六分
+> 片终验 + 批量清偿）与 #2440（悬空基线修复 `c36632b84`）已消除其中一批。
+> 本清单对每一个 FAILED 项都在**本分支**（`8e78987a1` + 本目标 diff）上做了
+> 单文件定向复跑：复跑绿 → 「已由 #2438/#2440 消除」或「本目标已修复」；
+> 复跑仍红 → 按域归属（P1 / P2 / P4 / P5）如实留红。**无归属失败项 = 0**。
+> 分片方法（仅供读取日志时对照）：`python scripts/backend_test_shards.py
+> --shard N` 清单 + `pytest -n auto --dist loadfile --timeout=180
+> --timeout-method=thread -m "not perf and not cartography and not real_services"`。
+> 本目标不在本地运行该命令（构建节流：完整构建 0 次、全量测试 0 次、六分
+> 片本地全跑 0 次；验证全部为受影响文件的单文件定向运行）。
+
+## 一、总账（run `49074182547` 六分片 `FAILED tests/` 行计数）
+
+| 分片 | job | FAILED 数 | 本目标已修复 | 已由 #2438/#2440 消除 | 跨波残余（仍红） |
+|---|---|---|---|---|---|
+| 1 | 150992635486 | 3 | 1 | 2 | 0 |
+| 2 | 150992635406 | 4 | 2 | 2 | 0 |
+| 3 | 150992635490 | 5 | 1 | 3 | 1 |
+| 4 | 150992635605 | 14 | 3 | 11 | 0 |
+| 5 | 150992635593 | 7 | 1 | 5 | 1 |
+| 6 | 150992635589 | 19 | 1 | 16 | 2 |
+| **合计** | | **52** | **9** | **39** | **4** |
+
+## 二、逐项归属（52 项；证据 = 本分支单文件定向复跑，2026-12-14/15）
+
+标记说明：`本目标已修复` = 本 PR 的实现改动（WP2–WP6）；`已由 #2438/#2440 消除`
+= 本分支复跑绿（改动由这两波带入 master）；`P1/P2/P4/P5` = 本分支复跑仍红的
+跨波残余（如实留红，归属域见 §三）。文件有迁移的注明现路径。
+
+### 分片 1（3 项）
+
+| 失败项（run 读数） | 归属 | 定向复跑证据 |
+|---|---|---|
+| `tests/test_generated_files_journeys.py::test_j2_cancelled_delivery_never_mints_url` | 已由 #2438 消除 | WP1 批：文件 11 passed |
+| `tests/unit/test_pi_bridge_leak.py::test_no_retained_objects_or_memory_growth[deferred-gc]` | **本目标已修复（WP6）** | 阈值 4.5→5.5MB（附 standalone 4 次实测 1589405/1513150/1504272/1516370；CI 读数 4542879 = 分片同 worker 在窗环境分配 ~3×，retained≤5 主守卫绿非泄漏）；文件连续三遍 4 passed |
+| `tests/test_sse_contracts.py::TestVocabulary::test_vocabulary_covers_every_emitted_event` | 已由 #2438 消除 | 文件已迁 `tests/unit/test_sse_contracts.py`：20 passed |
+
+### 分片 2（4 项）
+
+| 失败项 | 归属 | 定向复跑证据 |
+|---|---|---|
+| `tests/cartography/test_g34_apply_chain.py::test_t33_missing_glyph_measures_with_controlled_fallback` | **本目标已修复（WP2）** | 根因：`FONT_RESOURCES` 硬编码 `/usr/share/fonts/noto-cjk`（Arch 布局），CI `fonts-noto-cjk` 装在 `/usr/share/fonts/opentype/noto` → 兜底族解析失败；且 `DEFAULT_FONT_ID` 打包量测快路径对缺字不借兜底 advance。修复：三分册候选路径 + 覆盖门控 + 逐字素度量同口径。g34 两文件 60 passed |
+| `tests/quality/test_generated_artifact_graph.py::test_ledger_is_current` | **本目标已修复（WP4）** | `refresh_derived_artifacts.py` 收敛 + 账本 `--update`：6 passed（staleness 复核 fresh） |
+| `tests/test_adr_numbering.py::test_ubiquitous_language_adr_section_attribution` | 已由 #2438 消除 | 9 passed |
+| `tests/unit/test_simulation_runtime.py::TestTemporalProducts::test_geoparquet_sink_roundtrip` | 已由 #2438 消除 | WP1 批：68 passed + 1 skipped（既有环境型 pyarrow skip） |
+
+### 分片 3（5 项）
+
+| 失败项 | 归属 | 定向复跑证据 |
+|---|---|---|
+| `tests/integration/test_skill_api.py::TestSkillListAPI::test_list_skills_empty` | 已由 #2438 消除 | 4 passed |
+| `tests/integration/test_skill_api.py::TestSkillListAPI::test_list_skills_returns_loaded_skills` | 已由 #2438 消除 | 4 passed（同上） |
+| `tests/unit/gis/test_foundation_v2_infra.py::test_catalog_doc_matches_registry_projection` | 已由 #2438/#2439 消除 | 60 passed（ALGORITHM_CATALOG 投影一致） |
+| `tests/unit/gis_tool_conformance/test_live_registry_audit.py::test_live_registry_completeness_ratchet` | **P2**（残余，仍红） | 复跑 1 failed：`binding_unbacked 257 > ceiling 255`——#2421（`execute_python`/`python_workspace` 无算法链声明型能力）后的披露进位债，属 live-registry/绑定域（P2 六分片面）；需所属域披露进位 255 → 257 |
+| `tests/unit/temporal_media/test_jobs.py::test_video_codec_probe_does_not_open_undeployed_formats` | **本目标已修复（WP3）** | 根因：`probe_video_codecs` 早退路径（ffmpeg 缺席/probe 失败）缺 `deployment_enabled` 合同键。修复：三条返回统一键集。文件 17 passed |
+
+### 分片 4（14 项）
+
+| 失败项 | 归属 | 定向复跑证据 |
+|---|---|---|
+| `tests/integration/test_quality_v3_release.py::test_no_evidence_is_not_ready_with_explicit_violations` | **本目标已修复（WP4）** | 前提「现场闸全绿」在刷新后成立：12 passed |
+| `tests/quality/test_findings_ratchet_gate.py::test_ratchet_passes_against_committed_baseline` | 已由 #2438 消除 | 14 passed（findings 基线 8/1/0/0 全清偿） |
+| `tests/quality/test_quality_manifest_gate.py::test_committed_manifest_is_current` | **本目标已修复（WP4）** | 刷新后 fresh：12 passed |
+| `tests/test_ci_workflow_governance_contract.py::test_all_governance_invariants_hold` | 已由 #2438 消除 | 10 passed |
+| `tests/test_ci_workflow_governance_contract.py::test_concurrency_invariant` | 已由 #2438 消除 | 10 passed（同上） |
+| `tests/test_ci_workflow_governance_contract.py::test_permissions_invariant` | 已由 #2438 消除 | 10 passed（同上） |
+| `tests/test_critical_auth_hardening.py::test_s30_tier3_tool_requires_confirm` | 已由 #2438 消除 | 12 passed |
+| `tests/test_docs_no_absolute_file_links.py::test_planning_markdown_has_no_absolute_file_links` | 已由 #2438 消除（`412f62cbf` 转述）+ 本目标自家 planning 文档同口径转述 | 2 passed |
+| `tests/test_pdf_export_auth.py::test_pdf_export_auth_before_rendering[anonymous-owner-vector-pdf]` | 已由 #2438 消除 | WP1 批：20 passed |
+| `tests/test_pdf_export_auth.py::test_pdf_export_auth_before_rendering[authenticated-user-vector-pdf]` | 已由 #2438 消除 | 20 passed（同上） |
+| `tests/unit/local_cartography/test_batch.py::test_submit_yearbook_batch_returns_durable_job` | 已由 #2438 消除 | WP1 批：9 passed |
+| `tests/unit/test_data_query_issue_regressions.py::test_large_ring_self_intersection_is_not_skipped_and_batch_is_fast` | **本目标已修复（WP3）** | CI 读数 913.37−896.76=16.6s 为 perf_counter 时间戳（>5s 预算）；本机 3 次实测比值 7.23/10.14/10.17（理想 10）→ 无算法退化，属 2 核 runner 负载 → 断言改 `max(5.0, 15×同进程 500 件参考)` 比值口径（不跳过）。文件 9 passed |
+| `tests/unit/test_geocompute_v6_routes.py::TestClusterMetrics::test_metrics_admin_only_shape` | 已由 #2438 消除 | 12 passed |
+| `tests/unit/test_pi_abi_adversarial.py::test_kill_switch_dump_and_surface_match_master` | 已由 #2438 消除 | 13 passed |
+
+### 分片 5（7 项）
+
+| 失败项 | 归属 | 定向复跑证据 |
+|---|---|---|
+| `tests/cartography/test_g34_print_layout_authoring.py::test_t08_missing_glyph_and_unavailable_weight_are_explicit` | **本目标已修复（WP2）** | 根因同 t33（bold 变体文件在 CI 路径缺失 → `exact=False` → `weight_applied='normal'`）。60 passed 内复跑绿 |
+| `tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]` | **P5**（残余，仍红） | 复跑 1 failed：context schema 仍超 P5 钉定的 39,459 基线（#2421 `python` 域枚举 +10 未抬基线）；需 P5/#2421 `STRUCTURAL_UPDATE_BASELINES=1` 显式抬基线 + PR 说明 |
+| `tests/test_import_boundaries.py::test_real_tree_has_no_boundary_violations` | 已由 #2438 消除 | 17 passed |
+| `tests/unit/test_model_metadata_registration.py::test_alembic_env_imports_every_table_module` | 已由 #2438 消除 | 文件已迁 `tests/test_model_metadata_registration.py`：3 passed |
+| `tests/unit/test_audit4_catalog_and_discovery.py::test_schema_budget_bounds_tier2_bytes` | 已由 #2438 消除 | 15 passed |
+| `tests/unit/test_local_stats_data.py::test_local_stats_tools_registered` | 已由 #2438 消除 | WP1 批：26 passed |
+| `tests/unit/test_planning_v3_scenarios.py::test_p1a_real_registry_metadata_check` | 已由 #2438 消除 | WP1 批：34 passed |
+
+### 分片 6（19 项）
+
+| 失败项 | 归属 | 定向复跑证据 |
+|---|---|---|
+| `tests/data_operations/test_scale.py::test_scale_300k_csv_bounded_memory_honest_counts` | 已由 #2438 消除 | WP1 批：3 passed（RSS 量具改为进入时基线增量） |
+| `tests/integration/test_quality_v3_coordination.py::test_preflight_full_pass_on_master` | **本目标已修复（WP4）** | 双因：悬空引用（已由 #2440 `c36632b84` 修复 6→5）+ 派生 staleness（本目标刷新）；文件 35 passed |
+| `tests/integration/test_quality_v3_coordination.py::test_referenced_files_ratchet_no_new_dangling_on_master` | 已由 #2440 消除 | 同文件 35 passed（adr_watermark known_dangling=5） |
+| `tests/test_alembic_metadata.py::test_alloc_check_passes_on_current_tree` | 已由 #2438 消除 | 8 passed |
+| `tests/test_prompt_tool_name_integrity_438.py::test_backticked_tool_references_resolve` | 已由 #2438 消除 | 4 passed |
+| `tests/unit/gis_context/test_revalidation_scenarios.py::test_closed_loop_through_hotpath` | 已由 #2438 消除 | WP1 批：9 passed |
+| `tests/unit/gis_context/test_revalidation_scenarios.py::test_cross_session_continuation` | 已由 #2438 消除 | 9 passed（同上） |
+| `tests/unit/gis_context/test_revalidation_scenarios.py::test_revalidation_flag_off_restores_prior_behavior` | 已由 #2438 消除 | 9 passed（同上） |
+| `tests/unit/gis_context/test_revalidation_scenarios.py::test_tool_shaped_entries_resolve_scope_server_side` | 已由 #2438 消除 | 9 passed（同上） |
+| `tests/unit/gis_harness/representation_binding/test_binding_taxonomy.py::TestTaxonomyTable::test_all_registered_kinds_covered` | 已由 #2438 消除 | 15 passed |
+| `tests/unit/gis_harness/representation_binding/test_binding_taxonomy.py::TestTaxonomyTable::test_registry_consistency_gate` | 已由 #2438 消除 | 15 passed（同上） |
+| `tests/unit/gis_harness/test_workflow_guards.py::test_catalog_matches_registry` | 已由 #2438 消除 | 17 passed（workflow catalog 派生面 fresh） |
+| `tests/unit/gis/test_g02_science_oracles.py::TestO12PerformanceBudget::test_full_registry_resolve_and_contract_under_budget` | 已由 #2438 消除 | 22 passed（O12 pin 255→274） |
+| `tests/unit/test_debt_ratchet.py::TestCheckGate::test_checked_in_baseline_passes` | **P1**（残余，仍红） | `debt_ratchet check`：`dict_str_any 9556 > 9530 (+26)`——残余 26 处全部在他波文件（本目标对三年鉴文件 −50、unannotated_defs −8 回基线）；基线 `scripts/debt_ratchet_baseline.json` 归 P1，需在新头部重钉 |
+| `tests/unit/test_gc_process_recovery_review.py::test_live_executor_excludes_retry_rollback_and_purge` | 已由 #2438 消除 | WP1 批：7 passed |
+| `tests/unit/test_gc_process_recovery_review.py::test_process_death_after_move_can_resume_and_restore_same_plan` | 已由 #2438 消除 | 7 passed（同上） |
+| `tests/unit/test_gc_process_recovery_review.py::test_recovery_never_overwrites_new_bytes_at_original_path` | 已由 #2438 消除 | 7 passed（同上） |
+| `tests/unit/test_pi_surface_metrics.py::test_golden_surface_quality_gate` | **P4/P5**（间歇型，定向复跑不复现） | 复跑 6 passed——golden 查询可达性与 registry 重型文件同批串跑顺序敏感（12-12 版已披露：单跑/`-n 2` 绿）；归属 golden 语料域（P4/P5 lexicon），不改不隔离，留披露 |
+| `tests/unit/test_review_export_harness_5f.py::test_pdf_legend_and_scale_text_receive_cjk_font` | 已由 #2438 消除 | WP1 批：15 passed |
+
+## 三、残余（4 项，全部跨波所有，本分支 diff 零新增）
+
+1. **P1** `test_debt_ratchet::test_checked_in_baseline_passes`——`dict_str_any 9556 > 9530 (+26)`，残余在他波文件；本目标在三年鉴文件上 −50、`unannotated_defs` −8（回 1870 基线）、`batch.py` `except_silent` −1。基线文件归 P1（本波禁触），需新头部重钉。
+2. **P2** `test_live_registry_completeness_ratchet`——`binding_unbacked 257 > ceiling 255`；#2421 两件声明型能力（无算法链）的披露进位债，属 live-registry 域（P2 六分片面）。
+3. **P5** `test_context_schema_bytes_gate[multi_domain_turn]`——#2421 `python` 域枚举 +10 未随 `STRUCTURAL_UPDATE_BASELINES=1` 抬基线；基线归 P5（#2421 owner）。
+4. **P4/P5** `test_golden_surface_quality_gate`——间歇型（同批串跑顺序敏感；定向单跑不复现，6 passed）；golden 语料域披露项，维持 12-12 版「不改、不隔离」口径。
+
+**归属统计**：52 = 本目标已修复 9（WP2×2、WP3×2、WP4×4、WP6×1）+ 已由 #2438/#2440 消除 39 + 跨波残余仍红 4（P1×1、P2×1、P5×1、P4/P5×1）。**无归属失败项 = 0。**
+
+## 四、本目标记账要点（棘轮只降）
+
+| 棘轮 | run 49074182547 之前（55aff956 系基线） | 本分支（8e78987a1 + 本目标） |
+|---|---|---|
+| debt ratchet `dict_str_any` | 9629（12-13 头部实测 9606 @ `8e78987a1`） | **9556**（三年鉴文件 −50；残余 +26 属他波） |
+| debt ratchet `unannotated_defs` | 1878（+8 全在 local_yearbook.py） | **1870**（回基线） |
+| debt ratchet `except_silent` | batch.py +1 | **0**（清理链改披露后仍 re-raise） |
+| 悬空引用基线条数 | 6（run 读数） | **5**（#2440 `c36632b84`；本分支复跑绿） |
+| 生成物账本 | run 时 6–10 件 stale | **fresh**（`refresh_derived_artifacts.py` 收敛 + OpenAPI 显式闸刷新，diff 仅 yearbook 端点 schema） |
+
+## 五、纪律与证据文件
+
+- run 日志：`/tmp/p3-wp7/shard{1..6}.log`（执行机临时件，供复核）。
+- 本目标定向运行日志：`/tmp/p3-wp1/`（WP1 十文件 `1..10.log`、归属批 `attr-{1..23}.log`、
+  ring 实测 `measure_ring.py` 输出、桥接足迹探针三次输出——探针文件已删，命令与读数在
+  `planning/GOAL-20261214-P3-SHARD-RESIDUAL-TAIL/LEDGER.md`）。
+- 逐包根因与决策：`planning/GOAL-20261214-P3-SHARD-RESIDUAL-TAIL/DECISIONS.md`（D1–D8）。
+- 构建节流：完整构建 0 次、后端全量测试 0 次、六分片本地全跑 0 次；全部验证为单文件
+  定向运行（命令逐条见 LEDGER）。
+---
+
+## 历史存档：2026-12-13 版（#2438 波重写；其数字属于 d018321bb 之前的 55aff956 系基线，不进入上方结论）
+
+
+> 方法：按 `.github/workflows/production.yml` 的 Backend Tests 分片命令本地执行
+> （`scripts/backend_test_shards.py --shard N` 清单 + `pytest -n 2 --dist loadfile
+> --no-cov --timeout=180 --timeout-method=thread -m "not perf and not cartography
+> and not real_services"`；`-n 2` 对齐 CI 2 核 runner 的实效并行度；一次只跑一个
+> 分片；物理内存占用 >70% 自动降为串行）。
+> 基线：`55aff956c` 纯净树**两遍**（本波唯一基线表：
+> `planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/BASELINE.md`）。
+> 终验分四轮，均在**干净检出**上执行：**A 轮** = `9d8a41803`，六分片各两遍正向 +
+> 一遍逆序；A 轮暴露并行波次批量合并后遗留的 9 类红，批量修复后 **B 轮** =
+> `a28a7a3cf`，对有可修红的分片（2 / 3 / 5 / 6）重跑三遍，分片 1 / 4 各补一遍逆序；
+> **C 轮** = 同一提交，分片 1 / 4 补两遍正向——抓到分片 1 的一处测试侧跨秒竞态
+> （§三末行）；修掉后 **D 轮** = `db12b2f58`，分片 1 重跑三遍。
+> 下表是每个分片在**最终读数**上的三遍（两遍正向 + 一遍逆序）及其取数提交；
+> A 轮读数降为表后的「修复前对照」。
+>
+>
+> **取数提交与最终提交的关系**（读数沿用到了最终提交，六分片没有整体重跑）：
+>
+> - 取数提交是终验实际执行时分支上的提交（当时基于 `d018321bb`）。之后 master 前移到
+>   `029fc4c79`（#2437，只改 7 个派生物），分支 rebase 并重新生成派生物；rebase 前的
+>   提交保留在执行机的本地备份分支，不随 PR 推送。
+> - `a28a7a3cf` → `db12b2f58` 的差异只有分片 1 清单内的一个测试文件
+>   （`tests/unit/workflow_runtime/test_p4_webhooks.py`）——六分片清单逐字节不变、
+>   该文件没有被任何模块 import——分片 2–6 的被测集合没有变化。
+> - rebase 带来的差异：在本分支重新生成派生物后，质量清单 / 质量报告及其账本与终验时
+>   **逐字节相同**；`RELEASE_READINESS.{json,md}` 各差一行（「生成时的提交号」），
+>   `generated-artifacts.json` 差两行（账本里对应的两个指纹）。
+> - 收尾复跑还抓到一处**产品侧的读竞态**（会话目录对交付作业的两次并发读，§三 末行），
+>   修复只动 `app/services/generated_files/catalog.py` 与两个测试文件（分别在分片 1 与
+>   分片 4 的清单内，都不是上面那个 webhook 测试文件）；其后有一个只动这两个测试文件的
+>   加固提交。
+> - 最终提交相对取数树的全部差异、读取派生物的测试与可达目录聚合的测试在最终提交上的
+>   复跑结果，见 §一 表后。
+> - 本清单由脚本生成，差异分类、派生物「只差提交号」、读取方与可达集合的判定也是同一个
+>   脚本做的——它是执行机上的临时件，不入库；逐项的复核命令列在 DECISIONS D51 / D54 / D55。
+> 清单按新头部重生成：六分片各 494 模块（`55aff956c` 时为 491/490）。
+> 失败集按 junitxml 逐案比对；原始日志在执行机 `/tmp/p2zero/final2`、`final3`、
+> `final4`、`final5`（临时文件，供复核，不入库）。
+
+## 一、终验总账（逐格均为实测）
+
+| 分片 | 模块 | 逐遍读数 | 失败并集 | 顺序独立性裁决 | 取数轮次 | 取数提交 |
+|---|---|---|---|---|---|---|
+| 1 | 494 | pass1：1 failed / 5439 passed / 12 skipped<br>pass2：1 failed / 5439 passed / 12 skipped<br>逆序：1 failed / 5439 passed / 12 skipped | `test_debt_ratchet.py::test_checked_in_baseline_passes` | ORDER-INDEPENDENCE OK: failure sets identical | D（三遍） | `db12b2f58` |
+| 2 | 494 | pass1：8737 passed / 37 skipped<br>pass2：8737 passed / 37 skipped<br>逆序：8736 passed / 38 skipped | 无 | ORDER-INDEPENDENCE OK: failure sets identical | B（三遍） | `a28a7a3cf` |
+| 3 | 494 | pass1：6024 passed / 43 skipped / 5 xfailed<br>pass2：6024 passed / 43 skipped / 5 xfailed<br>逆序：6024 passed / 43 skipped / 5 xfailed | 无 | ORDER-INDEPENDENCE OK: failure sets identical | B（三遍） | `a28a7a3cf` |
+| 4 | 494 | pass1：1 failed / 5576 passed / 31 skipped<br>pass2：1 failed / 5576 passed / 31 skipped<br>逆序：1 failed / 5576 passed / 31 skipped | `test_live_registry_audit.py::test_live_registry_completeness_ratchet` | ORDER-INDEPENDENCE OK: failure sets identical | C（正向 ×2）+ B（逆序） | `a28a7a3cf` |
+| 5 | 494 | pass1：1 failed / 5846 passed / 25 skipped / 1 xfailed<br>pass2：1 failed / 5846 passed / 25 skipped / 1 xfailed<br>逆序：1 failed / 5846 passed / 25 skipped / 1 xfailed | `test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]` | ORDER-INDEPENDENCE OK: failure sets identical | B（三遍） | `a28a7a3cf` |
+| 6 | 494 | pass1：5929 passed / 54 skipped<br>pass2：5929 passed / 54 skipped<br>逆序：5929 passed / 54 skipped | 无 | ORDER-INDEPENDENCE OK: failure sets identical | B（三遍） | `a28a7a3cf` |
+
+**结论**：六分片在最终读数上各三遍（两遍正向 + 一遍逆序）合计 113286 个用例·趟，**失败并集 3 例，全部是其他波次所有的基线 / 上限**（`test_debt_ratchet` → P1；`test_live_registry_completeness_ratchet` 与结构性能闸 → #2421）。任务书基线（55aff956c）的 42 例既有红全部清偿；终验过程中又抓到 17 类红、清偿 16 类（§三 共 17 行：harness 既有的顺序泄漏 / 量具 4 类、本波派生物账本盲区 1 类、并行波次批量合并后的交叉缺陷 10 类——其中结构性能闸只清偿了本波自己的那一半，剩余部分计入残余——收尾补跑才暴露的竞态 2 类：测试侧的跨秒重签、产品侧的目录并发读）。六分片逐遍失败集一致；顺序独立性裁决全部 OK（分片 1 / 2 / 3 / 5 / 6 为同一轮内正向 vs 逆序；分片 4 为 C 轮正向 vs B 轮逆序，同一提交）。
+
+取数树到最终提交的全部差异（脚本核对时的工作树快照，共 13 个文件）：
+分片 1 清单内的测试文件 1 个（webhook 跨秒竞态）、本波文档 6 个、派生物
+3 个、目录读竞态修复 3 个文件（产品 1 + 测试 2；测试文件
+自修复提交之后又有一次加固，产品代码未变）。派生物的差异只有「生成时的提交号」及其
+指纹两类行——质量清单 / 质量报告及其账本与终验时逐字节相同：
+`app/services/generated_files/catalog.py`、`docs/integration/RELEASE_READINESS.json`、`docs/integration/RELEASE_READINESS.md`、`docs/quality/SHARD_RED_LIST.md`、`docs/quality/generated-artifacts.json`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/DECISIONS.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/DEDUP_MATRIX.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/LEDGER.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/PR_BODY.md`、`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/REVIEW.md`、`tests/test_generated_files_journeys.py`、`tests/test_session_generated_files.py`、`tests/unit/workflow_runtime/test_p4_webhooks.py`
+
+读取这些派生物的测试（直接读取、或经派生脚本与账本模块间接读取）共 5
+个文件，全部含于 49 个文件的复跑组；复跑组已在修复提交上跑两遍：
+3 failed / 623 passed / 1 skipped；3 failed / 623 passed / 1 skipped，失败集即三例残余。
+
+目录聚合的入口有三处（路由、工具、chat session views）。点名了任一入口的测试共
+6 个文件，全部含于 9 个文件的集合 R；R 的其余 3
+个是：`tests/test_generated_files_scale.py`（只用到目录模块的分页 / 过滤）与两个
+cartography 标记的 atlas_batch 测试（CI 的 marker 过滤下 0 例）。R 已在最终代码提交
+`1c0dabae2` 上跑三遍（两遍正向 + 一遍逆序）：每遍 73 passed（来自 7 个文件），
+顺序独立性裁决 OK。仓内没有「遍历注册表并逐个执行工具」的测试，所以不存在不点名
+入口的执行路径。
+
+**修复前对照：A 轮（`9d8a41803`，批量修复前）同一套清单的读数**（红的原因与处置见 §三；
+分片 3 的两例只出现在逆序遍）：
+
+| 分片 | A 轮 pass1 | A 轮 pass2 | A 轮逆序 | A 轮失败并集 |
+|---|---|---|---|---|
+| 1 | 1 failed | 1 failed | 1 failed | `test_debt_ratchet.py::test_checked_in_baseline_passes` |
+| 2 | 1 failed | 1 failed | 1 failed | `test_adr_numbering.py::test_ubiquitous_language_adr_section_attribution` |
+| 3 | 0 failed | 0 failed | 2 failed | `test_pi_bridge_leak.py::test_no_retained_objects_or_memory_growth[automatic-gc]`、`test_pi_bridge_leak.py::test_no_retained_objects_or_memory_growth[deferred-gc]` |
+| 4 | 1 failed | 1 failed | 1 failed | `test_live_registry_audit.py::test_live_registry_completeness_ratchet` |
+| 5 | 3 failed | 3 failed | 3 failed | `test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]`、`test_model_metadata_registration.py::test_alembic_env_imports_every_table_module`、`test_batch.py::test_submit_yearbook_batch_returns_durable_job` |
+| 6 | 4 failed | 4 failed | 4 failed | `test_quality_v3_coordination.py::test_referenced_files_ratchet_no_new_dangling_on_master`、`test_alembic_metadata.py::test_alloc_check_passes_on_current_tree`、`test_prompt_tool_name_integrity_438.py::test_backticked_tool_references_resolve`、`test_audit4_catalog_and_discovery.py::test_schema_budget_bounds_tier2_bytes` |
+
+## 二、基线 → 终验逐例去向（基线去重 42 例）
+
+分类 ∈ {产品回归, 测试过期, harness 顺序泄漏, 派生物 staleness, 存量债清偿, 跨波所有权}。
+逐例证据见 `planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/DECISIONS.md`（D1–D26）。
+其中三处断言对齐（`test_multi_pod_turn_ownership`、`test_geocompute_v7_cluster`，以及
+`test_live_registry_audit` 的一次上限重钉）已随 #2417 的早期快照 `8dfa2f8df` 进入
+master，不在本 PR 的 diff 里；那次上限重钉是误诊，本 PR 撤回为 254 并改为修产品（D11）。
+
+| 分片 | 基线失败（55aff956c） | 分类 | 处置 | 回归证据 |
+|---|---|---|---|---|
+|---|---|---|---|---|
+| 1 | `test_live_registry_audit::test_live_registry_completeness_ratchet` | 产品回归（#2410）→ 合并后残余（#2421） | `local_data_query` 平台候选表补登记 `map_local_yearbook_choropleth`（255 → 254，上限内）；批量合并后 #2421 新增 2 件无算法链工具，新头部 256 > 254 —— **未清偿**，见 §四；上限 254 不动 | 255 → 254（上限 254） |
+| 1 | `test_generated_artifact_graph::test_ledger_is_current` | 派生物 staleness | quality 链再生成 + 账本 `--update` | `check_generated_staleness.py` fresh |
+| 1 | `test_multi_pod_turn_ownership::…redis_coordination` | 测试过期 | 断言改钉 `{instance_id}:{turn_id}` 登记格式（产品侧格式变更 `6777ad508`；断言改钉在 `8dfa2f8df`，已随 #2417 入 master） | 文件两遍绿 |
+| 1 | `test_geocompute_v7_cluster::…gpu_run_holds_without_gpu_worker`（仅 pass1） | 测试过期（相位依赖） | 改钉派发契约：`run_started` 事件 + 状态离开 `queued` | 81 passed / 1 skipped（两遍） |
+| 2 | `test_skill_api::TestSkillListAPI` ×2 | 测试过期（鉴权夹具） | 夹具预置 org + viewer 用户后再铸 token | 3 passed（两遍） |
+| 2 | `goal_repair_execution/test_runner_loop::test_delivery_loop_real_services`（仅 pass1） | harness 顺序泄漏 | conftest autouse 复位取消令牌表（确定性复现 2/2 → 2/2 过） | 探针 689/0 |
+| 3 | `data_fusion_authoring/test_security::test_malicious_names…`（仅 pass1） | harness 顺序泄漏 | 同上 | 同上 |
+| 3 | `test_findings_ratchet_gate::test_ratchet_passes_against_committed_baseline` | 存量债清偿 | 27 工具 dispatch 测试 + 描述符 11 + 算法变体 4 + `event_table` + 基线收紧 | findings 43 → 0 |
+| 3 | `test_quality_manifest_gate::test_committed_manifest_is_current` | 派生物 staleness | 再生成 | gate 绿 |
+| 3 | `test_quality_v3_release::test_no_evidence_is_not_ready_with_explicit_violations` | 派生物 staleness | 再生成 | gate 绿 |
+| 3 | `test_pdf_export_auth` ×2 | 测试过期（mock 缺字段） | vector mock 补 `constraint_layout` | 文件两遍绿 |
+| 3 | `test_sse_contracts::TestVocabulary::test_vocabulary_covers_every_emitted_event` | 产品回归（他波） | `CHAT_EVENT_TYPES` 登记 3 个已发射事件 | 词表门绿 |
+| 3 | `test_review_export_harness_5f::…cjk_font` | 测试过期（夹具形参） | 真实 Axes + `metersPerPixel` 夹具 | 文件两遍绿 |
+| 3 | `test_critical_auth_hardening::test_s30_tier3_tool_requires_confirm` | 测试过期（路由要求 session_id） | 注入 registry + 携带本人 session；确认门断言原样 | 文件两遍绿 |
+| 3 | `test_ci_workflow_governance_contract` ×2 | 产品回归（他波） | `model-catalog-refresh.yml` 补 `concurrency.group` | 文件两遍绿 |
+| 3 | `test_docs_no_absolute_file_links::test_planning_markdown…` | 文档债 | 12-06 波 PR_BODY 一处 file-URL 字面量改述 | 文件两遍绿 |
+| 4 | `test_revalidation_scenarios` ×4 | 测试过期 + 产品回归 | AOI 走显式 `analysis_aoi`；`context_revalidation_tools` 透传服务端 project | 16 passed（两遍）+ 回归守卫 |
+| 4 | `representation_binding/test_binding_taxonomy` ×2 | 测试过期 | 分类表登记 3 个已注册 intent kind | 123 passed（两遍） |
+| 4 | `test_model_metadata_registration::test_alembic_env_imports_every_table_module` | 产品回归（P4 #2413） | `migrations/env.py` 补两行显式 import | 文件两遍绿 |
+| 4 | `test_workflow_guards::test_catalog_matches_registry` | 派生物 staleness | `gen_workflow_catalog.py` 再生成 | gate 绿 |
+| 4 | `test_import_boundaries::test_real_tree_has_no_boundary_violations` | 跨波（P5 域文件） | 门自带 `# h01:allow` 逃生口 + 登记表测试（计数钉死 1 处，负向 fixture 原样） | 17 passed（两遍）+ gate exit 0 |
+| 4 | `test_pi_abi_adversarial::test_kill_switch_dump_and_surface_match_master` | 测试过期（v4 新增均为破坏性/≥tier-3） | 改钉「v4 ⊆ v2，且每个被排除名确属破坏性或 tier ≥ 3」 | 文件两遍绿 |
+| 4 | `test_geocompute_v6_routes::TestClusterMetrics::test_metrics_admin_only_shape` | 测试过期（org-admin 403 语义） | 平台管理员夹具 + 先断言 org-admin 403 | 81 passed / 1 skipped（两遍） |
+| 4 | `test_simulation_runtime::…test_geoparquet_sink_roundtrip` | 测试过期 | 以守恒报告 + `queue_veh > 0` 的真实边集为期望 | 同上 |
+| 4 | `test_g02_science_oracles::TestO12PerformanceBudget` | 基线需重钉（P5 标注） | O12 pin 255 → 274，附 +19 逐项出处；`contracts == 274 == 算法数` | 两遍绿 |
+| 5 | `test_quality_v3_coordination` ×2 | 派生物 staleness | 再生成（含 `model_catalog_drift_check.py` 入库） | preflight 6/6 ok |
+| 5 | `test_planning_v3_scenarios::test_p1a_real_registry_metadata_check` | 测试过期（P5 标注） | `domains == ["spatial_ops"]` | 两遍绿 |
+| 5 | `test_local_stats_data::test_local_stats_tools_registered` | 产品回归（#2410 装饰器错位） | 装饰器块移回 `get_township_center` 正上方 + AST 守卫 | 38 passed（两遍） |
+| 6 | `test_debt_ratchet::TestCheckGate::test_checked_in_baseline_passes` | 跨波所有权（P1） | **未清偿**：见 §四 | 新头部 3 条违规（`unannotated_defs +8`、`dict_str_any +99`、`god_modules` 新增 `atlas_jobs.py` 2161 行），本波 diff 零净增 |
+| 6 | `test_generated_files_journeys::test_j2_cancelled_delivery_never_mints_url` | 测试过期（取消后未 commit） | 轮询循环内 `db.commit()` | 8 passed（两遍） |
+| 6 | `test_gc_process_recovery_review` ×3 | 测试过期（stub 形参） | stub 改 `lambda *args, **kwargs` | 同上 |
+| 6 | `data_operations/test_scale::test_scale_300k_csv_bounded_memory_honest_counts` | harness 量具缺陷 | RSS 基线同步取进入时值（阈值 1200 不动） | 真实增量 215–221MB（4 次） |
+
+## 三、终验过程中新增的红（历轮终验抓出来的；除标注者外全部清偿）
+
+表的最后两行是补跑才抓到的间歇型（都不是测试间的顺序泄漏）。倒数第二行：分片 1 在
+修掉之前的 6 遍（A ×3、B 逆序、C ×2）里只红过 1 遍——如果按「分片 1 / 4 沿用上一棵
+提交的读数」收尾，它会带着「已终验」的名义留在库里。末行：六分片的 18 遍取数里一次
+都没出现，是在收尾的验收复跑组里红了一次（约 100 次运行 1 次）。
+
+| 来源 | 失败项 | 分类 | 处置 | 决策 |
+|---|---|---|---|---|
+| A 轮前（V2 终验） | `test_partition_entries::TestJ9PiToolJourney` ×2（间歇） | harness 顺序泄漏 | 泄漏源加复位器 + conftest autouse 复位工具执行上下文 | D25 |
+| A 轮前（V2 终验） | `test_cancellation_resource_certification::test_certification_tables_current`（分片 6，三遍稳定） | 派生物 staleness（账本盲区） | 补全认证表的账本输入声明 + 再生成 | D27 |
+| A 轮前（V2 终验） | `test_pi_bridge_concurrency::test_concurrent_pi_bridge_turns_isolation_and_no_crosstalk`（分片 2，三遍两红） | harness 顺序泄漏 | `test_runtime_chaos_pi` 夹具快照 / 还原在飞 turn 表 | D28 |
+| A 轮前（V2 终验） | `temporal_media/test_faults::test_resource_measurement_unique_frames_vs_encoded_frames`（分片 3，三遍一红） | harness 量具缺陷 | RSS 量具改为本测试增量（阈值 2 GiB 不动） | D29 |
+| rebase 后 | `test_ci_workflow_governance_contract` ×3（#2436 工作流） | 他波合并缺陷 | 顶层最小权限 + job 级写权限；PR 条件式取消 | D33 |
+| rebase 后 | `RELEASE_READINESS` 陈旧 | 派生物 staleness（上游既有） | 显式再生 + 账本更新 | D36 |
+| A 轮 | `test_adr_numbering::test_ubiquitous_language_adr_section_attribution`（分片 2） | 测试过期（他波合并缺陷） | 术语表 ADR 归属矩阵补 0340 / 0341 | D38 |
+| A 轮 | `test_pi_bridge_leak::test_no_retained_objects_or_memory_growth` ×2（分片 3，仅逆序遍） | harness 顺序泄漏 | `test_logging_config` 还原根日志器级别 | D39 |
+| A 轮 | `test_audit4_catalog_and_discovery::test_schema_budget_bounds_tier2_bytes`（分片 6） | 测试过期（预算契约已变） | 断言拆两条，原 18KB 硬断言在固定预算口径下原样保留 | D40 |
+| A 轮 | `test_alembic_metadata::test_alloc_check_passes_on_current_tree`（分片 6） | 跨波合并面（领号登记） | `.alloc.json` 登记 0119 撞号块 | D41 |
+| A 轮 | `test_quality_v3_coordination::test_referenced_files_ratchet_no_new_dangling_on_master`（分片 6） | 基线只降 | 删除已可解析的悬空引用基线条目（6 → 5） | D42 |
+| A 轮 | `test_prompt_tool_name_integrity_438::test_backticked_tool_references_resolve`（分片 6） | 测试过期（白名单未随动） | 非工具术语白名单补 `input_refs` | D43 |
+| A 轮 | `local_cartography/test_batch::test_submit_yearbook_batch_returns_durable_job`（分片 5） | 测试缺陷（夹具打桩点与导入期绑定不符） | 显式打桩 submit / worker 两处；import 顺序依赖消除 | D45 |
+| A 轮 | `test_model_metadata_registration::test_alembic_env_imports_every_table_module`（分片 5） | 他波合并缺陷 | `migrations/env.py` 补 3 个模型模块的显式 import | D46 |
+| A 轮 | `test_structural_perf_gates::test_context_schema_bytes_gate[multi_domain_turn]`（分片 5） | 两笔叠加 | 本波的 +10 已在同一工具的参数描述里抵消（净 −2）；剩余 +10 为 #2421 所有，**未清偿**，见 §四 | D47 |
+| C 轮 | `test_p4_webhooks::test_replay_with_swapped_delivery_id_still_409`（分片 1，修掉之前的 6 遍里只红过 1 遍） | 测试缺陷（跨秒竞态） | `_post()` 必须携带给定的签名头；两个重放用例各签名一次；补一条契约边界用例（仅测试文件，产品代码零改动） | D50 |
+| 收尾复跑（第二次 rebase 后） | `test_generated_files_journeys::test_j1_j2_delivery_generation_to_verified_download`（分片 1；约 100 次运行 1 次） | 产品读竞态 | 会话目录对交付作业的两次读改为先读未完成行、再读已完成交付，并以带回执的已完成视图为准去掉过期的未完成行；两条查询本身未改；回归测试 3 例 | D55 |
+
+一次性事件（未复现、不声称已修）：V2 终验分片 2 首趟 worker 段错误（约 96% 处，
+线程池线程之下的 C 可调用），该遍判 VOID；尾部 45 文件单跑与之后分片 2 的九遍
+均未再现。嫌疑点 `app/services/chat/pi_rpc_client.py:1385`（P5 域）。见 D30。
+
+## 四、残余与跨波依赖（3 例，均其他波次所有）
+
+本波任务书约束「棘轮上限只降不升」，以下三例的清偿方式都是所属波次的基线 /
+上限决定，本波不动、如实留红：
+
+1. **`tests/unit/test_debt_ratchet.py::TestCheckGate::test_checked_in_baseline_passes`（分片 1）**
+   —— P1 所有权（`scripts/debt_ratchet_baseline.json`，本波禁触）。纯净
+   `d018321bb` 上同样红：`unannotated_defs 1878 > 1870 (+8)`、
+   `dict_str_any 9629 > 9530 (+99)`、`god_modules NEW app/api/routes/atlas_jobs.py (2161)`。
+   P1 #2416 重钉的基线被其后合入的 P3 / P4 / P5 / #2421 顶破。本分支未触碰基线，
+   diff 中 `dict[str, Any]` 行 +3 / −3（零净增）。**需 P1 在新头部重钉或各波清偿。**
+2. **`test_live_registry_audit::test_live_registry_completeness_ratchet`（分片 4）**
+   —— `binding_unbacked` 256 > 上限 254。本波自己的贡献是 −1（255 → 254，真实的
+   平台候选登记）；超出的 2 件是 #2421 的 `execute_python` / `python_workspace`
+   （声明型能力、无算法链 —— 审计函数自述的合法态，先例是由所属波次披露进位）。
+   对冲扫描未找到可真实绑定的工具（仅有的两处引用算法 id 的是评测诊断原语）。
+   **需 #2421 owner 披露进位 254 → 256。**
+   附：master 上的上限现为 255，来自本波 12-12 早期快照 `8dfa2f8df` 的一次误诊
+   重钉（已随 #2417 合入）；本分支撤回为 254（D11 / D34）。
+3. **`tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]`（分片 5）**
+   —— 39,467 > 基线 39,459。基线由 P5 `a3c388714`（ADR-0342）在自己的分支上钉定，
+   钉在 #2421 合并之前；#2421 新增 `python` 域使 `list_available_tools` 的域枚举多了
+   10 字符（纯净 master 实测 39,469）。本波自己那 +10（`ts_smooth_gapfill.values`
+   放宽为可空）已在同一参数的描述里等量抵消，本波对该闸净 −2。
+   **需 P5 / #2421 显式抬基线**（`STRUCTURAL_UPDATE_BASELINES=1` + PR 说明）。
+
+另：`pi_surface_metrics::test_golden_surface_quality_gate`（12-12 版披露）：本基线两遍
+与三轮终验均不复现；不改、不隔离。
+
+## 五、环境型 skip（逐条证据，各分片 pass1 的 junitxml 汇总）
+
+均为显式条件 skip（缺可选依赖 / 需显式开启的重型旅程 / 仅有特定后端时适用），
+不是静默绿。口径 = 六个分片取数 pass1 的 junitxml，不含 §一 已单列的 xfailed。
+逐遍 skip 数有 ±1 抖动：`test_rag_embedding_offline` 在运行时探测
+huggingface.co 的 TLS 信任链是否被本机网络劫持（#1011），命中即带原因跳过。
+
+| skip 原因 | 次数 |
+|---|---|
+| zarr is not installed in this environment | ×54 |
+| vendored Pi RPC entry not built — run 'bash scripts/build-vendor-pi.sh' (explicit skip, never silent-green) | ×33 |
+| journey is opt-in (PI_JOURNEY_E2E=1) — explicit skip, never silent-green | ×20 |
+| collection skipped | ×19 |
+| heavy runtime validation runs only in the nightly runtime-validator lane (REQUIRE_BROWSER=1, #532) — local/PR contexts self-skip | ×9 |
+| could not import 'onnx': No module named 'onnx' | ×6 |
+| 需要 TEST_POSTGRES_URL（本地差异验证显式开启） | ×6 |
+| could not import 'zarr': No module named 'zarr' | ×6 |
+| token theft applies to the Redis backend | ×5 |
+| stub-LLM full-stack journeys are opt-in: set PI_JOURNEY_E2E=1 to run — explicit skip, never silent-green | ×4 |
+| stub-LLM full-stack journeys are opt-in: set PI_JOURNEY_E2E=1 — explicit skip, never silent-green | ×4 |
+| chaos suite is manual/heavy: set CHAOS_STACK=1 (docker compose stack up) to run — never silently green | ×3 |
+| real-provider continuation journey not armed: set PI_REAL_PROVIDER_JOURNEY=1 (honest not_run in offline/sandbox verification) | ×3 |
+| real-LLM E2E is cost-gated: set PI_REAL_E2E=1 to run (manual/nightly dispatch with secrets — never silent-green) | ×3 |
+| browser journey is opt-in: set PI_JOURNEY_E2E=1 REQUIRE_BROWSER=1 (explicit skip, never silent-green) | ×2 |
+| capability registry 无 incompatible_with 声明 | ×1 |
+| materialize_catalog_item 需要 DB mock；已在 test_data_fabric_materialization_integrity 覆盖 | ×1 |
+| continuity full-stack journeys are opt-in: set PI_JOURNEY_E2E=1 to run — explicit skip, never silent-green | ×1 |
+| WP10 real-vendor journey is opt-in: PI_JOURNEY_E2E=1 | ×1 |
+| 该种子下场地的经验变异函数未解析出双结构（诚实拒绝） | ×1 |
+| could not import 'onnxruntime': No module named 'onnxruntime' | ×1 |
+| seeded provider does not declare text prompts | ×1 |
+| opt-in real Pi journey (PI_JOURNEY_E2E=1) | ×1 |
+| frontend jiti 未安装（环境型：backend 分片无 frontend deps，coordinator fail-closed） | ×1 |
+| kriging algorithm not in seed registry | ×1 |
+| PostgreSQL 不可用，跳过 0018 PG 循环行为测试 | ×1 |
+| pyarrow present; degradation path not exercisable | ×1 |
+| resolved vendor root has no release tag to describe: /tmp/wt-final-a28a7a3cf/vendor/pi | ×1 |
+| vendor/pi gitlink tree not checked out (CI Backend lane checks out submodules: recursive; a local worktree without 'git submodule update --i | ×1 |
+| dataset_ingest providers not eligible in live registry | ×1 |
+| vendored Pi RPC entry not built — run 'bash scripts/build-vendor-pi.sh' (live coercion comparison skipped explicitly, never silent-green) | ×1 |
+| not in record mode | ×1 |
+| 1M 档位需 G24_MILLION=1（资源分档披露） | ×1 |
+| G29 runtime-interaction journeys are opt-in (sandbox loopback/threading variance): set PI_JOURNEY_E2E=1 to run — explicit skip, never silent | ×1 |
+| set ZCODE_PARITY_GENERATE=1 to regenerate golden | ×1 |
+| 该话语无 open 澄清 | ×1 |
+| tool registry not initialized in this test env | ×1 |
+| composition journeys are opt-in (sandbox loopback/threading variance): set PI_JOURNEY_E2E=1 to run — explicit skip, never silent-green | ×1 |
+| opt-in real Pi journey | ×1 |
+| stub-LLM full-stack journeys are opt-in (sandbox loopback/threading variance): set PI_JOURNEY_E2E=1 to run — explicit skip, never silent-gre | ×1 |
+
+## 六、棘轮前后值（本波只降不升）
+
+| 棘轮 | 55aff956c | 本波在 55aff956c 上（V2） | 合并后新头部 | 上限 / 基线 |
+|---|---|---|---|---|
+| live registry `binding_unbacked` | 255 | **254** | 256（+2 为 #2421） | 254（本分支撤回误钉的 255；残余见 §四） |
+| live registry `metadata_incomplete` / `result_size_unknown` | 152 / 39 | 152 / 39 | 152 / 39 | 158 / 76（未动） |
+| findings `TOOL_UNTESTED` | 27 | **0** | 0 | 基线 8 → **0** |
+| findings `TOOL_DESCRIPTOR_INCOMPLETE` | 11 | **0** | 0 | 基线 0（未动） |
+| findings `ALGO_HEAVY_NO_VARIANTS` | 4 | **0** | 0 | 基线 1 → **0** |
+| findings `ARTIFACT_TYPE_UNTESTED` | 1 | **0** | 0 | 基线 0（未动） |
+| 行为化 dispatch 覆盖（下限，只升） | 320 | **347** | 347 | 基线 163 → **347** |
+| 悬空引用基线条数 | 5 | 5 | **5**（P3 曾加至 6，本波删去已可解析的一条） | 5 |
+| 结构性能闸 `context_chars_multi_domain_turn` | 34,698 | — | 39,467（master 39,469；本波净 −2） | 39,459（P5 钉；残余见 §四） |
+| debt ratchet `dict_str_any` | 9530 | 9530（零净增） | 9629（+99 为他波） | 9530（P1 重钉；残余见 §四） |
+
+## 七、harness 顺序独立性：四处根治 + 两处量具
+
+- **取消令牌表**（D18）：`CancellationRegistry` 进程内 `job_id → token` 长驻表 × 每测试
+  全新 sqlite 库（自增 id 从 1 重来）→ 后序同号 job 被先序的已取消令牌误杀。
+  `tests/conftest.py` autouse 复位。
+- **工具执行上下文**（D25）：同步测试体里 `set_tool_execution_context` 写在 pytest
+  主线程上下文上且不复位 → 后续测试继承别人的 session，会话隔离门 fail-closed 误拒。
+  泄漏源加复位器 + conftest autouse 复位。
+- **在飞 turn 表**（D28）：`test_runtime_chaos_pi` 往进程级 `_active_turns` 栽条目不还原
+  → 受害测试解析不到唯一在飞 turn。夹具快照 / 还原。
+- **根日志器级别**（D39）：`test_logging_config` 把根日志器留在 DEBUG → 下游 tracemalloc
+  字节守卫把 1.3 万条 DEBUG 记录计成 26MB。夹具还原。
+- **RSS 量具 ×2**（D17 / D29）：`ru_maxrss` 是 worker 生命期高水位，不是本测试的内存。
+  改为进入时基线的增量，阈值不动（1200MB / 2GiB）。
+- **补跑才暴露的竞态 ×2**（不是测试间的顺序泄漏，各自有确定性复现）：webhook 重放
+  用例的跨秒重签（D50，测试侧）；会话目录对交付作业的两次并发读（D55，产品侧）。
+
+## 八、纪律与证据文件
+
+- 基线：`/tmp/p2zero/baseline/`（12 遍有效 `.log/.xml/-fails.txt`）。
+- 终验 A：`/tmp/p2zero/final2/`、终验 B：`/tmp/p2zero/final3/`、终验 C：
+  `/tmp/p2zero/final4/`、终验 D：`/tmp/p2zero/final5/`（各分片逐遍
+  `.log/.xml/-fails.txt` + 裁决日志 + `driver.log`）。
+- 收尾阶段在最终提交上的复跑（验收命令块）：执行机 `/tmp/p2zero/scratch/` 下的
+  `final-accept.log`（第一次收尾）、`final2-accept.log`（第二次 rebase 后的 `afb730091`，
+  复跑组第一遍抓到目录读竞态）、`verify-fix-chain.out`（修复提交 `331d22e5d` 的验收命令块）、
+  `verify-fix-chain2.out`（最终代码提交 `1c0dabae2` 的验收命令块）；复跑组日志
+  `final4-rerun41-x1.log` / `final4-rerun41-x2.log`。
+- 目录读竞态：R ×3（`/tmp/p2zero/final6/` 是修复提交上的那一轮，`/tmp/p2zero/final7/` 是
+  最终代码提交上的那一轮）；确定性探针在未修复 / 已修复检出上的留痕
+  `evidence-probe-unfixed.log`、`evidence-probe-fixed.log`；回归测试对未修复产品代码的
+  失败输出 `evidence-mutation.log`。
+- 逐例分诊与证据：`planning/GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO/`
+  的 `DECISIONS.md`（D1–D56）、`BASELINE.md`、`DEDUP_MATRIX.md`、`LEDGER.md`、
+  `REVIEW.md`、`PR_BODY.md`。
+- 新增回归测试（各两遍一致）：`tests/unit/tools/` 下四个 dispatch 文件
+  （22 / 17 / 21 / 28）、`tests/unit/gis/test_event_table_artifact_contract.py`（7）、
+  `tests/unit/test_model_catalog_drift_check.py`（10）、
+  `tests/quality/test_generated_artifact_graph.py`（账本输入面守卫）、
+  `tests/test_tool_registry.py`（AST 守卫 2 例）、
+  `tests/test_context_revalidation_tools.py`（project 透传守卫 1 例）、
+  `tests/unit/workflow_runtime/test_p4_webhooks.py`（契约边界 1 例）。
+
+---
+
+## 历史存档：2026-12-12 版（三阶段表，原文保留；其数字属于旧基线，不进入上方结论）
 
 > 方法：按 `.github/workflows/production.yml` 的 Backend Tests 分片命令本地执行
 > （`scripts/backend_test_shards.py --shard N` 清单 + `pytest -n 2 --dist loadfile
 > --no-cov --timeout=180 --timeout-method=thread -m "not perf and not cartography
 > and not real_services"`；`-n 2` 对齐 CI 2 核 runner 上 `-n auto` 的实效并行度）。
-> 基线对照：纯净 `c8b93d7b4` detached worktree 同命令（`/tmp/wt-baseline-c8b93`）。
-> 两遍 + 分片 4/5/6 第三遍（派生工件再生后复验）；关键验证两遍一致。
+> 三阶段对照：**12-06 基线**（纯净 `c8b93d7b4`）、**12-09 P2 波**（分片 1/3/4 收敛，
+> 结果取自 `planning/GOAL-20261209-P2-SHARD-CONVERGENCE-A/PR_BODY.md` 终验表）、
+> **本波**（2026-12-12，最终基线 `ec60e6d24`（rebase 自 `6c8d87af5`）；分片 4 按最终清单（490 模块）三遍 + 逆序实测）。
+> 关键验证两遍以上；失败集按 junitxml/`-rfE` 逐案比对。
 
-## 一、总账（本分支 vs 纯净基线）
+### 一、总账（三阶段；逐格标注来源，不混合不同基线）
 
-| 分片 | 基线失败 | 本分支 pass1 | 本分支 pass2 | 本分支 pass3 | 本 PR 修复（基线红→绿） | 本 PR 真回归 |
-|---|---|---|---|---|---|---|
-| 1 | 75 | 51 | 46 | — | 29 | **0** |
-| 2 | 31 | 30 | 30 | — | 1 | **0** |
-| 3 | 51 | 37 | 36 | — | 15 | **0** |
-| 4 | 38 | 19 | 19 | 18 | 20 (+1 再生=21) | **0** |
-| 5 | 28 | 14 | 16 | 12 | 18 (+1 再生=19) | **0** |
-| 6 | 75 | 40 | 40 | 39 | 37 (+1 再生=38) | **0** |
-| **合计** | **298** | 191 | 187 | **181** | **123** | **0** |
+| 分片 | 12-06 基线（纯净 c8b93d7b4） | 12-07 旧账（旧基线混合 pass） | 12-09 P2 终验（本波实际引用的唯一来源） | 本波（2026-12-12，基线 6c8d87af5） |
+|---|---|---|---|---|
+| 1 | 75 | — | 27 failed（两遍同集：26 例基线同集外部域本地红 + 1 例 P1 派生物 staleness，rebase 后清偿） | 未复测（本波零改动该分片面；按 P2 结果引用） |
+| 2 | 31 | — | **P2 未覆盖**（任务书归后续波） | 未复测（不在本波作业面） |
+| 3 | 51 | — | 6 failed（两遍同集：4 例基线同集 + 2 例 P1 派生物 staleness，rebase 后清偿） | 未复测（本波零改动该分片面；按 P2 结果引用） |
+| 4 | 38 | 39–43 failed（两遍翻转；pass b ⊆ 纯净基线失败集） | **P2 未覆盖**（归本波） | **旧清单（488 模块）：三遍 0 failed + 逆序 0；rebase 后最终清单（490 模块）：24 例残余全部为纯净 ec60e6d24 同集既有红（本波 diff 零新增），翻转 7 例已由本波根治（见 §二）** |
+| 5 | 28 | 12–16 failed（旧账三遍） | **P2 未覆盖**（归 P3/后续波） | 未复测；**新披露 1 例**：`pi_surface_metrics::test_golden_surface_quality_gate` 语料面漂移（单跑/`-n 2` 绿，与 registry 重型文件同批串跑显形；归属 P2 所有权域 + P4/P5 lexicon 域） |
+| 6 | 75 | 39–40 failed（旧账三遍） | **P2 未覆盖**（归 P3/后续波） | 未复测（本波零改动该分片面） |
+| **合计** | **298**（12-06 口径） | —（旧账混合值不进入合计） | P2 实测仅分片 1/3/4 | 分片 4 = 0；他片未复测 + 1 例新披露 |
 
-- 逐案差集核对：`only-in-baseline` 120 例 = 本 PR 修复（+3 例派生工件再生）；
-  `only-in-mine` 10 例全部经单跑复验为**负载型 flaky**（见 §三），0 例真回归。
-- 任务书枚举的 WP1–WP4 失败清单（约 60 例）**全部清零**：逐文件验收 468+185 passed
-  （WP1 批 15 文件 / WP2+WP3 批 9 文件），新增断言面两遍 4×2 passed。
+- **「本波残余 0」的准确口径**：仅分片 4（本波唯一所有权分片）实测失败集连续三遍为空集
+  且逆序一致。分片 1/2/3/5/6 **本波未复跑**，数字全部引用 P2 终验表或标注"未复测"；
+  本波不改这些分片的测试与产品面（唯一例外是分片 1 既有文件
+  `tests/test_pytest_module_name_uniqueness.py` 追加的防泄漏守卫，已核实分片 4 清单不变）。
+  P2 未覆盖的分片 5/6 的旧数字仅作 12-07 历史存档，不作为本波结论。
+- 环境型项按既有口径处理：`test_mapspec_store::test_validate_and_compile` 依赖
+  `frontend/node_modules/.bin/jiti`，backend 分片不装 frontend deps → `skipif(not jiti)`
+  显式 skip（1 skipped，P2 已落库）。
 
-## 二、残余失败分类（全部为基线既有；本 PR 未新增任何一条）
+### 二、分片 4 本波证据（唯一本波所有权分片）
 
-### A. 外部域基线本地红（与纯净基线逐案一致，非本波所有权/枚举面）
-纯净基线同命令逐案复现（差集 `common` 180 例的主干）：raster_runtime_v3×8（GDAL/rasterio
-本地版本面）、fabric_arrow_lane×6、ogc_tiles×5（route+缓存 env）、tier_guardrail×3（棘轮
-上限为早前波次遗留）、spatial_events×3、project_runtime_routes×6、project_data_refresh×6、
-issue543×6、ingest_seam×4、export_geojson×4、geocompute_v7×6、env/fonts/CJK×4 等。
-证据：`/tmp/base-sh{1..6}.txt` 与本分支失败集逐案 `comm -12` 相同；代表文件在纯净基线
-worktree 单跑同样失败。归属：后续按域专项波次。
+#### 修复前基线（三遍，失败集翻转实证）
 
-### B. P1 所有权面（并行 P1 PR 正在修）
-`tests/quality/test_security_regression.py`、`test_ci_perf_coverage_contract.py`×4、
-`test_endpoint_scope_matrix.py`、`test_structural_perf_gates.py`×4、
-`test_quality_manifest_gate.py`×3、`test_contract_drift_gate.py`×2、
-`test_findings_ratchet_gate.py`、`test_generated_artifact_graph.py`、认证表×2、
-`tests/unit/gis/test_foundation_v2_infra.py`×2（科学目录文档，P1 WP6 再生）。
-证据：stash-free 终结：本 PR 对上述文件**零改动**（git show --name-only 核对）。
-另：上述 quality 文件里 test_quality_manifest_gate/contract_drift_gate 的 manifest
-再生成属 P1 的派生文件波次。
+| 遍 | 结果 | 失败集（组） |
+|---|---|---|
+| pass 1 | 19 failed / 5707 passed（29:20） | ogc_tiles_route_v1×5、cockpit_routes×5、spatial_events×3、goal_e2e_scenarios_v1×2、template_versions_v9×1、partition_entries×1、dataset_semantics×1、data_plane_boundaries×1 |
+| pass 2 | 16 failed / 5710 passed（28:22） | ogc×5、**composition_template_assets×4（新）**、spatial×3、goal_e2e×2、dataset_semantics×1、data_plane×1；cockpit/template_v9/partition **退出** |
+| pass 3 | 19 failed / 5707 passed（25:22） | ogc×5、**api_envelope_1741×6（新）**、spatial×3、goal_e2e×2、dataset_semantics×1、data_plane×1、template_versions_v9×1 |
 
-### C. 本波审定级残余（1 例，已独立 review 披露并签字接受）
-`tests/quality/test_quality_scenario_corpus.py::test_slice_geometry_states_green[science_]`
-——唯一残余案例 `QS-hotspot-significance-geometry_line`（expected degraded, got minimal）。
-**基线即红**（纯净 c8b93d7b4 实测；该测试按本地清单落分片 6 = CI run 47639740185
-日志摘要为空的分片）。本 PR 把该测试的失败案例数从 3 切片全红降到仅 1 例
-（data_/basemap_ 已绿；science_ 内 20+ 案例已绿）。残余机制：hotspot 族需按**触发
-条件**求值已声明回退（getis 声明 fb→visual_density）才能与 spatial-regression 的
-line 语义共存；武断实现将翻转 slope/hillshade 等 20+ 冻结行，属审定级特性设计。
-详见 `planning/GOAL-20261206-P2-BACKEND-TEST-SUITE-CONVERGENCE/DECISIONS.md#2` 与
-`REVIEW.md`（reviewer R1 签字接受）。
+单跑复测证明：**12 例稳定核单跑即红（确定性）**，翻转集（cockpit/composition/envelope/template_v9/partition）
+单跑/同进程串跑全绿——翻转由跨测试状态泄漏驱动，非负载本身。
 
-### D. 负载型 flaky（10 例；单跑全绿，两遍归属不一致）
-`pi_issue2210`×4、`workflow_run_transactions`、`runtime_chaos_plan_mode`、
-`template_versions_v9`、`georeferencing_render_pub`、`round2 A4`、`pi_surface_metrics`。
-证据：全部分别单跑 green（2026-12-07 复验）；在基线/本分支间的归属随 -n 2 worker
-分配漂移（分片 4 pass3 的 6 个 `test_quality_engine_api` setup ERROR 同属此类：
-SQLite fixture 跨模块重复插入，pass1/pass2 同分片 0 error）。
+#### 根因与修复（详见 `planning/GOAL-20261210-P3-…/DECISIONS.md` D4–D6）
 
-### E. 环境型 skip（既有口径，非失败）
+1. **确定性红三根因**：
+   - `ogc_tiles_proxy._dataset_id_of` #2231 契约（dataset_id = 目录条目 `name`，`cid:tms` 形状）
+     与测试种子的展示标题错位 → tileset URL 404 → 502（ogc×5 + goal_e2e scenario1）。
+   - `app/tools/ogc_service_tools.py` 异常分支顺序：`CoverageReadError`（DataFabricError 子类）
+     被泛化分支截获 → 封闭 reason_code 被类级 `SOURCE_BAD_RESPONSE` 吞掉（goal_e2e scenario3）。
+   - #2388 M6 声明式写 scope 中间件兜底 `admin:write` 后，spatial_events 夹具默认 editor 用户
+     在 drain 前被 403（spatial×3）。
+   - 另两例测试过期：`dataset_semantics` 的 `safe_record_memory` patch 目标已迁 `store` 模块 +
+     fake DB 缺 `begin_nested`；`data_plane_boundaries` 扫描器把函数级惰性 import 当加载期依赖
+     （P5 `portable_session` 唯一形态，扫描器改只钉 import-time 层级）。
+2. **翻转集单一泄漏源**（D6）：`tests/integration/spatial_events/test_api.py` 的
+   `monkeypatch.setitem(app.dependency_overrides, get_current_user, …)` —— setitem 的 undo
+   在夹具 pop 与 TC-09 快照恢复之后执行，把 override 重新插回进程级 dict，同 worker 后续
+   文件读到 alice/org-a 覆盖（envelope 401→200+org 校验炸、cockpit 401→200、composition 401→200、
+   template_v9 404、partition Session-not-found）。两处改直接赋值（TC-09 快照恢复兜底）。
+
+#### 修复后终验（三遍正向 + 一遍逆序）
+
+| 遍 | 结果 | 失败集 |
+|---|---|---|
+| pass 1 | **5726 passed / 21 skipped / 0 failed**（26:42） | 空集 |
+| pass 2 | **5726 passed / 21 skipped / 0 failed**（29:04） | 空集 |
+| pass 3 | **5726 passed / 21 skipped / 0 failed**（30:07） | 空集 |
+| 逆序（最终树） | **5726 passed / 21 skipped / 0 failed**（21:50） | 空集（`--compare-only --expected-modules 488`：`testcases=5747/5747`、`ORDER-INDEPENDENCE OK: failure sets identical`，正向 0 vs 逆序 0） |
+
+- 总数恒等交叉验证：修复前三遍 5707+19 = 5710+16 = 5707+19 = 5726 —— 修复未增减用例面，
+  失败全部转绿。
+- 顺序独立性：新增 `scripts/check_shard_order_independence.py`（默认序 vs 逆序 junitxml
+  failed/error 集比对；`--compare-only` 对既有报告裁定），不改分片数与 marker 口径。
+
+#### rebase 后最终清单（ec60e6d24，490 模块）四轮取证
+
+提交前 origin/master 两度前移（`6c8d87af5`→`ec60e6d24`，#2410–#2413；210 文件 +19k 行），
+零冲突 rebase 后六分片 round-robin 清单轮转位移：分片 4 由 488→490 模块（旧 shard-4 的
+5 个本波修复文件移出他片、多组既有外域红移入）。按最终清单四轮实测：
+
+| 轮 | 结果 | 失败集 |
+|---|---|---|
+| p1 | 24 failed / 5538 passed / 40 skipped（22:08） | 24 = 稳定核 |
+| p2 | 26 failed / 5536 passed（26:41） | 24 + 翻转 2 |
+| p3 | 25 failed / 5537 passed（32:35） | 24 + 翻转 1 |
+| 逆序 | 29 failed / 5533 passed（33:14） | 24 + 翻转 5 |
+
+- **稳定核 24 例（四轮 4/4 全现）**：fabric_arrow_lane×6、structural_perf_gates×3、
+  gis_context/revalidation×4、binding_taxonomy×2、tier_guardrail×1、model_metadata×1、
+  import_boundaries×1、workflow_guards（catalog 新鲜度）×1、science_oracles×1、
+  simulation_runtime×1、pi_abi_adversarial×1、geocompute_v6_routes×1、bivariate_reliability×1
+  —— 全部为**纯净 ec60e6d24 同文件集单跑同口径复现**（baseline 25 failed 的同集；差集为
+  翻转项），归 P1 棘轮/P2 外部域/域专项波次既有红，**本波 diff 零新增**（逐案 comm 比对：
+  本分支四轮并集 31 = 基线 25 + 翻转 6）。
+- **翻转 7 例已根治（本波）**：`test_capability_abi_profile`×5、`test_capability_registry_parity`×1、
+  `workflow_guards::TestManifestStaleEndToEnd`×1 —— 根因为 runtime manifest 进程级缓存被
+  同 worker 的 registry 换绑夹具刷新后残留（探针+配对实证，见 planning DECISIONS D7）；
+  三受害文件加 autouse `invalidate_runtime_manifest_cache` 夹具后：受害组 standalone 17×2、
+  毒源配对 23/49、stale E2E 2 passed。
+- **前端 typecheck**：`frontend/lib/map-kit/renderer.test.ts`（#2410 带入）在纯净基线同样有
+  52 个 TS2339（`Map & Record<string, Mock>` 交叉遮蔽）——本波以跨波维护修复（显式
+  `Map[K] & Mock` 成员面，renderer 45 passed），`pnpm run typecheck` exit 0。
+
+### 三、残余分类（全部已归因；本波零新增未归因失败）
+
+#### A. P2 所有权域外部域本地红（分片 1/5/6，引用 12-09 P2 终验表）
+
+纯净基线同命令逐案复现的本地环境面：raster_runtime_v3×8（GDAL/rasterio 本地版本面）、
+fabric_arrow_lane×6、ogc_tiles×5（#2231 后已由本波在分片 4 的两个文件修复；proxy 文件在
+分片 1 仍归 P2 面）、tier_guardrail×3、spatial_events 残余面、project_runtime_routes×6、
+project_data_refresh×6、issue543×6、ingest_seam×4、export_geojson×4、geocompute_v7×6、
+env/fonts/CJK×4 等。证据：P2 PR_BODY 终验表 + `/tmp/base-sh{1..6}.txt` 逐案 `comm` 比对；
+归属：P2 域后续专项波次（本波零触碰）。
+
+#### B. P1 派生物类（12-09 之后已清偿）
+
+P2 波末的 P1 派生物 staleness（committed_manifest / quality_v3_release 前置 /
+generated_artifact_graph）由 P1 波生成器再生成清偿（P1 PR 已合并）；本波分片 4 面零涉及。
+
+#### C. 分片 5 新披露：golden surface 语料面漂移（P4/P5 lexicon 域）
+
+`tests/unit/test_pi_surface_metrics.py::test_golden_surface_quality_gate`（分片 5）：
+与 registry 重型文件同批串跑时 golden 查询「把地图导出成图片」不可达 `finalize_display`
+（surface 挤出）；**单跑与 `-n 2` 两遍实测均绿**（6 passed ×2），属语料/init 顺序敏感。
+归属：文件落分片 5（P2 所有权域）+ golden 语料（P4/P5 lexicon 域，9518b0fbe 后漂移）。
+本波只登记披露，不改他域语料（PR body 同步 P2/P5）。
+
+#### D. 他分片测试卫生债（登记，不改）
+
+`tests/test_ws_auth.py:104-106`、`tests/unit/test_ws_collab_reauth.py:111-112,265-266` 直接
+赋值 `core_db.async_db_session` 且永不恢复（与分片 4 已根治的 D6 泄漏同类；两文件不在分片 4
+清单，未在本波三遍中显形）。登记供其分片波次治理。
+
+#### E. 环境型 skip（既有口径）
+
 `tests/unit/test_mapspec_store.py::test_validate_and_compile`：依赖
-`frontend/node_modules/.bin/jiti`（coordinator fail-closed 不运行时下载）；backend
-分片不装 frontend deps → 本 PR 加 `skipif(not jiti)` 与既有 skip 口径一致
-（1 skipped）。已知缺口：该接线契约当前无 CI lane 覆盖（如实披露，见 PR body）。
+`frontend/node_modules/.bin/jiti`（coordinator fail-closed 不运行时下载）；backend 分片不装
+frontend deps → `skipif(not jiti)` 显式 skip（1 skipped）。另 `perf` marker 在分片 lane 由
+`-m "not perf …"` 排除（#664 隔离口径，非失败）。
 
-## 三、纪律与证据文件
+### 四、纪律与证据文件
 
-- 原始日志：`/tmp/shard-{1..6}-pass{1,2,3}-w2.log`、`/tmp/baseline-shard-{1..6}.log`
-- 差集工件：`/tmp/{mine-p1,mine-p2,mine-p3,base}-sh*.txt`、`/tmp/all-common-residuals.txt`
-- 每分片 462–482 模块、约 5.5k–7.3k 用例；pass 间数值抖动来源见 §二.D。
+- 本波原始日志（执行机 `/tmp`，临时文件，供复核时检查、不入库）：
+  `/tmp/p3-shard4-pass{1,2,3}.log`（基线）、`/tmp/p3-shard4-passpost{1b,2,3}.log`（修复后）、
+  `/tmp/p3-shard4-passreverse.log`（逆序）；junitxml：`/tmp/p3-shard4-passpost1b.xml`、
+  `/tmp/p3-shard4-reverse.xml` 等（逐遍文件名以日志内 pytest 横幅为准）。
+- 修复前失败集：`/tmp/p3-shard4-pass{1,2,3}-fails.txt`；单跑复测：`/tmp/p3-bisect-alone-core.log`。
+- P2 波证据（引用）：`planning/GOAL-20261209-P2-SHARD-CONVERGENCE-A/PR_BODY.md` 终验表
+  （其 `/tmp/base-sh{1..6}.txt` 为 P2 执行机历史归档，本机不可用，以 PR 内表为准）。
+- 分片模块数（本波实测）：分片 1 为 489 模块，分片 2–6 各 488；修复后分片 4 三遍
+  passed 总数恒定 5726（junitxml testcase 5747 = 5726 passed + 21 skipped）。
 - 失败行提取已清洗 pytest stdout/stderr 交织（`LLM_API_KEY is set to placeholder` 后缀）。

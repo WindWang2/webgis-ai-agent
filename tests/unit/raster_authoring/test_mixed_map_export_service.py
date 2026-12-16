@@ -169,11 +169,21 @@ class TestExportMixedMap:
         assert img.size[0] >= 800
         arr = np.array(img.convert("RGB"))
         h, wpx = arr.shape[0], arr.shape[1]
-        # 渐变真实呈现：画布内取两远点（25%/75%），viridis 色带下两端通道
-        # 差显著（角采样不可靠 —— 纵横比拟合留白属正常版面行为）。
-        c1, c2 = arr[int(h * 0.25), int(wpx * 0.25)], arr[int(h * 0.75), int(wpx * 0.75)]
-        assert abs(int(c1[0]) - int(c2[0])) + abs(int(c1[2]) - int(c2[2])) >= 40, \
-            f"栅格渐变两端通道差（{c1} vs {c2}）"
+        # 渐变真实呈现：全图网格采样、排除白底留白后取**逐通道分位跨度**。
+        # 2026-12-12 随动：种子值域 100..235 经 stretch 0..400 → viridis 仅
+        # 覆盖 t≈0.25–0.59 段，该段 R+B 通道补偿（R 升 B 降，和差仅 ~19）——
+        # 原 R+B≥40 阈值对本数据+色带组合不可能满足（旧测量靠采样到白边
+        # 侥幸），且固定比例点受渲染版本版面拟合影响。逐通道分位差对
+        # 版面鲁棒、且如实度量该渐变段的真实跨度（viridis 中段三通道和
+        # 差 ~159）。
+        grid = arr[::max(1, h // 16), ::max(1, wpx // 16)].reshape(-1, 3).astype(int)
+        luma = grid @ np.array([299, 587, 114]) // 1000
+        colored = grid[luma <= 240]  # 排除白底留白
+        assert len(colored) > 0, "画布无有效着色像素"
+        p05 = np.percentile(colored, 5, axis=0)
+        p95 = np.percentile(colored, 95, axis=0)
+        spread = int(np.abs(p95 - p05).sum())
+        assert spread >= 40, f"栅格渐变逐通道分位跨度（{spread}）不足 40"
         cy, cx = arr.shape[0] // 2, arr.shape[1] // 2
         assert not (int(arr[cy, cx][0]) > 240 and int(arr[cy, cx][1]) > 240), \
             "中心不得是空白白底"

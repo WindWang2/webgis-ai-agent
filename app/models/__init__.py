@@ -151,6 +151,29 @@ from app.models.workflow_budget import (  # noqa: F401 — 模型注册 + 再导
     WorkflowBudget,
     WorkflowBudgetEvent,
 )
+from app.models.workflow_notifications import (  # noqa: F401 — 模型注册 + 再导出（ADR-0341 WP5 通知事件总线）
+    WorkflowNotification,
+)
+from app.models.workflow_governance import (  # noqa: F401 — 模型注册 + 再导出（ADR-0341 SLA/订阅跟踪/审批角色）
+    ApprovalRoleGrant,
+    TemplateSubscription,
+    WorkflowSla,
+)
+from app.models.ramp_editor import (  # noqa: F401 — 模型注册 + 再导出（ADR-0346 色带分级模板）
+    CartographyRampTemplate,
+)
+from app.models.approval_countersign import (  # noqa: F401 — 模型注册 + 再导出（ADR-0346 WP6/WP7 会签与委派）
+    ApprovalCountersignApproval,
+    ApprovalCountersignConfig,
+    ApprovalDelegation,
+)
+from app.models.yearbook_publication import (  # noqa: F401 — 模型注册 + 再导出（ADR-0340 WP5/WP6 年鉴发布版本指针）
+    YearbookPublication,
+    YearbookPublicationEvent,
+)
+from app.models.python_exec_run import (  # noqa: F401 — 模型注册 + 再导出（ADR-0345 WP1 运行记录）
+    PythonExecRun,
+)
 from app.models.map_series import (  # noqa: F401 — 模型注册 + 再导出（G30）
     CartographyMapSeries,
     CartographyMapSeriesVersion,
@@ -164,6 +187,10 @@ from app.models.spatial_query_view import (  # noqa: F401 — 模型注册 + 再
 )
 
 __all__ = [
+    "ApprovalCountersignApproval",
+    "ApprovalCountersignConfig",
+    "ApprovalDelegation",
+    "CartographyRampTemplate",
     "TurnEventRow",
     "GISWorkingContextRow",
     "AdsAcquisitionSnapshot",
@@ -231,6 +258,10 @@ __all__ = [
     "AtlasApprovalEvent",
     "WorkflowBudget",
     "WorkflowBudgetEvent",
+    "WorkflowNotification",
+    "WorkflowSla",
+    "TemplateSubscription",
+    "ApprovalRoleGrant",
     "CartographyMapSeries",
     "CartographyMapSeriesVersion",
     "CartographyDesignSpec",

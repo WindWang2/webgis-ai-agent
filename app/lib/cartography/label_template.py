@@ -52,7 +52,7 @@ def format_label_value(value: Any) -> str:
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
-def render_label_template(template: str, properties: Dict[str, Any],
+def render_label_template(template: str, properties: Dict[str, object],
                           max_length: int = MAX_LABEL_TEXT_LENGTH) -> str:
     """渲染单个要素的标注文本；null 属性 → 空串，长度有界。"""
     def _repl(match: re.Match) -> str:
@@ -67,8 +67,8 @@ def render_label_template(template: str, properties: Dict[str, Any],
 
 
 def apply_label_template(
-    data: Dict[str, Any], template: Any,
-) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    data: Dict[str, object], template: Any,
+) -> Tuple[Optional[Dict[str, str]], Optional[Dict[str, str]]]:
     """在 FeatureCollection 上就派生 ``label_text``。
 
     返回 ``(label_spec, error)``：成功时 ``label_spec = {"field": "label_text"}``

@@ -384,11 +384,12 @@ async def test_s33_tasks_list_rejects_other_users_session(client, seeded_users, 
 
 
 @pytest.mark.asyncio
-async def test_s30_tier3_tool_requires_confirm(client, seeded_users):
+async def test_s30_tier3_tool_requires_confirm(client, seeded_users, two_user_sessions):
     """tier-3 工具无 confirm_destructive 时必须 403。"""
     from app.services.chat_engine import ChatEngine
     from app.tools.registry import ToolRegistry
     from app.api.routes import chat as chat_mod
+    from app.services.chat import engine_instance
 
     # 构造一个 tier-3 工具
     registry = ToolRegistry()
@@ -398,14 +399,25 @@ async def test_s30_tier3_tool_requires_confirm(client, seeded_users):
         return {"ok": True}
 
     engine = ChatEngine(registry)
+    # ARCH-16：get_registry() 优先读 services 层 holder（engine_instance），
+    # 模块全局 chat_mod.registry 只是 lifespan 之外的 back-compat fallback
+    # —— 注入必须覆盖 holder（lifespan 赋予的全局 registry 优先级更高），
+    # 否则路由读到全局 registry、dangerous_op 未知 → authorize 400 ≠ 403。
+    _prev_registry = engine_instance.try_get_app_registry()
+    engine_instance.set_app_registry(registry)
     chat_mod.engine = engine
     chat_mod.registry = registry
     try:
         admin_token = _make_token(seeded_users["admin"])
+        # 路由先验 session_id 必填（400），tier-3 门在其后 —— 请求带 admin
+        # 自有会话，让「无 confirm → 403」与「confirm → 200 (authorize 过)」
+        # 两条断言真正命中各自的门。
+        admin_sid = two_user_sessions["admin"]
         # 无 confirm_destructive → 403
         resp = await client.post(
             "/api/v1/chat/tools/execute",
-            json={"tool": "dangerous_op", "arguments": {"some_arg": "y"}},
+            json={"tool": "dangerous_op", "arguments": {"some_arg": "y"},
+                  "session_id": admin_sid},
             headers={"Authorization": f"Bearer {admin_token}"},
         )
         assert resp.status_code == 403
@@ -414,12 +426,16 @@ async def test_s30_tier3_tool_requires_confirm(client, seeded_users):
         # 有 confirm_destructive=true → 调用成功
         resp = await client.post(
             "/api/v1/chat/tools/execute",
-            json={"tool": "dangerous_op", "arguments": {"some_arg": "y"}, "confirm_destructive": True},
+            json={"tool": "dangerous_op", "arguments": {"some_arg": "y"},
+                  "confirm_destructive": True, "session_id": admin_sid},
             headers={"Authorization": f"Bearer {admin_token}"},
         )
         assert resp.status_code == 200
         assert resp.json()["ok"] is True
     finally:
+        # holder 状态恢复（进程级；不恢复会把本测试的 toy registry 泄漏给
+        # 同 worker 后续文件 —— 与 dependency_overrides 快照纪律同源）。
+        engine_instance.set_app_registry(_prev_registry)
         chat_mod.engine = None
         chat_mod.registry = None
 

@@ -1,5 +1,109 @@
 # Changelog
 
+## [0.1.15] - 2026-12-15
+
+统计：收录 `5459babcd..origin/master` 的全部 **9 个合并提交**（即 `git log --merges --first-parent 5459babcd..origin/master | wc -l` = 9 的全部输出；依赖更新 8 条 + 锁文件热修 1 条。12-14 波次 5 条与 #2446 的补记在 0.1.14 节）。按主题分组，组内按合并顺序。
+
+**锁文件新鲜度提示（12-15 P1 波实测）**：#2449/#2451 把 dateutil 上界放宽到 `<5`、pandas 放宽到 `<4.0`，与仓内既有兼容性结论（`requirements.txt` 内注释：pandas 3 StringDtype 回归 ~60 例、dateutil 3/4 tzfile AttributeError 实测复现、celery 5.7.0 精确钉 `python-dateutil==2.9.0.post0`）冲突——Lockfile Freshness 从零重编译随即选中 pandas 3.1.2 / dateutil 4.0.0 / celery 降回 5.6.3。约束已在后续 PR 恢复 `<3` 口径并重编译 lock（仅 patch/minor 级前移 7 项），依赖大版本前移仍须走显式升级评审。
+
+### 依赖更新（8 条）
+
+- PR #2447 chore(deps): bump node from `6bd9ab4` to `86e5f87`（Docker 基础镜像）
+- PR #2452 chore(deps-dev): pytest-xdist `>=3.8.0` → `>=3.9.0`
+- PR #2448 chore(deps): osmium `>=4.3.2` → `>=4.4.0`
+- PR #2449 chore(deps): python-dateutil 上界 `<3` → `<5`
+- PR #2450 chore(deps): pypdf `<7.3,>=7.2.0` → `>=7.3.1,<7.4`
+- PR #2451 chore(deps): pandas 上界 `<3.0` → `<4.0`
+- PR #2454 chore(deps): framer-motion `14.14.0` → `15.0.2`（大版本；API 无移除/改名，`layout`/`drag` 改按需异步加载）
+- PR #2453 chore(deps): npm-minor 组 11 项（frontend）
+
+### 热修（1 条）
+
+- PR #2455 fix(deps): dependabot 波后锁文件同步——恢复 `frontend/pnpm-lock.yaml` 顶部 `overrides:` 块、`pypdf` 钉到 7.3.1（`corepack pnpm@10 install --frozen-lockfile --lockfile-only` exit 0）
+
+## [0.1.14] - 2026-12-14
+
+统计：收录 2026-12-14 合入 master 的全部 **3 个合并提交**（范围 `029fc4c79..origin/master`，即 `git log --merges --first-parent 029fc4c79..origin/master` 的全部输出；PR #2438–#2440：12-13 波次 2 条（P1 门禁合规 + P3 年鉴复验）+ 12-12 P2 六分片终验的迟到交付 1 条）。按主题分组，组内按合并顺序。
+
+### 门禁与流程合规（1 条）
+
+- PR #2440 p1: 门禁与流程合规清零（迁移领号与重编号 + CI 工作流治理与缺失脚本 + 债务棘轮 + 锁文件新鲜度 + 术语表矩阵 + 迁移环境注册 + 鉴权期望对齐 + 派生文件复核）+ CHANGELOG 0.1.13
+
+### 年鉴与测试稳定性（2 条）
+
+- PR #2439 p3(复验波): 年鉴工作台复验——修复 test_yearbook_routes→test_batch 顺序依赖 flake（monkeypatch 首次 import 投毒 submit.db_session）
+- PR #2438 p2: 六分片终验归零——分片 4 稳定核 24 例 + 分片 1/3 残余 + 分片 2 首测 + 分片 5 golden 漂移 + 派生物 staleness + harness 顺序独立性 + 红灯清单重写
+
+### 补记（2026-12-15 补账）：12-14 波次 5 条 + QA 视觉闭环 1 条
+
+> 六条合并提交（#2441–#2446，UTC 2026-12-15 00:33–00:38 合入，属 12-14 规划波次）在 0.1.14
+> 节建立时未入账，2026-12-15 由 P1 门禁基线波按仓库惯例补记。补记后本节覆盖
+> `029fc4c79..5459babcd` 全部 **9 个合并提交**（3 条原录 + 6 条补记）。组内按合并顺序。
+
+- PR #2441 p1: 门禁收尾（Schemathesis 限流红灯测试侧修复 + 派生文件刷新 + 已修项定向复核）+ CHANGELOG 0.1.14
+- PR #2443 p2: 契约与注册表收口（findings 棘轮复核 + 结构基线 + binding_unbacked 披露进位 + portable_session 类型化）
+- PR #2442 p3: 分片剩余红灯按域归零（制图字形 + temporal_media 与几何性能 + 文档与质量 + 年鉴债务 + 桥接内存测试）+ 红灯清单重写
+- PR #2445 p5: Pi 会话分叉族 v2（逐 turn 检查点 + 任意 turn 真实恢复点 + 分叉族树）+ #2428 #2429 清偿 + 哨兵复跑 + j77（ADR-0344）
+- PR #2444 p4: issue 清偿——数据访问分页与缓存一致性（#2422–#2427、#2430–#2434，ADR-0343）
+- PR #2446 qa(视觉闭环): 五大制图场景真机自修复——热力 / 分层设色 / 多轮对话 / 缓冲弹窗 / 导出（47 提交；未达成项见验收表）
+
+## [0.1.13] - 2026-12-13
+
+统计：收录 2026-12-12 至 2026-12-13 合入 master 的全部 **9 个合并提交**（范围 `55aff956c..origin/master`，即 `git log --merges --first-parent 55aff956c..origin/master` 的全部输出；PR #2416–#2421 + #2435–#2437：12-12 波次 5 条（P1–P5）+ 智能体 Python 执行工具 1 条 + Bandit 豁免/派生刷新工作流/派生文件重生成 3 条）。按主题分组，组内按合并顺序。
+
+**迁移修订号变更提示（本波 12-13 P1 重编号）**：年鉴迁移已从 `0119_yearbook_local_cartography` 改号为 `0120_yearbook_local_cartography`（alloc 制度要求文件名/revision/预登记三者一致；0119 归 workflow v6 治理迁移）。本地数据库若已应用旧修订号，先执行 `alembic stamp 0120_yearbook_local_cartography` 再 `alembic upgrade head`。
+
+### 12-12 基线波次（5 条）
+
+- PR #2416 p1: 启动阻断与新增红灯清零（P0：0118 迁移 Boolean 字面量 + Schemathesis loader 超时 + 性能门测量加固/Event loop 泄漏 + Lockfile 新鲜度根因 fastapi 0.168 + Mypy/Debt 棘轮复核 + 派生文件复核 + CHANGELOG 0.1.12 + 台账补账）
+- PR #2417 p2: 六分片终零（final zero）——全量 pytest 分片 6/6 绿（GOAL-20261212-P2-SIX-SHARD-FINAL-ZERO）
+- PR #2418 feat: 加上年鉴出版与本地制图工作台（年鉴发布版本指针/审计事件 + 专题制图三模板 + 批量出图 + QA 门，ADR-0340）
+- PR #2419 p4: 工作流运行时 v6——模板订阅自动跟踪 + 统一预算口径 + 审批 RBAC + 运行 SLA 监控与通知事件（ADR-0341）
+- PR #2420 p5: Pi 会话分叉/分叉对比 + provider 切换事件会话归属 + 决策摘要分页全量 + 自适应 tier2（ADR-0342）
+
+### 智能体工具（1 条）
+
+- PR #2421 feat: agent 隔离 Python 代码执行工具（`execute_python` / `python_workspace` 沙箱面）
+
+### 安全与 CI（2 条）
+
+- PR #2435 fix: Bandit B102 行级豁免（Python 执行沙箱入口）
+- PR #2436 ci: `derived-artifacts-refresh` 工作流（派生文件一键刷新车道：OpenAPI 快照显式闸 + 迭代刷新 + 分支推送，不直推 master）
+
+### 派生文件（1 条）
+
+- PR #2437 chore: 派生文件重新生成（7 个 docs 文件与合并后代码重新生成结果对齐）
+
+## [0.1.12] - 2026-12-12
+
+统计：收录 2026-12-10 至 2026-12-12 合入 master 的全部 **8 个合并提交**（范围 `19c9039c5..55aff956c`，即 `git log --merges --first-parent 19c9039c5..origin/master` 的全部输出；PR #2408–#2415：12-10 波次 5 条（P1/P5/P4/P2/P3）+ 本地制图与年鉴修复 3 条）。其中 #2408/#2409 已在 0.1.11 节先行收录，本节按「条目数 = 范围合并命令输出数（8）」的对账口径重复列出，非新内容。按主题分组，组内按合并顺序。
+
+### 本地制图与年鉴修复（3 条）
+
+- PR #2408 fix(cartography,renderer): 修复栅格热力图语义校验与图片源 URL 解析，并补充成都情境化制图演示 GIF
+- PR #2409 fix(qa): 修复年鉴批量查询、空 adcode 误拦、意图路由及前端对话/图例布局
+- PR #2410 fix: 修正本地制图的意图误判，并补上年鉴分级图
+
+### 基线与质量（1 条）
+
+- PR #2411 p1: 门禁与安全回归清零（3 个无鉴权路由补守卫 + scope 矩阵 + 刷新工具覆盖 contract 全步骤 + Lockfile 新鲜度根因 + Mypy 棘轮 + Debt Ratchet 回调 + capabilities 富化缺口 143→0）+ CHANGELOG 0.1.11
+
+### Pi 原生运行时（1 条）
+
+- PR #2412 p5: Pi 可观测面板 + provider 故障切换演练 + cache 命中率 + 工具描述瘦身（context schema -37%~-45%）+ 决策摘要分页全量 + 模型目录刷新工作流 + 哨兵复跑（ADR-0339）
+
+### 图集与工作流（1 条）
+
+- PR #2413 p4: 图集 v5（模板版本化/跨项目共享/审批流/QA 报告对比）+ 工作流 v5（运行成本归集/预算阈值事件/重导入幂等/跨项目模板）（ADR-0338）
+
+### 后端测试分片收敛（1 条）
+
+- PR #2414 p2: 分片收敛 B——外部域本地红（栅格/GDAL/Arrow、OGC 瓦片/棘轮、时空事件、项目运行时/刷新、摄取、导出、geocompute、字体/worker）+ 计算.tif 产物 + issue543 所有权 + Pi 扩展加固/mapspec 接线 + 术语/内存口径
+
+### 测试稳定性与红灯清单（1 条）
+
+- PR #2415 fix(GOAL-20261210-P3): 分片 4 负载型失败根治 + harness 顺序独立性 + g48 预算闭环 + 红灯清单三阶段总账（P0×0 已 review，不合并）
+
 ## [0.1.11] - 2026-12-12
 
 统计：收录 2026-12-09 至 2026-12-11 合入 master 的全部 **6 个合并提交**（基线 `b89447ec8` 之后至 `70d4cd62f`；PR #2404–#2409，全部为 PR 合并：12-09 波次 5 条（P1/P2/P4/P5 + 分片收敛 A）+ 现场制图 QA 修复 2 条）+ 1 次直接 push（ft_us 词表/旅程定位/编译器导入补缺）。按主题分组，组内按合并顺序。

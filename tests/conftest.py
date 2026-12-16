@@ -121,6 +121,9 @@ _ENV_BASELINE = {
         "DATA_FABRIC_SYNC_CONCURRENCY": "4",
         "DATA_FABRIC_LOCAL_FILE_ROOTS": "",
         "DATA_FABRIC_LOCAL_FILE_MAX_BYTES": "1073741824",
+        # #2392 F-DATA-06：与 Settings 默认等价（``auto`` 在 development/test
+        # 保留 legacy 全局可见性 —— 沙箱不改变生产语义）。
+        "DATA_FABRIC_GLOBAL_OWNER_VISIBILITY": "auto",
         # Data Fabric V7（ADR-0115）：连接池与结果缓存
         "DATA_FABRIC_V7_CONNECTION_MAX_ENTRIES": "1024",
         "DATA_FABRIC_V7_CONNECTION_IDLE_TTL_S": "1800.0",
@@ -141,6 +144,11 @@ _ENV_BASELINE = {
         "TOOL_TIMEOUT_S": "300",
         "SESSION_CACHE_SIZE": "200",
         "SESSION_MESSAGE_CAP": "200",
+        # G37 会话模型运行配置：与 Settings 默认等价（0 = 不启用预算控制；
+        # 目录 extra 空 = 仅基础模型。测试套件不放开额外模型/预算面）。
+        "SESSION_MODEL_CATALOG_EXTRA": "",
+        "SESSION_MODEL_TOKEN_CAP_MAX": "0",
+        "SESSION_MODEL_TOKEN_CAP_DEFAULT": "0",
         # ADR-0119 ModelOps 旋钮（与 app/services/modelops/config.py 默认等价）
         "MODELOPS_REGISTRY_DIR": "",
         "MODELOPS_MAX_LOADED_MODELS": "4",
@@ -537,3 +545,47 @@ def _deterministic_reserved_example_dns(monkeypatch):
             return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("93.184.216.34", int(port or 0)))]
         return original(host, port, *args, **kwargs)
     monkeypatch.setattr(socket, "getaddrinfo", resolve)
+
+
+@pytest.fixture(autouse=True)
+def _reset_process_global_cancellation_registry():
+    """每个测试前后清空进程全局取消令牌表（``CancellationRegistry``）。
+
+    顺序依赖机理（12-13 分片 2 纯净基线实测，确定性复现见
+    tests/unit/gis_harness/goal_repair_execution/test_runner_loop.py）：
+    令牌表按 ``job_id`` 索引、进程内长驻，而多数测试各用全新 sqlite 库 ——
+    自增 ``AnalysisTask.id`` 从 1 重来。先序测试取消过 job 1 且令牌未被丢弃
+    （如「启动前取消」路径只 cancel 不 discard）时，后序测试在全新库里拿到
+    同一个 job 1，``register()`` 复用那个**已取消**的旧令牌，runner 在派发前
+    的 checkpoint 即抛 ``OperationCancelled`` —— 动作收口为
+    ``skipped_cancelled``、零副作用提交。单跑恒绿，是否复现取决于同 worker
+    里先跑了谁（xdist ``--dist loadfile`` 的动态分派使其表现为偶发）。
+
+    生产面不受影响：job id 在库内唯一且不复用，残留令牌只占 LRU 有界条目。
+    """
+    from app.lib.cancellation import registry as cancellation_registry
+
+    cancellation_registry.clear()
+    yield
+    cancellation_registry.clear()
+
+
+@pytest.fixture(autouse=True)
+def _reset_tool_execution_context():
+    """每个测试前后把 pytest 主线程上下文里的 ``ToolExecutionContext`` 复位为未绑定。
+
+    顺序依赖机理（12-13 终验分片 1 实测；纯净树确定性复现 2/2）：
+    ``tests/topology_workbench/test_api_g31.py::test_review2_session_only_tool_journey``
+    在**同步测试体**里 ``set_tool_execution_context(...)`` 后不复位。contextvar 的
+    写入落在主线程的活动上下文上，测试结束后仍在；后续每个测试任务都从这份
+    上下文拷贝起步，于是 ``execute_execution_plan`` 的会话隔离门（#1708）读到
+    「别人的 session」并 fail-closed 拒绝（``SESSION_MISMATCH``）。基线清单下
+    泄漏源与受害者分属不同分片故不显形；轮转清单位移后同 worker 相邻即触发。
+
+    全仓无「跨测试共享执行上下文」的夹具用法（绑定位均在测试体内并各自复位）。
+    """
+    from app.services.provenance.context import set_tool_execution_context
+
+    set_tool_execution_context(None)  # type: ignore[arg-type]  # 未绑定态
+    yield
+    set_tool_execution_context(None)  # type: ignore[arg-type]  # 未绑定态

@@ -8,6 +8,8 @@
   DESCRIPTOR_STALE_* 诚实降级；无 descriptor → 现状不变；
 - harvest version_token 生产触发（descriptor 指纹 → 记忆版本对账）。
 """
+import contextlib
+
 import pytest
 
 from app.lib.gis.dataset_profile import DatasetProfile
@@ -383,6 +385,7 @@ class TestContextBridge:
     async def test_harvest_prefers_descriptor_fingerprint(self, monkeypatch):
         """harvest 的 version_token 现在取 source.descriptor_fingerprint。"""
         import app.services.gis_memory.harvest as harvest_mod
+        import app.services.gis_memory.store as memory_store_mod
 
         captured = {}
 
@@ -390,7 +393,10 @@ class TestContextBridge:
             captured[req.kind] = req.value
             return True
 
-        monkeypatch.setattr(harvest_mod, "safe_record_memory", _fake_record)
+        # 记录缝已迁移：harvest 经内联 `from ...store import record_memory`
+        # 落库（safe_record_memory 已并入 store 面）——patch store 模块属性，
+        # 调用时按模块属性解析，patch 生效；断言（kind→value 捕获）不变。
+        monkeypatch.setattr(memory_store_mod, "record_memory", _fake_record)
 
         class _FakeDB:
             def flush(self):
@@ -401,6 +407,11 @@ class TestContextBridge:
 
             def commit(self):
                 pass
+
+            def begin_nested(self):
+                # harvest._write 经 begin_nested() 包记录（一行的失败不毒化
+                # 会话）——fake 会话面按真实语义提供空嵌套事务上下文。
+                return contextlib.nullcontext()
 
             def execute(self, *a, **k):
                 return self
@@ -422,17 +433,23 @@ class TestContextBridge:
             return _Ctx()
 
         harvest_mod.set_session_local_factory(_fake_session_local)
-        sources = {
-            "s1": {
-                "ref": "ref:abc",
-                "descriptor_fingerprint": "dsd-v1:cafe",
-                "profile": {"featureCount": 10, "fields": {}},
-            },
-        }
-        harvest_mod._harvest_sync(
-            org_id="org", user_id=None, session_id="sess", project_id=None,
-            pending_reqs=[], sources=sources, user_decisions=[],
-            artifact_ledger=[],
-        )
+        try:
+            sources = {
+                "s1": {
+                    "ref": "ref:abc",
+                    "descriptor_fingerprint": "dsd-v1:cafe",
+                    "profile": {"featureCount": 10, "fields": {}},
+                },
+            }
+            harvest_mod._harvest_sync(
+                org_id="org", user_id=None, session_id="sess", project_id=None,
+                pending_reqs=[], sources=sources, user_decisions=[],
+                artifact_ledger=[],
+            )
+        finally:
+            # 工厂是模块级进程状态：用例内注入的 fake 必须复位（None → 生产
+            # 惰性回退 SessionLocal），否则同 worker 后续 harvest 调用会读到
+            # 本用例的 fake 会话。
+            harvest_mod.set_session_local_factory(None)
         value = captured.get("dataset_semantics") or {}
         assert value.get("version_token") == "dsd-v1:cafe"

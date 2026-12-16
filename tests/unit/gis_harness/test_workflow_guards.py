@@ -18,6 +18,19 @@ from __future__ import annotations
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _fresh_runtime_manifest_cache():
+    """manifest 缓存搭在进程级 registry 上：同 worker 更早文件用夹具 registry
+    刷新过缓存时会残留（GOAL-20261210-P3 D7 同族）——每用例重置，保证本文件
+    的 manifest 指纹/新鲜度断言只看当前 registry 状态。
+    """
+    from app.lib.gis.runtime_manifest import invalidate_runtime_manifest_cache
+
+    invalidate_runtime_manifest_cache()
+    yield
+    invalidate_runtime_manifest_cache()
+
+
 class TestRoutingGuards:
     def test_ascii_keywords_match_whole_words_only(self):
         from app.services.gis_harness.recipes import get_recipe_registry

@@ -257,13 +257,22 @@ def test_geopackage_small_limit_on_large_layer_succeeds(big_gpkg):
     assert res.has_more is True
 
 
-def test_geopackage_unbounded_scan_budget_unchanged(big_gpkg):
-    """无 limit 的有界扫描语义保持：>50k 层仍 typed 拒绝（诚实预算）。"""
+def test_geopackage_limit_zero_is_empty_page_not_full_scan(big_gpkg):
+    """#2424：limit=0 不再当「不限页大小」整层扫描 —— 与 local_file 同一
+    空页语义，>50k 层也不再 typed 拒绝（页窗口只读探针/计数，诚实预算）。"""
     from app.schemas.data_fabric_schema import QuerySpec
 
     adapter = _gpkg_adapter(big_gpkg)
+    res = adapter.query("pts", QuerySpec(limit=0))
+    assert res.returned_count == 0 and res.features == []
+    assert res.total_matching == 60_001  # read_info 计数，零行传输
+    assert res.has_more is True and res.truncated is True
+    # offset 预算内的探针：skip 到 49,999 仍有行 → has_more 为真
+    # （越过层尾的 offset 由 50k 预算守卫 typed 拒绝，语义不变）。
+    late = adapter.query("pts", QuerySpec(limit=0, offset=49_999))
+    assert late.returned_count == 0 and late.has_more is True
     with pytest.raises(QueryBudgetExceededError):
-        adapter.query("pts", QuerySpec(limit=0))
+        adapter.query("pts", QuerySpec(limit=0, offset=60_001))
 
 
 def test_geopackage_offset_paging_within_budget(big_gpkg):
@@ -437,6 +446,74 @@ def test_flatgeobuf_concurrent_downloads_no_corruption():
     cache_dir = os.path.join(__import__("tempfile").gettempdir(), "webgis-fgb-cache")
     leftovers = [f for f in os.listdir(cache_dir) if f.endswith(".partial")]
     assert not leftovers, f"no .partial leftovers: {leftovers}"
+
+
+def test_flatgeobuf_download_lock_rechecks_cache():
+    """#2427：拿到 dl_lock 的并发等待者必须重查 _FGB_CACHE —— 锁外检查
+    发生在前一个下载者完成之前，等待者获锁后若不重查就会完整重下。"""
+    from app.services.data_fabric.adapters.flatgeobuf_adapter import (
+        _FGB_CACHE,
+        _cached_remote_flatgeobuf,
+    )
+
+    body = os.urandom(64 * 1024)
+    get_calls = {"n": 0}
+    a_started = threading.Event()
+    a_release = threading.Event()
+
+    class _Resp:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def raise_for_status(self):
+            pass
+
+        def iter_content(self, chunk_size):
+            yield self._payload
+
+        def close(self):
+            pass
+
+    class _HeadResp:
+        ok = True
+        headers = {"ETag": '"v1"'}  # validator 非空 → 缓存命中判据活
+
+    class _Session:
+        def head(self, url, timeout=None, allow_redirects=True):
+            return _HeadResp()
+
+        def get(self, url, stream=None, timeout=None, **kw):
+            get_calls["n"] += 1
+            if get_calls["n"] == 1:
+                a_started.set()
+                assert a_release.wait(timeout=10), "first download was not released"
+            return _Resp(body)
+
+    url = "https://fgb.example.com/recheck.fgb"
+    _FGB_CACHE.pop(url, None)
+    out: dict = {}
+
+    def _dl(key):
+        out[key] = _cached_remote_flatgeobuf(_Session(), url)
+
+    t_a = threading.Thread(target=_dl, args=("a",))
+    t_a.start()
+    assert a_started.wait(timeout=10), "first download never started"
+    t_b = threading.Thread(target=_dl, args=("b",))
+    t_b.start()
+    # 让 B 走完锁外检查（缓存尚未命中）并阻塞在 dl_lock 上。
+    time.sleep(0.2)
+    a_release.set()
+    t_a.join(timeout=10)
+    t_b.join(timeout=10)
+    try:
+        assert get_calls["n"] == 1, (
+            f"#2427: concurrent waiter must hit the in-lock cache recheck; "
+            f"downloads={get_calls['n']}"
+        )
+        assert out["a"] == out["b"], "waiter must converge on the cached file"
+    finally:
+        _FGB_CACHE.pop(url, None)
 
 
 def test_flatgeobuf_budget_error_leaves_no_partial():

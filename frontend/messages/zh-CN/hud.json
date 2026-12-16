@@ -231,7 +231,8 @@
       "continuous": "连续色带",
       "divergent": "发散",
       "revert": "恢复自动"
-    }
+    },
+    "openRampEditor": "色带编辑器…"
   },
   "bivariateReliability": {
     "title": "双变量与可靠性表达作者",

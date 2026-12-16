@@ -244,6 +244,8 @@ _TOOL_MODULES = [
     # GOAL-20261129-02：可复用空间查询视图 —— inspect/plan/preview/save/list/
     # preview_diff/materialize/apply/delete（持久定义 + 精确空间谓词 + 物化派生层）
     ("app.tools.spatial_query_view_tools", "register_spatial_query_view_tools"),
+    # 会话隔离 Python 代码/脚本执行与工作区管理（tier=2, domains=["python"]）
+    ("app.tools.python_tools", "register_python_tools"),
 
 ]
 

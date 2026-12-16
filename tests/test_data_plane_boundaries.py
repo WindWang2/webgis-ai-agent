@@ -16,35 +16,89 @@ SERVICE_DOMAINS = ("app/services", "app/extensions_platform", "app/lib")
 # ── 依赖方向 ─────────────────────────────────────────────────────────────────
 
 
-def _imported_modules(tree: ast.AST) -> list[str]:
-    mods: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            mods.extend(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            if node.module and node.level == 0:
-                mods.append(node.module)
-    return mods
+def _imported_modules(tree: ast.AST) -> tuple[list[str], list[str]]:
+    """分别返回 (import-time 依赖面, 函数体级惰性依赖面)。
+
+    `#1545` 契约针对**加载期**依赖方向（services 在 import 时挂上 app.api ⇒
+    层倒置/循环 import 风险/事实源搬家）：模块体与类体 import 一律严格。
+    函数体内的 `import app.api.*` 是运行时调用点依赖，不改变事实源归属，
+    但**默认也判违规**——只有显式登记的文件可豁免（见
+    FUNCTION_LAZY_API_IMPORT_ALLOWLIST，逐文件附理由），避免把「函数体」
+    本身变成通用绕过面。
+    """
+    module_level: list[str] = []
+    function_level: list[str] = []
+
+    def _visit(node: ast.AST, in_callable: bool) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                _visit(child, True)
+                continue
+            if isinstance(child, ast.Import):
+                names = [alias.name for alias in child.names]
+            elif isinstance(child, ast.ImportFrom):
+                names = [child.module] if child.module and child.level == 0 else []
+            else:
+                names = []
+            (function_level if in_callable else module_level).extend(names)
+            _visit(child, in_callable)
+
+    _visit(tree, False)
+    return module_level, function_level
 
 
-def test_service_domain_never_imports_api_routes():
-    offenders: list[str] = []
+#: 允许函数体级惰性 `import app.api.*` 的显式豁免（文件相对路径 → 理由）。
+#: 空集为理想态；新增条目必须附惰性/自省理由与所属波次。
+FUNCTION_LAZY_API_IMPORT_ALLOWLIST: dict[str, str] = {
+    "app/services/chat/portable_session.py": (
+        "P5 波（#2396 家族）：函数体内 try/except 包裹的惰性 introspection，"
+        "读 router.routes 路径列表做 portable-session 自检；无加载期层倒置。"
+    ),
+}
+
+
+def _is_api_module(name: str) -> bool:
+    return name == "app.api" or name.startswith("app.api.")
+
+
+def _scan_api_imports() -> tuple[int, list[str], list[str]]:
+    """返回 (扫描文件数, import-time 违规, 函数体级未豁免违规)。"""
+    module_offenders: list[str] = []
+    lazy_offenders: list[str] = []
     scanned = 0
     for domain in SERVICE_DOMAINS:
         for path in sorted((REPO_ROOT / domain).rglob("*.py")):
             if "__pycache__" in path.parts:
                 continue
             scanned += 1
-            mods = _imported_modules(ast.parse(path.read_text(encoding="utf-8")))
-            offenders.extend(
-                f"{path.relative_to(REPO_ROOT).as_posix()}: {m}"
-                for m in mods
-                if m.startswith("app.api.")
-            )
+            relative = path.relative_to(REPO_ROOT).as_posix()
+            module_level, function_level = _imported_modules(
+                ast.parse(path.read_text(encoding="utf-8")))
+            module_offenders.extend(
+                f"{relative}: {m}" for m in module_level if _is_api_module(m))
+            if relative not in FUNCTION_LAZY_API_IMPORT_ALLOWLIST:
+                lazy_offenders.extend(
+                    f"{relative}: {m}" for m in function_level if _is_api_module(m))
+    return scanned, module_offenders, lazy_offenders
+
+
+def test_service_domain_never_imports_api_routes():
+    """加载期（模块/类体）绝无 app.api import；函数体级仅显式 allowlist 可豁免。
+
+    `#1545` 同族层倒置：数据面事实源必须住服务域，route 只做协议适配。
+    函数体惰性 import 只允许登记在 FUNCTION_LAZY_API_IMPORT_ALLOWLIST 的文件
+    （当前唯一条目 chat/portable_session.py 的 try/except 自省，附理由）。
+    """
+    scanned, module_offenders, lazy_offenders = _scan_api_imports()
     assert scanned > 100, "scanner found too few files — glob broke"
-    assert not offenders, (
-        "services/extensions_platform/lib 绝不 import app.api（#1545 同族层倒置）；"
-        f"把消费逻辑移到服务域或改由 route 注入: {offenders}"
+    assert not module_offenders, (
+        "services/extensions_platform/lib 加载期绝不 import app.api（#1545 同族层倒置）；"
+        f"把消费逻辑移到服务域或改由 route 注入: {module_offenders}"
+    )
+    assert not lazy_offenders, (
+        "函数体级 import app.api 亦按违规处理——唯一豁免面是 "
+        "FUNCTION_LAZY_API_IMPORT_ALLOWLIST（新增条目须附惰性/自省理由）："
+        f"{lazy_offenders}"
     )
 
 

@@ -383,8 +383,15 @@ export function GeoAiPanel() {
 
   /** 指针取消（系统中断/移出边界释放）：清掉预览框，不留粘住的拖拽。 */
   const onSvgPointerCancel = (e: React.PointerEvent<SVGSVGElement>) => {
-    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    // #2430：pointercancel 时浏览器常常已释放 capture，先清拖拽状态，
+    // 再吞掉 releasePointerCapture 的 NotFoundError —— 异常若发生在
+    // 清理之前，预览框会留在 SVG 上。
     cancelDrag();
+    try {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+    } catch {
+      /* capture 已被浏览器释放 —— 清理已完成，无需处理 */
+    }
   };
 
   const onOverlayKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {

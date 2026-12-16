@@ -90,7 +90,7 @@ cssselect2==0.10.1
     # via weasyprint
 cuda-bindings==13.5.1
     # via torch
-cuda-pathfinder==1.9.1
+cuda-pathfinder==1.10.0
     # via cuda-bindings
 cuda-toolkit==13.2.2
     # via torch
@@ -106,9 +106,9 @@ et-xmlfile==2.0.0
     # via openpyxl
 faiss-cpu==1.16.1
     # via -r requirements.txt
-fastapi==0.167.0
+fastapi==0.168.1
     # via -r requirements.txt
-filelock==4.5.1
+filelock==4.6.1
     # via
     #   huggingface-hub
     #   torch
@@ -199,7 +199,7 @@ mdurl==0.1.2
     # via markdown-it-py
 mpmath==1.3.0
     # via sympy
-multidict==7.2.1
+multidict==7.3.0
     # via
     #   aiohttp
     #   yarl
@@ -298,7 +298,7 @@ pillow==13.0.0
     #   -r requirements.txt
     #   matplotlib
     #   weasyprint
-platformdirs==4.14.10
+platformdirs==4.15.1
     # via libpysal
 primp==2.0.2
     # via duckduckgo-search
@@ -345,7 +345,7 @@ pyparsing==3.3.3
     # via
     #   matplotlib
     #   rasterio
-pypdf==7.2.0
+pypdf==7.3.1
     # via -r requirements.txt
 pyphen==0.19.0
     # via weasyprint
@@ -450,7 +450,7 @@ python-multipart==0.0.34
     # via -r requirements.txt
 pytz==2026.6
     # via pandas
-pyyaml==6.0.4
+pyyaml==6.0.5
     # via
     #   -r requirements.txt
     #   huggingface-hub
@@ -463,7 +463,7 @@ rasterio==1.5.2
     #   rasterstats
 rasterstats==0.23.0
     # via -r requirements.txt
-redis==8.2.0
+redis==8.2.1
     # via -r requirements.txt
 regex==2026.12.10
     # via
@@ -512,7 +512,7 @@ simplejson==4.3.0
     # via rasterstats
 six==1.17.0
     # via python-dateutil
-soupsieve==4.1.4
+soupsieve==4.1.5
     # via beautifulsoup4
 sqlalchemy==2.0.59
     # via
@@ -587,9 +587,9 @@ tzdata==2026.6
     # via pandas
 tzlocal==5.4.5
     # via celery
-urllib3==2.8.0
+urllib3==2.8.1
     # via requests
-uvicorn==0.56.0
+uvicorn==0.57.0
     # via -r requirements.txt
 uvloop==0.24.0
     # via uvicorn

@@ -17,8 +17,14 @@ scripts/
 !/scripts/combine_backend_coverage.py
 # G05：任务级验收本地入口（run/compare/report/pin；planning/g05 契约）
 !/scripts/g05_task_acceptance.py
+
+# ADR-0347 WP2：工具面预算护栏 CLI（--check | --report；测量单一来源
+# pi_surface_budget_report 的 CLI 面，质量闸/doctor/端点同源）。
+!/scripts/pi_tool_description_budget.py
 # G06：能力生态 5 分钟本地验收入口（CLI/检查器/离线演示/Oracle pytest/catalog 漂移门）
 !/scripts/verify_capability_ecosystem.py
+# P3 2026-12-12：分片顺序独立性校验（默认序 vs 逆序 junitxml 失败集比对）
+!/scripts/check_shard_order_independence.py
 # G05：本地运行产物（CLI 报告）与栅格 fixture 工作区（validate_data_path 允许区）
 /reports/
 /tmp/
@@ -44,6 +50,10 @@ scripts/
 !/scripts/pi_doctor.py
 # Pi 上游版本哨兵 CLI（ADR-0319 / WP4）：未加白名单将被 /scripts/* 忽略
 !/scripts/pi_upstream_sentinel.py
+# 模型目录漂移检查（ADR-0339 WP6，只报告不升 pin）：model-catalog-refresh.yml
+# 与 ADR-0339 引用它，但 #2412 合并时被 /scripts/* 吞掉未入库（adr_waterfall
+# 悬空引用）——不加白名单，写出来也不会进提交面
+!/scripts/model_catalog_drift_check.py
 !/scripts/gen_science_oracles.py
 # Oracle corpus 文件级漂移 pin manifest 再生成器（#1552）：
 # test_corpus_drift_pin 失败时给出的再生成入口，必须入库
@@ -63,6 +73,9 @@ scripts/
 # GIS Situation inspector（ADR-0252 S9：观测面 + 契约 schema 唯一改动口；
 # 契约漂移测试 import 的 schema 由它生成，必须入库）
 !/scripts/situation_inspect.py
+# 模型目录漂移检查（ADR-0339 WP6 / model-catalog-refresh.yml 调用 + 单测
+# subprocess 引用；未加白名单将被 /scripts/* 忽略）
+!/scripts/model_catalog_drift_check.py
 # Turn Journal 诊断 CLI（H04 / ADR-0268：运维只读面；PR body 引用，
 # 与 /api/v1/harness/turn-journal 同一读模型，必须入库）
 !/scripts/turn_journal_inspect.py

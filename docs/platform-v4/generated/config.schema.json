@@ -492,7 +492,7 @@
       "type": "boolean"
     },
     "JWT_REJECT_LEGACY_TOKENS": {
-      "default": false,
+      "default": true,
       "title": "Jwt Reject Legacy Tokens",
       "type": "boolean"
     },
@@ -640,10 +640,20 @@
       "title": "Opentopography Api Key",
       "type": "string"
     },
+    "OPTIONAL_AUTH_REJECT_INVALID_BEARER": {
+      "default": true,
+      "title": "Optional Auth Reject Invalid Bearer",
+      "type": "boolean"
+    },
     "OVERPASS_API_URL": {
       "default": "https://overpass.openstreetmap.fr/api/interpreter",
       "title": "Overpass Api Url",
       "type": "string"
+    },
+    "OWNER_TOKEN_QUERY_REJECT": {
+      "default": false,
+      "title": "Owner Token Query Reject",
+      "type": "boolean"
     },
     "PI_AUTOSTART": {
       "default": true,
@@ -705,6 +715,21 @@
       "title": "Session Message Cap",
       "type": "integer"
     },
+    "SESSION_MODEL_CATALOG_EXTRA": {
+      "default": "",
+      "title": "Session Model Catalog Extra",
+      "type": "string"
+    },
+    "SESSION_MODEL_TOKEN_CAP_DEFAULT": {
+      "default": 0,
+      "title": "Session Model Token Cap Default",
+      "type": "integer"
+    },
+    "SESSION_MODEL_TOKEN_CAP_MAX": {
+      "default": 0,
+      "title": "Session Model Token Cap Max",
+      "type": "integer"
+    },
     "STAC_API_URL": {
       "default": "https://earth-search.aws.element84.com/v1",
       "title": "Stac Api Url",
@@ -734,6 +759,11 @@
       "default": 900.0,
       "title": "Turn Total Timeout S",
       "type": "number"
+    },
+    "URL_SIGNING_SECRET": {
+      "default": "",
+      "title": "Url Signing Secret",
+      "type": "string"
     },
     "USE_REDIS": {
       "default": true,

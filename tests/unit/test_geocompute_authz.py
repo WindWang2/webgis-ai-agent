@@ -276,11 +276,15 @@ class TestReuseOwnerIsolation:
                                  caller=_user("bob"))
         assert run_b.status is ExecutionRunStatus.COMPLETED
         assert run_b.evidence["f1"].status == "completed"
-        # 匿名域同样与真实用户隔离
+        # 匿名域与真实用户隔离 —— 且绝不参与复用缓存（f1a53effb 关闭
+        # #2063/#2045 P3 泄漏：共享字面量 anonymous 会让无 uid/session 的
+        # 调用者跨租户命中同一行，result_ref 指向别人的会话；匿名域
+        # fail-closed 不读不写缓存）。原断言钉的是 #2063 之前匿名域自复用
+        # 的旧语义 —— 隔离意图保留并以更强的「零缓存参与」口径进位。
         run_anon = eng.execute_plan(ExecutionPlan(plan_id="pd", nodes=[_filter_node()]))
         assert run_anon.evidence["f1"].status == "completed"
         run_anon2 = eng.execute_plan(ExecutionPlan(plan_id="pe", nodes=[_filter_node()]))
-        assert run_anon2.evidence["f1"].status == "reused"
+        assert run_anon2.evidence["f1"].status == "completed"
 
 
 # ------------------------------------------------------ 4. REST authz/route

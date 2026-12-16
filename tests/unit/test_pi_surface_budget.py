@@ -61,6 +61,9 @@ def test_front_door_never_dropped_even_when_budget_exceeded(registry, monkeypatc
 
 
 def test_greedy_fill_keeps_selection_order_prefix(registry, monkeypatch):
+    # ADR-0347 WP2：本例钉「贪心前缀」语义本身 —— 关闭保留带隔离变量
+    # （保留带的按构造余量语义由 test_surface_headroom_reserve_*.py 钉）。
+    monkeypatch.setenv("PI_SURFACE_HEADROOM_RESERVE_KB", "0")
     dynamic = _dynamic_names(registry, 6)
     sizes = [(n, registry.schema_size(n) or 0) for n in dynamic]
     small_budget = 32 * 1024  # 先关预算拿到基线全量
@@ -85,9 +88,13 @@ def test_greedy_fill_keeps_selection_order_prefix(registry, monkeypatch):
 def test_zero_budget_disables_and_returns_identity(registry, monkeypatch):
     names = [NATIVE_TOOL_NAMES[0], *_dynamic_names(registry, 10)]
     monkeypatch.setenv("PI_SURFACE_BYTE_BUDGET", "0")
+    # P3-16：钉住保留带 env —— 自带该 env 的机器不误红
+    monkeypatch.setenv("PI_SURFACE_HEADROOM_RESERVE_KB", "1")
     kept, info = apply_surface_byte_budget(registry, names)
     assert kept == names
-    assert info == {"budget": 0, "bytes_used": 0, "dropped": []}
+    # ADR-0347 WP2：info 加性键 reserve_chars（预算关闭时仍如实披露配置值）
+    assert info == {"budget": 0, "bytes_used": 0, "dropped": [],
+                    "reserve_chars": 1024}
 
 
 def test_disclosure_carries_budget_fields(registry, monkeypatch):

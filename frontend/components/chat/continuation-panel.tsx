@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Compass, History, RefreshCw } from 'lucide-react';
+import { Compass, GitFork, History, RefreshCw } from 'lucide-react';
 import { apiFetch } from '@/lib/api/transport';
 import { useT } from '@/lib/i18n/useT';
+import { FORK_TREE_CHANGED_EVENT } from './fork-tree-panel';
 
 /**
  * GOAL-20261129-01 WP5 —— 续作位置面板（可操作的继续工作界面）。
@@ -21,6 +22,12 @@ import { useT } from '@/lib/i18n/useT';
  * `?restore=1&source=` 让**服务器**做只读恢复核验并返回 typed 四态
  * （resumed / requires_replan / absent / blocked），面板只如实呈现
  * 服务端结果——restore 不落任何恢复态（alias 不继承，首次 settle 重建）。
+ *
+ * ADR-0342 WP3 —— 「从此检查点分叉」：`forkTurnId` 由宿主从 continuation
+ * 视图的 `turn_id`（检查点 task.turn_id 同源投影）传入（面板不发明
+ * turn）；点击走 `POST /chat/sessions/{id}/fork {turn_id}` 让**服务器**
+ * 创建新会话并继承该 turn 时刻的检查点（typed 四态 + 用量起点清零），
+ * 面板如实呈现新会话 id 与 restore 结果——分叉后的两个会话独立演进。
  *
  * 诚实约定（与后端口径一致）：检查点缺席 / 存储不可用 / 拉取失败 →
  * 整卡隐藏；技术 id（checkpoint/fingerprint/ref/job）只进 title 诊断
@@ -43,12 +50,28 @@ export interface ContinuationRestoreResult {
   alias_inherited?: boolean;
 }
 
+/** ADR-0342 WP3：分叉结果的 typed 投影（POST .../fork 响应）。 */
+export interface SessionForkResult {
+  forked?: boolean;
+  idempotent?: boolean;
+  session_id?: string;
+  source_session_id?: string;
+  turn_id?: string;
+  continuation?: {
+    restore?: 'resumed' | 'requires_replan' | 'absent' | 'blocked';
+    checkpoint_found?: boolean;
+    reason_code?: string;
+  };
+}
+
 export interface ContinuationView {
   available?: boolean;
   reason?: string;
   checkpoint_id?: string;
   fingerprint?: string;
   sequence?: number | null;
+  /** ADR-0344 WP3：检查点定位的 turn（分叉动作事实源；runtime 加性键）。 */
+  turn_id?: string;
   compaction?: Record<string, unknown>;
   task_position?: ContinuationTaskPosition;
   next_step_candidates?: Array<{
@@ -79,6 +102,8 @@ interface Props {
   ownerToken?: string | null;
   /** ADR-0337 WP3：fork 来源会话 id（宿主知道来源时传入；缺省无恢复入口）。 */
   restoreSourceSessionId?: string | null;
+  /** ADR-0342 WP3：分叉点 turn id（宿主从 continuation.turn_id 传入；缺省无分叉入口）。 */
+  forkTurnId?: string | null;
 }
 
 function fetchContinuation(
@@ -98,12 +123,18 @@ function fetchContinuation(
   ).then((data) => data?.continuation ?? null);
 }
 
-export function ContinuationPanel({ sessionId, ownerToken, restoreSourceSessionId }: Props) {
+export function ContinuationPanel({
+  sessionId,
+  ownerToken,
+  restoreSourceSessionId,
+  forkTurnId,
+}: Props) {
   const t = useT();
   const [view, setView] = useState<ContinuationView | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [revalidating, setRevalidating] = useState(false);
   const [revalidatingRestore, setRevalidatingRestore] = useState(false);
+  const [forking, setForking] = useState(false);
   const [revalidation, setRevalidation] = useState<
     ContinuationView['revalidation'] | null
   >(null);
@@ -111,6 +142,9 @@ export function ContinuationPanel({ sessionId, ownerToken, restoreSourceSessionI
   const [restoreResult, setRestoreResult] = useState<
     ContinuationRestoreResult | null
   >(null);
+  const [forkResult, setForkResult] = useState<SessionForkResult | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!sessionId) {
@@ -170,6 +204,35 @@ export function ContinuationPanel({ sessionId, ownerToken, restoreSourceSessionI
       setRevalidatingRestore(false);
     }
   }, [sessionId, restoreSourceSessionId, ownerToken, revalidatingRestore]);
+
+  // ADR-0342 WP3：分叉（服务器创建新会话并继承该 turn 的检查点）。
+  // ADR-0344 WP3：宿主未显式传 forkTurnId 时，从同一视图的 turn_id
+  // （检查点 task.turn_id 的服务端投影）派生 —— 仍是服务器事实，面板
+  // 不发明 turn；分叉成功广播 fork-tree-changed（族树面板即时重拉）。
+  const forkTurn = forkTurnId || view?.turn_id || '';
+  const fork = useCallback(async () => {
+    if (!sessionId || !forkTurn || forking) return;
+    setForking(true);
+    try {
+      const data = await apiFetch<SessionForkResult>(
+        `/api/v1/chat/sessions/${encodeURIComponent(sessionId)}/fork`,
+        { ownerToken, method: 'POST', body: { turn_id: forkTurn } },
+      );
+      if (data) {
+        setForkResult(data);
+        setExpanded(true);
+        try {
+          window.dispatchEvent(new CustomEvent(FORK_TREE_CHANGED_EVENT));
+        } catch {
+          // 广播尽力而为：分叉主结果不受影响
+        }
+      }
+    } catch {
+      // 降级：保留既有视图，不弹错误阻断聊天面。
+    } finally {
+      setForking(false);
+    }
+  }, [sessionId, forkTurn, ownerToken, forking]);
 
   // 诚实缺席：检查点不存在 / 存储不可用 / 拉取失败 → 整卡隐藏。
   if (!sessionId || !view || view.available !== true) return null;
@@ -235,9 +298,27 @@ export function ContinuationPanel({ sessionId, ownerToken, restoreSourceSessionI
               : t('chat.continuation.restore')}
           </button>
         )}
+        {forkTurn && (
+          <button
+            type="button"
+            className={`${restoreSourceSessionId ? '' : 'ml-auto '}flex items-center gap-1 text-meta text-ink-muted underline-offset-2 hover:underline disabled:opacity-50`}
+            onClick={fork}
+            disabled={forking}
+            aria-label={t('chat.continuation.forkAria')}
+            data-testid="continuation-fork"
+          >
+            <GitFork
+              className={`h-3 w-3 ${forking ? 'animate-spin' : ''}`}
+              aria-hidden
+            />
+            {forking
+              ? t('chat.continuation.forking')
+              : t('chat.continuation.fork')}
+          </button>
+        )}
         <button
           type="button"
-          className={`${restoreSourceSessionId ? '' : 'ml-auto '}flex items-center gap-1 text-meta text-ink-muted underline-offset-2 hover:underline disabled:opacity-50`}
+          className={`${restoreSourceSessionId || forkTurnId ? '' : 'ml-auto '}flex items-center gap-1 text-meta text-ink-muted underline-offset-2 hover:underline disabled:opacity-50`}
           onClick={revalidate}
           disabled={revalidating}
           aria-label={t('chat.continuation.revalidateAria')}
@@ -337,6 +418,21 @@ export function ContinuationPanel({ sessionId, ownerToken, restoreSourceSessionI
                     : t('chat.continuation.restoreBlocked', {
                         reason: restoreResult.reason_code ?? 'unknown',
                       })}
+            </p>
+          )}
+          {forkResult?.forked && (
+            <p
+              className="text-meta text-ink-muted"
+              role="status"
+              data-testid="continuation-fork-result"
+            >
+              {t('chat.continuation.forkedResult', {
+                session: forkResult.session_id ?? '',
+                restore: forkResult.continuation?.restore ?? 'absent',
+              })}
+              {forkResult.idempotent
+                ? ` · ${t('chat.continuation.forkIdempotent')}`
+                : ''}
             </p>
           )}
         </div>

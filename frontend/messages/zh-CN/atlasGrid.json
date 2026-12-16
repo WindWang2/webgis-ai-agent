@@ -243,7 +243,22 @@
     "subscribedNote": "已订阅为私有新版本（可本地应用）",
     "errors": {
       "fallback": "模板市场操作失败，请稍后重试"
-    }
+    },
+    "trackingTitle": "订阅跟踪",
+    "trackingEmpty": "无订阅（订阅市场模板后可开启跟踪）",
+    "trackingListAria": "订阅跟踪清单",
+    "trackingLatest": "跟踪最新版",
+    "trackingPinned": "固定版本",
+    "trackingAuto": "自动升级",
+    "newVersionBadge": "新版本 v{version} 可用",
+    "trackingToPinned": "改为固定版本",
+    "trackingToLatest": "跟踪最新版",
+    "trackingAutoOn": "开启自动升级",
+    "trackingAutoOff": "关闭自动升级",
+    "upgrade": "升级草稿",
+    "trackingLatestNote": "已开启跟踪最新版：上游发布新版本将收到通知",
+    "trackingPinnedNote": "已固定版本：上游发布不再通知",
+    "upgradedNote": "升级完成（草稿 v{version}）"
   },
   "approvals": {
     "title": "发布审批",
@@ -268,7 +283,19 @@
     "eventLine": "{action}：{from} → {to}（{actor}）",
     "errors": {
       "fallback": "审批操作失败（非法转移或门禁未过将给出具体原因）"
-    }
+    },
+    "countersignProgress": "会签进度 {done}/{required}",
+    "countersignAria": "会签批准与委派台账",
+    "approvedLine": "{reviewer} 已批准",
+    "delegatedBy": "由 {delegator} 委派",
+    "delegationLine": "{delegator} → {delegatee}",
+    "withdrawDelegation": "撤回",
+    "delegateePlaceholder": "被委派人",
+    "delegateReasonPlaceholder": "委派理由",
+    "delegate": "委派",
+    "delegated": "已委派",
+    "delegationWithdrawn": "委派已撤回",
+    "countersignRequiredAria": "会签人数（≥2）"
   },
   "qaDiff": {
     "title": "QA 报告对比（并排）",

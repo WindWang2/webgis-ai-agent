@@ -498,3 +498,49 @@ def test_clear_session_404_still_aborts_first_and_restores_tombstone(monkeypatch
     assert events.index("abort:s1") < events.index("db_clear:s1")
     assert "tombstone_restore:s1" in events
     assert "resume_clear:s1" not in events
+
+
+# ── #2428：桥接跳过路径的诚实报告 ───────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "reason_code",
+    [
+        "abort_skip_wrong_session",
+        "abort_skip_gate_timeout",
+        "abort_skip_turn_handed_over",
+    ],
+)
+def test_seam_bridge_skip_reports_not_aborted_with_reason(monkeypatch, reason_code):
+    """#2428：桥接跳过（skipped 标记 + 原因码）→ 接缝如实返回
+    aborted=False + skipped=True + reason_code，绝不冒充已中止。
+    （修复前：空字典也被记成 aborted=True —— Pi 子进程与在飞工具仍继续。）"""
+    import app.agent_pi_bridge as bridge_mod
+    from app.services.chat import session_cancellation as seam
+
+    bridge = _FakeBridge(result={"skipped": True, "reason_code": reason_code})
+    monkeypatch.setattr(
+        bridge_mod, "get_active_turn_entry", lambda sid: _Entry(bridge)
+    )
+    result = asyncio.run(seam.abort_active_pi_turn("s1"))
+    assert result["aborted"] is False
+    assert result["skipped"] is True
+    assert result["reason_code"] == reason_code
+    assert bridge.calls == [("s1", "user")]
+
+
+def test_seam_rpc_issued_with_empty_vendor_result_still_confirms(monkeypatch):
+    """非 skipped 的空结果 = 取消 RPC 已发出且本地取消效果已应用（vendor
+    静默响应 collect→None 的成功路径末尾）——接缝按「已发送取消 RPC」
+    口径如实报告 aborted=True（与 #2428 跳过路径的区分锚点）。"""
+    import app.agent_pi_bridge as bridge_mod
+    from app.services.chat import session_cancellation as seam
+
+    bridge = _FakeBridge(result={})
+    monkeypatch.setattr(
+        bridge_mod, "get_active_turn_entry", lambda sid: _Entry(bridge)
+    )
+    result = asyncio.run(seam.abort_active_pi_turn("s1"))
+    assert result["aborted"] is True
+    assert result.get("skipped") is None
+    assert bridge.calls == [("s1", "user")]

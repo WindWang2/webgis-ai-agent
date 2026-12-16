@@ -159,13 +159,43 @@ def test_geopackage_aspatial_query_returns_null_geometry_features(aspatial_gpkg_
     assert not hasattr(frame, "crs")  # regression guard: real pyogrio boundary
     adapter = GeoPackageAdapter(_profile("geopackage", endpoint=str(aspatial_gpkg_path)))
     result = adapter.query("rows", QuerySpec(limit=limit))
-    assert result.returned_count == (1 if limit else 2)
+    # #2424：limit=0 = 空页（不再是「不限页大小」读出全层）；两种 limit
+    # 下 offset 之后都有未取行 → has_more 均为真。
+    assert result.returned_count == limit
     assert result.total_count == 2
     assert result.total_matching == 2
+    assert result.has_more is True
     assert result.metadata["delivered_crs"] is None
     assert len(result.features) == result.returned_count
-    assert result.features[0]["properties"] == {"name": "a", "value": 1}
-    assert result.features[0]["geometry"] is None
+    if limit:
+        # 要素内容断言只对非空页有意义（limit=0 = 空页，#2424）。
+        assert result.features[0]["properties"] == {"name": "a", "value": 1}
+        assert result.features[0]["geometry"] is None
+
+
+def test_geopackage_limit_zero_is_empty_page_consistent_with_local_file(gpkg_path):
+    """#2424：limit=0 → 空页（与 local_file LIMIT 0 / 切片空页一致），
+    has_more 按可证总数取值；bbox 路径总数不可知 → 1 行探针判 has_more。"""
+    adapter = GeoPackageAdapter(_profile("geopackage", endpoint=str(gpkg_path)))
+
+    empty = adapter.query("pois", QuerySpec(limit=0))
+    assert empty.returned_count == 0 and empty.features == []
+    assert empty.total_matching == 2 and empty.has_more is True
+
+    tail = adapter.query("pois", QuerySpec(limit=0, offset=2))
+    assert tail.returned_count == 0 and tail.has_more is False
+
+    # bbox：总数不可知（None），探针证明 offset 处仍有匹配行。
+    bbox_page = adapter.query("pois", QuerySpec(bbox=[116.0, 39.0, 117.0, 40.0], limit=0))
+    assert bbox_page.returned_count == 0
+    assert bbox_page.total_matching is None
+    assert bbox_page.has_more is True
+    bbox_tail = adapter.query("pois", QuerySpec(bbox=[116.0, 39.0, 117.0, 40.0], limit=0, offset=1))
+    assert bbox_tail.has_more is False
+
+    # 正 limit 分页不受影响。
+    page = adapter.query("pois", QuerySpec(limit=1))
+    assert page.returned_count == 1 and page.has_more is True
 
 
 def test_geopackage_aspatial_preview_and_describe_remain_compatible(aspatial_gpkg_path):
@@ -208,6 +238,63 @@ def test_local_file_geojson_roundtrip(geojson_path):
     result = adapter.query("export", QuerySpec(bbox=[115.0, 38.0, 117.0, 40.0], limit=5))
     assert len(result.features) == 1
     assert result.features[0]["properties"]["name"] == "x"
+
+
+def test_local_file_geojson_pagination_contract(tmp_path):
+    """#2423：GeoJSON 分页必须显式下发 returned_count/total_matching/has_more
+    —— schema 默认 0/0/False 曾把仍有后续页的结果谎报成已结束（静默截断；
+    真实总数只藏在 metadata.total_matched）。首页/中间页/末页 + bbox 过滤 +
+    limit=0 空页（ADR-0343）。"""
+    path = tmp_path / "five.geojson"
+    path.write_text(json.dumps({
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "geometry": {"type": "Point", "coordinates": [float(i), 0.0]},
+             "properties": {"i": i}}
+            for i in range(5)
+        ],
+    }), encoding="utf-8")
+    adapter = LocalFileAdapter(_profile("local_file", options={"base_dir": str(path)}))
+
+    page1 = adapter.query("five", QuerySpec(limit=2))
+    assert (page1.returned_count, page1.total_matching, page1.has_more) == (2, 5, True)
+    assert page1.truncated is True and len(page1.features) == 2
+
+    page2 = adapter.query("five", QuerySpec(limit=2, offset=2))
+    assert (page2.returned_count, page2.total_matching, page2.has_more) == (2, 5, True)
+
+    page3 = adapter.query("five", QuerySpec(limit=2, offset=4))
+    assert (page3.returned_count, page3.total_matching, page3.has_more) == (1, 5, False)
+
+    # bbox 过滤后 total_matching = 过滤后精确计数（可证），不是 0 占位。
+    bbox_page = adapter.query("five", QuerySpec(bbox=[-0.5, -0.5, 0.5, 0.5], limit=10))
+    assert (bbox_page.returned_count, bbox_page.total_matching, bbox_page.has_more) == (1, 1, False)
+
+    # limit=0 → 空页；has_more 按可证总数（offset 之后仍有行）。
+    empty = adapter.query("five", QuerySpec(limit=0))
+    assert empty.returned_count == 0 and empty.features == []
+    assert empty.total_matching == 5 and empty.has_more is True
+
+
+def test_local_file_sqlite_pagination_contract(tmp_path):
+    """#2423（sqlite 分支）：LIMIT/OFFSET 翻页此前 has_more 恒 False ——
+    永远谎称末页。匹配总数 = 无谓词路径的表行数（COUNT(*) 可证）。"""
+    path = tmp_path / "rows.sqlite"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE t (a INTEGER)")
+    conn.executemany("INSERT INTO t VALUES (?)", [(i,) for i in range(7)])
+    conn.commit()
+    conn.close()
+    adapter = LocalFileAdapter(_profile("local_file", options={"base_dir": str(path)}))
+
+    p1 = adapter.query("rows:t", QuerySpec(limit=3))
+    assert (p1.returned_count, p1.total_matching, p1.has_more) == (3, 7, True)
+    p2 = adapter.query("rows:t", QuerySpec(limit=3, offset=3))
+    assert (p2.returned_count, p2.has_more) == (3, True)
+    p3 = adapter.query("rows:t", QuerySpec(limit=3, offset=6))
+    assert (p3.returned_count, p3.total_matching, p3.has_more) == (1, 7, False)
+    p0 = adapter.query("rows:t", QuerySpec(limit=0))
+    assert p0.returned_count == 0 and p0.total_matching == 7 and p0.has_more is True
 
 
 def test_local_file_sqlite_roundtrip(sqlite_path):

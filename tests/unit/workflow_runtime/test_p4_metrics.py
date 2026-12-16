@@ -122,9 +122,13 @@ def test_metrics_endpoint_guard_and_payload(db, factory):
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = lambda: {"user_id": "alice", "org_id": None, "role": "admin"}
-    _run(db, "r1", "completed", started=NOW - timedelta(days=1),
-         completed=NOW - timedelta(days=1) + timedelta(seconds=2),
-         created=NOW - timedelta(days=1))
+    # 端点不带 now 参数 → 用真实时钟开窗；数据必须按真实 now 的相对时刻落，
+    # 否则模块级 NOW（2026-12-06）常量会让 7 天窗口在 2026-12-12 晚间滑出 →
+    # run_count=0 的时间炸弹（GOAL-20261210-P3 D9；纯函数用例仍显式传 NOW）。
+    real_now = datetime.now(dt_timezone.utc).replace(tzinfo=None)
+    _run(db, "r1", "completed", started=real_now - timedelta(days=1),
+         completed=real_now - timedelta(days=1) + timedelta(seconds=2),
+         created=real_now - timedelta(days=1))
     try:
         with TestClient(app, raise_server_exceptions=False) as client:
             ok = client.get("/api/v1/projects/p1/workflows/wf1/metrics?window_days=7")

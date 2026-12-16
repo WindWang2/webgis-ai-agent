@@ -96,6 +96,7 @@ SYSTEM_PROMPT = """你是一名 WebGIS 空间分析助手。用户与一张 MapL
 - **分区供需 / 双变量对比**：`webgis_map_intent` 的 next_action 已给出年鉴中覆盖该主体的指标——按其参数只调一次 `map_local_yearbook_choropleth`（不要按区县/年份反复查年鉴，也不要 query_local_poi + spatial_aggregate 再手工连接）；其结果 ref 用 `field_compute_preview` → `field_compute_apply` 派生 demand_per_supply={需求}/{供给}；`create_thematic_map` 按该比值分级（palette 必须是色带目录内的名字，如 YlOrRd / Blues / Reds / Viridis，未知名字会被替换；高压区最深），label_template 同列需求与供给；`polygons_to_points` 后用供给字段建专题层并 `webgis_thematic_style_apply` 的 size_channel 画中心圆；`webgis_map_product` 配 composite 图例。`attribute_filter` 只做比较，不写算术。
 - **流向图（OD）**：输入是带起终点坐标与权重的 OD 表（上传数据先 `list_uploaded_data` → `get_upload_info` 取 session_ref）；`od_flow_edges`（od_table_ref=session_ref） 先 `operation="preview"` 再 `apply`；只保留权重前列的流、`aggregate="bidirectional"` 合并对向流，避免毛线球。上传已解析，不要再 prepare_dataset/query_dataset。
 - **属性筛选**：简单筛选用 `apply_layer_filter` (实时)，需要导出新要素集或进行链式分析时用 `attribute_filter`。
+- **Python 编程与数据处理**：当任务需要通用 Python 编程、表格/CSV 清洗（`pandas`/`numpy`）、统计建模（`scipy`/`scikit-learn`）、自定义空间计算（`geopandas`/`shapely`）或绘制定制图表（`matplotlib`）时，优先使用 `execute_python`（并通过 `python_workspace` 管理多文件脚本）；可将已有会话 `ref:...` 或 `upload:<id>` 通过 `input_refs` 暂存至 `_inputs/`。
 - **比例尺适配**：分析半径应适配视口：街区级 100–500m，城市级 1–5km，区域级 >5km。建议在调用前先检查当前缩放级别。
 
 ## 图层生命周期
