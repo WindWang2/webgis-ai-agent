@@ -202,8 +202,18 @@ def _overpass_to_geojson(data: str | dict) -> dict:
     return {"type": "FeatureCollection", "features": features}
 
 
+#: Overpass 备用镜像（主节点 = settings.OVERPASS_API_URL，默认 overpass-api.de）。
+#: overpass-api.de 公开但偶发 at capacity（502）；kumi.systems 备用（任务明确允许）。
+#: 注意：overpass.openstreetmap.fr 是**白名单镜像**（只放行 white-listed usages，
+#: 返回 403），不应作为默认端点。
+_OVERPASS_MIRRORS = (
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+)
+
+
 async def _query_overpass(query: str, limit: Optional[int] = None) -> dict:
-    """执行 Overpass QL 查询，返回 GeoJSON。
+    """执行 Overpass QL 查询，返回 GeoJSON（镜像故障切换 + 指数退避重试）。
 
     limit: 可选输出上限 → 追加 ``out body geom <limit>;``，把服务端返回
     限制在契约范围内（大 bbox 的 POI/道路/建筑查询否则会返回数万要素，
@@ -213,23 +223,30 @@ async def _query_overpass(query: str, limit: Optional[int] = None) -> dict:
     full_query = f"[out:json][timeout:30];{query.rstrip(';')};{limit_clause}"
     logger.info("[OSM] Querying Overpass API...")
 
-    # 经 ProviderHealthTracker 统一执行缝（熔断/限流/SSL/代理/超时），POST 提交查询体。
-    result = await tracked_provider_get(
-        "overpass",
-        settings.OVERPASS_API_URL,
-        {},
-        method="POST",
-        data={"data": full_query},
-        timeout=60,
-        business_checker=check_overpass_status,
-    )
-    if "error" in result:
-        logger.error(f"[OSM] Overpass error: {result['error']}")
-        return {"type": "FeatureCollection", "features": [], "error": result["error"]}
-
-    data = result
-    logger.info("[OSM] Overpass query successful, elements: %s", len(data.get("elements", [])))
-    return _overpass_to_geojson(data)
+    # 主节点（settings.OVERPASS_API_URL）+ 备用镜像，去重且保序。
+    mirrors = [settings.OVERPASS_API_URL] + [u for u in _OVERPASS_MIRRORS if u != settings.OVERPASS_API_URL]
+    last_error = "overpass: no mirror attempted"
+    for url in mirrors:
+        for attempt in range(2):  # 每个镜像：首次 + 一次退避重试
+            # 经 ProviderHealthTracker 统一执行缝（熔断/限流/SSL/代理/超时），POST 提交查询体。
+            result = await tracked_provider_get(
+                "overpass",
+                url,
+                {},
+                method="POST",
+                data={"data": full_query},
+                timeout=60,
+                business_checker=check_overpass_status,
+            )
+            if "error" not in result:
+                logger.info("[OSM] Overpass query successful via %s, elements: %s", url, len(result.get("elements", [])))
+                return _overpass_to_geojson(result)
+            last_error = result["error"]
+            logger.warning("[OSM] Overpass mirror %s attempt %d failed: %s", url, attempt + 1, last_error)
+            if attempt == 0:
+                await asyncio.sleep(2.0)  # 指数退避后重试一次（at capacity / 瞬时故障可恢复）
+    logger.error("[OSM] Overpass all mirrors failed: %s", last_error)
+    return {"type": "FeatureCollection", "features": [], "error": last_error}
 
 
 async def _geocode_bbox(query: str, expand_km: float = 0) -> Optional[str]:
