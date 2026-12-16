@@ -389,7 +389,7 @@ describe('reorder_layer (issue #393: MapSpec `${id}__` layers reorder durably)',
 
     expect(result).toEqual({ status: 'succeeded', result: { store_updated: true } });
     expect(reorderLayers).toHaveBeenCalledTimes(1);
-    const order = reorderLayers.mock.calls[0][0].map((l: any) => l.id);
+    const order = reorderLayers.mock.calls[0][0].map((l: { id: string }) => l.id);
     expect(order).toEqual(['L2', 'L1']);
   });
 
@@ -851,7 +851,7 @@ describe('layer_visibility_update 跨 id 体系解析', () => {
 
     expect(result.status).toBe('succeeded');
     // 两层都被隐藏（store 更新 + #737 pending presentation）
-    const ids = updateLayer.mock.calls.map((c: any[]) => c[0]);
+    const ids = updateLayer.mock.calls.map((c) => c[0]);
     expect(ids).toContain('product-abc-heatmap');
     expect(ids).toContain('product-abc-points');
     expect(getPendingPresentation()['product-abc-heatmap']).toEqual({ visible: false });
@@ -973,10 +973,10 @@ describe('finalize_display（最终展示集收口）', () => {
     expect(result.result.unresolved_layer_ids).toEqual([]);
     expect(result.result.confirmed).toBe(false);
     expect(result.result.store_updated).toBe(true);
-    const showCalls = updateLayer.mock.calls.filter((c: any[]) => c[1]?.visible === true);
-    const hideCalls = updateLayer.mock.calls.filter((c: any[]) => c[1]?.visible === false);
-    expect(showCalls.map((c: any[]) => c[0])).toEqual(['choropleth-1']);
-    expect(hideCalls.map((c: any[]) => c[0]).sort()).toEqual(['boundary', 'poi-points']);
+    const showCalls = updateLayer.mock.calls.filter((c) => c[1]?.visible === true);
+    const hideCalls = updateLayer.mock.calls.filter((c) => c[1]?.visible === false);
+    expect(showCalls.map((c) => c[0])).toEqual(['choropleth-1']);
+    expect(hideCalls.map((c) => c[0]).sort()).toEqual(['boundary', 'poi-points']);
     // base 组不受影响
     expect(updateLayer).not.toHaveBeenCalledWith('basemap-x', expect.anything());
     // committed spec 层的 pending presentation
@@ -1043,8 +1043,8 @@ describe('finalize_display（最终展示集收口）', () => {
     // 展示集落在实际渲染的挂载行上；挂载行不再被当作「其余分析层」
     expect(result.result.visible_layer_ids).toEqual(['ref:geojson-heat']);
     expect(result.result.hidden_layer_ids).toEqual(['poi-points']);
-    const showCalls = updateLayer.mock.calls.filter((c: any[]) => c[1]?.visible === true).map((c: any[]) => c[0]);
-    const hideCalls = updateLayer.mock.calls.filter((c: any[]) => c[1]?.visible === false).map((c: any[]) => c[0]);
+    const showCalls = updateLayer.mock.calls.filter((c) => c[1]?.visible === true).map((c) => c[0]);
+    const hideCalls = updateLayer.mock.calls.filter((c) => c[1]?.visible === false).map((c) => c[0]);
     expect(showCalls).toEqual(['ref:geojson-heat']);
     expect(hideCalls).toEqual(['poi-points']);
     // 同一 pending presentation 键只留下「展示」——不再被挂载行的隐藏写回
@@ -1107,7 +1107,7 @@ describe('finalize_display 边界层豁免（context_role=boundary 常显）', (
     // 只精确解析到 final-1（模拟 resolve 命中一层）：boundary 标记层与 poi 都不在展示集
     const result = layerCommands.finalize_display.run(ctx) as any;
     expect(result.status).toBe('succeeded');
-    const hidden = updateLayer.mock.calls.filter((c: any[]) => c[1]?.visible === false).map((c: any[]) => c[0]);
+    const hidden = updateLayer.mock.calls.filter((c) => c[1]?.visible === false).map((c) => c[0]);
     expect(hidden).toEqual(['poi']); // boundary-1 被豁免
   });
 });

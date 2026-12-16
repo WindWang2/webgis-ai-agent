@@ -222,16 +222,18 @@ def test_local_adapters_offset_paging_contract(request, fixture_name):
     _assert_page(adapter.query(ds, QuerySpec(limit=PAGE, offset=2 * PAGE)),
                  returned=1, total=5, has_more=False, ids=["f5"])
     # 越过末页：空页 + has_more False（总数仍可证）。
-    _assert_page(adapter.query(ds, QuerySpec(limit=PAGE, offset=5)),
-                 returned=0, total=5, has_more=False)
+    beyond = adapter.query(ds, QuerySpec(limit=PAGE, offset=5))
+    _assert_page(beyond, returned=0, total=5, has_more=False)
+    assert beyond.next_cursor is None, "offset 分页绝不伪造游标（ADR-0343 §2）"
 
 
 @pytest.mark.parametrize("fixture_name", LOCAL_ADAPTERS)
 def test_local_adapters_limit_zero_is_empty_page(request, fixture_name):
     """limit=0（legacy 路径可达）= 空页；has_more 按可证总数（ADR-0343 §2）。"""
     adapter, ds = request.getfixturevalue(fixture_name)
-    _assert_page(adapter.query(ds, QuerySpec(limit=0)),
-                 returned=0, total=5, has_more=True)
+    result = adapter.query(ds, QuerySpec(limit=0))
+    _assert_page(result, returned=0, total=5, has_more=True)
+    assert result.next_cursor is None, "空页也不得带下游标"
 
 
 def test_local_file_geojson_bbox_filtered_total(tmp_path):
@@ -246,6 +248,9 @@ def test_local_file_geojson_bbox_filtered_total(tmp_path):
         source_type="local_file", name="lf", options={"base_dir": str(path)}))
     result = adapter.query("contract_bbox", QuerySpec(bbox=[-0.5, -0.5, 0.5, 0.5], limit=10))
     _assert_page(result, returned=1, total=1, has_more=False, ids=["f1"])
+    outside = adapter.query("contract_bbox", QuerySpec(bbox=[10.0, 10.0, 11.0, 11.0], limit=10))
+    assert outside.total_matching == 0 and outside.features == [], (
+        "全排除的 bbox 必须是诚实空页（不是 0 占位）")
 
 
 def test_wfs_offset_paging_contract(wfs_adapter):
@@ -255,8 +260,9 @@ def test_wfs_offset_paging_contract(wfs_adapter):
                  returned=2, total=5, has_more=True, ids=["f1", "f2"])
     _assert_page(adapter.query(ds, QuerySpec(limit=PAGE, offset=PAGE)),
                  returned=2, total=5, has_more=True, ids=["f3", "f4"])
-    _assert_page(adapter.query(ds, QuerySpec(limit=PAGE, offset=2 * PAGE)),
-                 returned=1, total=5, has_more=False, ids=["f5"])
+    p3 = adapter.query(ds, QuerySpec(limit=PAGE, offset=2 * PAGE))
+    _assert_page(p3, returned=1, total=5, has_more=False, ids=["f5"])
+    assert p3.next_cursor is None, "offset 分页末页不带游标"
 
 
 def test_wfs_limit_zero_normalizes_to_default_page(wfs_adapter):
@@ -265,6 +271,7 @@ def test_wfs_limit_zero_normalizes_to_default_page(wfs_adapter):
     adapter, ds = wfs_adapter
     result = adapter.query(ds, QuerySpec(limit=0))
     _assert_page(result, returned=5, total=5, has_more=False)
+    assert result.next_cursor is None
 
 
 def test_flatgeobuf_offset_paging_contract(flatgeobuf_adapter):
@@ -292,6 +299,7 @@ def test_flatgeobuf_limit_zero_normalizes_to_default_page(flatgeobuf_adapter):
     adapter, ds = flatgeobuf_adapter
     result = adapter.query(ds, QuerySpec(limit=0))
     _assert_page(result, returned=5, total=5, has_more=False)
+    assert result.next_cursor is None
 
 
 def test_stac_cursor_paging_contract(stac_adapter):
@@ -313,3 +321,4 @@ def test_stac_limit_zero_normalizes_to_default_page(stac_adapter):
     adapter, ds = stac_adapter
     result = adapter.query(ds, QuerySpec(limit=0))
     _assert_page(result, returned=5, total=5, has_more=False)
+    assert result.next_cursor is None, "全量页即末页，links.next 必须缺席"

@@ -76,7 +76,7 @@ class MapQaResult:
     def passed(self) -> bool:
         return not any(i.severity == "failure" for i in self.issues)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> Dict[str, object]:
         return {
             "map_id": self.map_id,
             "template": self.template,
@@ -85,7 +85,7 @@ class MapQaResult:
         }
 
 
-def _label_issues(draft: Dict[str, Any], map_id: str) -> List[YearbookQaIssue]:
+def _label_issues(draft: Dict[str, object], map_id: str) -> List[YearbookQaIssue]:
     """标注遮挡门：mode=all 且要素数超预算（有界 top_n 不判遮挡）。"""
     issues: List[YearbookQaIssue] = []
     for layer in draft.get("layers") or []:
@@ -144,7 +144,7 @@ def _ramp_issues(legend_spec: Any, map_id: str) -> List[YearbookQaIssue]:
     return issues
 
 
-def qa_map(template_result: Dict[str, Any], *, map_id: str = "") -> MapQaResult:
+def qa_map(template_result: Dict[str, object], *, map_id: str = "") -> MapQaResult:
     """模板构造结果 → 逐图 QA 结果（失败项逐条原因码，不假成功）。"""
     result = MapQaResult(
         map_id=map_id,
@@ -172,7 +172,7 @@ def qa_map(template_result: Dict[str, Any], *, map_id: str = "") -> MapQaResult:
     return result
 
 
-def qa_batch(map_results: List[MapQaResult]) -> Dict[str, Any]:
+def qa_batch(map_results: List[MapQaResult]) -> Dict[str, object]:
     """逐图结果 → 批量 QA 报告（report_version + passed + summary）。
 
     ``passed`` = 存在图且全部图 passed（failure 级零存在；空集 = 没有任何
