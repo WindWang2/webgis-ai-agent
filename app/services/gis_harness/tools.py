@@ -64,8 +64,7 @@ class MapProductArgs(BaseModel):
                           "两阶段共用同一份计划，避免 hint 纠偏被丢失）")
     task_hint: Optional[str] = Field(
         None,
-        description="[可选] 与 webgis_map_intent 相同的任务 hint（重放合并），只能取："
-                    f"{'/'.join(get_args(TaskType))}")
+        description="[可选] 与 webgis_map_intent 相同的任务 hint（重放合并）；词表见 webgis_map_intent.task_hint")
 
 
 from app.services.gis_harness.tools_component_update import (

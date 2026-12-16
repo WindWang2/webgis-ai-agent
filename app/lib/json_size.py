@@ -23,6 +23,11 @@ ESTIMATE_SMALL = 32
 ESTIMATE_WEIGHT_PROBES = 64
 ESTIMATE_FULL_PROBES = 256  # unsampled siblings below this are all probed
 _QUICK_VISITS = 64  # sub-containers visited per structural-weight probe
+#: 深度上限：与 estimate_json_bytes 的 ``_depth > 12`` 对齐。_visits 只限宽
+#: （每层子容器数），单子链（2000 层 ``[[[…]]]``）每层只减 1，限不住深度 ——
+#: 没有这道上限，深嵌套参数会让 _quick_weight 递归到解释器上限（RecursionError），
+#: make_cache_key 对深参数的「跳过缓存」契约就变成抛错（b24eeebb9 引入的回归）。
+_QUICK_MAX_DEPTH = 12
 _CONTAINER_TYPES = (dict, list, tuple)
 _NESTED_TYPES = (dict, list, tuple, str)
 
@@ -35,7 +40,7 @@ arg_size_hint_var: contextvars.ContextVar[tuple[int, bool] | None] = (
 )
 
 
-def _quick_weight(obj: Any, _visits: list[int] | None = None) -> float:
+def _quick_weight(obj: Any, _visits: list[int] | None = None, _depth: int = 0) -> float:
     """Structural byte estimate of ``obj`` from lengths alone (no full walk).
 
     Two uses — the weight that spreads a sampled byte rate over unsampled
@@ -46,9 +51,14 @@ def _quick_weight(obj: Any, _visits: list[int] | None = None) -> float:
     sub-containers while ``_QUICK_VISITS`` lasts (that is where geometry is
     skewed — an exterior ring against its holes), then eight evenly spaced
     subs stand in for the rest, so a probe stays bounded whatever the depth.
+    Recursion is additionally capped at ``_QUICK_MAX_DEPTH`` so pathological
+    nesting cannot blow the interpreter stack.
     """
     if _visits is None:
         _visits = [_QUICK_VISITS]
+    if _depth >= _QUICK_MAX_DEPTH:
+        # 超深：按标量长度估，不再递归（深嵌套的精确权重对「相对大小」无意义）。
+        return float(_scalar_bytes(obj))
     kind = obj.__class__
     if kind is str:
         return len(obj) + 2
@@ -65,21 +75,21 @@ def _quick_weight(obj: Any, _visits: list[int] | None = None) -> float:
             return seps + n * 6  # bool / null / mixed scalars
         if _is_scalar_list(first):
             # A ring of positions: every position prices like the first.
-            return seps + n * _quick_weight(first, _visits)
+            return seps + n * _quick_weight(first, _visits, _depth + 1)
         if _visits[0] <= 0 or n > _visits[0]:
             # Too wide (or the visit budget is spent): a few evenly spaced subs
             # stand for all of them.
             probes = [first] if n < 8 else [obj[i * n // 8] for i in range(8)]
             _visits[0] -= len(probes)
-            return seps + sum(_quick_weight(sub, _visits) for sub in probes) * (n / len(probes))
+            return seps + sum(_quick_weight(sub, _visits, _depth + 1) for sub in probes) * (n / len(probes))
         _visits[0] -= n
-        return seps + sum(_quick_weight(sub, _visits) for sub in obj)
+        return seps + sum(_quick_weight(sub, _visits, _depth + 1) for sub in obj)
     if isinstance(obj, dict):
         if not obj:
             return 2
         peek = list(islice(obj.items(), max(1, min(_QUICK_VISITS, _visits[0]))))
         _visits[0] -= len(peek)
-        total = sum(len(str(k)) + 4 + _quick_weight(v, _visits) for k, v in peek)
+        total = sum(len(str(k)) + 4 + _quick_weight(v, _visits, _depth + 1) for k, v in peek)
         return 2 + total * (len(obj) / len(peek))
     return float(_scalar_bytes(obj))
 
