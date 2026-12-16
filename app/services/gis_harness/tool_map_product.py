@@ -164,6 +164,103 @@ def _has_point_cluster_window(layer: Dict[str, Any]) -> bool:
     )
 
 
+def _bbox_union(boxes: List[List[float]]) -> Optional[List[float]]:
+    """一组 WGS84 bbox 的并；空集 → None。"""
+    valid = [
+        b for b in boxes
+        if isinstance(b, (list, tuple)) and len(b) == 4
+        and all(isinstance(v, (int, float)) for v in b)
+        and b[0] <= b[2] and b[1] <= b[3]
+    ]
+    if not valid:
+        return None
+    return [
+        min(b[0] for b in valid), min(b[1] for b in valid),
+        max(b[2] for b in valid), max(b[3] for b in valid),
+    ]
+
+
+def _spec_shown(layer: Dict[str, Any]) -> bool:
+    """规范层的展示态（与 finalize_display 的展示集判据同源）。"""
+    if layer.get("visible") is False:
+        return False
+    layout = layer.get("layout")
+    return (layout.get("visibility", "visible") if isinstance(layout, dict) else "visible") != "none"
+
+
+def _spans_within(inner: List[float], outer: List[float], ratio: float) -> bool:
+    """inner 在两个方向上的跨度都不超过 outer 的 ``ratio``。"""
+    ow, oh = outer[2] - outer[0], outer[3] - outer[1]
+    if ow <= 0 or oh <= 0:
+        return False
+    return (inner[2] - inner[0]) / ow <= ratio and (inner[3] - inner[1]) / oh <= ratio
+
+
+async def subject_viewport_hint(
+    session_id: str,
+    spec: Dict[str, Any],
+    bound_layers: List[Dict[str, str]],
+    *,
+    ratio: float = 0.5,
+) -> Optional[Dict[str, str]]:
+    """产品层远小于图上仍可见的未绑定层 → 收口前先把视野对准产品层的指引。
+
+    视觉闭环 QA Case 9 r20：流向产品组装之后模型又加了市界作参照，相机停在
+    全市（zoom 8.2），弧线挤在中心一团；r17 / r18 的终态是 zoom 11–11.5。
+    相机由最近一次落层的取景决定，与主题范围无关。这里只依据数据范围给出
+    指引（不动相机）：产品层在两个方向上的跨度都不超过可见参照层的
+    ``ratio`` 时成立。bbox 取自规范 source 的 profile，缺失时按 ref 查描述符。
+    """
+    from app.services.gis_harness.scope_ref_guard import layer_source_ref
+    from app.services.session_data import session_data_manager
+
+    if not isinstance(spec, dict) or not bound_layers:
+        return None
+    layers = [ly for ly in spec.get("layers") or [] if isinstance(ly, dict) and ly.get("id")]
+    bound_ids = {str(b["layer_id"]) for b in bound_layers}
+    sources = spec.get("sources") if isinstance(spec.get("sources"), dict) else {}
+
+    async def _bbox(layer: Dict[str, Any]) -> Optional[List[float]]:
+        source = sources.get(layer.get("source"))
+        profile = source.get("profile") if isinstance(source, dict) else None
+        box = profile.get("bbox") if isinstance(profile, dict) else None
+        if isinstance(box, list) and len(box) == 4:
+            return box
+        ref = layer_source_ref(spec, str(layer["id"]))
+        if not ref:
+            return None
+        try:
+            descriptor = await session_data_manager.get_ref_descriptor(session_id, ref)
+        except Exception:  # noqa: BLE001 — 指引面：读不到范围就不给
+            return None
+        return descriptor.get("bbox") if isinstance(descriptor, dict) else None
+
+    subject_boxes: List[List[float]] = []
+    context_boxes: List[List[float]] = []
+    for layer in layers:
+        box = await _bbox(layer)
+        if box is None:
+            continue
+        if str(layer["id"]) in bound_ids:
+            subject_boxes.append(box)
+        elif _spec_shown(layer):
+            # 只看仍可见的参照层：被收起的层不占视野。
+            context_boxes.append(box)
+    subject = _bbox_union(subject_boxes)
+    context = _bbox_union(context_boxes)
+    if subject is None or context is None:
+        return None
+    if not _spans_within(subject, context, ratio):
+        return None
+    primary = next(
+        (b for b in bound_layers if b.get("role") == "primary"), bound_layers[0],
+    )
+    ref = layer_source_ref(spec, str(primary["layer_id"]))
+    if not ref:
+        return None
+    return {"layer_id": str(primary["layer_id"]), "ref": ref}
+
+
 async def webgis_map_product(
     registry: ToolRegistry,
     query: str,
@@ -1331,6 +1428,31 @@ async def webgis_map_product(
         out["success"] = False
         out["error"] = f"Failed to mount any map layers: {'; '.join(authoring_failures)}"
     final_spec = layout_res.get("mapspec") if isinstance(layout_res.get("mapspec"), dict) else None
+    # 视野指引（视觉闭环 QA Case 9 r20）：图上仍可见的参照层远大于产品层时，
+    # 相机会停在参照层的范围里，主题缩成一小团。只随收口指引带一句建议，不动相机。
+    if isinstance(out.get("next_action"), dict):
+        try:
+            _viewport_hint = await subject_viewport_hint(
+                session_id, final_spec if final_spec is not None else spec, bound_layers,
+            )
+        except Exception:  # noqa: BLE001 — 指引面降级
+            logger.debug("webgis_map_product viewport hint skipped", exc_info=True)
+            _viewport_hint = None
+        if _viewport_hint:
+            out["next_action"] = {
+                **out["next_action"],
+                "instruction": (
+                    out["next_action"]["instruction"]
+                    + " 视野：图上可见的参照层范围远大于产品层——收口前先调用 zoom_to_layer"
+                    f"（layer_ref={_viewport_hint['ref']}）把视野对准产品层，再 finalize_display。"
+                ),
+            }
+            out["viewport_hint"] = {
+                "tool": "zoom_to_layer",
+                "arguments": {"layer_ref": _viewport_hint["ref"]},
+                "layer_id": _viewport_hint["layer_id"],
+                "reason": "visible_context_much_larger",
+            }
     if final_spec is not None:
         out["mapspec"] = final_spec
         out = _forward_keeping_warnings(layout_res, out)
