@@ -937,6 +937,37 @@ async def _dispatch_tool_bound(
             isError=True,
         )
 
+    # 宿主收尾窗口：回合耗时过了预算软阈值、且本轮产品已定稿 / 显示已收口
+    # 时，后续工具调用不再执行，直接回一条收尾指令（把剩余预算留给终答；
+    # 见 pi_turn_closing_window）。先于组合 admission —— 被拒的调用不进父子
+    # 记账，也不推进无进展连击。never-raise；没有预算时钟的调用不介入。
+    try:
+        from app.services.chat.pi_turn_closing_window import (
+            block_details,
+            closing_window_block,
+        )
+
+        _window_block = await closing_window_block(
+            session_id, _plan_turn_id, tool_name,
+            elapsed_s=turn_budget_elapsed(_plan_turn_id),
+            budget_s=PI_TURN_TOTAL_TIMEOUT,
+        )
+    except Exception:  # noqa: BLE001 — 收尾面绝不阻断工具派发
+        _window_block = None
+    if _window_block is not None:
+        logger.info(
+            "[PiBridge][closing-window] tool call deferred to final answer "
+            "session=%s turn=%s tool=%s closed_by=%s remaining_s=%s",
+            session_id, _plan_turn_id, tool_name,
+            _window_block.get("closed_by"), _window_block.get("remaining_s"),
+        )
+        return PiToolResponse(
+            toolCallId=request.toolCallId,
+            content=[{"type": "text", "text": str(_window_block["message"])}],
+            details=block_details(_window_block, tool_name),
+            isError=True,
+        )
+
     # GOAL-20261201-01（WP03/WP04/WP05）：组合 admission —— 父子关系只来自
     # vendor 嵌套 id（<parent>/<n>）且父已在 tracker 注册；预算/嵌套副作用
     # typed 裁决（超限拒新调用，不打断已运行分支）。仅经 HTTP 回调验证的
@@ -1841,6 +1872,36 @@ def pop_turn_abort_source(turn_id: str) -> str:
     return _TURN_ABORT_SOURCES.pop(turn_id, "")
 
 
+#: 回合收尾窗口（pi_turn_closing_window）用的预算时钟：turn_id → 与
+#: PI_TURN_TOTAL_TIMEOUT 看门狗同一起点的 monotonic 时刻。流式 / 非流式
+#: 两个事件泵在启动看门狗时登记，结算缝清除；进程内有界。没有登记的回合
+#: （迟到回调、直连测试）读不到耗时 → 收尾窗口不介入。
+_TURN_BUDGET_CLOCKS: "OrderedDict[str, float]" = OrderedDict()
+_TURN_BUDGET_CLOCKS_MAX = 64
+
+
+def mark_turn_budget_clock(turn_id: str, started_monotonic: float) -> None:
+    """Record the budget-clock origin of ``turn_id`` (bounded; latest wins)."""
+    if not turn_id:
+        return
+    _TURN_BUDGET_CLOCKS[turn_id] = float(started_monotonic)
+    while len(_TURN_BUDGET_CLOCKS) > _TURN_BUDGET_CLOCKS_MAX:
+        _TURN_BUDGET_CLOCKS.popitem(last=False)
+
+
+def pop_turn_budget_clock(turn_id: str) -> Optional[float]:
+    """Consume-and-clear the budget-clock origin recorded for ``turn_id``."""
+    return _TURN_BUDGET_CLOCKS.pop(turn_id, None)
+
+
+def turn_budget_elapsed(turn_id: str) -> Optional[float]:
+    """Seconds since the turn's budget clock started; None when not recorded."""
+    started = _TURN_BUDGET_CLOCKS.get(turn_id)
+    if started is None:
+        return None
+    return max(0.0, time.monotonic() - started)
+
+
 def _hk_turn_status(
     *,
     cancelled: bool,
@@ -2694,6 +2755,7 @@ class PiBridge:
             return _recorded
 
         abort_source = pop_turn_abort_source(turn_id)
+        pop_turn_budget_clock(turn_id)
         if phase is not None and (cancelled or abort_source):
             phase.transition(
                 TurnPhase.CANCELLING,
@@ -3627,6 +3689,7 @@ class PiBridge:
                     # 宿主收口安全网的「本回合」判据（与 stream_prompt 同款）。
                     _turn_started_utc = datetime.now(timezone.utc)
                     drain_started = time.monotonic()
+                    mark_turn_budget_clock(turn_id, drain_started)
                     last_event_at = drain_started
                     # #1069(A-5): 与 stream_prompt 同款 MagicMock 容错 —— 测试桩的
                     # process_died_event 可能不是 asyncio.Event，回退为永不置位。
@@ -4557,6 +4620,7 @@ class PiBridge:
                     # could previously keep a dead-looped turn alive forever. Same
                     # env constant as the non-streaming drain (PI_TURN_TOTAL_TIMEOUT).
                     turn_started = time.monotonic()
+                    mark_turn_budget_clock(turn_id, turn_started)
                     # 宿主收口安全网的「本回合」判据：provenance.computed_at（UTC）
                     # 不早于此刻的层是本回合新建的。
                     _turn_started_utc = datetime.now(timezone.utc)
