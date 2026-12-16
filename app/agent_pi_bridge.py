@@ -39,7 +39,12 @@ from pydantic import BaseModel
 
 from app.utils.sse import sse_event, sse_event_type
 from app.services.chat.error_taxonomy import error_class_for_turn_failure
-from app.services.chat.pi_event_mapper import map_event_to_sse, _extract_text_from_event
+from app.services.chat.pi_event_mapper import (
+    _extract_text_from_event,
+    map_event_to_sse,
+    strip_tool_call_markup,
+)
+from app.services.chat.pi_text_gate import TurnTextGate
 from app.services.chat.pi_native_surface import (
     EXECUTE_PROXY_NAME,
     NATIVE_TOOL_NAME_SET,
@@ -4292,6 +4297,9 @@ class PiBridge:
                 _turn_map_product = None
                 _turn_final_text = ""
                 _turn_tool_steps = 0
+                # 模型文本通道的放行闸（每回合一只）：调用头开头的文本块、调用前
+                # 叙述的溢出不进气泡（见 pi_text_gate）。
+                _turn_text_gate = TurnTextGate(clean=strip_tool_call_markup)
                 # GOAL-20261201-01（WP06）：turn 级组合摘要（agent_settled 时
                 # 从 tracker 取终态快照；早退路径保持 None = 键缺席，零漂移）。
                 _turn_composition_summary = None
@@ -4929,7 +4937,20 @@ class PiBridge:
                                         "map_product": _turn_map_product,
                                         "composition_summary": _turn_composition_summary,
                                     },
+                                    text_gate=_turn_text_gate,
                                 )
+                                if event.get("type") == "agent_settled" and (
+                                    _turn_text_gate.dropped_narration
+                                    or _turn_text_gate.dropped_header
+                                ):
+                                    logger.info(
+                                        "[PiBridge][text-gate] session=%s turn=%s "
+                                        "narration_dropped=%d header_dropped=%d released=%d",
+                                        turn_sid, turn_id,
+                                        _turn_text_gate.dropped_narration,
+                                        _turn_text_gate.dropped_header,
+                                        _turn_text_gate.released,
+                                    )
                                 # V3: 给原始 SSE 事件记录补 turn/run correlation（显式透传）。
                                 # B-8: record against THIS turn's session harness, not the
                                 # module-global "most recently created" harness — otherwise

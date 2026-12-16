@@ -14,6 +14,7 @@ from typing import Any, Callable, Optional
 from app.utils.sse import sse_event
 from app.utils.security import sanitize_error_msg, redact_paths
 from app.services.chat.error_taxonomy import error_class_for_tool_failure
+from app.services.chat.pi_text_gate import TurnTextGate, user_facing_text
 
 logger = logging.getLogger(__name__)
 
@@ -191,8 +192,11 @@ def _text_from_content_blocks(content: Any) -> str:
 #: 标签可带属性（``<parameter=limit>``）：r20 两个回合各有一个文本增量
 #: ``"<parameter=limit>\n1"``，是模型在调用 list_uploaded_data(limit=1) 之前
 #: 把调用语法吐进了文本通道，随后被拼在终答前面（"1 已完成…"）。
+#: 推理块的闭合标签（``</think_<id>``，r22 Case 2）同属此列：泄漏进文本通道的
+#: 那段自言自语以它收尾，正文从它之后开始（流式闸与权威文本都按它切）。
 _TOOL_MARKUP_TAG_RE = re.compile(
-    r"</?(?:parameter|function|argparse|tool_call_[0-9A-Za-z_-]+)(?:=[^<>\s]*)?>"
+    r"</?(?:parameter|function|argparse|tool_call(?:_[0-9A-Za-z_-]+)?"
+    r"|think(?:_[0-9A-Za-z]+)?)(?:=[^<>\s]*)?>"
 )
 #: 「开标签 + 标量参数值」是一个整体：值只认数字 / 布尔 / null 字面量 ——
 #: 标签后面是正文（非字面量）时只剔标签，不动文字。
@@ -222,11 +226,13 @@ def is_pure_tool_markup(delta: str) -> bool:
 
 
 def _authoritative_text(content: Any) -> str:
-    """助手文本的权威值：剔除工具调用标记；只剩空白视作「没有文字」。
+    """助手文本的权威值：只留给用户看的那部分；只剩空白视作「没有文字」。
 
     调用方以真值判断「本轮有没有答复」，``"\n\n"`` 不能算一句答复。
     """
-    clean = strip_tool_call_markup(_text_from_content_blocks(content))
+    clean = user_facing_text(
+        _text_from_content_blocks(content), clean=strip_tool_call_markup,
+    )
     return clean if clean.strip() else ""
 
 
@@ -950,11 +956,53 @@ _EVENT_HANDLERS: dict[str, Callable[..., Optional[str]]] = {
 }
 
 
+def _text_gate_dispatch(
+    event: dict, session_id: str, text_gate: TurnTextGate,
+) -> tuple:
+    """流式文本过闸（见 pi_text_gate）。返回 ``(事件已被闸消费, 先下发的 SSE)``。
+
+    只有文本块的事件被闸消费：放行 / 暂缓 / 丢弃都在这里决定。其余事件只在
+    段的去向明确时结算——随后是工具调用 → 未放行的丢弃；否则补发终答的
+    溢出，再照常映射本事件。
+    """
+    event_type = event.get("type", "")
+    if event_type == "message_update":
+        assistant_event = event.get("assistantMessageEvent") or {}
+        kind = str(assistant_event.get("type") or "")
+        if kind == "text_start":
+            text_gate.on_block_start()
+            return True, None
+        if kind == "text_delta":
+            delta = assistant_event.get("delta", "")
+            release = text_gate.on_text_delta(delta, markup=is_pure_tool_markup(delta))
+            if not release:
+                return True, None
+            return True, sse_event("token", {
+                "content": release,
+                "is_reasoning": False,
+                "session_id": session_id,
+            })
+        if kind.startswith("toolcall"):
+            text_gate.resolve(followed_by_tool_call=True)
+        return False, None
+    if event_type == "tool_execution_start":
+        text_gate.resolve(followed_by_tool_call=True)
+        return False, None
+    release = text_gate.resolve(followed_by_tool_call=False)
+    return False, (
+        sse_event("token", {
+            "content": release, "is_reasoning": False, "session_id": session_id,
+        })
+        if release else None
+    )
+
+
 def map_event_to_sse(
     event: dict,
     session_id: str = "",
     cache_lookup: Optional[Callable[[str], Optional[Any]]] = None,
     turn_stats: Optional[Callable[[], dict]] = None,
+    text_gate: Optional[TurnTextGate] = None,
 ) -> Optional[str]:
     """Map a Pi AgentSessionEvent to an SSE-formatted string.
 
@@ -969,12 +1017,24 @@ def map_event_to_sse(
         turn_stats: Optional zero-arg callable returning the turn's observed
                     counters ({"tool_step_count": int, "final_text": str}),
                     consumed by the agent_settled handler (audit #820, #855).
+        text_gate: Optional per-turn ``TurnTextGate`` (PiBridge's stream pump
+                    owns it). 给出时模型的文本通道先过闸再进气泡；不给则
+                    只丢弃整段都是工具调用标记的增量（旧行为）。
 
     Returns:
         SSE-formatted string or None if unhandled
     """
+    pre: Optional[str] = None
+    if text_gate is not None:
+        consumed, pre = _text_gate_dispatch(event, session_id, text_gate)
+        if consumed:
+            return pre
     event_type = event.get("type", "")
     handler = _EVENT_HANDLERS.get(event_type)
     if handler is None:
-        return _handle_unknown_event(event, session_id)
-    return handler(event, session_id, cache_lookup, turn_stats=turn_stats)
+        sse = _handle_unknown_event(event, session_id)
+    else:
+        sse = handler(event, session_id, cache_lookup, turn_stats=turn_stats)
+    if pre:
+        return pre + (sse or "")
+    return sse
