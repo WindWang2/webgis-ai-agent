@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, List, Optional
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, tool
+from app.lib.geo_processor.core import unwrap_geojson_envelope
 
 if TYPE_CHECKING:  # 仅类型检查面(运行时零依赖,函数内保持惰性 import)
     from app.lib.cartography.publication_constraint_layout import (
@@ -143,11 +144,11 @@ def _requirement_grammar_pins() -> dict:
 def _safe_parse_geojson(geojson: Any) -> dict | None:
     """从输入解析 GeoJSON (支持 dict 或 str)"""
     if isinstance(geojson, dict):
-        return geojson
+        return unwrap_geojson_envelope(geojson)
     if not isinstance(geojson, str):
         return None
     try:
-        return json.loads(geojson)
+        return unwrap_geojson_envelope(json.loads(geojson))
     except (json.JSONDecodeError, ValueError, TypeError):
         return None
 
