@@ -1,6 +1,7 @@
 """Independently testable webgis_map_intent handler and explicit registration."""
 from __future__ import annotations
 import asyncio
+import json
 from app.tools.registry import tool
 from functools import partial
 
@@ -15,7 +16,7 @@ from app.services.gis_harness.tools import (
 )
 
 
-def _recommended_next_action(plan_payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _recommended_next_action(plan_payload: Dict[str, object]) -> Optional[Dict[str, object]]:
     """把计划的首个必需步骤投影为可直接执行的下一调用。
 
     工具发现不应替代计划执行。OD 的第一步还需要先把上传记录换成
@@ -42,7 +43,7 @@ def _recommended_next_action(plan_payload: Dict[str, Any]) -> Optional[Dict[str,
     return None
 
 
-async def session_plan_next_action(session_id: Optional[str]) -> Optional[Dict[str, Any]]:
+async def session_plan_next_action(session_id: Optional[str]) -> Optional[Dict[str, object]]:
     """会话计划里第一个未完成步骤的下一调用（无计划 / 无待办 / 读失败 → None）。
 
     工具发现与重复拦截之后用它把模型带回计划：Case 9 r7 实测 next_action 已
@@ -64,13 +65,25 @@ async def session_plan_next_action(session_id: Optional[str]) -> Optional[Dict[s
     return _recommended_next_action(chapter)
 
 
+async def plan_steer_hint(session_id: Optional[str]) -> str:
+    """重复拦截时附带的「回到计划」提示：会话计划里第一个未完成步骤的下一
+    调用。无计划 / 读失败返回空串（拦截语义不因引导缺席而改变）。"""
+    try:
+        action = await session_plan_next_action(session_id)
+    except Exception:  # noqa: BLE001 — 引导是加法
+        return ""
+    if not action:
+        return ""
+    return "\n[回到计划] 计划中的下一步：" + json.dumps(action, ensure_ascii=False)[:400]
+
+
 #: 按行政区汇总「某主体的量」的任务族——面板指标天然就是这个口径。
 _PANEL_ELIGIBLE_TASKS = ("administrative_statistic", "spatial_equity")
 #: 县域面板的下钻层级：市 → 区县，省 → 县；区级以下没有面板行。
 _PANEL_ELIGIBLE_LEVELS = ("city", "province")
 
 
-def _yearbook_panel_first_action(intent: Any) -> Optional[Dict[str, Any]]:
+def _yearbook_panel_first_action(intent: Any) -> Optional[Dict[str, object]]:
     """行政区统计类任务且县域年鉴覆盖该主体 → 第一步直接给年鉴专题图工具。
 
     POI → 聚合 → 手工连接的长路径要十几次调用；年鉴面板已按区县连好边界并
@@ -103,7 +116,7 @@ def _yearbook_panel_first_action(intent: Any) -> Optional[Dict[str, Any]]:
         return None
     if not indicators:
         return None
-    arguments: Dict[str, Any] = {"region": name, "region_level": level, "indicator": indicators}
+    arguments: Dict[str, object] = {"region": name, "region_level": level, "indicator": indicators}
     if year:
         arguments["year"] = year
     return {

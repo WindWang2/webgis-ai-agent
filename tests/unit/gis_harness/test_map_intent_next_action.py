@@ -153,19 +153,18 @@ async def _coro(value):
 async def test_repeat_block_and_discovery_carry_the_plan_step(monkeypatch):
     """重复拦截与工具发现都把计划的下一步带回模型（QA Case 9 r7）。"""
     import app.services.session_plan as sp
-    from app.services.gis_harness import tool_map_intent as tmi
-    from app.services.tool_dispatch_service import _plan_steer_hint
+    from app.services.gis_harness.tool_map_intent import plan_steer_hint
 
     plan = _plan({"analysis_steps": [
         {"capability": "admin_boundary_query", "resolved_tool": "get_local_admin_boundary",
          "status": "pending", "bound_ref": "", "optional": False},
     ]})
     monkeypatch.setattr(sp, "load_session_plan", lambda sid, store=None: _coro(plan))
-    hint = await _plan_steer_hint("sess-1")
+    hint = await plan_steer_hint("sess-1")
     assert "get_local_admin_boundary" in hint
-    assert await _plan_steer_hint("") == ""
+    assert await plan_steer_hint("") == ""
     monkeypatch.setattr(sp, "load_session_plan", lambda sid, store=None: _coro(None))
-    assert await _plan_steer_hint("sess-1") == ""
+    assert await plan_steer_hint("sess-1") == ""
 
 
 @pytest.mark.asyncio

@@ -126,7 +126,7 @@ def _parse_dash_array(raw: Any) -> List[float]:
     return values
 
 
-def _paint_key(previous: Dict[str, Any], abstract: str, native: str) -> str:
+def _paint_key(previous: Dict[str, object], abstract: str, native: str) -> str:
     """沿用该层既有词汇表：已有抽象键用抽象键，已有原生键用原生键，否则抽象键。"""
     if abstract in previous:
         return abstract
@@ -135,7 +135,7 @@ def _paint_key(previous: Dict[str, Any], abstract: str, native: str) -> str:
     return abstract or native
 
 
-def _source_geometry_types(spec: dict[str, object], layer: dict[str, Any]) -> List[str]:
+def _source_geometry_types(spec: dict[str, object], layer: dict[str, object]) -> List[str]:
     sources = spec.get("sources")
     source = sources.get(layer.get("source")) if isinstance(sources, dict) else None
     profile = source.get("profile") if isinstance(source, dict) else None
@@ -146,7 +146,7 @@ def _source_geometry_types(spec: dict[str, object], layer: dict[str, Any]) -> Li
     return [str(t) for t in types] if isinstance(types, (list, tuple)) else []
 
 
-def _appearance_target_layers(spec: dict[str, object], layer_id: str) -> List[dict[str, Any]]:
+def _appearance_target_layers(spec: dict[str, object], layer_id: str) -> List[dict[str, object]]:
     """layer_id → 规范层：先按层 id 精确命中，再按该层数据 ref 命中（一个 ref
     可背多层 —— 同 resolveLayerTargetsByRef 的 group 语义）。"""
     layers = [
@@ -158,7 +158,7 @@ def _appearance_target_layers(spec: dict[str, object], layer_id: str) -> List[di
         return exact
     sources = spec.get("sources") if isinstance(spec.get("sources"), dict) else {}
 
-    def _carries_ref(layer: dict[str, Any]) -> bool:
+    def _carries_ref(layer: dict[str, object]) -> bool:
         provenance = (
             layer.get("provenance") if isinstance(layer.get("provenance"), dict) else {}
         )
@@ -173,10 +173,10 @@ def _appearance_target_layers(spec: dict[str, object], layer_id: str) -> List[di
 
 
 def layer_appearance_patch(
-    layer: dict[str, Any],
+    layer: dict[str, object],
     style: dict[str, object],
     geometry_types: Sequence[str] = (),
-) -> Optional[dict[str, Any]]:
+) -> Optional[dict[str, object]]:
     """把外观参数翻译成规范层的表达。
 
     返回 ``{"type": 渲染类型或 None, "paint": {...}}``：``type`` 为 None 表示
@@ -206,14 +206,14 @@ def layer_appearance_patch(
                 f"不能按 {target_type} 渲染"
             )
     # 类型变化：只有颜色可跨类型携带；透明度/线宽/半径都是类型专属。
-    paint: Dict[str, Any] = {}
+    paint: Dict[str, object] = {}
     if retype:
         if "color" in previous:
             paint["color"] = previous["color"]
     else:
         paint.update(previous)
 
-    delta: Dict[str, Any] = {}
+    delta: Dict[str, object] = {}
     color = style.get("color")
     stroke_color = style.get("strokeColor")
     stroke_width = style.get("strokeWidth")
@@ -756,7 +756,7 @@ class MapSpecStore:
         （finalize_display / webgis_map_product）回滚成规范里的旧样式。把
         外观参数翻译成规范层的 paint / 渲染类型一并提交，desired 与运行时
         不再分叉；结果形状与其它受控写工具一致（mapspec + revision 随结果
-        回带由 dispatcher 的 _echo_committed_revision 负责）。
+        回带由 dispatcher 调用的 mapspec_committed_revision 负责）。
 
         目标不在会话 MapSpec 里（纯运行时图层）→ 空字典，调用方保持运行时
         指令路径。参数与该层数据几何冲突（如点层按 fill 渲染）→ 拒绝并
@@ -770,7 +770,7 @@ class MapSpecStore:
         targets = _appearance_target_layers(spec, layer_id)
         if not targets:
             return {}
-        patches: List[tuple[str, dict[str, Any]]] = []
+        patches: List[tuple[str, dict[str, object]]] = []
         for layer in targets:
             try:
                 patch = layer_appearance_patch(
