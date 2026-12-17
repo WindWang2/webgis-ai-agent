@@ -207,7 +207,7 @@
 
 ## dataset_materialization（远程数据受控物化）
 - status: planned；version: 1.0
-- （无 native 算法实现）
+- algorithm `public.observation.materialize`（priority=10；scientific=EXPERIMENTAL）→ tools: gbif_occurrences, weather_current_points
 
 ## dataset_preparation（导入计划与批次预览）
 - status: planned；version: 1.0
@@ -249,7 +249,7 @@
 - status: native；version: 1.0
 - input: poi_feature_set, point_feature_set
 - output: line_feature_set
-- algorithm `network.route_external_api`（priority=40；scientific=EXPERIMENTAL）→ tools: plan_route
+- algorithm `network.route_external_api`（priority=40；scientific=EXPERIMENTAL）→ tools: plan_route, osrm_route, route_with_poi
 
 ## federated_dataset_query（联邦数据集查询）
 - status: native；version: 1.0
@@ -389,7 +389,7 @@
 - geometry: point
 - fallback: density_surface
 - algorithm `spatial.grid.fishnet`（priority=20；scientific=VALIDATED）→ tools: fishnet_grid
-- algorithm `spatial.grid.h3`（priority=10；scientific=VALIDATED）→ tools: h3_binning
+- algorithm `spatial.grid.h3`（priority=10；scientific=VALIDATED）→ tools: h3_binning, hexbin_extrusion
 
 ## gwr（地理加权回归 (GWR)）
 - status: native；version: 1.0
@@ -773,6 +773,7 @@
 - output: raster_surface, terrain_surface
 - geometry: raster
 - algorithm `raster.source.dem`（priority=10；scientific=EXPERIMENTAL）→ tools: fetch_dem
+- algorithm `raster.source.weather_radar`（priority=10；scientific=EXPERIMENTAL）→ tools: weather_radar_overlay
 
 ## rate_aggregation（率/密度聚合）
 - status: native；version: 1.0
@@ -1278,7 +1279,7 @@
 
 ## thematic_cartography（专题制图与样式）
 - status: planned；version: 1.0
-- algorithm `platform.thematic_cartography`（priority=50）→ tools: apply_layer_style, apply_template, combine_map_theme, control_floating_chart, create_3d_extrusion_map, create_thematic_map, list_templates, webgis_component_update, webgis_layout_set, webgis_map_combine, webgis_layer_upsert, webgis_layer_remove, webgis_map_intent, webgis_map_product, webgis_apply_composition, webgis_discover_components, webgis_plan_component_replace, gis_template_plan, plan_map_scene, set_map_scene, gis_component_query, add_tile_service_layer, set_scene_assets, webgis_compile_map_plan, webgis_map_design_select, webgis_product_edit, webgis_list_composition_template_assets, webgis_save_composition_template, webgis_thematic_style_inspect, webgis_thematic_style_preview, webgis_thematic_style_apply, webgis_bivariate_reliability_inspect, webgis_bivariate_reliability_preview, webgis_bivariate_reliability_apply, webgis_dorling_cartogram_inspect, webgis_dorling_cartogram_plan, webgis_dorling_cartogram_run, webgis_dorling_cartogram_status, webgis_dorling_cartogram_apply, webgis_dorling_cartogram_export
+- algorithm `platform.thematic_cartography`（priority=50）→ tools: apply_layer_style, apply_template, combine_map_theme, control_floating_chart, create_3d_extrusion_map, create_thematic_map, list_templates, webgis_component_update, webgis_layout_set, webgis_map_combine, webgis_layer_upsert, webgis_layer_remove, webgis_map_intent, webgis_map_product, webgis_apply_composition, webgis_discover_components, webgis_plan_component_replace, gis_template_plan, plan_map_scene, set_map_scene, gis_component_query, add_tile_service_layer, set_scene_assets, webgis_compile_map_plan, webgis_map_design_select, webgis_product_edit, webgis_list_composition_template_assets, webgis_save_composition_template, webgis_thematic_style_inspect, webgis_thematic_style_preview, webgis_thematic_style_apply, webgis_bivariate_reliability_inspect, webgis_bivariate_reliability_preview, webgis_bivariate_reliability_apply, webgis_dorling_cartogram_inspect, webgis_dorling_cartogram_plan, webgis_dorling_cartogram_run, webgis_dorling_cartogram_status, webgis_dorling_cartogram_apply, webgis_dorling_cartogram_export, worldbank_choropleth
 
 ## topology_workbench（拓扑规则工作台）
 - status: planned；version: 1.0

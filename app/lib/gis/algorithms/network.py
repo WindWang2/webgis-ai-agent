@@ -718,28 +718,32 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
         ),
 
         # ── VNext（ADR-0099）：外部服务商网络服务（消除 network_tool_orphan）──
-        # 诚实登记：这些工具是高德/百度 API 的薄客户端，不是本地路网分析。
+        # 诚实登记：这些工具是高德/百度/OSRM API 的薄客户端，不是本地路网分析。
         # deterministic=False（服务商实时数据）；外部依赖进 limitations。
         AlgorithmDescriptor(
-            id="network.route_external_api", name="外部路径规划（高德/百度）",
+            id="network.route_external_api", name="外部路径规划（高德/百度/OSRM）",
             conformance_tests=[
                 "tests/unit/gis/test_algo_conformance_v2.py::test_plan_route_unconfigured_typed_error",
+                "tests/unit/test_osrm_routing.py::test_osrm_route_registered",
+                "tests/unit/test_trip_planning.py::test_route_with_poi_authors_three_layers_and_camera",
             ],
             category="network_analysis",
             capabilities=["external_route_planning"],
             input_artifact_types=["poi_feature_set", "point_feature_set"],
             output_artifact_type="line_feature_set",
-            tool_candidates=["plan_route"],
+            tool_candidates=["plan_route", "osrm_route", "route_with_poi"],
             cpu_cost="low", memory_cost="low", io_cost="high",
             preferred_execution_policy="ASYNC", priority=40,
             algorithm_family="external_routing",
             assumptions=[
-                "路线/距离/耗时完全由服务商（高德或百度）路径规划 API 给出，本地不做路网构图",
+                "路线/距离由服务商（高德、百度或 OSRM）路径规划 API 给出，本地不做路网构图",
                 "输入为 WGS84 [lng,lat]，由服务商做坐标与路况语义解释",
+                "route_with_poi 另经 Overpass 取路线 buffer 内真实 POI；耗时按出行方式口径披露",
             ],
             limitations=[
-                "外部依赖：需 AMAP_API_KEY 或 BAIDU_API_KEY；配额/可达性/口径随服务商",
-                "结果含 fetched_at 戳：实时路况敏感，逐次调用不可复现（deterministic=False）",
+                "外部依赖：高德/百度需 API Key；OSRM / Overpass 免 Key 但有配额与可达性限制",
+                "结果含 fetched_at 戳或会话缓存：实时路况敏感，逐次调用不可复现（deterministic=False）",
+                "公共 OSRM 的 foot/cycling profile 可能是驾车口径；组合工具保留原值并单独估算 / 披露",
                 "与服务商计费口径一致的路线不与本地路网分析（network.shortest_path）互相 fallback",
             ],
             crs_class="GEOGRAPHIC_OK",

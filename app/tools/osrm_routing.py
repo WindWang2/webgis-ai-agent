@@ -78,10 +78,11 @@ def register_osrm_tools(registry: ToolRegistry) -> None:
             "距离的场合。profile：foot（步行）/driving（驾车）/cycling（骑行）。"
         ),
         tier=2,
-        domains=["network", "route", "osm"],
+        domains=["network"],
+        capabilities=["external_route_planning"],
         args_model=OsrmRouteArgs,
         side_effect="cacheable_read",
-        deterministic=True,
+        deterministic=False,
         network=True,
         latency_class="medium",
         memory_class="light",

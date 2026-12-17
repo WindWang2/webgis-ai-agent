@@ -304,10 +304,11 @@ def register_trip_tools(registry: ToolRegistry) -> None:
             "服务覆盖分析。profile：foot/driving/cycling。"
         ),
         tier=2,
-        domains=["network", "route", "osm"],
+        domains=["network"],
+        capabilities=["external_route_planning"],
         args_model=RouteWithPoiArgs,
         side_effect="cacheable_read",
-        deterministic=True,
+        deterministic=False,
         network=True,
         latency_class="slow",
         memory_class="medium",

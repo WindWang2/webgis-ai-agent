@@ -109,6 +109,7 @@
 | frame_product_unbind | 1.0#cv1 | stable | state_mutation | fast | light | medium | frame_product_unbind |
 | frame_product_update | 1.0#cv1 | stable | state_mutation | fast | light | medium | frame_product_update |
 | g_f_j_analysis | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | nearest_neighbor_functions |
+| gbif_occurrences | 1.0#cv1 | stable | cacheable_read | slow | medium | medium | dataset_materialization |
 | geary_c | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | global_gearys_c |
 | general_g | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | general_g |
 | generate_analysis_report | 1.0#cv1 | stable | artifact_creation | medium | medium | medium | report_charting |
@@ -162,6 +163,7 @@
 | h3_lisa | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | local_morans_i |
 | habitat_suitability_analysis | 1.0#cv1 | stable | deterministic_compute | fast | light | medium | habitat_suitability |
 | heatmap_data | 1.0#cv1 | stable | deterministic_compute | slow | heavy | large | density_surface |
+| hexbin_extrusion | 1.0#cv1 | stable | state_mutation | medium | medium | medium | grid_binning |
 | horizon_angle_analysis | 1.0#cv1 | stable | cacheable_read | unknown | unknown | unknown | terrain_sky_view |
 | hotspot_analysis | 1.0#cv1 | stable | deterministic_compute | medium | medium | large | hotspot |
 | hydrology_v4_analysis | 1.0#cv1 | stable | artifact_creation | slow | heavy | large | terrain_hydrology |
@@ -255,6 +257,7 @@
 | od_flow_edges | 1.0#cv1 | stable | deterministic_compute | unknown | unknown | unknown | od_flow_mapping |
 | ols_regression | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | spatial_regression |
 | optimize_route | 1.0#cv1 | stable | destructive | slow | heavy | large | route_optimization |
+| osrm_route | 1.0#cv1 | stable | cacheable_read | medium | light | small | external_route_planning |
 | overlay_analysis | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | geometry_overlay |
 | pcf_analysis | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | pair_correlation_function |
 | phenology_features | 1.0#cv1 | stable | deterministic_compute | slow | heavy | medium | temporal_trend |
@@ -316,6 +319,7 @@
 | ripley_k_analysis | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | point_pattern_analysis |
 | ripley_k_envelope_analysis | 1.0#cv1 | stable | deterministic_compute | slow | medium | medium | point_pattern_analysis |
 | robust_normalize | 1.0#cv1 | stable | deterministic_compute | unknown | unknown | unknown | radiometric_normalization |
+| route_with_poi | 1.0#cv1 | stable | cacheable_read | slow | medium | medium | external_route_planning |
 | rs_cube_align | 1.0#cv1 | stable | deterministic_compute | fast | light | small | rs_cube_alignment |
 | rs_cube_describe | 1.0#cv1 | stable | deterministic_compute | fast | light | small | rs_cube_describe |
 | rs_cube_sample_split | 1.0#cv1 | stable | deterministic_compute | fast | light | small | rs_sample_split |
@@ -445,6 +449,8 @@
 | voronoi_polygons | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | voronoi_tessellation |
 | watershed_delineation | 1.0#cv1 | stable | deterministic_compute | slow | heavy | large | terrain_hydrology |
 | watershed_morphometry_analysis | 1.0#cv1 | stable | deterministic_compute | slow | heavy | large | terrain_hydrology_advanced |
+| weather_current_points | 1.0#cv1 | stable | state_mutation | slow | light | small | dataset_materialization |
+| weather_radar_overlay | 1.0#cv1 | stable | artifact_creation | slow | medium | small | raster_source |
 | web_search | 1.0#cv1 | stable | cacheable_read | medium | light | small | meta_tool_surface |
 | webgis_action_plan | 1.0#cv1 | stable | pure | fast | light | small | plan_workflow_orchestration |
 | webgis_adopt_project_data_refresh | 1.0#cv1 | stable | state_mutation | medium | light | small | refresh_atomic_adoption |
@@ -690,6 +696,7 @@
 | weights_diagnostics | 1.0#cv1 | stable | deterministic_compute | unknown | unknown | unknown | spatial_weights_diagnostics |
 | weights_sensitivity | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | weights_sensitivity |
 | what_if_simulate | 1.0#cv1 | stable | destructive | medium | medium | medium | scenario_simulation |
+| worldbank_choropleth | 1.0#cv1 | stable | state_mutation | slow | medium | medium | thematic_cartography |
 | zonal_stats | 1.0#cv1 | stable | deterministic_compute | slow | heavy | large | zonal_statistics |
 | zoom_to_bbox | 1.0#cv1 | stable | state_mutation | fast | light | small | map_viewport_control |
 | zoom_to_layer | 1.0#cv1 | stable | state_mutation | medium | medium | medium | map_viewport_control |

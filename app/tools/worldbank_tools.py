@@ -250,7 +250,8 @@ def register_worldbank_tools(registry: ToolRegistry) -> None:
             "卷帘场景并取景，无需再调对比 / 视角工具。"
         ),
         tier=2,
-        domains=["statistics", "worldbank", "choropleth"],
+        domains=["statistics", "cartography"],
+        capabilities=["thematic_cartography"],
         args_model=WorldbankChoroplethArgs,
         side_effect="state_mutation",
         deterministic=True,

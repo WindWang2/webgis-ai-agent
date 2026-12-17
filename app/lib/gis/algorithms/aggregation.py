@@ -106,7 +106,7 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
             output_artifact_type="grid_aggregate",
             geometry_requirements=["point"],
             complexity="O(N) H3 索引",
-            tool_candidates=["h3_binning"],
+            tool_candidates=["h3_binning", "hexbin_extrusion"],
             cpu_cost="medium", memory_cost="medium", io_cost="low",
             preferred_execution_policy="THREAD",
             algorithm_family="spatial_aggregation",

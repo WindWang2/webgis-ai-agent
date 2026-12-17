@@ -548,7 +548,8 @@ def register_weather_tools(registry: ToolRegistry) -> None:
             "风场、气温分布图。"
         ),
         tier=2,
-        domains=["weather", "climate", "meteo"],
+        domains=["raster"],
+        capabilities=["dataset_materialization"],
         args_model=WeatherCurrentPointsArgs,
         side_effect="state_mutation",
         deterministic=False,
@@ -675,7 +676,8 @@ def register_weather_tools(registry: ToolRegistry) -> None:
             "官方 dBZ 回波图例。可回看过去帧或取临近预报帧。适用于天气态势、降雨监测图。"
         ),
         tier=2,
-        domains=["weather", "climate", "meteo"],
+        domains=["raster"],
+        capabilities=["raster_source"],
         args_model=WeatherRadarOverlayArgs,
         side_effect="artifact_creation",
         deterministic=False,
