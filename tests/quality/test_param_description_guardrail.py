@@ -138,3 +138,42 @@ def test_cli_guardrail_lines_identify_tool_param_and_overage():
     assert "toolx.alpha" in line
     assert "250" in line and "240" in line
     assert "超 10" in line
+
+
+def test_budget_cli_no_args_defaults_to_check_and_report(monkeypatch, capsys):
+    """验收命令不带 flag 时默认给护栏 + 预算报告，而不是 help/exit 2。"""
+    import sys
+
+    from scripts import pi_tool_description_budget as cli
+
+    monkeypatch.setattr(sys, "argv", ["pi_tool_description_budget.py"])
+    monkeypatch.setattr(cli, "_guardrail_check", lambda _catalog: (0, []))
+    monkeypatch.setattr(cli, "_build_report", lambda _catalog: {
+        "cases": {
+            "network_turn": {
+                "tier2": {
+                    "available": True,
+                    "used_chars": 10,
+                    "budget_chars": 20,
+                    "headroom_chars": 10,
+                    "packed_count": 1,
+                    "evicted_count": 0,
+                },
+                "dynamic": {
+                    "available": True,
+                    "used_chars": 30,
+                    "budget_chars": 40,
+                    "headroom_chars": 10,
+                    "dropped_count": 0,
+                },
+            },
+        },
+    })
+    # fresh_catalog 在 main 内延迟导入；测试只需证明默认分派，不加载真实注册面。
+    import app.services.chat.pi_surface_budget_report as report_mod
+
+    monkeypatch.setattr(report_mod, "fresh_catalog", lambda: object())
+    assert cli.main() == 0
+    out = capsys.readouterr().out
+    assert "description guardrail: OK" in out
+    assert "[network_turn] tier2" in out

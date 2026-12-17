@@ -35,3 +35,7 @@
 ## D7 WP1 回归修复（spawn_subagent）
 - 压缩说明时不得把 role 名只藏进 role 参数：`test_spawn_tool_description_documents_role_budgets` 要求工具级说明逐角色披露预算，因为模型在选择工具时先读工具级说明。
 - 采用紧凑注册表生成表（轮/工/重/墙钟/权）恢复 13 个 role 名与预算，tool description 仍满足 tier-2 ≤640 字符；`doc_crosschecker` 的 `墙钟≤90s` 事实保持显式可见。
+
+## D8 预算 CLI 默认口径与终态余量修正
+- `python scripts/pi_tool_description_budget.py`（无 flag）按验收字面默认执行 `--check + --report`；显式 `--check` / `--report` 行为不变。默认值在进入 fresh_catalog 前归一化，禁止递归调用 main。
+- 终态对 `query_local_poi.subtype` 再做 28 字符不改语义压缩（例子与约束保持），把 canonical 动态面余量从 1265 提升到 1293，高于 12-15 波 pi_doctor 口径 1273；压缩量刻意低于触发下一件 561 字符候选回填的阈值，不靠减少激活能力换余量。

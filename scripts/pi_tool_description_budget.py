@@ -7,6 +7,7 @@ pi_doctor surface 域 budget facts、pi-observability 端点、质量闸测试
 同源，防漂移）。
 
 用法：
+  python scripts/pi_tool_description_budget.py             # 默认：护栏 + 两道预算报告
   python scripts/pi_tool_description_budget.py --check     # 说明长度护栏（违例 exit 1）
   python scripts/pi_tool_description_budget.py --report    # 两道预算占用/余量/挤出报告
   python scripts/pi_tool_description_budget.py --report --json
@@ -115,6 +116,11 @@ def main() -> int:
     parser.add_argument("--json", action="store_true",
                         help="--report 以 JSON 输出（前端可直接读取）")
     args = parser.parse_args()
+    if not args.check and not args.report:
+        # 验收/手工默认调用不带 flag：给出最有用的只读事实面（护栏 +
+        # 两道预算报告），而不是只打印帮助后 exit 2。显式 flag 行为不变。
+        args.check = True
+        args.report = True
 
     from app.services.chat.pi_surface_budget_report import fresh_catalog
 
@@ -158,9 +164,6 @@ def main() -> int:
                     print(f"[{key}] dynamic used={dyn['used_chars']:>6}/"
                           f"{dyn['budget_chars']} headroom="
                           f"{dyn['headroom_chars']:>6} dropped={dyn['dropped_count']}")
-    if not args.check and not args.report:
-        parser.print_help()
-        return 2
     return rc
 
 

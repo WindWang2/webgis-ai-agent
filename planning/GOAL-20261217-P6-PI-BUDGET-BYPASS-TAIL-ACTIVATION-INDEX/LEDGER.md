@@ -24,3 +24,10 @@
 ## 2026-12-17 WP6 哨兵与文档记账
 - 哨兵：`python scripts/pi_upstream_sentinel.py --from v1.8.0 --to main`；main=fd7f04d39（v1.10.0-2543，无正式 tag），协议四文档零 diff；隔离构建 PASS 56.84s、pi_doctor PASS（vendor WARN 为预期隔离口径）、契约 23 passed。报告落盘 `sentinel-v1.8.0-to-main-20261217.md`。
 - 文档：`docs/PI_UPSTREAM_SENTINEL.md` §12；矩阵只改 C20 行与新增 §4.14；新增 ADR-0351；`PI_RUNTIME_CONTRACT.md` 新增 §24（含 WP1-WP5 契约）。
+
+## 2026-12-17 WP7 验收中段记账
+- 新增 pytest 子集第一版 46 用例连续两遍通过；加入 CLI 默认行为回归后为 47 用例，最终两遍证据见 `new-tests-round{1,2}.txt`。
+- `tests/quality/test_structural_perf_gates.py`：7 passed, 1 skipped；结构基线值零改动。
+- `python scripts/pi_tool_description_budget.py` 默认口径改为 check+report 后 exit 0；`query_local_poi.subtype` 再压缩 28 字符后，canonical network 余量 tier2=1522、dynamic=1293（12-15 波对照 1494/1273，均不更低）。
+- `tests/integration/test_pi_vendor_contract.py` + `test_pi_schema_coercion_golden.py`：23 passed。
+- `python scripts/pi_doctor.py`：7 域 PASS、runtime mode=native、surface 行含 `probe_samples=1`（首次终态运行早于 subtype 28 字符压缩；压缩只减小 schema，不影响 probe 隔离语义）。
