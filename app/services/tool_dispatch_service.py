@@ -813,8 +813,14 @@ class ToolDispatchService:
                                 _network_fetch = bool(getattr(_descriptor_fn(tool_name), "network", False))
                             except (KeyError, ValueError):
                                 pass
+                        # 工具参数自报的 bbox 抓取预算（瓦片/分页自带上限的公开 API
+                        # 工具不受全局面积预算一刀切）；读不到即按全局默认。
+                        from app.tools.param_extras import tool_bbox_budget_overrides
+
+                        _bbox_budgets = tool_bbox_budget_overrides(self._registry, tool_name)
                         _guard_verdict = get_guardrails().check_tool_args(
                             tool_name, _guard_args, network_fetch=_network_fetch,
+                            bbox_budgets=_bbox_budgets,
                         )
                         if not _guard_verdict.passed:
                             _first = _guard_verdict.blocking()[0]

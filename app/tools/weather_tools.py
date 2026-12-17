@@ -498,7 +498,12 @@ class WeatherCurrentPointsArgs(BaseModel):
         default=None,
         description="站点列表：[{name, lat, lon}] 或 [{name: '东京'}]（地名走地理编码）或 ['东京', '首尔']",
     )
-    bbox: Optional[List[float]] = Field(default=None, description="网格采样范围 [w, s, e, n]（与 grid_step 搭配）")
+    bbox: Optional[List[float]] = Field(
+        default=None,
+        description="网格采样范围 [w, s, e, n]（与 grid_step 搭配）",
+        # 采样点 ≤ MAX_POINTS，抓取成本与面积无关：不受全局面积预算拦截。
+        json_schema_extra={"bbox_budget_km2": None},
+    )
     grid_step: Optional[float] = Field(default=None, description="网格采样步长（度）")
     wind_speed_unit: str = Field(default="kmh", description="风速单位：kmh / ms / mph")
     arrow_glyph: str = Field(
@@ -510,7 +515,12 @@ class WeatherCurrentPointsArgs(BaseModel):
 
 
 class WeatherRadarOverlayArgs(BaseModel):
-    bbox: List[float] = Field(..., description="雷达叠加范围 [w, s, e, n]")
+    bbox: List[float] = Field(
+        ...,
+        description="雷达叠加范围 [w, s, e, n]",
+        # 瓦片数由 max_tiles 封顶（范围大只降 zoom），抓取成本与面积无关。
+        json_schema_extra={"bbox_budget_km2": None},
+    )
     frame_offset_min: int = Field(default=0, description="相对最新观测帧的分钟偏移（负数回看过去帧，正数取临近预报帧）")
     opacity: float = Field(default=0.55, description="栅格不透明度 0.05–1（半透明以保留底图轮廓）")
     max_zoom: int = Field(

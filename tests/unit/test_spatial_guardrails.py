@@ -362,6 +362,28 @@ def test_t5_gateway_bbox_budget_block():
     assert verdict.blocking()[0].code == "BBOX_AREA_BUDGET_EXCEEDED"
 
 
+def test_t5_gateway_bbox_budget_self_declared():
+    """工具自报预算只作用于声明的参数名：None = 不设面积上限；数值 = 改用该
+    预算；未声明的参数仍按全局默认。红线围栏等其余检查不受影响。"""
+    gw = SpatialGuardrails()
+    east_asia = [93.3, 24.5, 139.5, 52.5]  # ≈ 1.27e7 km²，远超默认 25 万
+    unlimited = gw.check_tool_args("radar", {"bbox": east_asia}, network_fetch=True, bbox_budgets={"bbox": None})
+    assert unlimited.passed, unlimited.to_dict()
+    # 嵌套容器里的同名参数同样生效
+    nested = gw.check_tool_args("radar", {"region": {"bbox": east_asia}}, network_fetch=True, bbox_budgets={"bbox": None})
+    assert nested.passed
+    capped = gw.check_tool_args(
+        "capped", {"bbox": [-10.0, -10.0, 10.0, 10.0]}, network_fetch=True, bbox_budgets={"bbox": 50_000.0},
+    )
+    assert capped.blocking()[0].code == "BBOX_AREA_BUDGET_EXCEEDED"
+    assert capped.blocking()[0].evidence["budget_km2"] == 50_000.0
+    other_key = gw.check_tool_args("mixed", {"bounds": east_asia}, network_fetch=True, bbox_budgets={"bbox": None})
+    assert other_key.blocking()[0].code == "BBOX_AREA_BUDGET_EXCEEDED"
+    # 非抓取动作本来就不查面积预算
+    view_only = gw.check_tool_args("view", {"bbox": east_asia}, network_fetch=False)
+    assert view_only.passed
+
+
 # ---------------------------------------------------------------------------
 # T6 挂载点：ToolDispatchService
 # ---------------------------------------------------------------------------

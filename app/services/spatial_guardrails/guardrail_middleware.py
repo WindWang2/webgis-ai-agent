@@ -87,6 +87,12 @@ class _ScanState:
         self.mutated = False
         self.network_fetch = False
         self.point_checks = 0
+        #: 参数名 → 工具自报的 bbox 抓取预算（km²）；None = 该参数不设面积上限。
+        self.bbox_budgets: dict[str, float | None] = {}
+
+    def bbox_budget(self, path: str) -> float | None:
+        """``path`` 末段参数名对应的面积预算；未自报则用全局默认。"""
+        return self.bbox_budgets.get(path.rsplit(".", 1)[-1], self.config.max_bbox_km2)
 
     def take_point(self) -> bool:
         self.point_checks += 1
@@ -137,9 +143,14 @@ class SpatialGuardrails:
     # ------------------------------------------------------------------
     # 公共入口
     # ------------------------------------------------------------------
-    def check_tool_args(self, tool_name: str, args: object, *, network_fetch: bool = False) -> GuardrailVerdict:
+    def check_tool_args(self, tool_name: str, args: object, *, network_fetch: bool = False,
+                        bbox_budgets: dict[str, float | None] | None = None) -> GuardrailVerdict:
         """工具参数全层校验（L1–L4）。BLOCK → 调用方拒绝执行工具；
-        AUTO_FLIP → 参数已就地纠偏（verdict.mutated=True）。"""
+        AUTO_FLIP → 参数已就地纠偏（verdict.mutated=True）。
+
+        ``bbox_budgets``：工具参数自报的 bbox 面积预算（参数名 → km²，None =
+        不设上限），只影响面积预算这一项；红线围栏等其余检查照常。
+        """
         t0 = time.perf_counter()
         verdict = GuardrailVerdict()
         if not guardrails_enabled():
@@ -147,6 +158,7 @@ class SpatialGuardrails:
             return verdict
         state = _ScanState(self._config)
         state.network_fetch = network_fetch
+        state.bbox_budgets = dict(bbox_budgets or {})
         try:
             if isinstance(args, dict):
                 self._scan_value(args, "$", state, facility=None)
@@ -389,7 +401,9 @@ class SpatialGuardrails:
             # Source-specific fetch boundaries enforce their own quotas.
             self._redlines.check_bbox(bbox, action="fetch" if state.network_fetch else "view")
             if state.network_fetch:
-                check_area_budget(bbox, max_km2=self._config.max_bbox_km2)
+                budget = state.bbox_budget(path)
+                if budget is not None:
+                    check_area_budget(bbox, max_km2=budget)
         except SpatialGuardrailError as exc:
             state.issues.append(exc.issue)
             if exc.issue.code == CODE_BBOX_AREA_BUDGET_EXCEEDED:

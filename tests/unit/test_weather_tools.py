@@ -279,3 +279,59 @@ async def test_author_layers_without_session_or_registry_reports_failure():
     out = await author_layers(None, [{"role": "r", "layer": {"id": "l"}, "source_data": None}])
     assert out["success"] is False and out["layers"] == []
     assert "session_id" in out["failures"][0]["error"]
+
+
+# ─── 抓取面积预算自报（守护网关挂载点）─────────────────────────────────────
+
+_EAST_ASIA_BBOX = [93.3, 24.5, 139.5, 52.5]  # ≈ 1.27e7 km²，远超全局 25 万 km² 预算
+
+
+def test_bbox_budget_overrides_accessor():
+    """参数自报预算：None = 不设面积上限，有限正数 = 该预算；非法值视为未声明。"""
+    from typing import Optional as Opt
+
+    from pydantic import BaseModel, Field
+
+    from app.tools.param_extras import tool_bbox_budget_overrides
+
+    class _Args(BaseModel):
+        bbox: Opt[list] = Field(default=None, json_schema_extra={"bbox_budget_km2": 2_000_000})
+        extent: Opt[list] = Field(default=None, json_schema_extra={"bbox_budget_km2": None})
+        bad_neg: Opt[list] = Field(default=None, json_schema_extra={"bbox_budget_km2": -1})
+        bad_bool: Opt[list] = Field(default=None, json_schema_extra={"bbox_budget_km2": True})
+        bounds: Opt[list] = None
+
+    reg = ToolRegistry()
+    register_weather_tools(reg)
+
+    async def _probe(bbox=None, extent=None, bad_neg=None, bad_bool=None, bounds=None):
+        return {"success": True}
+
+    reg.register("probe_budget", "probe", _probe, args_model=_Args)
+    assert tool_bbox_budget_overrides(reg, "probe_budget") == {"bbox": 2_000_000.0, "extent": None}
+    assert tool_bbox_budget_overrides(reg, "weather_radar_overlay") == {"bbox": None}
+    assert tool_bbox_budget_overrides(reg, "weather_current_points") == {"bbox": None}
+    assert tool_bbox_budget_overrides(reg, "missing_tool") == {}
+    assert tool_bbox_budget_overrides(object(), "weather_radar_overlay") == {}
+
+
+def test_radar_bbox_passes_guardrail_with_self_declared_budget(monkeypatch):
+    """雷达瓦片数由 max_tiles 封顶、抓取成本与面积无关：东亚级 bbox 整幅一次放行
+    （此前首个请求被 BBOX_AREA_BUDGET_EXCEEDED 拦截并提示缩小范围，模型据此把
+    区域拆成多块反复叠加）。"""
+    from app.services.spatial_guardrails.guardrail_middleware import get_guardrails
+    from app.tools.param_extras import tool_bbox_budget_overrides
+
+    monkeypatch.setenv("SPATIAL_GUARDRAILS", "1")
+    reg = ToolRegistry()
+    register_weather_tools(reg)
+    guard = get_guardrails()
+    verdict = guard.check_tool_args(
+        "weather_radar_overlay", {"bbox": _EAST_ASIA_BBOX}, network_fetch=True,
+        bbox_budgets=tool_bbox_budget_overrides(reg, "weather_radar_overlay"),
+    )
+    assert verdict.passed, verdict.to_dict()
+    # 未带自报预算时仍按全局默认拦截（默认防线不变）
+    default = guard.check_tool_args("weather_radar_overlay", {"bbox": _EAST_ASIA_BBOX}, network_fetch=True)
+    assert default.blocking()[0].code == "BBOX_AREA_BUDGET_EXCEEDED"
+
