@@ -227,7 +227,7 @@ async def _query_overpass(query: str, limit: Optional[int] = None) -> dict:
     mirrors = [settings.OVERPASS_API_URL] + [u for u in _OVERPASS_MIRRORS if u != settings.OVERPASS_API_URL]
     last_error = "overpass: no mirror attempted"
     for url in mirrors:
-        for attempt in range(2):  # 每个镜像：首次 + 一次退避重试
+        for attempt in range(3):  # 每个镜像：首次 + 两次指数退避重试（at capacity 可恢复）
             # 经 ProviderHealthTracker 统一执行缝（熔断/限流/SSL/代理/超时），POST 提交查询体。
             result = await tracked_provider_get(
                 "overpass",
@@ -243,8 +243,8 @@ async def _query_overpass(query: str, limit: Optional[int] = None) -> dict:
                 return _overpass_to_geojson(result)
             last_error = result["error"]
             logger.warning("[OSM] Overpass mirror %s attempt %d failed: %s", url, attempt + 1, last_error)
-            if attempt == 0:
-                await asyncio.sleep(2.0)  # 指数退避后重试一次（at capacity / 瞬时故障可恢复）
+            if attempt < 2:
+                await asyncio.sleep(2.0 * (attempt + 1))  # 指数退避 2s/4s（主节点 at capacity 多给恢复窗口）
     logger.error("[OSM] Overpass all mirrors failed: %s", last_error)
     return {"type": "FeatureCollection", "features": [], "error": last_error}
 
