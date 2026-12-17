@@ -90,6 +90,8 @@ _PUBLIC_DATA_HOSTS_BUILTIN = frozenset({
     "api.worldbank.org",             # 世界银行指标
     "api.open-meteo.com",            # Open-Meteo 实时气象
     "api.rainviewer.com",            # RainViewer 雷达瓦片元数据
+    "tilecache.rainviewer.com",      # RainViewer 雷达回波瓦片
+    "www.rainviewer.com",            # RainViewer 官方 dBZ→颜色表
     "router.project-osrm.org",       # OSRM 真实路网路由
     "nominatim.openstreetmap.org",   # OSM Nominatim 地理编码
     "overpass-api.de",               # OSM Overpass（主）

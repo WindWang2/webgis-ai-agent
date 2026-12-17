@@ -1,0 +1,120 @@
+"""公开数据 API 的短时缓存（防止多轮重跑打爆免费接口）。
+
+背景（Open-2/Open-3 视觉闭环 QA）：OSRM / Open-Meteo / RainViewer 等免 Key 公开
+接口都有按 IP 的速率限制，自修复重跑同一用例时反复打同一请求既慢又容易触发
+429/熔断。本模块在 ``tracked_provider_get`` 之上加一层 TTL 缓存：
+
+- 只缓存**成功**响应（失败返回 ``{"error": ...}`` 且绝不写缓存）；
+- 进程内缓存恒生效（TTL 内同 URL 直接命中，不再计入 provider 速率窗口）；
+- 落盘缓存可选：``PUBLIC_API_CACHE_DIR`` 指向目录时同时写 JSON 文件（跨进程
+  重启复用，如 QA 会话的 ``.qa_artifacts/api_cache``）；未设置则不触碰磁盘。
+
+通用性：与具体 provider / 用例无关，任何返回 JSON（对象或数组）的接口都可复用。
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import time
+from pathlib import Path
+from typing import Any, Dict, MutableMapping, Optional, Tuple, Union
+
+from app.services.provider_health import tracked_provider_get
+
+logger = logging.getLogger(__name__)
+
+#: 缺省 TTL：同一次 QA 会话 / 同一轮交互内复用。
+DEFAULT_TTL_S = 3600
+
+JsonDoc = Union[MutableMapping[str, Any], list]
+
+#: 进程内缓存：key → (fetched_at, data)。
+_MEM: Dict[str, Tuple[float, JsonDoc]] = {}
+
+
+def cache_dir() -> Optional[Path]:
+    """``PUBLIC_API_CACHE_DIR`` 指向的落盘目录（未设置/为空 → None，不落盘）。"""
+    raw = (os.getenv("PUBLIC_API_CACHE_DIR") or "").strip()
+    return Path(raw) if raw else None
+
+
+def cache_key(provider: str, url: str) -> str:
+    """稳定的缓存键（provider + URL 的 sha256 前 24 位）。"""
+    return f"{provider}_{hashlib.sha256(url.encode()).hexdigest()[:24]}"
+
+
+def _is_error_doc(data: Any) -> bool:
+    return isinstance(data, dict) and "error" in data
+
+
+def _read_disk(key: str, ttl_s: float) -> Optional[JsonDoc]:
+    d = cache_dir()
+    if d is None:
+        return None
+    path = d / f"{key}.json"
+    try:
+        if not path.exists() or (time.time() - path.stat().st_mtime) >= ttl_s:
+            return None
+        payload = json.loads(path.read_text())
+    except Exception:  # noqa: BLE001 — 缓存不可读视为未命中（如实回源）
+        return None
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if isinstance(data, (dict, list)) and not _is_error_doc(data):
+        return data
+    return None
+
+
+def _write_disk(key: str, url: str, data: JsonDoc) -> None:
+    d = cache_dir()
+    if d is None:
+        return
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{key}.json").write_text(
+            json.dumps({"url": url, "fetched_at": time.time(), "data": data}, ensure_ascii=False)
+        )
+    except Exception:  # noqa: BLE001 — 缓存写失败不影响返回（回源结果照常交付）
+        logger.debug("public api cache write failed for %s", key, exc_info=True)
+
+
+async def cached_get_json(
+    provider: str,
+    url: str,
+    params: Optional[dict] = None,
+    *,
+    ttl_s: float = DEFAULT_TTL_S,
+    timeout: float = 30.0,
+    method: str = "GET",
+    data: Optional[dict] = None,
+) -> JsonDoc:
+    """``tracked_provider_get`` + TTL 缓存。
+
+    返回解析后的 JSON（对象或数组）；接口失败返回 ``{"error": ...}``（不缓存）。
+    """
+    key = cache_key(provider, url)
+    now = time.time()
+    hit = _MEM.get(key)
+    if hit is not None and now - hit[0] < ttl_s:
+        return hit[1]
+    disk = await asyncio.to_thread(_read_disk, key, ttl_s)
+    if disk is not None:
+        _MEM[key] = (now, disk)
+        return disk
+    result = await tracked_provider_get(
+        provider, url, params or {}, method=method, data=data, timeout=timeout
+    )
+    if isinstance(result, (dict, list)) and not _is_error_doc(result):
+        _MEM[key] = (time.time(), result)
+        _write_disk(key, url, result)
+        return result
+    if isinstance(result, dict):
+        return result
+    return {"error": f"{provider} returned non-JSON payload", "error_type": type(result).__name__}
+
+
+def clear_memory_cache() -> None:
+    """测试/诊断用：清空进程内缓存。"""
+    _MEM.clear()

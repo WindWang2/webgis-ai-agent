@@ -5,6 +5,7 @@ god-modules 棘轮（ISSUE-044）：tool_dispatch_service.py 合并 W12/H 系后
 - ``_MultiSlotAcquire``：wave 信号量的逐槽获取（RUN-09 语义）；
 - ``_SessionWaveGate``：会话级波次公平门（#1522）；
 - ``_decode_data_url_png``：data URL PNG 解码（受限预览通道）；
+- ``_raster_overlay_opacity``：栅格工具声明的不透明度（夹取）；
 - ``_mint_map_action_id`` / ``_cap_requested_snapshot``：V3 地图动作
   action_id 铸造与快照请求封顶。
 
@@ -17,8 +18,9 @@ import asyncio
 import base64
 import json
 import logging
+import math
 import uuid
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Mapping, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +76,21 @@ def _decode_data_url_png(image: str) -> Optional[bytes]:
         return base64.b64decode(encoded, validate=False)
     except Exception:
         return None
+
+
+#: 栅格结果自动授权的缺省不透明度（热力图等既有栅格工具的历史值）。
+DEFAULT_RASTER_OPACITY = 0.85
+
+
+def _raster_overlay_opacity(result: Mapping[str, Any]) -> float:
+    """栅格工具可声明 ``raster_opacity``（如雷达回波半透明叠加以保留底图轮廓）。
+
+    越界夹到 [0.05, 1]；非数值 / 缺省回 ``DEFAULT_RASTER_OPACITY``。
+    """
+    raw = result.get("raster_opacity")
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw):
+        return float(min(1.0, max(0.05, raw)))
+    return DEFAULT_RASTER_OPACITY
 
 
 class _MultiSlotAcquire:

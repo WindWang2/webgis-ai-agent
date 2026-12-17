@@ -87,6 +87,21 @@ def _is_outline_only(layer: Dict[str, object], spec: Optional[Dict[str, object]]
     ) and bool(types)
 
 
+def _layer_legend_type(
+    spec: Optional[Dict[str, object]], layer_id: object,
+) -> str:
+    """绑定层 legend_spec 的 type（无层 / 无 legend_spec / 非法形状 → ""）。"""
+    if not isinstance(spec, dict) or not isinstance(layer_id, str):
+        return ""
+    layer = next(
+        (ly for ly in spec.get("layers", [])
+         if isinstance(ly, dict) and ly.get("id") == layer_id),
+        None,
+    )
+    legend = layer.get("legend_spec") if isinstance(layer, dict) else None
+    return str(legend.get("type") or "") if isinstance(legend, dict) else ""
+
+
 def _categorical_legend_for_layer(
     layer: Dict[str, object],
     spec: Optional[Dict[str, object]] = None,
@@ -795,6 +810,21 @@ async def webgis_map_product(
             if not opts.get("layerId"):
                 opts["layerId"] = _thematic_bound["layer_id"]
             _multi_variable = bool(inferred_legend_layer_ids) or len(legend_layer_ids) > 1
+            # 色条只表达连续/发散色带：绑定层的 legend_spec 是分级/分类（如雷达
+            # 回波 dBZ 分级）或多变量产品时，色条无法承载 —— 就地改为复合图例卡
+            # （逐层分组展示 graduated/categorical/continuous；id/位置/优先级不变）。
+            _bound_type = _layer_legend_type(spec, opts.get("layerId"))
+            if _comp_type == "continuous_colorbar" and (
+                _bound_type in ("graduated", "categorical", "bivariate") or _multi_variable
+            ):
+                comp.type = "legend"
+                comp.category = "legend.graduated"
+                comp.variant = "composite"
+                comp.templateId = "legend/composite"
+                opts.pop("orientation", None)
+                opts.pop("palette", None)
+                _comp_type = "legend"
+                _multi_variable = True
             if _comp_type == "legend" and _multi_variable and getattr(comp, "variant", "") in ("", "default", "academic"):
                 comp.variant = "composite"
                 comp.templateId = "legend/composite"

@@ -14,7 +14,7 @@ POI（限制在路线 buffer 内）+ 总距离/预计耗时。
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from pydantic import BaseModel, Field
 
@@ -101,7 +101,7 @@ def register_trip_tools(registry: ToolRegistry) -> None:
     ) -> dict:
         cats = poi_categories or ["cafe", "convenience_store"]
         # 1) geocode（地名 → 坐标；已是坐标则直接用）
-        async def resolve(pt, label):
+        async def resolve(pt: Any, label: str) -> Tuple[Optional[Dict[str, float]], Optional[str]]:
             if isinstance(pt, str) and not pt.strip().startswith("[") and not pt.strip().startswith("{") and "," not in pt:
                 g = await _geocode_one(pt)
                 if g is None:
@@ -136,7 +136,7 @@ def register_trip_tools(registry: ToolRegistry) -> None:
         coords = shaped["route"]["geometry"]["coordinates"]
 
         # 3) 沿线 POI（Overpass，镜像故障切换；限制在路线 buffer 内）
-        poi_features: List[Dict[str, Any]] = []
+        poi_features: List[Mapping[str, Any]] = []
         poi_error = None
         try:
             q = _overpass_poi_query(coords, cats, int(radius_m or 200))

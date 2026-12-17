@@ -12,16 +12,14 @@ distance/duration，供 Agent 直接组装路线、起终点与沿线 POI。
 """
 from __future__ import annotations
 
-import hashlib
+import asyncio
 import json
 import logging
-import time
-from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 from pydantic import BaseModel, Field
 
-from app.services.provider_health import tracked_provider_get
+from app.lib.public_api_cache import cached_get_json
 from app.tools.registry import ToolRegistry, tool
 
 logger = logging.getLogger(__name__)
@@ -29,16 +27,6 @@ logger = logging.getLogger(__name__)
 #: OSRM demo server（公开、免 Key、真实路网）。fake-ip 白名单已含此域名。
 _OSRM_BASE = "https://router.project-osrm.org/route/v1"
 
-#: 本 QA 会话内的响应缓存目录（同一路径复跑避免打爆免费 API）。
-_CACHE_DIR = Path(".qa_artifacts") / "api_cache"
-
-
-def _cache_key(url: str) -> Path:
-    return _CACHE_DIR / f"osrm_{hashlib.sha256(url.encode()).hexdigest()[:24]}.json"
-
-
-def _coerce_point(value: Any, name: str) -> tuple[float, float]:
-    """起终点归一化为 (lng, lat)。接受 [lng,lat] / {lng,lat} / {coordinates:[...]}。"""
 def _coerce_point(value: Any, name: str) -> tuple[float, float]:
     """起终点归一化为 (lng, lat)。接受 [lng,lat] / {lng,lat} / {coordinates:[...]}，
     以及这些形式的 JSON 字符串或逗号分隔字符串（模型常把数组写成字符串）。
@@ -49,8 +37,8 @@ def _coerce_point(value: Any, name: str) -> tuple[float, float]:
         if text.startswith("[") or text.startswith("{"):
             try:
                 value = json.loads(text)
-            except Exception:  # noqa: BLE001 — 非 JSON 则落到后面的错误分支
-                pass
+            except ValueError:
+                value = None  # 非 JSON → 落到下方错误分支（如实报错）
         elif "," in text:
             # 'lng,lat' 纯逗号分隔字符串。
             parts = text.split(",")
@@ -58,7 +46,7 @@ def _coerce_point(value: Any, name: str) -> tuple[float, float]:
                 try:
                     return float(parts[0]), float(parts[1])
                 except ValueError:
-                    pass
+                    value = None  # 非数值 → 落到下方错误分支（如实报错）
     if isinstance(value, (list, tuple)) and len(value) >= 2:
         return float(value[0]), float(value[1])
     if isinstance(value, dict):
@@ -119,28 +107,14 @@ def register_osrm_tools(registry: ToolRegistry) -> None:
             f"{_OSRM_BASE}/{prof}/{olng:.6f},{olat:.6f};{dlng:.6f},{dlat:.6f}"
             f"?overview=full&geometries=geojson&steps=false"
         )
-        cache_path = _cache_key(url)
-        # 同一路径的会话内缓存（避免重跑打爆免费 API）。
-        if cache_path.exists() and (time.time() - cache_path.stat().st_mtime) < 3600:
-            try:
-                data = json.loads(cache_path.read_text())
-                return _shape_result(data, olng, olat, dlng, dlat, prof, cached=True)
-            except Exception:  # noqa: BLE001 — 缓存不可读则重新拉取
-                pass
-
+        # 短时缓存（PUBLIC_API_CACHE_DIR 可选落盘）：同一路径复跑不打爆免费 API。
         last_error = "osrm: not attempted"
         for attempt in range(3):
-            result = await tracked_provider_get("osrm", url, {}, timeout=30)
+            result = await cached_get_json("osrm", url, timeout=30)
             if isinstance(result, dict) and "error" not in result:
-                try:
-                    _CACHE_DIR.mkdir(parents=True, exist_ok=True)
-                    cache_path.write_text(json.dumps(result, ensure_ascii=False))
-                except Exception:  # noqa: BLE001 — 缓存写失败不影响返回
-                    pass
                 return _shape_result(result, olng, olat, dlng, dlat, prof, cached=False)
             last_error = result.get("error") if isinstance(result, dict) else str(result)
             if attempt < 2:
-                import asyncio
                 await asyncio.sleep(1.5 * (attempt + 1))
         return {
             "status": "error", "code": "unreachable",
@@ -149,7 +123,10 @@ def register_osrm_tools(registry: ToolRegistry) -> None:
         }
 
 
-def _shape_result(data: dict, olng, olat, dlng, dlat, profile, cached: bool) -> dict:
+def _shape_result(
+    data: Mapping[str, Any], olng: float, olat: float, dlng: float, dlat: float,
+    profile: str, cached: bool,
+) -> dict:
     routes = (data or {}).get("routes") or []
     if not routes:
         return {"status": "error", "code": "no_route", "message": "OSRM 未返回可行路径", "hint": "起终点可能不在路网覆盖内或不可达。"}

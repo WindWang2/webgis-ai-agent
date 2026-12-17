@@ -78,6 +78,7 @@ from app.services.tool_dispatch_gates import (  # noqa: F401
     _SessionWaveGate,
     _cap_requested_snapshot,
     _decode_data_url_png,
+    _raster_overlay_opacity,
     _mint_map_action_id,
 )
 
@@ -2248,7 +2249,7 @@ class ToolDispatchService:
                 "id": layer_id,
                 "source": source_id,
                 "type": "raster",
-                "paint": {"raster-opacity": 0.85},
+                "paint": {"raster-opacity": _raster_overlay_opacity(result)},
                 "provenance": {
                     "tool_call_id": tool_call_id,
                     "tool": tool_name,
