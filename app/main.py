@@ -1255,7 +1255,11 @@ app.add_middleware(
         "traceparent",
         "tracestate",
     ],
-    expose_headers=["X-Request-ID", "X-Trace-ID"],
+    # Retry-After / X-RateLimit-Bucket：429 限流拒绝（RateLimitMiddleware 与
+    # 路由内背压）都带这两个结构化头，浏览器脚本必须能读到才能归因并按窗口
+    # 退避（12-15 P1 波遗留项 P3-3 移交收口；属 API 可见面变更，已按契约流程
+    # 复核——expose_headers 不进 OpenAPI schema，快照零漂移）。
+    expose_headers=["X-Request-ID", "X-Trace-ID", "Retry-After", "X-RateLimit-Bucket"],
 )
 # #691：X-Request-ID 关联与回显。add_middleware 是反序（最后注册最先执行），
 # 故该 middleware 必须在 CORS 之后注册才能成为最外层——即使 CORS 直接处理
