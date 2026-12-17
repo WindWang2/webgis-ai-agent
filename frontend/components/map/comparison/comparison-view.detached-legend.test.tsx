@@ -79,7 +79,7 @@ beforeEach(() => {
   ext.state = { status: 'idle' } as ExternalPaneState;
   rmg.map = makeMockMaplibreMap();
   useHudStore.setState({
-    comparison: null,
+    comparison: undefined,
     mapLoaded: true,
     layers: [layer('wb-2000', '2000 可再生能源消费占比'), layer('wb-2021', '2021 可再生能源消费占比')],
   });
