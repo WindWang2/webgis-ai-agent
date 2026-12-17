@@ -7,7 +7,7 @@ MapSpec 的 step stops 要求断点**严格递增**；站点少 / 取整重合 /
 from __future__ import annotations
 
 import math
-from typing import Any, List, Sequence
+from typing import Any, List, Optional, Sequence
 
 
 def nice_breaks(raw: Sequence[float]) -> List[float]:
@@ -20,25 +20,65 @@ def nice_breaks(raw: Sequence[float]) -> List[float]:
     return [float(v) for v in raw]
 
 
-def class_breaks(data: Sequence[float], k: int) -> List[float]:
-    """升序样本的分位断点（首尾取真实极值），保证严格递增。
+def ladder_breaks(lo: float, hi: float, k: int) -> List[float]:
+    """1-2-5 阶梯断点：在 ``(lo, hi)`` 内取 1/2/5×10ⁿ 作内部断点（最多 k-1 个）。
 
-    站点少 / 取整重合时逐级减少类数，直到断点严格递增；单值域退化为
-    ``[v, v+1]``。
+    重尾的计数型数据（大量并列的小值 + 少数极值）做分位切分时断点会因并列
+    不断合并、只剩两三类；阶梯断点可读且仍严格递增。候选过多时取**对数刻度上
+    最接近等距位置**的 k-1 个——类的数量级宽度均匀，小值主体与极值都落在合适的
+    类里（否则类会全挤在最小值或最大值一侧）。内部候选不足时有多少取多少。
+    """
+    if not (math.isfinite(lo) and math.isfinite(hi)) or hi <= lo or lo < 0:
+        return [lo, hi]
+    cands: List[float] = []
+    for exp in range(int(math.floor(math.log10(hi))) + 2, int(math.floor(math.log10(max(lo, 1e-12)))) - 2, -1):
+        for m in (5.0, 2.0, 1.0):
+            v = m * 10.0 ** exp
+            if lo < v < hi and all(abs(v - c) > 1e-9 for c in cands):
+                cands.append(v)
+    cands.sort()
+    if len(cands) > max(k - 1, 0):
+        if lo > 0:
+            targets = [lo * (hi / lo) ** (i / k) for i in range(1, k)]
+        else:
+            targets = [hi * i / k for i in range(1, k)]
+        ranked = sorted(
+            cands,
+            key=lambda c: min(abs(math.log(c) - math.log(t)) for t in targets if t > 0),
+        )
+        cands = sorted(ranked[: max(k - 1, 0)])
+    breaks = [lo] + cands + [hi]
+    return [float(v) for v in breaks]
+
+
+def class_breaks(data: Sequence[float], k: int) -> List[float]:
+    """升序样本的分级断点（首尾取真实极值），保证严格递增。
+
+    先做分位切分：站点少 / 取整重合时逐级减少类数；若因此只剩不足
+    ``min(k, 4)`` 类（重尾计数数据常见），改用 1-2-5 阶梯断点。单值域退化
+    为 ``[v, v+1]``。
     """
     vals = [float(v) for v in data]
     lo, hi = vals[0], vals[-1]
     if not math.isfinite(lo) or not math.isfinite(hi) or hi - lo < 1e-9:
         return [lo, lo + 1.0]
     m = max(1, min(int(k), len(set(vals)) - 1))
+    breaks: Optional[List[float]] = None
     while m >= 1:
         raw = [vals[round(i * (len(vals) - 1) / m)] for i in range(m + 1)]
         raw[0], raw[-1] = lo, hi
-        breaks = nice_breaks(raw)
-        if all(b > a for a, b in zip(breaks, breaks[1:])):
-            return breaks
+        candidate = nice_breaks(raw)
+        if all(b > a for a, b in zip(candidate, candidate[1:])):
+            breaks = candidate
+            break
         m -= 1
-    return [lo, hi]
+    if breaks is None:
+        return [lo, hi]
+    if len(breaks) - 1 < min(int(k), 4):
+        ladder = ladder_breaks(lo, hi, int(k))
+        if len(ladder) - 1 > len(breaks) - 1 and all(b > a for a, b in zip(ladder, ladder[1:])):
+            return ladder
+    return breaks
 
 
 def graduated_legend(

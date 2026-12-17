@@ -10,7 +10,7 @@ import math
 
 import pytest
 
-from app.lib.cartography.quantile_breaks import class_breaks
+from app.lib.cartography.quantile_breaks import class_breaks, ladder_breaks
 from app.lib.public_api_cache import cache_dir, cache_key, clear_memory_cache
 from app.services.tool_dispatch_gates import (
     DEFAULT_RASTER_OPACITY,
@@ -335,3 +335,21 @@ def test_radar_bbox_passes_guardrail_with_self_declared_budget(monkeypatch):
     default = guard.check_tool_args("weather_radar_overlay", {"bbox": _EAST_ASIA_BBOX}, network_fetch=True)
     assert default.blocking()[0].code == "BBOX_AREA_BUDGET_EXCEEDED"
 
+
+def test_class_breaks_ladder_fallback_for_heavy_tailed_counts():
+    """重尾计数（大量并列 1/2 + 少数极值）：分位断点因并列只剩 2 类时退回
+    1-2-5 阶梯断点——严格递增且不少于 3 类（蜂窝柱颜色才有梯度）。"""
+    counts = sorted([1] * 40 + [2] * 20 + [3, 5, 6, 8, 9, 12, 30, 89])
+    breaks = class_breaks(counts, 5)
+    assert len(breaks) - 1 >= 4
+    assert all(b > a for a, b in zip(breaks, breaks[1:]))
+    assert breaks[0] == 1 and breaks[-1] == 89
+    assert breaks == [1.0, 2.0, 5.0, 20.0, 50.0, 89.0]  # 对数刻度上近似等距的阶梯值
+    # Open-4 r2 的真实分布（117 格：大量 1–2、极值 258）：分位只剩 3 类 → 阶梯补足 5 类
+    heavy = class_breaks(sorted([1] * 50 + [2] * 20 + [3] * 8 + [4, 5, 6, 8, 9, 12, 15, 20, 25, 30, 45, 60, 80, 120, 180, 258]), 5)
+    assert heavy == [1.0, 2.0, 10.0, 20.0, 100.0, 258.0]
+    # 正常分布的数据不受影响（仍为分位断点：等距样本 → 等距断点）
+    even = class_breaks([float(i) for i in range(1, 101)], 5)
+    assert len(even) == 6 and even[1] - even[0] == 20 and even[-1] == 100
+    # 下界为 0 时刻度不向 0 挤：取靠近上界的阶梯值
+    assert ladder_breaks(0.0, 97.9, 5) == [0.0, 5.0, 10.0, 20.0, 50.0, 97.9]

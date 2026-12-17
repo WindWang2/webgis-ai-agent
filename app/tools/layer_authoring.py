@@ -20,7 +20,8 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, MutableMapping, Optional, Sequence
+import math
+from typing import Any, Iterable, List, MutableMapping, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,38 @@ JsonDict = MutableMapping[str, Any]
 
 #: 聚合封套里不直接沿用主层结果的键（由聚合逻辑重算 / 由调用方覆盖）。
 _NOT_COPIED = ("commands", "next_action", "layer_id", "result_ref", "summary")
+
+
+def _normalize_upsert_input(layer: Any, source_data: Any) -> Tuple[Any, Any, Optional[str]]:
+    """把包装 / 分析结果形态的 ``source_data`` 归一为 upsert 会落 **ref** 的形态。
+
+    SSE 证据通道对 mapspec 只保留元数据投影（``cartographic_projection``：要素体
+    不随事件上行），所以经事件提交到前端的源必须是 ref 背书的。而 ``{"geojson": fc}``
+    / 分析结果 dict 走 MapSpec 管线时，要素只以内联载体落入源条目——前端拿到的投影
+    源既无 ref 也无内联体，图层空白（Open-4 r1：蜂窝挤出层已授权却不上图）。这里先
+    在工具内完成「分析结果 → 图层」的转换，再把**顶层 FC** 交给 upsert：其内联分支会
+    先把要素 store 成 ref 并写入 ``provenance.result_ref``，管线据此只保留 ref 载体。
+    """
+    if not isinstance(source_data, dict) or source_data.get("type") in ("Feature", "FeatureCollection"):
+        return layer, source_data, None
+    try:
+        from app.services.analysis_cartography_converter import (
+            convert_analysis_to_mapspec_layer,
+            is_analysis_result,
+        )
+
+        if is_analysis_result(source_data):
+            layer, inline_geojson, _warnings = convert_analysis_to_mapspec_layer(
+                source_data, dict(layer) if isinstance(layer, dict) else {}
+            )
+        else:
+            inline_geojson = source_data.get("data") if "data" in source_data else source_data.get("geojson")
+    except Exception as exc:  # noqa: BLE001 — 转换失败按原样交给 upsert（由其如实报错）
+        logger.warning("[layer_authoring] analysis conversion failed, passing through: %s", exc)
+        return layer, source_data, None
+    if isinstance(inline_geojson, dict) and inline_geojson.get("type") in ("Feature", "FeatureCollection"):
+        return layer, inline_geojson, None
+    return layer, source_data, None
 
 
 async def author_layers(
@@ -73,10 +106,14 @@ async def author_layers(
         role = str(spec.get("role") or (spec.get("layer") or {}).get("id") or "")
         # 同源多图层：未给 source_data 的后续层沿用上一层铸出的 ref（共用源条目）。
         source_data = spec.get("source_data") if spec.get("source_data") is not None else last_ref
+        layer_spec, source_data, prep_error = _normalize_upsert_input(spec.get("layer"), source_data)
+        if prep_error:
+            out["failures"].append({"role": role, "error": prep_error})
+            continue
         try:
             res = await registry.dispatch(
                 "webgis_layer_upsert",
-                {"layer": spec.get("layer"), "source_data": source_data},
+                {"layer": layer_spec, "source_data": source_data},
                 session_id=session_id,
             )
         except Exception as exc:  # noqa: BLE001 — 单层失败披露，不阻断其余层
@@ -92,6 +129,8 @@ async def author_layers(
             "role": role,
             "layer_id": res.get("layer_id"),
             "result_ref": res.get("result_ref"),
+            # 该层提交后的 MapSpec 修订号：历史版本 / 卷帘「某层单独成图」的回溯锚点。
+            "mutation_revision": res.get("mutation_revision"),
         })
         out["layer_ids"].append(res.get("layer_id"))
         if isinstance(res.get("result_ref"), str):
@@ -118,3 +157,60 @@ async def author_layers(
     out["success"] = not out["failures"]
     out["partial"] = bool(out["failures"]) and bool(out["layers"])
     return out
+
+
+def coords_bbox(coords: Iterable[Sequence[float]]) -> Optional[List[float]]:
+    """坐标序列 → ``[w, s, e, n]``；空序列返回 None。"""
+    xs: List[float] = []
+    ys: List[float] = []
+    for c in coords:
+        try:
+            xs.append(float(c[0]))
+            ys.append(float(c[1]))
+        except (IndexError, TypeError, ValueError):
+            continue
+    if not xs:
+        return None
+    return [min(xs), min(ys), max(xs), max(ys)]
+
+
+def view_for_bbox(
+    bbox: Sequence[float], *, min_zoom: float = 3.0, max_zoom: float = 16.0,
+    canvas: Tuple[int, int] = (1000, 700), fill: float = 0.6,
+) -> Tuple[float, float, float]:
+    """bbox → ``(中心经, 中心纬, zoom)``：让范围占满画布 ``canvas`` 的 ``fill`` 比例。
+
+    地球周长在 zoom z 时占 ``256·2^z`` 像素，据此按经纬两个方向取较小的 zoom。
+    """
+    w, s, e, n = (float(v) for v in bbox)
+    lat = max(-85.0, min(85.0, (s + n) / 2.0))
+    span_x_km = max((e - w) * 111.32 * max(math.cos(math.radians(lat)), 0.05), 1e-3)
+    span_y_km = max((n - s) * 110.57, 1e-3)
+    zoom_x = math.log2(canvas[0] * fill * 40075.0 / (span_x_km * 256.0))
+    zoom_y = math.log2(canvas[1] * fill * 40075.0 / (span_y_km * 256.0))
+    zoom = min(zoom_x, zoom_y)
+    return (w + e) / 2.0, lat, min(max_zoom, max(min_zoom, round(zoom, 1)))
+
+
+async def fly_to_command(
+    session_id: str, view: Tuple[float, float, float], *, bearing: float = 0.0, pitch: float = 0.0,
+) -> Optional[JsonDict]:
+    """经 ``fly_to_location`` 工具取相机命令（与模型直调同一通道）；失败返回 None。"""
+    from app.agent_pi_bridge import try_get_tool_registry
+
+    registry = try_get_tool_registry()
+    if registry is None or not registry.has("fly_to_location"):
+        return None
+    longitude, latitude, zoom = view
+    try:
+        res = await registry.dispatch(
+            "fly_to_location",
+            {"longitude": longitude, "latitude": latitude, "zoom": zoom, "bearing": bearing, "pitch": pitch},
+            session_id=session_id,
+        )
+    except Exception as exc:  # noqa: BLE001 — 相机失败只影响视角，不影响图层
+        logger.warning("[layer_authoring] fly_to dispatch failed: %s", exc)
+        return None
+    if isinstance(res, dict) and res.get("command"):
+        return {"command": res["command"], "params": res.get("params") or {}}
+    return None
