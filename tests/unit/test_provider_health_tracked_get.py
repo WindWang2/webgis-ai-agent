@@ -254,3 +254,29 @@ async def test_tracked_provider_get_post(monkeypatch):
     assert call_kwargs.get("data") == {"data": "[out:json];node(1);out;"}
     assert call_kwargs["timeout"].total == 60
     mock_session.get.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_tracked_provider_get_json_content_type_passthrough(monkeypatch):
+    """``json_content_type`` 透传给 aiohttp：缺省仍校验 application/json；
+    None 跳过类型检查（raw.githubusercontent.com 以 text/plain 返回 GeoJSON）。"""
+    tracker = ProviderHealthTracker(calls_per_minute=10)
+    mock_resp = AsyncMock()
+    mock_resp.status = 200
+    mock_resp.json = AsyncMock(return_value={"type": "FeatureCollection", "features": []})
+    mock_get = MagicMock()
+    mock_get.__aenter__ = AsyncMock(return_value=mock_resp)
+    mock_get.__aexit__ = AsyncMock(return_value=None)
+    mock_session = MagicMock()
+    mock_session.get = MagicMock(return_value=mock_get)
+
+    async def fake_get_shared_client():
+        return mock_session
+
+    monkeypatch.setattr("app.core.network.get_shared_client", fake_get_shared_client)
+
+    res = await tracked_provider_get("natural-earth", "https://x/y.geojson", {}, tracker=tracker)
+    assert res["type"] == "FeatureCollection"
+    mock_resp.json.assert_awaited_with(content_type="application/json")
+    await tracked_provider_get("natural-earth", "https://x/y.geojson", {}, tracker=tracker, json_content_type=None)
+    mock_resp.json.assert_awaited_with(content_type=None)

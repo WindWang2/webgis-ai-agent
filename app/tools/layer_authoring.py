@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Any, Iterable, List, MutableMapping, Optional, Sequence, Tuple
+from typing import Any, Iterable, Iterator, List, MutableMapping, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -174,13 +174,41 @@ def coords_bbox(coords: Iterable[Sequence[float]]) -> Optional[List[float]]:
     return [min(xs), min(ys), max(xs), max(ys)]
 
 
+def geojson_coords(obj: Any) -> Iterator[Sequence[float]]:
+    """递归遍历 GeoJSON（FC / Feature / 几何 / 坐标嵌套），产出叶子坐标序列。
+
+    只沿 ``features`` / ``geometries`` / ``geometry`` / ``coordinates`` 下行，
+    不触碰 properties（属性里的数组不是坐标）。
+    """
+    if isinstance(obj, (list, tuple)):
+        if len(obj) >= 2 and all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) for v in obj[:2]
+        ):
+            yield obj
+            return
+        for child in obj:
+            yield from geojson_coords(child)
+    elif isinstance(obj, dict):
+        for key in ("features", "geometries", "geometry", "coordinates"):
+            if key in obj:
+                yield from geojson_coords(obj[key])
+
+
+#: MapLibre 的世界宽度 = 瓦片边长 × 2^zoom，瓦片边长是 **512**（不是传统 256）：
+#: zoom 0 时世界 512 px。按 256 估算会多放大整整一级（Open-5 r2：全球取景裁掉
+#: 美洲西岸与东亚）。
+_MAPLIBRE_TILE_PX = 512.0
+
+
 def view_for_bbox(
     bbox: Sequence[float], *, min_zoom: float = 3.0, max_zoom: float = 16.0,
     canvas: Tuple[int, int] = (1000, 700), fill: float = 0.6,
 ) -> Tuple[float, float, float]:
-    """bbox → ``(中心经, 中心纬, zoom)``：让范围占满画布 ``canvas`` 的 ``fill`` 比例。
+    """bbox → ``(中心经, 中心纬, zoom)``：按地表公里数估算取景 zoom（**256 约定**）。
 
-    地球周长在 zoom z 时占 ``256·2^z`` 像素，据此按经纬两个方向取较小的 zoom。
+    历史口径：按 ``256·2^z`` 像素世界宽估算，比 MapLibre（512）实际多放大一级；
+    唯一消费者 biodiversity_tools 的 ``km_per_px`` 用同一约定，二者自洽、已通过
+    视觉验证，这里不改口径。新代码取景请用 ``view_for_bbox_webmercator``。
     """
     w, s, e, n = (float(v) for v in bbox)
     lat = max(-85.0, min(85.0, (s + n) / 2.0))
@@ -190,6 +218,42 @@ def view_for_bbox(
     zoom_y = math.log2(canvas[1] * fill * 40075.0 / (span_y_km * 256.0))
     zoom = min(zoom_x, zoom_y)
     return (w + e) / 2.0, lat, min(max_zoom, max(min_zoom, round(zoom, 1)))
+
+
+#: Web Mercator 可表达的纬度上限（±85.0511°）。
+_MERCATOR_MAX_LAT = 85.05112878
+
+
+def _mercator_y(lat: float) -> float:
+    """纬度 → Web Mercator 纵坐标，单位换成「与经度同刻度的度」。"""
+    lat = max(-_MERCATOR_MAX_LAT, min(_MERCATOR_MAX_LAT, lat))
+    return math.degrees(math.log(math.tan(math.pi / 4.0 + math.radians(lat) / 2.0)))
+
+
+def _mercator_lat(y: float) -> float:
+    """Web Mercator 纵坐标（度刻度）→ 纬度。"""
+    return math.degrees(2.0 * math.atan(math.exp(math.radians(y))) - math.pi / 2.0)
+
+
+def view_for_bbox_webmercator(
+    bbox: Sequence[float], *, canvas: Tuple[int, int] = (1000, 700), fill: float = 0.9,
+    min_zoom: float = 0.0, max_zoom: float = 18.0,
+) -> Tuple[float, float, float]:
+    """bbox → ``(中心经, 中心纬, zoom)``：按 Web Mercator **屏幕占比**取景（MapLibre 口径）。
+
+    ``view_for_bbox`` 按地表公里数取景，适合近景 / 倾斜视角；大范围（全球、高纬）
+    时它与屏幕不符——Mercator 的经度跨度与纬度无关、高纬纵向被拉伸。这里把两个
+    方向都换算成「占世界宽度的比例」（世界宽 = ``512·2^z`` 像素）后取较小 zoom，
+    中心纬度取 Mercator 纵坐标中点。
+    """
+    w, s, e, n = (float(v) for v in bbox)
+    span_x = max(e - w, 1e-6)
+    ys, yn = _mercator_y(s), _mercator_y(n)
+    span_y = max(yn - ys, 1e-6)
+    zoom_x = math.log2(canvas[0] * fill * 360.0 / (span_x * _MAPLIBRE_TILE_PX))
+    zoom_y = math.log2(canvas[1] * fill * 360.0 / (span_y * _MAPLIBRE_TILE_PX))
+    zoom = min(max_zoom, max(min_zoom, min(zoom_x, zoom_y)))
+    return (w + e) / 2.0, _mercator_lat((ys + yn) / 2.0), round(zoom, 1)
 
 
 async def fly_to_command(

@@ -89,10 +89,12 @@ async def cached_get_json(
     timeout: float = 30.0,
     method: str = "GET",
     data: Optional[dict] = None,
+    json_content_type: Optional[str] = "application/json",
 ) -> JsonDoc:
     """``tracked_provider_get`` + TTL 缓存。
 
     返回解析后的 JSON（对象或数组）；接口失败返回 ``{"error": ...}``（不缓存）。
+    ``json_content_type=None`` 接受以 text/plain 等类型返回 JSON 的端点。
     """
     key = cache_key(provider, url)
     now = time.time()
@@ -104,7 +106,8 @@ async def cached_get_json(
         _MEM[key] = (now, disk)
         return disk
     result = await tracked_provider_get(
-        provider, url, params or {}, method=method, data=data, timeout=timeout
+        provider, url, params or {}, method=method, data=data, timeout=timeout,
+        json_content_type=json_content_type,
     )
     if isinstance(result, (dict, list)) and not _is_error_doc(result):
         _MEM[key] = (time.time(), result)

@@ -216,7 +216,17 @@ export const layerCommands: Record<string, CommandEntry> = {
       // validator already accepts both forms).
       const targetId = (layerId as string | undefined) ?? (params.id as string | undefined);
       if (!targetId) return { status: 'failed', error: 'target_not_found' };
-      if (!geojson) return { status: 'failed', error: 'invalid_params' };
+      if (!geojson) {
+        // MapSpec 授权缝的 ref 背书发射（webgis_layer_upsert / 组合工具的 commands）：
+        // 要素不随指令走，图层由 spec 镜像挂载 —— 本命令不携带数据是常态，与
+        // useMapBridge 对 geojson_ref 步骤的 store_mounted 确认同义；只有连 ref
+        // 都没有才是参数错误。
+        const ref = (params as { result_ref?: unknown }).result_ref;
+        if (typeof ref === 'string' && ref.startsWith('ref:')) {
+          return { status: 'succeeded', result: { store_mounted: true } };
+        }
+        return { status: 'failed', error: 'invalid_params' };
+      }
 
       const id = `custom-${targetId}`;
       renderer.addGeoJsonSource(map, id, geojson);

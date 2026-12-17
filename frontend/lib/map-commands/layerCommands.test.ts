@@ -1152,6 +1152,17 @@ describe('P3 regression: add_layer layer 验证 / add_raster_layer bbox / finali
     expect(result).toEqual({ status: 'failed', error: 'mutation_failed' });
   });
 
+  it('add_layer without geojson: ref-backed emission acks store_mounted, bare miss stays invalid_params', () => {
+    const map = makeMockMaplibreMap();
+    // MapSpec 授权缝的发射形状（webgis_layer_upsert / 组合工具 commands）：要素由
+    // spec 镜像挂载，本命令只带 ref —— 旧实现在此恒报 invalid_params。
+    expect(layerCommands.add_layer.run(ctxFor(map, {
+      layerId: 'renewable-2000', result_ref: 'ref:geojson-abc', mapspec_fingerprint: 'carto-sha256:x',
+    }))).toEqual({ status: 'succeeded', result: { store_mounted: true } });
+    expect(layerCommands.add_layer.run(ctxFor(map, { layerId: 'bare' })))
+      .toEqual({ status: 'failed', error: 'invalid_params' });
+  });
+
   it('add_raster_layer rejects a malformed bbox as invalid_params (no undefined coordinates)', () => {
     const map = makeMockMaplibreMap();
     const base = { id: 'raster-bad', image: 'https://example.com/img.png' };

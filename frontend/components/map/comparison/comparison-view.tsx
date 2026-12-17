@@ -81,6 +81,7 @@ import {
   type PaneTimeBinding,
 } from '@/lib/map-comparison/binding';
 import { resolvePaneSpec, emptyPaneSpec, type PaneResolution } from '@/lib/map-comparison/resolve-pane-spec';
+import { resolveHostView, type HostViewState } from '@/lib/map-comparison/host-view';
 import { evaluateComparability, type ComparabilityResult } from '@/lib/map-comparison/comparability';
 import {
   ensureExternalPane,
@@ -227,6 +228,8 @@ function sceneRequestContentSignature(body: SceneSyncRequest): string {
 interface ComparisonViewProps {
   /** 主地图的 react-map-gl ref（读相机 + 接收同步相机写入；主地图零改动）。 */
   primaryMapRef: React.MutableRefObject<MapRef | null>;
+  /** 主图最后相机（map-panel 的 viewStateRef）：分离宿主挂载时主图已卸载，只能从这里续接。 */
+  primaryViewRef?: React.MutableRefObject<HostViewState | null>;
   /** 与主地图同源的底图样式（map-panel 的 currentMapStyle 原样透传）。 */
   mapStyle: string | StyleSpecification;
   /** 与主地图同源的瓦片请求凭证注入（会话令牌只发第一方 URL）。 */
@@ -246,6 +249,7 @@ interface ComparisonViewProps {
 
 export function ComparisonView({
   primaryMapRef,
+  primaryViewRef,
   mapStyle,
   transformRequest,
   sessionId,
@@ -422,6 +426,13 @@ export function ComparisonView({
   );
   const primaryHostRef = leftDetached ? leftMapRef : primaryMapRef;
   const primaryReady = leftDetached ? leftReady : mapLoaded;
+  // 分离宿主的初始相机 = 主图最后相机（主图此刻已卸载，只能从 map-panel 的 ref
+  // 续接）。initialViewState 只在挂载时读取，依赖宿主的挂载信号。
+  const detachedInitialView = useMemo<HostViewState>(
+    () => resolveHostView(primaryViewRef?.current, DEFAULT_VIEW_STATE),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [leftDetached, leftBinding, primaryViewRef],
+  );
   const selectionGeneration = useSyncExternalStore(subscribeSelection, getSelectionGeneration);
   const paneSelection = useSyncExternalStore(subscribePaneSelection, getPaneSelectionAttribution);
   useEffect(() => {
@@ -1281,18 +1292,25 @@ export function ComparisonView({
   const sideBySide = kind === 'side-by-side';
   const clipLeft = sideBySide ? 0.5 : position;
 
-  // W6 legend parity：副图层族中带 legend_spec 的可见层经同一 LegendStack
-  // 组件渲染（pane 内左下角缩放排版 —— 与主图同一图例真相，不建第二实现）。
-  const secondaryLegendEntries: LegendStackEntry[] = sideBySide
-    ? layers
+  // W6 legend parity：图层族中带 legend_spec 的可见层经同一 LegendStack 组件渲染
+  //（与主图同一图例真相，不建第二实现）。
+  const familyLegendEntries = (familyId: string | null): LegendStackEntry[] => !familyId
+    ? []
+    : layers
         .filter(
           (l) =>
-            comparisonFamilyId(l) === secondaryLayerId
+            comparisonFamilyId(l) === familyId
             && l.visible
             && !!l.legend_spec
             && l.type !== 'heatmap',
         )
-        .map((l) => ({ id: l.id, name: l.name, legendSpec: l.legend_spec! }))
+        .map((l) => ({ id: l.id, name: l.name, legendSpec: l.legend_spec! }));
+  const secondaryLegendEntries: LegendStackEntry[] = sideBySide ? familyLegendEntries(secondaryLayerId) : [];
+  // 左窗格绑定历史来源时主图被卸载，map-panel 的图例 / 制图 chrome 被本覆盖层整体
+  // 盖住：两侧图层族的图例改由覆盖层补渲染（左下 = 左窗格族，右下 = 右窗格族）。
+  const detachedLeftLegendEntries: LegendStackEntry[] = leftDetached ? familyLegendEntries(primaryLayerId) : [];
+  const detachedRightLegendEntries: LegendStackEntry[] = leftDetached && !sideBySide
+    ? familyLegendEntries(secondaryLayerId)
     : [];
 
   return (
@@ -1322,7 +1340,7 @@ export function ComparisonView({
           <Map
             ref={leftMapRef}
             id="comparison-primary-external"
-            initialViewState={DEFAULT_VIEW_STATE}
+            initialViewState={detachedInitialView}
             onMove={syncPrimaryToSecondary}
             onLoad={handleLeftLoad}
             onMoveEnd={() => reportViewport(leftBinding, leftMapRef.current?.getMap())}
@@ -1367,7 +1385,7 @@ export function ComparisonView({
         <Map
           ref={secondaryMapRef}
           id="comparison-secondary"
-          initialViewState={DEFAULT_VIEW_STATE}
+          initialViewState={leftDetached ? detachedInitialView : DEFAULT_VIEW_STATE}
           onMove={syncSecondaryToPrimary}
           onLoad={handleSecondaryLoad}
           onMoveEnd={() => reportViewport(rightBinding, secondaryMapRef.current?.getMap())}
@@ -1433,6 +1451,25 @@ export function ComparisonView({
           {basemapAttribution}
         </div>
       </div>
+
+      {/* 分离宿主下的图例（覆盖层层级，不被副图裁剪）：与 map-panel 的 LegendStack
+          同一落点（左 16px、贴底），底边抬高避开各窗格自带的署名行。 */}
+      {detachedLeftLegendEntries.length > 0 && (
+        <div
+          data-testid="comparison-legend-left"
+          className="pointer-events-none absolute bottom-7 left-0 top-0 z-[5] w-[min(42%,280px)]"
+        >
+          <LegendStack entries={detachedLeftLegendEntries} />
+        </div>
+      )}
+      {detachedRightLegendEntries.length > 0 && (
+        <div
+          data-testid="comparison-legend-right"
+          className="pointer-events-none absolute bottom-7 right-0 top-0 z-[5] w-[min(42%,280px)] [--map-chrome-left:0px]"
+        >
+          <LegendStack entries={detachedRightLegendEntries} />
+        </div>
+      )}
 
       {/* 分割线 / 分割缝 */}
       {kind === 'swipe' ? (
