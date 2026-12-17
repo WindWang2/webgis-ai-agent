@@ -249,6 +249,15 @@ def render_verdict_for_llm(review: Dict[str, Any]) -> str:
         )
     if token == "pass":
         hint = "No corrective action needed."
+    elif str(cartography.get("termination_reason") or "") == "stale_mapspec_fingerprint":
+        # 审查属于更早的 MapSpec 代（后续变更未重新审查）：这里的 fail 只说明这份
+        # 审查已过期，不代表地图有错。引导刷新审查而不是「纠正」——后者实测会让
+        # 模型反复改版式 / 找模板，直到回合被循环保护中止。
+        hint = (
+            "This review is superseded by a newer MapSpec generation (not a cartography "
+            "defect): refresh it with ONE webgis_map_product on the current layers, then "
+            "answer. Do not re-fetch data, re-mount layers, or change templates. "
+        )
     else:
         hint = "Plan a corrective webgis_* action."
     return (

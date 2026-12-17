@@ -69,12 +69,28 @@ describe('projectAuthoring（G16 live 投影）', () => {
     expect(auto).toBeTruthy();
   });
 
-  it('offset → text-offset match（[dx,dy] em 字面量）', () => {
+  it('offset → text-offset match（[dx,dy] em 必须 literal，官方校验通过）', async () => {
     const proj = projectAuthoring([
       { featureId: 's2', pinned: true, offset: { dx: 1.5, dy: -0.5 } },
     ], feats);
-    const expr = JSON.stringify(buildTextOffsetExpr(proj, true));
-    expect(expr).toContain('[1.5,-0.5]');
+    const expr = buildTextOffsetExpr(proj, true);
+    expect(expr).toEqual([
+      'match', ['to-string', ['id']],
+      's2', ['literal', [1.5, -0.5]],
+      ['literal', [0, 0]],
+    ]);
+    // Open-2 r14：裸 [dx,dy] 被当成子表达式，MapLibre 拒绝整个注记层。
+    const { validateStyleMin } = await import('@maplibre/maplibre-gl-style-spec');
+    const errors = validateStyleMin({
+      version: 8,
+      glyphs: 'https://example.invalid/{fontstack}/{range}',
+      sources: { schools: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } },
+      layers: [{
+        id: 'schools-label', type: 'symbol', source: 'schools',
+        layout: { 'text-field': ['get', 'name'], 'text-offset': expr },
+      }],
+    } as never);
+    expect(errors).toEqual([]);
   });
 
   it('数据不可复核（外部源）→ 全量 unverified 投影', () => {

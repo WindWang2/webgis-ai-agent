@@ -220,8 +220,11 @@ export function buildTextOffsetExpr(
   const idSet = new Set(ids);
   return groupedMatch(
     filterKeys(proj, (fid) => idSet.has(fid)),
-    (fid) => proj.offsetById.get(fid) ?? [0, 0],
-    [0, 0],
+    // text-offset 的返回类型是 number[]：match 分支里的裸数组会被解析成
+    // 子表达式（首元素 0 不是表达式名 → 整个 symbol 层被 MapLibre 拒绝）。
+    // 值与 fallback 都必须显式 literal（Open-2 r14 实测）。
+    (fid) => ['literal', proj.offsetById.get(fid) ?? [0, 0]],
+    ['literal', [0, 0]],
   );
 }
 

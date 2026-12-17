@@ -25,6 +25,8 @@ MSG_MAX_BYTES = 2500
 VALUE_MAX_CHARS = 80
 SAMPLE_FEATURES = 5
 PROPERTY_KEYS_MAX = 15
+#: 单层 label.authoring 的 SSE 字节帽（schema 已有 256 条 / 文本 / 偏移业务上限）。
+_MAX_LABEL_AUTHORING_BYTES = 65536
 
 
 _PRESERVED_META_KEYS = (
@@ -628,12 +630,42 @@ def slim_tool_result(result: Any, result_str: str, session_geojson_ref: Optional
     return _serialize_under_budget(result)
 
 
+def _label_authoring_for_event(raw: Any) -> Any:
+    """G16 label.authoring 的有界 SSE 投影（非法 / 超大 → None）。
+
+    标量 label 补丁原本会把 authoring 整个丢掉，导致 live spec 只有居中自动
+    注记、没有 offset / pinned（Open-2 r13）。这里复用 schema 与业务边界校验，
+    不另建字段词表；最多 256 条覆写、每条文本 / 偏移均有既有上限，再按 64 KiB
+    总量封顶。调用方对省略显式打 ``authoringOmitted``，不做部分覆写投影。
+    """
+    if raw is None:
+        return None
+    try:
+        from app.lib.cartography.label_authoring import validate_override_bounds
+        from app.lib.cartography.mapspec_schema import LabelAuthoringConfig
+
+        payload = LabelAuthoringConfig.model_validate(raw).model_dump(
+            mode="json", exclude_none=True,
+        )
+        for override in payload.get("overrides") or []:
+            if validate_override_bounds(override):
+                return None
+        encoded = json.dumps(
+            payload, ensure_ascii=False, sort_keys=True,
+            separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError):
+        return None
+    return payload if len(encoded) <= _MAX_LABEL_AUTHORING_BYTES else None
+
+
 def _with_layer_labels(projected: Any, spec: Any) -> Any:
     """step 结果摘要补带层的 ``label`` 契约（视觉闭环 QA Case 2 缺口 G）。
 
     指纹投影（``cartographic_projection``）是地图状态的身份，键集保持稳定，
     不含 label；但标注子层 / 仅标注覆盖层要靠摘要里的 label 才知道该层有
-    标注 —— 此前摘要到前端后恒为「无标注」。只取标量成员，体量有界。
+    标注 —— 此前摘要到前端后恒为「无标注」。标量成员 + 有界 G16 authoring；
+    其它嵌套对象与要素体不上 SSE。
     """
     src_layers = spec.get("layers") if isinstance(spec, dict) else None
     out_layers = projected.get("layers") if isinstance(projected, dict) else None
@@ -643,12 +675,19 @@ def _with_layer_labels(projected: Any, spec: Any) -> Any:
     for layer in src_layers:
         label = layer.get("label") if isinstance(layer, dict) else None
         if isinstance(label, dict) and layer.get("id") is not None:
-            scalar = {
+            projected_label = {
                 str(k): v for k, v in label.items()
                 if isinstance(k, str) and isinstance(v, (str, int, float, bool))
             }
-            if scalar:
-                labels[layer["id"]] = scalar
+            raw_authoring = label.get("authoring")
+            authoring = _label_authoring_for_event(raw_authoring)
+            if authoring is not None:
+                projected_label["authoring"] = authoring
+            elif raw_authoring is not None:
+                # 非法 / 超帽：整组省略并显式披露，绝不投半份覆写制造位置漂移。
+                projected_label["authoringOmitted"] = True
+            if projected_label:
+                labels[layer["id"]] = projected_label
     if not labels:
         return projected
     return {
