@@ -13,16 +13,21 @@ logger = logging.getLogger(__name__)
 
 
 def _role_budget_lines() -> str:
-    """从注册表生成有界的角色预算表（工具描述用；逐角色一行）。"""
-    lines = []
+    """从注册表生成紧凑角色预算表（工具描述用；tier-2 说明护栏内）。
+
+    列口径 = 轮次/工具/重工具/墙钟/权限；``R`` = 只读。每个角色名必须
+    在工具级说明中出现（模型选择 role 前先看成本量级），逐字段预算的
+    紧凑写法比长句节约一半字符，且仍由同一注册表生成、不复制事实。
+    """
+    items = []
     for name in sorted(SUBAGENT_ROLES):
         r = SUBAGENT_ROLES[name]
-        lines.append(
-            f"- {name}: 轮次≤{r.max_rounds}，工具≤{r.max_tool_calls}"
-            f"（重≤{r.max_heavy_tool_calls}），墙钟≤{r.max_wall_time_s:.0f}s，"
-            f"{'可写会话' if r.allow_mutation else '只读'}"
+        items.append(
+            f"{name} {r.max_rounds}/{r.max_tool_calls}/"
+            f"{r.max_heavy_tool_calls}/墙钟≤{r.max_wall_time_s:.0f}s/"
+            f"{'W' if r.allow_mutation else 'R'}"
         )
-    return "\n".join(lines)
+    return "角色预算(轮/工/重/墙钟/权，R=只读)：" + "; ".join(items) + "。"
 
 
 def register_subagent_tools(registry: ToolRegistry):
@@ -43,16 +48,12 @@ def register_subagent_tools(registry: ToolRegistry):
         tier=2,
         domains=["meta", "what_if"],
         description=(
-            "委派一个隔离的子代理执行子任务：子代理有自己的工具子集与短轮次预算，"
-            "完成后只回传简洁摘要 + 新增 ref 列表，**主上下文保持精简**。\n"
-            "何时用：主任务含可独立完成的子工作 / 同类批处理需重复推理 / 长任务"
-            "（≥10 轮）易塞满主上下文。\n"
-            "何时不用：一两步可完成（直接调工具）；子任务强依赖主上下文；"
-            "已在 propose_plan 流程内（勿嵌套）。\n"
-            "role 只收紧不放宽（域取交集、预算取更严者），未知角色拒绝，"
-            "可用 role 及预算明细见 role 参数。\n"
-            "重要：subagent 看不到 propose_plan/spawn_subagent/execute_plan "
-            "元工具，防止递归与计划嵌套。"
+            "委派隔离子代理执行可独立/批处理/长任务的子任务；子代理有独立"
+            "工具子集与短预算，只回传摘要+新增ref，主上下文保持精简。"
+            "勿用于一两步任务、强依赖主上下文的任务或 propose_plan 流程内。"
+            "role 只收紧不放宽，未知拒绝。subagent 无 "
+            "propose_plan/spawn_subagent/execute_plan。\n"
+            + _role_budget_lines()
         ),
         param_descriptions={
             "task": "用一段自然语言准确描述子任务的目标、输入、期望输出格式。子代理只看这一段，要写充分。",

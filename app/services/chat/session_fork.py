@@ -613,40 +613,22 @@ async def fork_session_from_turn(
 def _scan_session_decisions(
     session_id: str,
 ) -> tuple[List[DecisionEntry], bool]:
-    """decision_log JSONL 的单会话扫描（白名单投影，因果序全量列表）。
+    """decision_log 的单会话读取（ADR-0351 WP3：走只读索引）。
 
-    与 portable_session._decision_summary_projection 同源同纪律：
-    流式逐行、坏行跳过、自由文本零携带。返回 (matched, scan_ok)——
+    索引是 JSONL 的可重建派生物，按 session/round 组织；写入格式不变。
+    返回形状与既有线性扫描完全一致（白名单投影，因果序全量列表）——
     review P2-5：IO 失败与「零决策」分型（scan_ok=False 时消费方如实
     披露，不把读失败呈现为事实 0）。有界裁剪（尾窗）由调用方执行。
     """
-    from app.services.chat.decision_log import _LOG_PATH
+    from app.services.chat.decision_log_index import indexed_session_entries
 
-    matched: List[DecisionEntry] = []
-    try:
-        if _LOG_PATH.exists():
-            with _LOG_PATH.open("r", encoding="utf-8", errors="replace") as fh:
-                for line in fh:
-                    if not line.strip():
-                        continue
-                    try:
-                        record = json.loads(line)
-                    except ValueError:
-                        continue
-                    if not isinstance(record, dict) \
-                            or record.get("session_id") != session_id:
-                        continue
-                    matched.append({
-                        "ts": str(record.get("ts") or ""),
-                        "tool_chosen": str(record.get("tool_chosen") or "")[:96],
-                        "result_quality": str(
-                            record.get("result_quality") or "")[:24],
-                        "recovery_action": str(
-                            record.get("recovery_action") or "")[:48] or None,
-                    })
-    except OSError:
-        return [], False
-    return matched, True
+    entries, scan_ok, _meta = indexed_session_entries(session_id)
+    return [{
+        "ts": str(entry.get("ts") or ""),
+        "tool_chosen": str(entry.get("tool_chosen") or "")[:96],
+        "result_quality": str(entry.get("result_quality") or "")[:24],
+        "recovery_action": str(entry.get("recovery_action") or "")[:48] or None,
+    } for entry in entries], scan_ok
 
 
 def _parse_ts(value: Any) -> float:
@@ -1057,39 +1039,25 @@ def _target_side_source_keys(
     日志里 ``tool_args.fork_merge.source_session_id == source`` 的已并条
     目现场重建）保证重复合并不重复追加。流式扫描、有界 cap。
     """
-    from app.services.chat.decision_log import _LOG_PATH
+    from app.services.chat.decision_log_index import indexed_session_entries
 
     keys: set[tuple[str, str, str, str]] = set()
-    try:
-        if not _LOG_PATH.exists():
-            return keys
-        with _LOG_PATH.open("r", encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                if not line.strip():
-                    continue
-                try:
-                    record = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(record, dict) \
-                        or record.get("session_id") != target_session_id:
-                    continue
-                fm = (record.get("tool_args") or {}).get("fork_merge") \
-                    if isinstance(record.get("tool_args"), dict) else None
-                if not isinstance(fm, dict) \
-                        or str(fm.get("source_session_id") or "") \
-                        != source_session_id:
-                    continue
-                keys.add((
-                    str(fm.get("original_ts") or ""),
-                    str(record.get("tool_chosen") or "")[:96],
-                    str(record.get("result_quality") or "")[:24],
-                    str(record.get("recovery_action") or "")[:48],
-                ))
-                if len(keys) >= cap:
-                    break
-    except OSError:
+    entries, scan_ok, _meta = indexed_session_entries(target_session_id)
+    if not scan_ok:
         return keys
+    for entry in entries:
+        fm = entry.get("fork_merge")
+        if not isinstance(fm, dict) \
+                or str(fm.get("source_session_id") or "") != source_session_id:
+            continue
+        keys.add((
+            str(fm.get("original_ts") or ""),
+            str(entry.get("tool_chosen") or "")[:96],
+            str(entry.get("result_quality") or "")[:24],
+            str(entry.get("recovery_action") or "")[:48],
+        ))
+        if len(keys) >= cap:
+            break
     return keys
 
 
@@ -1309,6 +1277,16 @@ async def merge_fork_sessions(
         report["artifacts_merged"] = int(artifact_report.get("merged") or 0)
         report["artifacts_skipped_existing"] = int(
             artifact_report.get("skipped_existing") or 0)
+        # ADR-0351 WP4：产物血缘重建失败独立分型、逐件披露 —— 不混入
+        # 决策条目面（decisions_merged/decision_log_scan 保持独立）。
+        report["artifacts_skipped_conflicts"] = int(
+            artifact_report.get("skipped_conflicts") or 0)
+        report["artifacts_failed"] = [
+            dict(item) for item in (artifact_report.get("failures") or [])
+            if isinstance(item, dict)
+        ]
+        report["artifacts_failure_counts"] = dict(
+            artifact_report.get("failure_counts") or {})
 
         # (a) 决策日志：全量扫描（append-only → 扫描序稳定），按 ts 升序
         # 归并追加；新条目以「内容+位置」指纹判重。
@@ -1376,6 +1354,7 @@ async def merge_fork_sessions(
             )[-_MERGE_INDEX_MAX_DIGESTS:],
             "last_usage_turns_merged": turns_n,
             "last_artifacts_merged": report["artifacts_merged"],
+            "last_artifact_failures": len(report["artifacts_failed"]),
         })
 
         totals["decisions"] = int(totals["decisions"]) + appended

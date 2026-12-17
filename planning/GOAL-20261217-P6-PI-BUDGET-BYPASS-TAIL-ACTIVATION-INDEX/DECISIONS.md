@@ -17,3 +17,21 @@
 - 裸 fresh 域关键词只决定候选进入密集面，不能单独授权吃保留带：canonical network/multi 首轮必然命中 network/raster 等域，若裸词即激活，保留带会被确定性吃光（实测 network 余量 1522→186、multi 1038→110，structural gate 两case 转红）。
 - 因此本实现把 WP2 的「命中」裁为**强当期需求信号**：(a) 计划声明域命中候选所属域，或 (b) query 显式命中该工具/能力标识符。sticky/surface 只是连续性/阶段上下文，不单独构成当期需求。
 - 激活仍按原 rank 贪心、受同一硬预算约束；装不下写入 `on_demand_activation.not_activated` 并逐项记录工具/原因/所需字节。激活原因写入 `activation_disclosure` / `last_selection_disclosure()`，并 info log 落工具名与 reason。
+
+## D4 WP3 索引实现选型
+- 采用 SQLite 派生索引而非 JSON 字典索引：JSON 索引即使按键组织，每次读取仍需解析全文件，不能真正消除 P3-18 的线性读；SQLite `(session_id, round)` / `(session_id, fork_merge_source)` 索引让 fork-merge 与导出只读命中会话行。
+- 源 JSONL append-only，因此 freshness 指纹取源文件大小；索引缺席/损坏/落后即全量重建，临时库 + `os.replace` 原子替换。索引是可删除缓存，不是第二事实源。
+- 索引只存白名单投影；`fork_merge` 的来源会话/原始 ts 是合并幂等所需的最小结构化事实，自由文本与完整 tool_args 不入索引。
+
+## D5 WP4 产物失败分型语义
+- `target_registration_conflict` 与同 id 幂等 skip 必须区分：逐字段一致（除 session_id）才是幂等；任何登记事实不同都不能被 target 静默吞掉。
+- `source_artifact_missing` 只阻断血缘边的完整重建，不阻断产物登记复制：来源账本中产物本身仍是事实，缺失的是边的另一端点。
+- `lineage_edge_duplicate` 按来源 inputs 中重复边判定；这是唯一能在合并侧确定的重复边事实。重复合并时已存在条目仍参与诊断，失败事实每次如实披露。
+
+## D6 WP5 探测会话名单
+- 探测判定用封闭精确名单（`pi-doctor` / `pi-observability` / `budget-report` / `budget-cli`），不用 substring：生产会话可能合法包含 probe 字样，不能被误排除。
+- 生产口径排除的是 surface projection 的 last-wins 投影；探测自身仍单列样本数与最近投影，满足「隔离但不隐身」。
+
+## D7 WP1 回归修复（spawn_subagent）
+- 压缩说明时不得把 role 名只藏进 role 参数：`test_spawn_tool_description_documents_role_budgets` 要求工具级说明逐角色披露预算，因为模型在选择工具时先读工具级说明。
+- 采用紧凑注册表生成表（轮/工/重/墙钟/权）恢复 13 个 role 名与预算，tool description 仍满足 tier-2 ≤640 字符；`doc_crosschecker` 的 `墙钟≤90s` 事实保持显式可见。

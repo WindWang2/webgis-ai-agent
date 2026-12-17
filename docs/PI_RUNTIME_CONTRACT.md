@@ -1118,3 +1118,69 @@ typed 拒绝：来源不存在 / 非本人 → `verify_session_owner` 统一 404
 四类 typed 拒绝、多来源 ts 归并、端点契约与空来源 422，+ 独立 review
 回归五件：校验前置不丢决策 / 跨 target 二次合并 / depth≥2 深族根 /
 mg 行不传播 / 全空白 422）。
+
+## 24. 参数描述护栏 / 尾部按需激活 / 决策日志索引 / 合并失败分型（ADR-0351，pin 不变 v1.8.0）
+
+> §23 未清偿项的收口。pin/gitlink `867444aa6` 不变；本节全部是宿主编排
+> 与可观测性面，上游 wire/事件词表零变化。
+
+### 24.1 参数描述长度护栏（WP1）
+
+工具说明护栏不再留有参数描述旁路：schema 顶层每个 LLM-facing 参数的
+description 按该工具参数个数分级封顶 —— ≤5 参数 240 字符、6–10 参数
+200 字符、>10 参数 160 字符（依据：高 arity 工具的描述总量随参数数线性
+增长，单参数必须更严；上限写在 `pi_surface_budget_report` 常量旁）。测量
+只看最终注册 schema，手写 parameters / pydantic Field / param_descriptions
+三条通道同一口径。`scripts/pi_tool_description_budget.py --check` 超限即
+失败，提示精确到 `tool.param`、当前长度、上限与超出字符数；压缩不得改
+语义。当前注册面超限项为 0。
+
+### 24.2 密集面尾部工具按需激活（WP2）
+
+§23.1 保留带使密集候选面尾部 1–2 件 tier-2 不进首轮投影。新增的按需
+激活通道只允许**强当前需求信号**触发：（a）回合 declared domain 命中
+该工具域，或（b）查询显式命中工具标识符。裸 fresh-keyword 与 sticky/
+surface continuity 不触发 —— 否则 canonical 密集面会确定性地耗尽保留带。
+激活按原贪心序在硬预算内重试装入，只允许消耗 reserve、不允许突破硬预算；
+装得下则在首轮投影激活并记录 `{tool, reason, bytes, reserve_consumed_chars}`，
+装不下则不激活并逐项披露 `missing_chars/budget_chars/required_bytes`。
+未命中时尾部候选保持不进首轮；注册面、list_available_tools 与 tool_search
+自救通道不变。
+
+### 24.3 决策日志只读索引（WP3）
+
+`logs/tool_decisions.jsonl` 仍是唯一事实源，写入格式不变。派生索引
+`tool_decisions.index.sqlite` 按 `(session_id, round)` 建键，另按
+`(session_id, fork_merge_source)` 辅助 fork-merge 二级幂等键查询；索引只
+携带白名单投影（ts/round/tool/result/failure/subset/total 计数与 fork_merge
+来源标注），自由文本与完整 tool_args 不进索引。源日志 append-only，索引以源
+文件大小作廉价 freshness 指纹；缺席、损坏或落后即全量重建并在同目录
+原子替换。fork-merge 与 portable session export 改走索引命中路径；索引可
+删除重建，重建后与源日志逐条一致。索引不是第二事实源：任何不一致都以
+源 JSONL 重建结果为准。
+
+### 24.4 fork-merge 产物失败分型（WP4）
+
+产物血缘重建失败独立分型、逐件披露，不混入决策条目失败：
+
+- `source_artifact_missing`：血缘输入在 source 与 target 账本都不存在，
+  边没有可落地端点；产物登记本身仍按来源事实复制，缺失边如实披露；
+- `target_registration_conflict`：target 已有同 artifact_id 但登记事实
+  （status/replaces/created_at/inputs/metadata 等）不一致；target 登记胜出，
+  source 条目不覆写；
+- `lineage_edge_duplicate`：source 登记的 inputs 中同一血缘边重复。
+
+合并报告的 `artifacts_failed[]` 逐件携带 artifact_id/input/reason_code/detail，
+`artifacts_failure_counts` 按原因码聚合计数；`decisions_merged` 与
+`decision_log_scan` 不携带产物失败。target 同 id 且登记逐字段一致仍是
+幂等 `skipped_existing`，不是失败。
+
+### 24.5 预算探测流量与生产指标隔离（WP5）
+
+`pi-doctor`、`pi-observability`、`budget-report`、`budget-cli` 是预算探测
+保留会话标识（封闭名单，精确匹配；生产会话即使含 `probe` 字样也不被误
+排除）。这些会话产生的 surface projection 不进入生产
+`last_surface_projection` last-wins 口径；`pi_surface_metrics.snapshot()`
+单列 `probe_surface_samples` 与 `last_probe_surface_projection`。pi_doctor
+surface 域 budget facts 单列 `budget_probe_samples`，文本输出携带
+`probe_samples=N`；metrics 关闭或样本缺席时如实为 0/unavailable，不产假值。
