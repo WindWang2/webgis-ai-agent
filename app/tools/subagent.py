@@ -56,9 +56,9 @@ def register_subagent_tools(registry: ToolRegistry):
         ),
         param_descriptions={
             "task": "用一段自然语言准确描述子任务的目标、输入、期望输出格式。子代理只看这一段，要写充分。",
-            "role": "可选：专家角色名（如 spatial_scientist/algorithm_reviewer/map_observer/"
-                    "result_verifier/doc_crosschecker/planner/corpus_worker）。不传 = 无角色的通用子代理。"
-                    "可用 role 及预算：\n" + _role_budget_lines(),
+            "role": "可选：专家角色名（spatial_scientist/algorithm_reviewer/map_observer/"
+                    "result_verifier/doc_crosschecker/planner/corpus_worker 等）；不传=通用子代理。"
+                    "角色只收紧域与预算，未知角色拒绝；逐角色预算由服务端注册表强制执行。",
             "domains": "可选：要给子代理开放的 tier-2 工具域列表，如 ['network','chinese']。默认空表示只给 tier-1 基础工具。parallel_tasks 并行派发时对每个子代理同时生效。",
             "extra_tools": "可选：强制纳入工具白名单（按名字），无视 tier/domain。用于强制带上某个具体工具。parallel_tasks 并行派发时对每个子代理同时生效。",
             "max_rounds": "可选：子代理最大对话轮次，默认 10（比主 30 短）。复杂子任务可以调高。",

@@ -14,6 +14,7 @@ pi_doctor surface 域 budget facts、pi-observability 端点、质量闸测试
 护栏上限（依据见 pi_surface_budget_report 模块 docstring）：
   tier-1 ≤ 512 字符（必发面；现存最大 propose_plan 的 ~1.2 倍）
   tier-2 ≤ 640 字符（≈ 18KB 预算的 3.5%；ADR-0347 压缩目标线）
+  参数描述按参数个数分级：n≤5 ≤240、6–10 ≤200、n>10 ≤160（ADR-0351）
 
 预算余量语义（ADR-0347 WP2）：装入保留带（贪心在 ``预算 − 1KB`` 收口）
 → ``预算 − 实际占用 ≥ 1KB`` 按构造成立（前置条件：前门 + proxy 入账
@@ -57,23 +58,43 @@ def _build_report(catalog) -> dict:
     inv = description_inventory(catalog.registry)
     inv.sort(key=lambda x: (-x["description_chars"], x["name"]))
     out["description_top"] = inv[:15]
+    from app.services.chat.pi_surface_budget_report import (
+        param_description_inventory,
+    )
+
+    param_inv = param_description_inventory(catalog.registry)
+    param_inv.sort(key=lambda x: (-x["description_chars"], x["name"], x["param"]))
+    out["param_description_top"] = param_inv[:15]
     return out
+
+
+def _format_param_violation(violation: dict) -> str:
+    """参数护栏违例的单行可读提示（哪个工具的哪个参数、超出多少）。"""
+    return (
+        f"OVER  {violation['name']}.{violation['param']} "
+        f"(tier-{violation['tier']}): "
+        f"{violation['description_chars']} chars > limit {violation['limit_chars']} "
+        f"→ 截断到 {violation['limit_chars']}（超 {violation['over_by_chars']}）"
+    )
 
 
 def _guardrail_check(catalog) -> tuple[int, list[str]]:
     from app.services.chat.pi_surface_budget_report import (
         description_guardrail_violations,
+        param_description_guardrail_violations,
         tier2_budget_report,
     )
 
     violations = description_guardrail_violations(catalog.registry)
+    param_violations = param_description_guardrail_violations(catalog.registry)
     lines: list[str] = []
     for v in violations:
         lines.append(
             f"OVER  {v['name']} (tier-{v['tier']}): "
             f"{v['description_chars']} chars > limit {v['limit_chars']} "
             f"→ 截断到 {v['limit_chars']}（超 {v['over_by_chars']}）")
-    if violations:
+    lines.extend(_format_param_violation(v) for v in param_violations)
+    if violations or param_violations:
         rep = tier2_budget_report(catalog, GUARDRAIL_QUERY,
                                   session_id="budget-cli",
                                   turn_id="t-cli-guard")
@@ -82,7 +103,7 @@ def _guardrail_check(catalog) -> tuple[int, list[str]]:
             lines.append(
                 "RISK  canonical 面当前被挤出（说明继续变长会扩大挤出面）："
                 + (", ".join(evicted) if evicted else "（无）"))
-    return (1 if violations else 0), lines
+    return (1 if violations or param_violations else 0), lines
 
 
 def main() -> int:
@@ -103,18 +124,22 @@ def main() -> int:
         rc, lines = _guardrail_check(catalog)
         if args.json:
             from app.services.chat.pi_surface_budget_report import (
-                description_guardrail_violations)
+                description_guardrail_violations,
+                param_description_guardrail_violations,
+            )
 
             print(json.dumps({
                 "ok": rc == 0,
                 "violations": description_guardrail_violations(
+                    catalog.registry),
+                "param_violations": param_description_guardrail_violations(
                     catalog.registry),
             }, ensure_ascii=False, indent=2))
         else:
             if lines:
                 print("\n".join(lines))
             print("description guardrail: "
-                  + ("FAIL" if rc else "OK (tier1<=512, tier2<=640 chars)"))
+                  + ("FAIL" if rc else "OK (tier1<=512, tier2<=640; param<=240/200/160 chars)"))
         if not args.report:
             return rc
     if args.report:

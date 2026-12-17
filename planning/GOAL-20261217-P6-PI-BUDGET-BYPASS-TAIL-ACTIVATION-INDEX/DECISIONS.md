@@ -1,0 +1,19 @@
+# DECISIONS
+
+## D0 初始约束
+- 采用独立 worktree；所有写操作由主 agent 执行。
+- 上游已发布 v1.9.0/v1.9.1/v1.10.0，因此 WP6 必须包含 v1.9.x 评估报告，但不升 pin、不改 floor。
+
+## D1 路径与事实校正（开局三读后）
+- 任务书中的 `app/services/chat/model_runtime/tool_catalog.py` 在当前 master 不存在；tier-2 密集面实际唯一实现为 `app/services/tool_catalog.py`（WP2 在此落地，零触碰禁改 `model_runtime` 其它文件）。
+- #2462 open PR 的 60 个文件与本目标拥有/禁改面无重叠；`app/tools/*` 中待压缩文件也未与 #2462 重叠。
+- v1.9.0/v1.9.1/v1.10.0 已发布，但其 §3 六步评估义务已在 `docs/PI_UPSTREAM_SENTINEL.md` §7/§8/§10 清偿；本波 WP6 复跑 v1.8.0→main 并在新节如实引用该事实，不重复制造已清偿义务。
+
+## D2 WP1 参数描述分级上限
+- 采用审计建议：参数数 n≤5 → 240 字符；6≤n≤10 → 200；n>10 → 160。
+- 依据：tier-2 工具说明上限 640 字符（ADR-0347）约为 18KB 单域预算 3.5%；参数描述是同一 schema 字节预算消费者，低 arity 允许一个 typed 合同参数携带形状说明，高 arity 必须更严以防「参数面」成为说明护栏旁路。该分级使单参数文本保持在工具说明上限的 25–37.5% 内，并把当前最大旁路（spawn_subagent.role 742）压回选择语义所需最小事实。
+
+## D3 WP2「意图命中」的强信号裁决
+- 裸 fresh 域关键词只决定候选进入密集面，不能单独授权吃保留带：canonical network/multi 首轮必然命中 network/raster 等域，若裸词即激活，保留带会被确定性吃光（实测 network 余量 1522→186、multi 1038→110，structural gate 两case 转红）。
+- 因此本实现把 WP2 的「命中」裁为**强当期需求信号**：(a) 计划声明域命中候选所属域，或 (b) query 显式命中该工具/能力标识符。sticky/surface 只是连续性/阶段上下文，不单独构成当期需求。
+- 激活仍按原 rank 贪心、受同一硬预算约束；装不下写入 `on_demand_activation.not_activated` 并逐项记录工具/原因/所需字节。激活原因写入 `activation_disclosure` / `last_selection_disclosure()`，并 info log 落工具名与 reason。

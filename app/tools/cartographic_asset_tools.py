@@ -45,12 +45,9 @@ class PlanArgs(BaseModel):
     plan: DictArg = Field(
         ...,
         description=(
-            "typed 绑定计划（schema_version=1）：asset_id（cartoasset.*）+ "
-            "revision + params（点符号 size_px/anchor/rotation_deg/opacity/"
-            "color；面纹理 spacing_px/angle_deg/stroke_width_px/fg_color/"
-            "bg_color/pattern_scale，均有上下限）+ 可选 category_binding "
-            "{field, key_type: number|string|bool, map:[{key, asset_id, "
-            "revision, params}], other_mode}（typed 匹配，不字符串化并类）"))
+            "typed绑定计划(schema_version=1):asset_id(cartoasset.*)+revision+params"
+            "(点符号/面纹理受控键)+可选category_binding{field,key_type:number|string|bool,"
+            "map:[{key,asset_id,revision,params}],other_mode};typed匹配不字符串化并类"))
     session_id: str = ""
 
 

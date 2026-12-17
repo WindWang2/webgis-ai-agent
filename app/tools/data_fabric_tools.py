@@ -1010,10 +1010,9 @@ def register_data_fabric_tools(registry: ToolRegistry):
                 "estimated_rows(可选行数提示,驱动成本排序), srs(可选,混用 CRS 会计划期拒绝)}"
             ),
             "joins": (
-                "连接列表（恰好 len(sources)-1 个），每项 {kind: attribute_join|spatial_join|"
-                "aggregate_join, join_field_left, join_field_right, spatial_op: within|intersects, "
-                "group_by_right, aggregates: [{func, field}], left_source_id, right_source_id "
-                "(可选 id 寻址,建议声明以启用成本枚举)}"
+                "连接列表（len(sources)-1）：{kind:attribute_join|spatial_join|aggregate_join,"
+                "join_field_left/right,spatial_op:within|intersects,group_by_right,"
+                "aggregates:[{func,field}],left/right_source_id}；source id启用成本枚举"
             ),
             "bbox": "可选空间裁剪（应用到所有源）",
             "limit": "最终行数上限，默认 10000（超预算返回 QUERY_BUDGET_EXCEEDED）",

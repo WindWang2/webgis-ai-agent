@@ -47,15 +47,9 @@ class _QueryViewBaseArgs(BaseModel):
     definition: str = Field(
         ...,
         description=(
-            "查询定义 JSON 字符串："
-            '{"source_ref":"ref:...","source_revision":可选钉版,'
-            '"where":{"field":"类型","op":"eq","value":"小学"} 或 and/or/not 组合,'
-            '"spatial":{"kind":"within|intersects|touches|distance_within",'
-            '"geometry":<GeoJSON几何>,"distance_m":米(仅distance_within),'
-            '"crs":"utm_auto"(仅distance_within)},'
-            '"order":"-学生数","fields":["名称"],"params":[{"name","type",...}]}'
-            "。op ∈ eq|ne|in|between|contains|startswith|gte|gt|lte|lt；"
-            "参数占位 {\"$param\":\"名\"}。"
+            "查询定义JSON:{source_ref,source_revision?,where?,spatial?,order?,fields?,params?}。"
+            "where={field,op,value}或and/or/not,op∈eq|ne|in|between|contains|startswith|gte|gt|lte|lt;"
+            "spatial.kind∈within|intersects|touches|distance_within;参数占位{\"$param\":\"名\"}"
         ),
     )
     param_values: Optional[str] = Field(
