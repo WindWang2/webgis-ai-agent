@@ -441,6 +441,17 @@ class InstanceStore:
                     detail=f"expected {expected_from} got {row.state}")
             new_rev = row.state_revision + 1
             now = _utcnow()
+            # 孤儿复位与心跳的窗口：find_orphan 选出过期租约之后，心跳可能
+            # 已把 lease_expires_at 续到未来。只按 state_revision 更新会把
+            # 仍被持有的 RUNNING 打回 READY（双重执行）。NULL 租约是旧式
+            # 认领，不在这里拦截。
+            if (reason == "ORPHAN_LEASE_EXPIRED"
+                    and row.lease_expires_at is not None
+                    and row.lease_expires_at > now):
+                return TransitionResult(
+                    False, "LEASE_HELD", state=row.state,
+                    state_revision=row.state_revision,
+                    detail="node lease still held")
             # SQLA 2.0 session.execute(update()) 默认 synchronize_session
             # 会就地刷新会话内 ORM 属性 —— journal 的 from_state 必须**先**
             # 捕获，否则写进的是 to_state（事件序污化）。
@@ -489,17 +500,41 @@ class InstanceStore:
             ).to_bounded_dict())
             values["transitions"] = new_trans[-C.MAX_NODE_TRANSITIONS:]
 
-            updated = db.execute(
+            lease_fence = (
+                reason == "ORPHAN_LEASE_EXPIRED"
+                and row.lease_expires_at is not None)
+            update_stmt = (
                 sa.update(WorkflowInstanceNodeRow)
                 .where(
                     WorkflowInstanceNodeRow.instance_id == instance_id,
                     WorkflowInstanceNodeRow.node_id == node_id,
-                    WorkflowInstanceNodeRow.state_revision == row.state_revision,
+                    WorkflowInstanceNodeRow.state_revision
+                    == row.state_revision,
                 )
-                .values(**values)
             )
+            if lease_fence:
+                # 读与写之间的心跳：租约已不再过期则 0 行，不改状态。
+                update_stmt = update_stmt.where(
+                    WorkflowInstanceNodeRow.lease_expires_at <= now)
+            updated = db.execute(update_stmt.values(**values))
             if updated.rowcount == 0:
-                return TransitionResult(False, "CAS_CONFLICT", state=row.state)
+                seen = row.state
+                if lease_fence:
+                    db.rollback()
+                    fresh = db.query(WorkflowInstanceNodeRow).filter(
+                        WorkflowInstanceNodeRow.instance_id == instance_id,
+                        WorkflowInstanceNodeRow.node_id == node_id,
+                    ).first()
+                    if (fresh is not None
+                            and fresh.lease_expires_at is not None
+                            and fresh.lease_expires_at > _utcnow()):
+                        return TransitionResult(
+                            False, "LEASE_HELD", state=fresh.state,
+                            state_revision=fresh.state_revision,
+                            detail="node lease still held")
+                    if fresh is not None:
+                        seen = fresh.state
+                return TransitionResult(False, "CAS_CONFLICT", state=seen)
             # V6 journal：与转移同事务 append（atomic truth；绝不丢事件）
             # ADR-0139：org 随节点行传播（节点行在创建时即继承实例 org）。
             db.add(WorkflowEventRow(

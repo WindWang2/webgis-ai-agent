@@ -384,3 +384,100 @@ def test_late_idempotent_completion_wrong_claimant_rejected(store):
         require_claim=True, claimed_by="rt-a", complete=True,
         reason="EXEC_FAIL:NODE_TIMEOUT")
     assert not r.ok and r.code == "CLAIM_MISMATCH"
+
+
+def test_orphan_lease_expired_fences_live_lease(store):
+    """未过期节点租约拒绝 ORPHAN_LEASE_EXPIRED；过期与 NULL 仍复位 READY。"""
+    import sqlalchemy as sa
+
+    from app.models.db_model import WorkflowInstanceNodeRow
+
+    inst = _make(store)
+    iid = inst["instance_id"]
+    for nid in ("cap:buffer", "output:zone", "data:subject"):
+        store.transition_node(iid, nid, C.NodeState.READY,
+                              expected_from=C.NodeState.PENDING)
+        store.transition_node(
+            iid, nid, C.NodeState.RUNNING,
+            expected_from=C.NodeState.READY, claim=True,
+            claimed_by="rt-1", lease_ttl_s=60)
+
+    before = store.get_node(iid, "cap:buffer")
+    held = store.transition_node(
+        iid, "cap:buffer", C.NodeState.READY,
+        reason="ORPHAN_LEASE_EXPIRED", event="recovery")
+    assert held.ok is False and held.code == "LEASE_HELD"
+    after = store.get_node(iid, "cap:buffer")
+    assert after["state"] == C.NodeState.RUNNING
+    assert after["state_revision"] == before["state_revision"]
+    assert after["claimed_by"] == "rt-1"
+    assert after["lease_expires_at"] == before["lease_expires_at"]
+
+    _backdate(store, iid, "output:zone", seconds=2.0)
+    expired = store.transition_node(
+        iid, "output:zone", C.NodeState.READY,
+        reason="ORPHAN_LEASE_EXPIRED", event="recovery")
+    assert expired.ok is True
+    assert store.get_node(iid, "output:zone")["state"] == C.NodeState.READY
+
+    with store._factory() as db:
+        db.execute(
+            sa.update(WorkflowInstanceNodeRow)
+            .where(WorkflowInstanceNodeRow.instance_id == iid,
+                   WorkflowInstanceNodeRow.node_id == "data:subject")
+            .values(lease_expires_at=None)
+        )
+        db.commit()
+    legacy = store.transition_node(
+        iid, "data:subject", C.NodeState.READY,
+        reason="ORPHAN_LEASE_EXPIRED", event="recovery")
+    assert legacy.ok is True
+    assert store.get_node(iid, "data:subject")["state"] == C.NodeState.READY
+
+
+async def test_lost_heartbeat_cancels_in_flight_node_not_run_token():
+    """心跳失败（续约任务正常返回）取消本节点，不点共享 run cancel token。"""
+    from types import SimpleNamespace
+
+    from app.services.workflow_runtime.driver import Driver
+
+    class _Token:
+        def __init__(self):
+            self.cancelled = False
+
+        def cancel(self):
+            self.cancelled = True
+
+    class _Store:
+        def transition_node(self, *args, **kwargs):
+            return SimpleNamespace(ok=True, code="OK")
+
+        def acquire_run_lease(self, *args, **kwargs):
+            return True
+
+        def heartbeat_node(self, *args, **kwargs):
+            return False
+
+    saw_cancel = asyncio.Event()
+    token = _Token()
+    driver = Driver(_Store(), owner_scope="u:x", node_lease_ttl_s=1.0)
+    # 构造器把 TTL 钳到 ≥1s；周期是 ttl/3。测的是真实续约循环。
+    driver.node_lease_ttl_s = 0.15
+
+    async def _hold(*args, **kwargs):
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            saw_cancel.set()
+            raise
+
+    driver._run_node_claimed = _hold
+    states = {"n1": C.NodeState.READY}
+    dag = {"nodes": [{"node_id": "n1", "kind": "analysis", "inputs": []}]}
+    await asyncio.wait_for(
+        driver._run_node(
+            "wi-1", dag, "n1", states, {}, "s1", "rt-1", token),
+        timeout=2.0)
+    assert saw_cancel.is_set()
+    assert states["n1"] == C.NodeState.RUNNING
+    assert token.cancelled is False

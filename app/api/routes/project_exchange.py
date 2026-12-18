@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 import logging
@@ -23,6 +24,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from app.core.auth import get_current_user, get_owner_token
+from app.core.database import get_async_db
 from app.schemas.project_exchange_schema import (
     ExchangeInspectionResponse,
     ExchangeInspectRequest,
@@ -83,6 +85,24 @@ def _sync_db(fn, *args, **kwargs):
             return fn(db, *args, **kwargs)
 
     return asyncio.to_thread(_run)
+
+
+async def _guard_exchange_session(
+    db: AsyncSession,
+    session_id: Optional[str],
+    user: dict,
+    owner_token: Optional[str],
+) -> None:
+    """非空 body.session_id 必须属于当前调用方；缺省不查（保持原行为）。"""
+    if not session_id:
+        return
+    from app.services.auth_history_bridge import verify_session_owner
+
+    await verify_session_owner(
+        db, session_id,
+        user_id=user.get("user_id"),
+        owner_token=owner_token,
+    )
 
 
 # ── 导出侧（挂载在 /projects/{project_id}/exchange）────────────────────
@@ -152,10 +172,12 @@ async def export_project_package(
     body: ExportSubmitRequest,
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
+    db: AsyncSession = Depends(get_async_db),
 ) -> ExportSubmitResponse:
     """提交工程包导出（幂等 durable job；产物进 exports 下载链 + 会话面板）。"""
     from app.services.project_exchange.exporter import submit_export
 
+    await _guard_exchange_session(db, body.session_id, user, owner_token)
     try:
         result = await submit_export(
             project_id, _actor(user, owner_token),
@@ -359,10 +381,12 @@ async def submit_import_route(
     body: ImportSubmitRequest,
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
+    db: AsyncSession = Depends(get_async_db),
 ) -> ImportSubmitResponse:
     """提交工程包导入（幂等 durable job；默认全新隔离项目，不覆盖现有）。"""
     from app.services.project_exchange.importer import submit_import
 
+    await _guard_exchange_session(db, body.session_id, user, owner_token)
     try:
         result = await submit_import(
             body.package_upload_id, _actor(user, owner_token),

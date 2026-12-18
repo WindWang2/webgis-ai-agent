@@ -487,10 +487,22 @@ async def require_owned_publication(
     return publication
 
 
+# get_current_user_optional 无 Bearer 时的 user_id 哨兵。调用方与行上出现都
+# 视为缺失，避免所有匿名草稿共享同一 creator_id 能力。
+_ABSENT_CREATOR_IDS = frozenset({"anonymous", "anon"})
+
+
+def _creator_id_absent(creator_id: Optional[str]) -> bool:
+    if not creator_id:
+        return True
+    return str(creator_id) in _ABSENT_CREATOR_IDS
+
+
 def _owns(publication: MapPublication, creator_id: Optional[str], owner_token: Optional[str]) -> bool:
     """归属判定：owner_token 常量时间匹配 或 creator_id 精确匹配。
 
     匿名会话只有 owner_token 链；登录会话 creator_id 链。两者都缺失 → 拒。
+    ``anonymous`` / ``anon`` 在调用方和行上都不是归属证明。
     """
     import hashlib
     import hmac as _hmac
@@ -503,9 +515,9 @@ def _owns(publication: MapPublication, creator_id: Optional[str], owner_token: O
             stored = str(stored)
         digest = hashlib.sha256(owner_token.encode("utf-8")).hexdigest()
         return _hmac.compare_digest(digest, stored)
-    if creator_id and publication.creator_id:
-        return creator_id == publication.creator_id
-    return False
+    if _creator_id_absent(creator_id) or _creator_id_absent(publication.creator_id):
+        return False
+    return creator_id == publication.creator_id
 
 
 async def publish_cas(

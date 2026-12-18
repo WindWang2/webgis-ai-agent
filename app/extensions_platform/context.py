@@ -38,6 +38,7 @@ class ExtensionContext:
         tool_registry: Any,
         ledger: ProjectionLedger,
         secrets: Optional[dict[str, str]] = None,
+        core_tool_names: Optional[frozenset[str]] = None,
     ) -> None:
         self.manifest = manifest
         self.extension_id = manifest.id
@@ -52,6 +53,9 @@ class ExtensionContext:
         self._model_provider_specs: dict[str, Any] = {}
         # host 注入的按 id 供给凭据（get_secret 的值源；供给即授权）。
         self._secrets: dict[str, str] = dict(secrets or {})
+        # Host-init snapshot. Names already registered are core tools and
+        # cannot be nominated as algorithm implementations.
+        self._core_tool_names = frozenset(core_tool_names or ())
         # 扩展目录与入口模块名（host 注入，load_sibling 用）；可能为 None。
         self._module_dir: Any = None
         self._entry_module_name: Optional[str] = None
@@ -195,7 +199,13 @@ class ExtensionContext:
                     extension_id=self.extension_id,
                 )
             )
-        known_tools = frozenset(self._tool_registry.tool_names())
+        # 宿主在 ExtensionHost 构造时已经注册的名字是核心工具
+        # （execute_python 等），不能被算法提名。之后由扩展投影进
+        # registry 的名字可以，包括同一次激活里其它扩展的工具。
+        known_tools = frozenset(
+            name for name in self._tool_registry.tool_names()
+            if name not in self._core_tool_names
+        )
         algo_diagnostics = spec.validate(
             known_capabilities=set(get_capability_registry().all_ids),
             known_tools=known_tools,
