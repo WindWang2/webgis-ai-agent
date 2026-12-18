@@ -1,0 +1,64 @@
+.......s                                                                 [100%]
+=============================== warnings summary ===============================
+tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]
+  /home/kevin/projects/webgis/wt-20261217-p6/app/tools/cube_window_tools.py:49: PydanticDeprecatedSince20: `min_items` is deprecated and will be removed, use `min_length` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    bbox: List[float] = Field(min_items=4, max_items=4)
+
+tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]
+  /home/kevin/projects/webgis/wt-20261217-p6/app/tools/cube_window_tools.py:49: PydanticDeprecatedSince20: `max_items` is deprecated and will be removed, use `max_length` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    bbox: List[float] = Field(min_items=4, max_items=4)
+
+tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]
+  /home/kevin/projects/webgis/wt-20261217-p6/app/tools/cube_window_tools.py:51: PydanticDeprecatedSince20: `max_items` is deprecated and will be removed, use `max_length` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    {"type": ["array", "null"], "items": {"type": "string"}, "maxItems": 64})] = Field(default=None, max_items=64)
+
+tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]
+  /home/kevin/projects/webgis/wt-20261217-p6/app/tools/cube_window_tools.py:52: PydanticDeprecatedSince20: `min_items` is deprecated and will be removed, use `min_length` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    time_index_range: _OptIntPair = Field(default=None, min_items=2, max_items=2)
+
+tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]
+  /home/kevin/projects/webgis/wt-20261217-p6/app/tools/cube_window_tools.py:52: PydanticDeprecatedSince20: `max_items` is deprecated and will be removed, use `max_length` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    time_index_range: _OptIntPair = Field(default=None, min_items=2, max_items=2)
+
+tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]
+  /home/kevin/projects/webgis/wt-20261217-p6/app/tools/cube_window_tools.py:54: PydanticDeprecatedSince20: `max_items` is deprecated and will be removed, use `max_length` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    {"type": ["array", "null"], "items": {"type": "string"}, "maxItems": 16})] = Field(default=None, max_items=16)
+
+tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]
+  /home/kevin/projects/webgis/wt-20261217-p6/app/tools/cube_window_tools.py:66: PydanticDeprecatedSince20: `max_items` is deprecated and will be removed, use `max_length` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    variables: _OptStrList = Field(default=None, max_items=4)
+
+tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]
+  /home/kevin/projects/webgis/wt-20261217-p6/app/tools/cube_window_tools.py:73: PydanticDeprecatedSince20: `min_items` is deprecated and will be removed, use `min_length` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    bbox: List[float] = Field(min_items=4, max_items=4)
+
+tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]
+  /home/kevin/projects/webgis/wt-20261217-p6/app/tools/cube_window_tools.py:73: PydanticDeprecatedSince20: `max_items` is deprecated and will be removed, use `max_length` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    bbox: List[float] = Field(min_items=4, max_items=4)
+
+tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]
+  /home/kevin/projects/webgis/wt-20261217-p6/app/tools/cube_window_tools.py:74: PydanticDeprecatedSince20: `max_items` is deprecated and will be removed, use `max_length` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    variables: _OptStrList = Field(default=None, max_items=4)
+
+tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]
+  /home/kevin/projects/webgis/wt-20261217-p6/app/tools/cube_window_tools.py:87: PydanticDeprecatedSince20: `min_items` is deprecated and will be removed, use `min_length` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    bbox: List[float] = Field(min_items=4, max_items=4)
+
+tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]
+  /home/kevin/projects/webgis/wt-20261217-p6/app/tools/cube_window_tools.py:87: PydanticDeprecatedSince20: `max_items` is deprecated and will be removed, use `max_length` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    bbox: List[float] = Field(min_items=4, max_items=4)
+
+tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]
+  /home/kevin/projects/webgis/wt-20261217-p6/app/tools/cube_window_tools.py:88: PydanticDeprecatedSince20: `max_items` is deprecated and will be removed, use `max_length` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.14/migration/
+    variables: _OptStrList = Field(default=None, max_items=4)
+
+tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]
+  /home/kevin/projects/webgis/wt-20261217-p6/app/schemas/session_context_views_schema.py:211: UserWarning: Field name "schema" in "SourcePolicyView" shadows an attribute in parent "BaseModel"
+    class SourcePolicyView(BaseModel):
+
+tests/quality/test_structural_perf_gates.py::test_context_schema_bytes_gate[multi_domain_turn]
+  /home/kevin/projects/webgis/wt-20261217-p6/app/schemas/session_context_views_schema.py:245: UserWarning: Field name "schema" in "ContextPreviewResponse" shadows an attribute in parent "BaseModel"
+    class ContextPreviewResponse(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+7 passed, 1 skipped, 15 warnings in 6.57s

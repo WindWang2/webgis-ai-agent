@@ -7,11 +7,13 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
 from app.services.chat.decision_log_index import (
     decision_log_index_path,
+    indexed_fork_merge_entries,
     indexed_session_entries,
     load_or_rebuild_decision_log_index,
     rebuild_decision_log_index,
@@ -176,6 +178,48 @@ def test_index_file_is_rebuildable_derivative_and_source_bytes_unchanged(log_pat
     index = load_or_rebuild_decision_log_index(log_path)
     assert index["sessions"]["s1"]["entries"][0]["tool_chosen"] == "tool_a"
     assert log_path.read_bytes() == before
+
+
+
+
+def test_same_size_rewrite_invalidates_index_via_mtime(log_path):
+    """review P2：同字节数重写/替换不能复用旧索引。"""
+    _write_log(log_path, [_row("s1", 1, "tool_a", "2026-12-17T01:00:00+00:00")])
+    rebuild_decision_log_index(log_path)
+    before_size = log_path.stat().st_size
+    _write_log(log_path, [_row("s1", 1, "tool_b", "2026-12-17T01:00:00+00:00")])
+    assert log_path.stat().st_size == before_size
+    stat = log_path.stat()
+    os.utime(log_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+    entries, ok, meta = indexed_session_entries("s1", log_path=log_path)
+    assert ok is True
+    assert meta["rebuilt"] is True
+    assert [e["tool_chosen"] for e in entries] == ["tool_b"]
+
+
+def test_fork_merge_entries_use_source_projection_and_reuse_index(log_path):
+    def merged_row(source: str, ts: str) -> dict:
+        row = _row("target", 0, "tool_x", ts)
+        row["tool_args"] = {"fork_merge": {
+            "source_session_id": source, "original_ts": ts,
+        }}
+        return row
+
+    rows = [
+        merged_row("src", "2026-12-17T01:00:00+00:00"),
+        merged_row("other", "2026-12-17T01:00:01+00:00"),
+        _row("target", 1, "tool_y", "2026-12-17T01:00:02+00:00"),
+    ]
+    _write_log(log_path, rows)
+    entries, ok, meta = indexed_fork_merge_entries(
+        "target", "src", log_path=log_path)
+    assert ok is True
+    assert [e["fork_merge"]["source_session_id"] for e in entries] == ["src"]
+    entries, ok, meta = indexed_fork_merge_entries(
+        "target", "src", log_path=log_path)
+    assert ok is True
+    assert meta["rebuilt"] is False
+    assert len(entries) == 1
 
 
 def test_verify_detects_stale_index_entry_count(log_path):

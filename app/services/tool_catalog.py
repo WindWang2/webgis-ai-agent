@@ -504,6 +504,18 @@ class ToolCatalog:
             identifiers = set(re.findall(r"[a-z][a-z0-9_:-]{2,}", description + " " + name.lower()))
             return len(query_terms & identifiers)
 
+        def _explicit_tool_identifier_hit(item: tuple[str, dict]) -> bool:
+            """按需激活的显式工具标识命中（严格口径）。
+
+            ``_explicit_match_count`` 同时服务既有 rank：描述中的技术词
+            （CRS/格式/方法名）可以提高候选排序，但它们是**弱相关证据**，
+            不能授权消耗保留带。否则英文泛用词（data/list/compute 等）
+            会绕过 D3 的强信号裁决，在密集面重新确定性吃光 reserve。
+            激活侧因此只接受 query token 精确命中工具名本身。
+            """
+            name, _schema = item
+            return name.lower() in query_terms
+
         def _rank(item: tuple[str, dict]) -> tuple:
             name, schema = item
             explicit_matches = _explicit_match_count(item)
@@ -544,8 +556,8 @@ class ToolCatalog:
                 continue
 
             # ADR-0351 WP2：保留带尾部候选的按需激活。触发必须是**强当期
-            # 需求信号**：计划声明域命中候选所属域，或 query 显式命中该
-            # 工具/能力标识符。裸 fresh 关键词只说明候选属于密集面；若它
+            # 需求信号**：计划声明域命中候选所属域，或 query token 精确命中
+            # 该工具名。裸 fresh 关键词只说明候选属于密集面；若它
             # 也能单独激活，canonical 密集面会确定性吃光保留带，保留带
             # 治理与结构门立即失效（WP2 的预算硬约束优先）。sticky/surface
             # 是连续性/阶段上下文，同样不单独构成当期需求。激活仍受同一
@@ -553,7 +565,7 @@ class ToolCatalog:
             # 如实记入 not_activated；未激活候选不消费保留带。
             tool_domains = sorted(str(d) for d in all_meta.get(name, {}).get("domains", []))
             declared_hits = sorted(set(tool_domains) & set(declared_domains or ()))
-            explicit_intent = _explicit_match_count(item) > 0
+            explicit_intent = _explicit_tool_identifier_hit(item)
             if reserve_chars > 0 and (declared_hits or explicit_intent):
                 entry = {
                     "tool": name,

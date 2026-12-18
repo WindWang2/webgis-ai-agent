@@ -387,8 +387,8 @@ C25 之外的 stderr 新行形态。
 | # | 项 | 上游事实（v1.8.0 实读） | 宿主裁决 |
 |---|---|---|---|
 | H38 | **参数描述护栏** | registerTool schema/parameters 无宿主预算概念（C7 形状面） | 参数描述按工具参数个数分级封顶 240/200/160 字符；超限提示精确到 tool.param 与超出字符数；当前注册面超限项清零，工具说明护栏旁路收口 |
-| H39 | **密集面尾部按需激活** | 上游无宿主 tier/budget 编排概念 | tier-2 尾部候选仅在 declared-domain hit 或显式工具标识命中时按需消耗保留带激活；激活仍在硬预算内按序贪心装入，装不下不激活并逐项披露 `missing_chars`；未命中保持不进首轮 |
-| H40 | **决策日志只读索引** | decision_log 是宿主可观测性面，无上游对应物 | JSONL 写入格式与事实源不变；派生 SQLite 索引按 `(session_id, round)` 建键、可整体重建；fork-merge 与会话导出只读命中会话投影；重建后与源日志逐条一致 |
+| H39 | **密集面尾部按需激活** | 上游无宿主 tier/budget 编排概念 | tier-2 尾部候选仅在 declared-domain hit 或精确工具名命中时按需消耗保留带激活；激活仍在硬预算内按序贪心装入，装不下不激活并逐项披露 `missing_chars`；未命中保持不进首轮 |
+| H40 | **决策日志只读索引** | decision_log 是宿主可观测性面，无上游对应物 | JSONL 写入格式与事实源不变；派生 SQLite 索引按 `(session_id, round)` 建键、`(size,mtime_ns)` freshness、可整体重建；fork-merge 与会话导出只读命中会话投影；重建后与源日志逐条一致 |
 | H41 | **合并产物失败分型 / 探测指标隔离** | 产物血缘与 metrics 均为宿主编排面 | 产物血缘重建失败三原因码（`source_artifact_missing` / `target_registration_conflict` / `lineage_edge_duplicate`）逐项披露，不混入决策条目失败；`pi-doctor` / `pi-observability` / 预算 CLI 探测会话不进生产 last-wins 投影，探测样本数单列 |
 | H42 | **哨兵复跑** | main（`fd7f04d39`，v1.10.0-2543）领先 4422 commits；无新正式 release tag；协议四文档零 diff；隔离构建 + pi_doctor + 双契约测试（23 passed）全 PASS | 不升 pin（`867444aa6`）、不动 floor（`v1.5.1`）；评估报告 = PI_UPSTREAM_SENTINEL.md §12 |
 

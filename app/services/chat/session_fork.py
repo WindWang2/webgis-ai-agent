@@ -955,6 +955,10 @@ class MergeSourceReport(TypedDict, total=False):
     usage_cost_micro_usd_merged: Optional[int]
     artifacts_merged: int
     artifacts_skipped_existing: int
+    #: ADR-0351 WP4：产物失败独立分型（逐件 + 聚合计数）；不混入决策条目。
+    artifacts_skipped_conflicts: int
+    artifacts_failed: List[dict[str, object]]
+    artifacts_failure_counts: dict[str, int]
     #: 检查点不合并 —— 对来源检查点的 revalidate 披露（只读，typed 四态）。
     checkpoint_revalidate: dict[str, object]
     #: decision_log 扫描 IO 失败分型（与事实 0 区分，review P2-5 同纪律）。
@@ -1039,16 +1043,16 @@ def _target_side_source_keys(
     日志里 ``tool_args.fork_merge.source_session_id == source`` 的已并条
     目现场重建）保证重复合并不重复追加。流式扫描、有界 cap。
     """
-    from app.services.chat.decision_log_index import indexed_session_entries
+    from app.services.chat.decision_log_index import indexed_fork_merge_entries
 
     keys: set[tuple[str, str, str, str]] = set()
-    entries, scan_ok, _meta = indexed_session_entries(target_session_id)
+    entries, scan_ok, _meta = indexed_fork_merge_entries(
+        target_session_id, source_session_id)
     if not scan_ok:
         return keys
     for entry in entries:
         fm = entry.get("fork_merge")
-        if not isinstance(fm, dict) \
-                or str(fm.get("source_session_id") or "") != source_session_id:
+        if not isinstance(fm, dict):
             continue
         keys.add((
             str(fm.get("original_ts") or ""),

@@ -34,19 +34,21 @@ ADR-0347 的 PR_BODY 如实留下四项未清偿与一项残余：
 
 2. **密集面尾部工具按需激活（WP2）**：tier-2 候选因保留带错过
    `pack_ceiling` 时，仅在强当前需求信号下重试激活：declared-domain hit
-   （`declared_domain_hit:<domain>`）或查询显式命中工具标识符
-   （`explicit_tool_intent`）。裸 fresh-keyword 与 sticky/surface continuity
-   不触发 —— 否则 canonical 密集面会确定性耗尽保留带，结构门退化。
-   激活仍受硬预算约束、按原贪心序装入；装得下则记录激活原因、字节与
-   reserve 消耗，装不下则在 `not_activated` 中逐项披露缺口，不伪造激活。
+   （`declared_domain_hit:<domain>`）或查询 token 精确命中工具名本身
+   （`explicit_tool_intent`）。裸 fresh-keyword、sticky/surface continuity、
+   工具描述里的泛用英文词不触发 —— 否则 canonical 密集面会确定性耗尽
+   保留带，结构门退化。激活仍受硬预算约束、按原贪心序装入；装得下则
+   记录激活原因、字节与 reserve 消耗，装不下则在 `not_activated` 中
+   逐项披露缺口，不伪造激活。
 
 3. **决策日志只读索引（WP3）**：`tool_decisions.jsonl` 写入格式与事实源
    不变；新增可删除重建的 SQLite 派生索引 `tool_decisions.index.sqlite`，
    按 `(session_id, round)` 建复合索引，并为 fork-merge 的 source 二级幂等
-   键建辅助索引。索引仅携带白名单投影（自由文本与完整 tool_args 不进索引）。
-   源日志 append-only，索引以文件大小作 freshness 指纹，缺席/损坏/落后即
-   全量重建并原子替换。fork-merge 与 portable session export 改走索引；
-   一致性测试验证重建后与源日志逐条一致。
+   键建辅助索引。索引仅携带白名单投影（自由文本与完整 tool_args 不进
+   索引）。源日志 append-only，索引以 `(size, mtime_ns)` 作 freshness
+   指纹（覆盖同字节数重写），缺席/损坏/落后即全量重建并原子替换。
+   fork-merge 与 portable session export 改走索引；一致性测试验证重建后
+   与源日志逐条一致。
 
 4. **fork-merge 产物失败分型（WP4）**：产物血缘重建失败从决策条目中拆出，
    三个封闭原因码：`source_artifact_missing`（血缘输入在来源与目标账本都
@@ -86,12 +88,16 @@ ADR-0347 的 PR_BODY 如实留下四项未清偿与一项残余：
 
 ## Verification（要点；全量证据见 PR_BODY 与 planning/LEDGER.md）
 
-- `tests/quality/test_param_description_guardrail.py`：9 passed；当前参数
-  描述超限项 0。最长 5 个参数描述压缩前 742/442/442/427/416，压缩后
+- `tests/quality/test_param_description_guardrail.py`：10 passed；当前参数
+  描述超限项 0。压缩前最长的 5 项逐项对照：`spawn_subagent.role`
+  742→160、`webgis_thematic_style_preview.plan` 442→208、
+  `webgis_thematic_style_apply.plan` 442→208、`webgis_map_intent.task_hint`
+  427→92、`webgis_query_view_preview.definition` 416→239（另一个
+  query-view definition 同为 416→239）；压缩后注册面最长 5 项为
   239/239/237/236/234。
-- `tests/unit/test_tool_catalog_on_demand_activation.py`：11 passed（命中
+- `tests/unit/test_tool_catalog_on_demand_activation.py`：12 passed（命中
   激活并记录原因、未命中不进首轮、装不下不激活并披露、预算未突破）。
-- `tests/unit/test_decision_log_index.py`：10 passed（session+round 键、
+- `tests/unit/test_decision_log_index.py`：12 passed（session+round 键、
   重建逐条一致、追加失效重建、坏行一致跳过、fork_merge 投影、源字节不变）。
 - `tests/unit/test_fork_merge_artifact_failure_typing.py`：8 passed +
   `test_session_fork_merge.py` 新增 2 个服务端报告用例。

@@ -15,7 +15,7 @@
 
 ## D3 WP2「意图命中」的强信号裁决
 - 裸 fresh 域关键词只决定候选进入密集面，不能单独授权吃保留带：canonical network/multi 首轮必然命中 network/raster 等域，若裸词即激活，保留带会被确定性吃光（实测 network 余量 1522→186、multi 1038→110，structural gate 两case 转红）。
-- 因此本实现把 WP2 的「命中」裁为**强当期需求信号**：(a) 计划声明域命中候选所属域，或 (b) query 显式命中该工具/能力标识符。sticky/surface 只是连续性/阶段上下文，不单独构成当期需求。
+- 因此本实现把 WP2 的「命中」裁为**强当期需求信号**：(a) 计划声明域命中候选所属域，或 (b) query token 精确命中该工具名本身。sticky/surface 只是连续性/阶段上下文，不单独构成当期需求；工具描述中的泛用英文词只可用于既有 rank，不可触发 reserve 激活（独立 review P1 清偿）。
 - 激活仍按原 rank 贪心、受同一硬预算约束；装不下写入 `on_demand_activation.not_activated` 并逐项记录工具/原因/所需字节。激活原因写入 `activation_disclosure` / `last_selection_disclosure()`，并 info log 落工具名与 reason。
 
 ## D4 WP3 索引实现选型
@@ -39,3 +39,12 @@
 ## D8 预算 CLI 默认口径与终态余量修正
 - `python scripts/pi_tool_description_budget.py`（无 flag）按验收字面默认执行 `--check + --report`；显式 `--check` / `--report` 行为不变。默认值在进入 fresh_catalog 前归一化，禁止递归调用 main。
 - 终态对 `query_local_poi.subtype` 再做 28 字符不改语义压缩（例子与约束保持），把 canonical 动态面余量从 1265 提升到 1293，高于 12-15 波 pi_doctor 口径 1273；压缩量刻意低于触发下一件 561 字符候选回填的阈值，不靠减少激活能力换余量。
+
+## D9 ruff 基线红灯的边界裁决
+- `ruff check app/ tests/ scripts/ main.py manage.py` 在 CI pin ruff 0.16.8 与本地 0.17.6 下均只剩 1 个失败：`tests/unit/python_exec/test_runs_orchestration.py:314` DTZ001。该失败在干净 `origin/master` 同命令复现，是 #2457/python_exec 占用域的基线残留；并行 P1 PR #2463 的 DEC-7 已作同口径裁决。
+- 本目标边界明确禁止 diff `python_exec` 文件，且 DTZ ratchet 注释禁止新增 per-file 豁免；因此本波不改该文件、不新增豁免，PR_BODY 如实披露此项 Oracle 受并行占用面阻塞。本波所有改动文件单文件 ruff 均绿。
+
+## D10 独立 review 清偿裁决
+- WP2 激活的 `explicit_tool_intent` 复用既有 tokenization，但标识集合只取工具名；`_explicit_match_count` 的描述技术词口径继续只服务 rank，不授权消耗 reserve。
+- 决策日志索引 freshness 升级为 `(size, mtime_ns)`，并实际使用 `(session_id, fork_merge_source)` 辅助索引读取 target 侧二级幂等键；`MergeSourceReport` 补齐 WP4 三个 typed 键。
+- review 其余 P2/P3 不阻断：嵌套参数描述为 WP1 顶层口径外残余；`--json` 无 flag 双 JSON 文档为次要 CLI 边界；artifact merge 整体 IO 失败延续 never-raise 空报告纪律，均在 PR_BODY 残余风险披露。

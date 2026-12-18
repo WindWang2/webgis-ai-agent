@@ -9,7 +9,7 @@
 | 4 | WP2 按需激活初版后修正强信号口径 | 裸 fresh 会吃光保留带且 structural 2 case 红；改为 declared/explicit 强信号后 11 个用例绿、structural 7p1s、预算报告余量不降 | 通过 |
 
 ## 2026-12-17 WP1/WP2 收口记账（commit 4d83af8a0）
-- WP1：参数描述按参数个数分级上限 240/200/160 字符进入 `scripts/pi_tool_description_budget.py --check`；最长 5 个参数描述由 742/442/442/427/416 压缩到 239/239/237/236/234；超限项 0。验证：`tests/quality/test_param_description_guardrail.py` 9 passed；`tests/quality/test_tool_description_guardrail.py` 11 passed。
+- WP1：参数描述按参数个数分级上限 240/200/160 字符进入 `scripts/pi_tool_description_budget.py --check`；压缩前最长五项为 742/442/442/427/416，压缩后注册面最长五项为 239/239/237/236/234（逐项对照见终验记账）；超限项 0。验证：`tests/quality/test_param_description_guardrail.py` 9 passed（后续补 CLI 用例后终态 10 passed）；`tests/quality/test_tool_description_guardrail.py` 11 passed。
 - WP2：tier-2 尾部候选仅在 declared-domain hit 或显式工具标识命中时按需消耗 reserve 激活；装不下如实 `not_activated` 披露。验证：`tests/unit/test_tool_catalog_on_demand_activation.py` 11 passed；`tests/quality/test_structural_perf_gates.py` 7 passed, 1 skipped，基线值未改。
 - 预算后值：no_domain tier2 0/18432、dynamic 31677/32768；network tier2 16910/18432、dynamic 31503/32768；multi tier2 23538/24576、dynamic 31381/32768。证据：`budget.after_wp1.txt`。
 - Ruff 注意：本 worktree `.venv` 无 ruff 模块；验收用 `/home/kevin/projects/webgis/webgis-ai-agent/.venv/bin/ruff`。
@@ -31,3 +31,12 @@
 - `python scripts/pi_tool_description_budget.py` 默认口径改为 check+report 后 exit 0；`query_local_poi.subtype` 再压缩 28 字符后，canonical network 余量 tier2=1522、dynamic=1293（12-15 波对照 1494/1273，均不更低）。
 - `tests/integration/test_pi_vendor_contract.py` + `test_pi_schema_coercion_golden.py`：23 passed。
 - `python scripts/pi_doctor.py`：7 域 PASS、runtime mode=native、surface 行含 `probe_samples=1`（首次终态运行早于 subtype 28 字符压缩；压缩只减小 schema，不影响 probe 隔离语义）。
+- Ruff 全目标：CI pin 0.16.8 与本地 0.17.6 均仅剩 `tests/unit/python_exec/test_runs_orchestration.py:314` DTZ001；干净 master 同口径复现，文件属 P3 python_exec 禁改面，按 D9 边界裁决不碰，PR_BODY 如实披露。
+
+## 2026-12-17 独立 review 清偿与终验记账
+- Review：初审 P0×0 / P1×1 / P2×2 / P3×4；P1（泛用英文描述词触发 reserve 激活）修复为 exact tool-name token，TypedDict 缺键补齐，索引 freshness 升级 `(size,mtime_ns)`，fork-source 辅助索引实际接入。复审确认 P1/P2 均 FIXED、无新增 P0/P1；详情 `REVIEW.md`。
+- 修复后验证：`test_tool_catalog_on_demand_activation.py` 12 passed；`test_decision_log_index.py` 12 passed；`test_session_fork_merge.py` 23 passed；新增 pytest 子集 50 passed 连续两遍；结构门 7 passed, 1 skipped。
+- 终态 pi_doctor（review 修复后）：7 域 PASS、runtime mode=native、surface `tier2 headroom=1522` / `surface headroom=1293` / `probe_samples=1`；证据 `pi-doctor.final.txt`。
+- 参数压缩逐项对照已按 before inventory 校正：`spawn_subagent.role` 742→160、`webgis_thematic_style_preview/apply.plan` 442→208、`webgis_map_intent.task_hint` 427→92、query-view `definition` 416→239；终态 top-5 239/239/237/236/234。
+- 前序摘要 “Unresolved regression risk” 已回溯：WP1 压缩导致 spawn role 名从工具说明消失；终态 `test_spawn_tool_description_documents_role_budgets` 定向 1 passed，风险关闭。
+- 唯一 Oracle 偏差：全目标 ruff 仍因干净 master 既有 `tests/unit/python_exec/test_runs_orchestration.py:314` DTZ001 exit 1；按 D9 不越界、不新增 ratchet 豁免，PR_BODY 如实披露。

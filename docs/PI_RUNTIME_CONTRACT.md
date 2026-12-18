@@ -1139,9 +1139,10 @@ description 按该工具参数个数分级封顶 —— ≤5 参数 240 字符�
 
 §23.1 保留带使密集候选面尾部 1–2 件 tier-2 不进首轮投影。新增的按需
 激活通道只允许**强当前需求信号**触发：（a）回合 declared domain 命中
-该工具域，或（b）查询显式命中工具标识符。裸 fresh-keyword 与 sticky/
-surface continuity 不触发 —— 否则 canonical 密集面会确定性地耗尽保留带。
-激活按原贪心序在硬预算内重试装入，只允许消耗 reserve、不允许突破硬预算；
+该工具域，或（b）查询 token 精确命中工具名本身。裸 fresh-keyword、
+sticky/surface continuity、工具描述中的泛用英文词不触发 —— 否则
+canonical 密集面会确定性地耗尽保留带。激活按原贪心序在硬预算内重试
+装入，只允许消耗 reserve、不允许突破硬预算；
 装得下则在首轮投影激活并记录 `{tool, reason, bytes, reserve_consumed_chars}`，
 装不下则不激活并逐项披露 `missing_chars/budget_chars/required_bytes`。
 未命中时尾部候选保持不进首轮；注册面、list_available_tools 与 tool_search
@@ -1151,13 +1152,14 @@ surface continuity 不触发 —— 否则 canonical 密集面会确定性地耗
 
 `logs/tool_decisions.jsonl` 仍是唯一事实源，写入格式不变。派生索引
 `tool_decisions.index.sqlite` 按 `(session_id, round)` 建键，另按
-`(session_id, fork_merge_source)` 辅助 fork-merge 二级幂等键查询；索引只
-携带白名单投影（ts/round/tool/result/failure/subset/total 计数与 fork_merge
-来源标注），自由文本与完整 tool_args 不进索引。源日志 append-only，索引以源
-文件大小作廉价 freshness 指纹；缺席、损坏或落后即全量重建并在同目录
-原子替换。fork-merge 与 portable session export 改走索引命中路径；索引可
-删除重建，重建后与源日志逐条一致。索引不是第二事实源：任何不一致都以
-源 JSONL 重建结果为准。
+`(session_id, fork_merge_source)` 辅助 fork-merge 二级幂等键查询（消费
+方实际走该辅助索引）；索引只携带白名单投影（ts/round/tool/result/
+failure/subset/total 计数与 fork_merge 来源标注），自由文本与完整
+tool_args 不进索引。源日志 append-only，索引以源文件 ``(size, mtime_ns)``
+作廉价 freshness 指纹（覆盖同字节数重写）；缺席、损坏或落后即全量重建
+并在同目录原子替换。fork-merge 与 portable session export 改走索引命中
+路径；索引可删除重建，重建后与源日志逐条一致。索引不是第二事实源：
+任何不一致都以源 JSONL 重建结果为准。
 
 ### 24.4 fork-merge 产物失败分型（WP4）
 

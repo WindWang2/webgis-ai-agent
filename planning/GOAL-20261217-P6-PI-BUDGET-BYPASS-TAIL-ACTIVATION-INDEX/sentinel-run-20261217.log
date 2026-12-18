@@ -66,4 +66,3 @@ LLM_API_KEY is set to placeholder value 'your-api-key-here'. LLM calls will fail
 - [ ] 4. `PI_JOURNEY_E2E=1 ... test_pi_stub_llm_journeys.py`（未在哨兵默认路径执行；进入升级 PR 前补跑）
 - [ ] 5. 对照 C1–C26 协议文档与源码 diff 复核（四文档 0-byte diff=True；`coding_agent_core_ext` 有 43 个文件变更（含 5 个关键宿主路径），待对照 C 项逐一复核）
 - [x] 6. 发布守卫：未发布 rev 禁止升 pin，已保持当前 pin 与 floor
-

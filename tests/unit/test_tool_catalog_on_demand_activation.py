@@ -27,13 +27,15 @@ def _catalog(
     budget: int = 2048,
     reserve: int = 512,
     monkeypatch,
+    descriptions: dict[str, str] | None = None,
 ) -> tc.ToolCatalog:
     monkeypatch.setattr(tc, "_TIER2_SCHEMA_BUDGET_BYTES", budget)
     monkeypatch.setattr(tc, "_tier2_headroom_reserve_chars", lambda: reserve)
     reg = SizedRegistry(sizes)
+    descriptions = descriptions or {}
     for name in sizes:
         reg.register(
-            name, f"desc {name}", func=lambda **_: {},
+            name, descriptions.get(name, f"desc {name}"), func=lambda **_: {},
             parameters={"type": "object", "properties": {}, "required": []},
             tier=2, domains=["network"],
         )
@@ -175,6 +177,30 @@ def test_zero_reserve_leaves_legacy_exact_behavior(monkeypatch):
     assert "b_tail" in _names(schemas)
     assert disclosure["on_demand_activation"]["activated"] == []
     assert disclosure["on_demand_activation"]["not_activated"] == []
+
+
+
+
+def test_generic_english_description_tokens_do_not_activate(monkeypatch):
+    """review P1：描述里的泛用英文词不是显式工具标识。
+
+    既有 rank 口径仍可用描述技术词提高排序，但消耗保留带必须是强信号；
+    否则 "data/list" 这类泛用词会在英文 query 中绕过 declared/exact-tool
+    裁决，重新确定性吃光密集面 reserve。
+    """
+    descriptions = {
+        name: f"compute network data list for {name}"
+        for name in _sizes()
+    }
+    catalog = _catalog(
+        _sizes(), monkeypatch=monkeypatch, descriptions=descriptions)
+    disclosure: dict = {}
+    schemas = catalog.select_schemas(
+        "路径 data list", session_id="oda-generic", turn_id="t1",
+        activation_disclosure=disclosure,
+    )
+    assert "b_tail" not in _names(schemas)
+    assert disclosure["on_demand_activation"]["activated"] == []
 
 
 def test_explicit_tool_identifier_is_strong_demand_signal(monkeypatch):
