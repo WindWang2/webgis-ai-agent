@@ -1,0 +1,164 @@
+# ============================================================
+# CI Queue Triage — 过期 CI 运行分诊（scripts/ci_queue_triage.py 的工作流化）
+# ============================================================
+# 背景：账号级执行器实际并发约 1（docs/quality/MASTER_CI_STATUS.md 持续落盘），
+# 已合并/已关闭 PR 分支的运行（R1）与被取代的 master 运行（R2）会占住队列，
+# 头部验证排不上队。本工作流把分诊工具接入三种触发面，权限与确认级别分层：
+#
+#   push(master)   → 自动执行，且只应用 R1（已合并/已关闭 PR 分支的遗留运行，
+#                    无部署风险）并 --apply 取消；
+#   workflow_dispatch → 手动触发，规则可选（R1/R2/R3），取消必须显式输入
+#                    APPLY 确认（与 production.yml 的 rollback_confirm 同款
+#                    人工确认模式）；R2/R3 命中的运行若含进行中作业会被工具
+#                    守卫保留（在途部署保护），含 queue 卡死 run 的落地复核
+#                    与 force-cancel 回退；
+#   schedule       → 只读：绝不取消（job 不具备 actions:write），建议清单
+#                    写入作业摘要供人工复核。
+#
+# 治理契约（tests/test_ci_workflow_governance_contract.py）：顶层最小权限
+# contents: read；每个 job 有正 timeout-minutes；顶层 concurrency 的
+# cancel-in-progress 只对 pull_request 为真——本工作流没有 pull_request
+# 触发面，表达式恒为假：被新 push 取代的旧分诊 run 不会被并发组自动取消，
+# 会以 R2「被取代提交」出现在下一次只读分诊的建议清单里，由人工确认清理
+# （这是治理语义换来的可见性，不是漏洞）。
+name: CI Queue Triage
+
+on:
+  push:
+    branches:
+      - master
+  schedule:
+    # 每日 03:23 UTC（错开 production.yml 的 02:00 nightly 与整点高峰）；
+    # 只读分诊，建议清单写入作业摘要。
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      rules:
+        description: 'Rules to apply (comma separated: R1,R2,R3)'
+        type: string
+        required: false
+        default: 'R1,R2,R3'
+      apply_confirm:
+        description: 'Type APPLY to enable cancellation (anything else = read-only)'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # ── push / 手动触发：可取消（最小写面 actions:write，仅取消运行）──
+  triage-guarded:
+    name: CI Queue Triage (guarded)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # 取消运行（gh run cancel / force-cancel 端点）需要的唯一写权限。
+      # 只读路径（dispatch 未输入 APPLY 确认）结构上同样安全：工具默认只读，
+      # 不加 --apply 就不会有任何取消调用。
+      actions: write
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Triage (push → R1 only, apply)
+        # push 到 master：只自动清理 R1（已合并/已关闭 PR 分支的遗留运行）。
+        # R2 与新 push 的头部判定存在竞态（本 push 的 run 可能尚未出现在
+        # run list 里），按保守口径不启用；R3 需要人工确认，同样不启用。
+        if: github.event_name == 'push'
+        run: python scripts/ci_queue_triage.py --rules R1 --apply
+
+      - name: Triage (dispatch → rules selectable, APPLY to confirm)
+        # 手动触发：规则可选（缺省全开）；只有显式输入 APPLY 才取消。
+        # R2/R3 命中且含进行中作业的运行由工具守卫保留（在途部署保护）。
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TRIAGE_RULES: ${{ inputs.rules }}
+          TRIAGE_APPLY_CONFIRM: ${{ inputs.apply_confirm }}
+        run: |
+          set -euo pipefail
+          if [ "${TRIAGE_APPLY_CONFIRM}" = "APPLY" ]; then
+            python scripts/ci_queue_triage.py --rules "${TRIAGE_RULES}" --apply
+          else
+            echo "未输入 APPLY 确认 → 只读分诊（不会取消任何运行）"
+            python scripts/ci_queue_triage.py --rules "${TRIAGE_RULES}"
+          fi
+
+  # ── 定时触发：只读报告（无 actions:write，结构上不可能取消）──
+  triage-readonly-report:
+    name: CI Queue Triage (read-only report)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Triage (schedule → read-only, write job summary)
+        # 顶层 permissions 只有 contents:read 且本 job 未声明 actions:write：
+        # 定时触发即便工具被篡改加了 --apply，取消调用也会被 GitHub 拒绝。
+        if: github.event_name == 'schedule'
+        run: |
+          set -euo pipefail
+          python scripts/ci_queue_triage.py --rules R1,R2,R3 --json > triage.json
+          python - <<'PY'
+          import json
+          import os
+
+          with open("triage.json", encoding="utf-8") as f:
+              payload = json.load(f)
+
+          def cell(text: str) -> str:
+              return str(text).replace("|", "\\|").replace("\n", " ")
+
+          lines = [
+              "## CI 队列分诊（只读，未取消任何运行）",
+              "",
+              f"- 仓库 `{cell(payload['repo'])}` ｜ 默认分支 `{cell(payload['default_branch'])}`"
+              f" ｜ 头部 `{cell(payload['tip_sha'][:12])}…`",
+              f"- 活动运行 **{len(payload['runs'])}** 条 ｜ 建议取消 **{len(payload['stale_ids'])}** 条",
+              "",
+          ]
+          notable = [r for r in payload["runs"] if r["stale"] or r["warning"]]
+          if notable:
+              lines += [
+                  "| run | 工作流 | 分支@提交 | 事件 | 状态 | 规则 | 判定 |",
+                  "|---|---|---|---|---|---|---|",
+              ]
+              for r in notable:
+                  lines.append(
+                      f"| {r['run_id']} | {cell(r['workflow'])} "
+                      f"| {cell(r['head_branch'])}@{cell(r['head_sha'][:9])} "
+                      f"| {cell(r['event'])} | {cell(r['status'])} "
+                      f"| {cell(r['rule'] or '-')} "
+                      f"| {cell(r['reason'] or r['warning'] or '保留')} |"
+                  )
+          else:
+              lines.append("建议清单为空：队列中没有过期运行。")
+          lines += [
+              "",
+              "> 只读模式（schedule 无 actions:write）。取消须经手动触发并输入"
+              " APPLY 确认；R2/R3 命中且含进行中作业的运行会被在途部署保护守卫保留。",
+          ]
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          report = "\n".join(lines) + "\n"
+          if summary:
+              with open(summary, "a", encoding="utf-8") as f:
+                  f.write(report)
+          print(report)
+          PY
