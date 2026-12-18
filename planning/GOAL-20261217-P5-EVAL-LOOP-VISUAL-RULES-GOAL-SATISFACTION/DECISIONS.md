@@ -37,3 +37,7 @@ ADR-0183 的 `evaluate_goal_satisfaction` 仍是唯一评估 oracle；本波不�
 ## D-007 评估证据 API 投影边界
 
 两个端点均为 `session:read` 且叠加 `require_owned_session`；`allow_anonymous_owner=True` 只为保留匿名 owner-token 会话模型，所有权仍由后者强制。API 不重算 oracle：`eval-evidence` 只读 SessionPlan steps 的回合执行证据、`_cartographic_review` 的 L2-L4 事实与 `map_product` 的 L5 投影；`visual/{product_ref}` 只读当前指纹匹配产品上的 `rule_visual_judge` 逐项证据。`turn_id` 查询只把 L1 解释为回合级；L2-L5 没有逐回合快照时显式 `not_evaluated`（`turn_scoped_*_evidence`），不把当前产品事实误标为旧回合证据。
+
+## D-008 前端挂载与 i18n 注册口径
+
+评估证据是 session-scoped 只读投影，最小侵入挂载点选在 ChatTab 的会话水合区之后：默认折叠，用户显式打开才请求两个只读端点；展开面独立滚动，不挤占既有 42% 小型水合卡带。`messages.ts` 的静态 catalog 架构使一个新 namespace 在机械上必须有 zh import、en import、AppMessages type entry、zh registration、en registration 五处窄行；本波不做动态 import/catalog 重构，也不把 evalEvidence 混进既有 namespace。「1 行注册」按「只新增一个命名空间、且每处注册行都与该命名空间直接相关」的口径执行，避免为字面行数牺牲类型安全或做大范围 i18n 重构。

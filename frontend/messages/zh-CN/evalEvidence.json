@@ -1,0 +1,50 @@
+{
+  "title": "评估证据",
+  "description": "只读展示已持久化的评估证据；缺失证据不会被当作通过。",
+  "emptySession": "选择一个会话后，这里会显示该会话的评估证据。",
+  "loading": "正在读取评估证据…",
+  "loadError": "评估证据读取失败，请重试。",
+  "refresh": "刷新",
+  "open": "打开看板",
+  "collapse": "收起看板",
+  "missingLabel": "缺失",
+  "status": {
+    "pass": "通过",
+    "fail": "未通过",
+    "not_evaluated": "未评估"
+  },
+  "levels": {
+    "execution_validity": "执行有效性",
+    "map_state_validity": "地图状态有效性",
+    "cartographic_structural_validity": "制图结构有效性",
+    "cartographic_quality": "制图质量",
+    "goal_satisfaction": "目标满足度"
+  },
+  "product": {
+    "title": "产品评估",
+    "score": "总分 {score}/{max}",
+    "noScore": "尚无总分证据",
+    "capLifted": "视觉切片已评估，总分按 100 分口径解除 80% 上限。",
+    "capHeld": "视觉切片未评估，总分仍按 80% 上限归一。"
+  },
+  "visual": {
+    "title": "规则型视觉评审",
+    "ruleSource": "来源：确定性规则检查（不是模型评审）",
+    "score": "视觉切片得分 {score}/20",
+    "empty": "尚无规则型视觉评审证据。",
+    "svgTitle": "规则型视觉评审逐项结果",
+    "svgDescription": "五行检查分别显示通过、未通过或未评估；聚焦此图后可阅读每项状态。",
+    "checks": {
+      "legend_presence": "图例随产物出现",
+      "scale_north_presence": "比例尺与指北针在场",
+      "labels_within_frame": "标注不越出画幅",
+      "text_contrast": "文本与底图对比度",
+      "layer_reference_coverage": "图层覆盖参考层"
+    }
+  },
+  "turns": {
+    "title": "回合执行证据",
+    "steps": "{succeeded}/{total} 步成功",
+    "empty": "暂无回合执行证据。"
+  }
+}
