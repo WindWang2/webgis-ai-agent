@@ -71,6 +71,10 @@ MapActionReader = Callable[[str], Awaitable[List[Dict[str, Any]]]]
 # mapping must carry its session_id so a miswired/cross-tenant adapter fails
 # closed rather than letting one session certify another session's map.
 CartographyStateReader = Callable[[str], Awaitable[Dict[str, Any]]]
+# Read-only ADR-0183 goal report context. The authoritative evaluation still
+# happens in the finalizer; this seam only exposes the persisted report plus
+# its revision provenance to the harness L5 projection.
+GoalSatisfactionReader = Callable[[str], Awaitable[Optional[Dict[str, Any]]]]
 
 # ── V3 交互收敛判定（design §5，后端权威重算，绝不信 hint 单独）────────────
 # 相机收敛容差：center ≤0.001°，zoom ≤0.05。浮点边界（如 116.001-116.0）会有
@@ -321,6 +325,7 @@ class PiAgentHarness:
         mapspec_validator: Optional[MapSpecValidator] = None,
         cartography_state_reader: Optional[CartographyStateReader] = None,
         map_action_reader: Optional[MapActionReader] = None,
+        goal_satisfaction_reader: Optional[GoalSatisfactionReader] = None,
         result_denies_credit: Callable[[Any], bool] = is_suspicious_result,
     ):
         self.session_id = session_id
@@ -328,6 +333,7 @@ class PiAgentHarness:
         self.mapspec_validator = mapspec_validator
         self.cartography_state_reader = cartography_state_reader
         self.map_action_reader = map_action_reader
+        self.goal_satisfaction_reader = goal_satisfaction_reader
         self.result_denies_credit = result_denies_credit
 
         # Raw event buffers (legacy-compatible shape), FIFO-capped.
@@ -956,6 +962,40 @@ class PiAgentHarness:
             ),
         )
 
+        # ADR-0350: consume the persisted ADR-0183 goal report for L5 when
+        # the runtime wires its read-only provenance seam. Reader failure is
+        # honest absence; it must never fail cartographic evaluation.
+        goal_report = None
+        goal_source_revision = None
+        if self.goal_satisfaction_reader is not None:
+            try:
+                goal_context = await self.goal_satisfaction_reader(self.session_id)
+            except Exception as exc:  # noqa: BLE001 — missing evidence must stay honest
+                logger.warning(
+                    "[Harness] goal satisfaction read failed for %s: %s",
+                    self.session_id, type(exc).__name__,
+                )
+                goal_context = None
+            if isinstance(goal_context, dict):
+                if isinstance(goal_context.get("report"), dict):
+                    goal_report = goal_context.get("report")
+                    goal_source_revision = goal_context.get("source_revision")
+                elif goal_context.get("verdict"):
+                    # Test/lab callers may inject the bare bounded report.
+                    goal_report = goal_context
+                    goal_source_revision = goal_context.get("source_revision")
+        goal_current_revision = None
+        state_snapshot = read_state.get("state")
+        if isinstance(state_snapshot, dict):
+            map_state = state_snapshot.get("map_state")
+            if isinstance(map_state, dict):
+                raw_revision = map_state.get("_cartographic_mutation_revision")
+                try:
+                    if raw_revision is not None and not isinstance(raw_revision, bool):
+                        goal_current_revision = int(raw_revision)
+                except (TypeError, ValueError):
+                    goal_current_revision = None
+
         # 4. Structured + float metrics (both honest).
         float_metrics = self.evaluate_all(expected_tools, ideal_step_count)
         return {
@@ -971,7 +1011,13 @@ class PiAgentHarness:
             # V3: 交互段（issued 侧 vs 终态 acked 侧）。
             "interaction": self._interaction_section(),
             "cartography": cartography.to_dict(),
-            "success_levels": self._success_levels(run, cartography),
+            "success_levels": self._success_levels(
+                run,
+                cartography,
+                goal_report=goal_report,
+                current_revision=goal_current_revision,
+                source_revision=goal_source_revision,
+            ),
         }
 
     # ── V3: 地图动作证据构建 ─────────────────────────────────────────────
@@ -1884,7 +1930,12 @@ class PiAgentHarness:
 
     @staticmethod
     def _success_levels(
-        run: EvaluationRun, cartography: CartographicReviewEvidence
+        run: EvaluationRun,
+        cartography: CartographicReviewEvidence,
+        *,
+        goal_report: Optional[Dict[str, Any]] = None,
+        current_revision: Optional[int] = None,
+        source_revision: Optional[int] = None,
     ) -> Dict[str, dict[str, object]]:
         execution_failed = any(item.is_error for item in run.evidence)
         execution_status = "fail" if execution_failed else ("pass" if run.evidence else "not_evaluated")
@@ -1917,7 +1968,12 @@ class PiAgentHarness:
             # inherits L4 success (docs/cartographic-closed-loop.md).
             "goal_satisfaction": {
                 "level": 5,
-                **derive_goal_satisfaction(cartography),
+                **derive_goal_satisfaction(
+                    cartography,
+                    goal_report=goal_report,
+                    current_revision=current_revision,
+                    source_revision=source_revision,
+                ),
             },
         }
 

@@ -29,3 +29,7 @@ ruff 0.17.6 原样命令 exit 1，唯一失败为上述 python_exec DTZ001。该
 ## D-005 80% cap 解除口径
 
 `compute_eval_scores` 的 heuristic canvas/layout proxies 不再是 20 分视觉切片的计分权威，只保留 diagnostic。只有五项 rule checks 全部 determinate（pass/fail）时：`visual_slice_evaluated=true`、`normalization_cap_lifted=true`、20 分按通过比例计入；任一证据缺失则总分仍按 80 分上限归一，视觉分为 0 且原因/missing 明确。
+
+## D-006 L5 运行时裁决接入口径
+
+ADR-0183 的 `evaluate_goal_satisfaction` 仍是唯一评估 oracle；本波不重算需求。新增纯投影 `project_goal_satisfaction_l5` 把持久化 report 的 5 态 verdict 映射到 harness L5 三态：satisfied→pass（要求逐需求 evidence_ids 在证且 L4 锚点通过），partial/blocked/failed→fail，not_evaluated/证据不足/来源代次不匹配→not_evaluated，并携带逐需求 facets 与 missing items。`map_product_block` 的 GoalVerification 同步披露该 L5 投影；PiAgentHarness 只通过构造器注入的只读 reader 消费持久化 report，reader 失败或缺席时保留 ADR-0158 visual fallback。

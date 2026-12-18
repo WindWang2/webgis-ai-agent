@@ -268,7 +268,7 @@ class TestDeterminism:
         assert payload["schema_version"] == "goal_verification.v1"
         assert set(payload) == {
             "schema_version", "goal_verdict", "overall", "slots",
-            "contradictions", "user_wins_notes"}
+            "contradictions", "user_wins_notes", "l5_goal_satisfaction"}
         assert all("counts_toward_overall" in s
                    for s in payload["slots"])
 

@@ -4,3 +4,4 @@
 - 2026-12-17 WP1：`ruff check app/ tests/ main.py manage.py` 在当前基线复测 exit 1，唯一失败仍为 `tests/unit/python_exec/test_runs_orchestration.py:314` DTZ001；确认是 P3 占用面既有债，不修改该文件。
 - 2026-12-17 WP2：先把 `visual_evaluator.py` 迁移为 package 外壳（公开 import 不变），新增 `rules.py` 五项确定性检查；21 个三态/投影单测通过，既有 `test_visual_judge_selfheal.py` 33 个回归通过，定向 ruff 0。
 - 2026-12-17 WP3：`rule_visual_judge` 接入反馈轴与 verdict 投影（模型评审优先、规则兜底、来源显式）；runtime scoring 改为规则切片 evaluated 才解除 80% cap，heuristic proxies 仅诊断。新增 11 个投影/归一/接线测试通过；runtime_validator 15 通过、feedback 16 通过、fail-closed 6 通过、visual selfheal 33 通过；定向 ruff 0。
+- 2026-12-17 WP4：新增 L5 纯投影与运行时 reader seam；GoalVerification 落 `l5_goal_satisfaction`（facets/missing 有界），PiAgentHarness 可按持久化 ADR-0183 report 判 L5，stale/证据不足 fail-closed。新增 22 个 L5/对账测试通过；finalizer wiring 18 个、goal reconcile 25 个、视觉/L5 回归 117 个、cartographic quality 75 个通过；定向 ruff 0。

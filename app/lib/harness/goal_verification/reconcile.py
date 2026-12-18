@@ -75,6 +75,9 @@ class GoalVerificationReport(BaseModel):
     slots: List[VerificationSlot] = Field(default_factory=list)
     contradictions: List[str] = Field(default_factory=list)
     user_wins_notes: List[str] = Field(default_factory=list)
+    #: ADR-0350 additive projection of the authoritative ADR-0183 report
+    #: into the harness's three-state L5 ladder (facets + missing items).
+    l5_goal_satisfaction: Dict[str, Any] = Field(default_factory=dict)
 
     def to_bounded_dict(self) -> Dict[str, Any]:
         return {
@@ -86,6 +89,7 @@ class GoalVerificationReport(BaseModel):
                                for c in self.contradictions[:4]],
             "user_wins_notes": [str(n)[:160]
                                 for n in self.user_wins_notes[:4]],
+            "l5_goal_satisfaction": dict(self.l5_goal_satisfaction),
         }
 
 
@@ -136,6 +140,11 @@ def reconcile_goal_verification(
     chap = _d(chapter)
     verdict = str(goal.get("verdict") or "")[:24]
     report = GoalVerificationReport(goal_verdict=verdict)
+    from app.lib.harness.goal_verification.l5 import (
+        project_goal_satisfaction_l5,
+    )
+
+    report.l5_goal_satisfaction = project_goal_satisfaction_l5(goal)
     contradictions: List[str] = []
     user_wins: List[str] = []
 
