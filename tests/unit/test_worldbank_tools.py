@@ -9,9 +9,11 @@ import pytest
 
 from app.tools.registry import ToolRegistry
 from app.tools.worldbank_tools import (
+    DEFAULT_BOUNDARIES_URL,
     NODATA_COLOR,
     build_worldbank_url,
     join_by_iso3,
+    load_remote_boundaries,
     parse_worldbank_payload,
     payload_indicator_name,
     register_worldbank_tools,
@@ -186,6 +188,11 @@ def wired(monkeypatch):
         return _BOUNDARIES
 
     monkeypatch.setattr("app.tools.worldbank_tools.cached_get_json", fake_cached_get)
+    # 缺省 Natural Earth 是公网 https；单测不解析 DNS，放行校验即可。
+    monkeypatch.setattr(
+        "app.tools.worldbank_tools.DataFabricSecurity.validate_url",
+        lambda url, allow_private=False: url,
+    )
     return reg
 
 
@@ -273,3 +280,108 @@ async def test_swipe_failure_is_disclosed_and_camera_still_issued(wired):
     assert [c["command"] for c in out["commands"]] == ["add_layer", "add_layer", "fly_to"]
     # 卷帘没开成：如实披露，并退回「模型自己打开」的引导（不冒充已打开的收尾引导）
     assert out["next_action"]["tool"] == "webgis_comparison_open"
+
+
+def _assert_no_userinfo(message: str) -> None:
+    assert "s3cret" not in message
+    assert "alice:" not in message
+    assert "@" not in message
+
+
+@pytest.mark.asyncio
+async def test_choropleth_rejects_loopback_boundary_without_fetch(monkeypatch):
+    calls = []
+
+    async def fake_cached_get(*args, **kwargs):
+        calls.append((args, kwargs))
+        raise AssertionError("cached_get_json must not run")
+
+    monkeypatch.setattr("app.tools.worldbank_tools.cached_get_json", fake_cached_get)
+    registry = ToolRegistry()
+    register_worldbank_tools(registry)
+    out = await registry.dispatch(
+        "worldbank_choropleth",
+        {
+            "indicator": "EG.FEC.RNEW.ZS",
+            "years": [2021],
+            "boundaries": "http://alice:s3cret@127.0.0.1/x",
+        },
+        session_id="sess-wb",
+    )
+    assert out["success"] is False
+    assert out["code"] == "api_unavailable"
+    assert calls == []
+    _assert_no_userinfo(out["message"])
+
+    helper = await load_remote_boundaries(boundaries="http://127.0.0.1/x")
+    assert helper["success"] is False and helper["code"] == "api_unavailable"
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_choropleth_rejects_metadata_boundary_without_fetch(monkeypatch):
+    calls = []
+
+    async def fake_cached_get(*args, **kwargs):
+        calls.append((args, kwargs))
+        raise AssertionError("cached_get_json must not run")
+
+    monkeypatch.setattr("app.tools.worldbank_tools.cached_get_json", fake_cached_get)
+    registry = ToolRegistry()
+    register_worldbank_tools(registry)
+    out = await registry.dispatch(
+        "worldbank_choropleth",
+        {"indicator": "EG.FEC.RNEW.ZS", "years": [2021], "boundaries": "http://169.254.169.254/"},
+        session_id="sess-wb",
+    )
+    assert out["success"] is False and out["code"] == "api_unavailable"
+    assert calls == []
+    assert "169.254.169.254" not in out["message"] or "://" not in out["message"]
+
+    helper = await load_remote_boundaries(boundaries="http://169.254.169.254/")
+    assert helper["success"] is False and helper["code"] == "api_unavailable"
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_public_boundary_url_is_validated_before_cached_get(monkeypatch):
+    """公网 https 不走真实 DNS：桩掉 validate_url，并断言它发生在 cached_get_json 之前。"""
+    events = []
+    public = "https://example.com/ne_110m.geojson"
+
+    def fake_validate(url, allow_private=False):
+        events.append(("validate", url, allow_private))
+        return url
+
+    async def fake_cached_get(provider, url, **kwargs):
+        events.append(("get", provider, url))
+        return {"type": "FeatureCollection", "features": []}
+
+    monkeypatch.setattr("app.tools.worldbank_tools.DataFabricSecurity.validate_url", fake_validate)
+    monkeypatch.setattr("app.tools.worldbank_tools.cached_get_json", fake_cached_get)
+
+    out = await load_remote_boundaries(boundaries=public)
+    assert out["success"] is True and out["boundaries_source"] == public
+    assert events[0] == ("validate", public, False)
+    assert events[1][0] == "get" and events[1][1] == "natural-earth" and events[1][2] == public
+    assert events.index(("validate", public, False)) < 1
+
+    events.clear()
+    out = await load_remote_boundaries(boundaries=None)
+    assert out["success"] is True
+    assert events[0] == ("validate", DEFAULT_BOUNDARIES_URL, False)
+    get_at = next(i for i, event in enumerate(events) if event[0] == "get")
+    assert events.index(("validate", DEFAULT_BOUNDARIES_URL, False)) < get_at
+
+    def raising_validate(url, allow_private=False):
+        events.append(("validate", url, allow_private))
+        from app.services.data_fabric.security import DataFabricSecurityError
+
+        raise DataFabricSecurityError("SSRF Protection: blocked http://alice:s3cret@example.com/x")
+
+    events.clear()
+    monkeypatch.setattr("app.tools.worldbank_tools.DataFabricSecurity.validate_url", raising_validate)
+    denied = await load_remote_boundaries(boundaries=public)
+    assert denied["success"] is False and denied["code"] == "api_unavailable"
+    assert events == [("validate", public, False)]
+    _assert_no_userinfo(denied["message"])
