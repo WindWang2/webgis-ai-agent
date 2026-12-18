@@ -584,7 +584,15 @@ def _handle_auto_retry_start(event: dict, session_id: str, cache_lookup: Optiona
         max_attempts=int(event.get("maxAttempts", 0) or 0),
         error=error,
     )
-    return sse_event("content", {"content": content, "session_id": session_id})
+    # D05：重试退避是 run lifecycle，不是 assistant 正文。走 pi_ui 的
+    # fire-and-forget status 投影（有界、非持久化），绝不进 content ——
+    # content 会被 TokenBatcher 拼进本轮可见答复，伪装成模型写出的正文。
+    return sse_event("pi_ui", {
+        "kind": "status",
+        "key": "provider_retry",
+        "text": content.strip(),
+        "session_id": session_id,
+    })
 
 
 def _handle_auto_retry_end(event: dict, session_id: str, cache_lookup: Optional[Callable], *, turn_stats: Optional[Callable[[], dict]] = None) -> Optional[str]:
@@ -610,7 +618,14 @@ def _handle_auto_retry_end(event: dict, session_id: str, cache_lookup: Optional[
     else:
         error = _sanitize_for_client(str(event.get("finalError", "") or "unknown error"))
         content = AUTO_RETRY_END_FAIL_FMT.format(attempt=attempt, error=error)
-    return sse_event("content", {"content": content, "session_id": session_id})
+    # D05：重试结果同样只是 lifecycle 状态；即使最终失败，也由 task/error
+    # 终态事件承担用户可见失败，不能把控制通告拼进 assistant body。
+    return sse_event("pi_ui", {
+        "kind": "status",
+        "key": "provider_retry",
+        "text": content.strip(),
+        "session_id": session_id,
+    })
 
 
 def _handle_compaction_start(event: dict, session_id: str, cache_lookup: Optional[Callable], *, turn_stats: Optional[Callable[[], dict]] = None) -> Optional[str]:
