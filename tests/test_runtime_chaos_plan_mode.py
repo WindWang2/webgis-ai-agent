@@ -21,6 +21,22 @@ def registry():
     return ToolRegistry()
 
 
+async def _await_task_set_convergence(baseline: set, timeout_s: float = 10.0) -> None:
+    """有界等待 pending task 集合收敛回基线（不替换、不放宽最终断言）。
+
+    to_thread 包裹的同步工具要等底层线程返回后，其 Task 才会在 loop 上完成
+    （plan_mode CONC-F4 注释：to_thread no deadline）——分片负载下同进程
+    线程峰值会拖慢回收（12-15 分片 5 曾以 Task-9530/9536 残留闪红）。收敛
+    语义 = 终将回基线：窗满仍残留则由调用方的同一断言以完整残留集报错。
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_s
+    while asyncio.all_tasks() - baseline:
+        if loop.time() > deadline:
+            break
+        await asyncio.sleep(0.05)
+
+
 def _register_gated_tool(
     registry: ToolRegistry,
     name: str,
@@ -85,7 +101,8 @@ async def test_f6_cancel_mid_wave_cancels_pending_tasks_and_converges_status(reg
     plan_data = await svc.load_plan(sid, plan_id)
     assert plan_data["__status__"] == "cancelled"
 
-    # (d) 任务集合回到基线（无泄漏的 pending task）
+    # (d) 任务集合回到基线（无泄漏的 pending task）——先过有界收敛窗。
+    await _await_task_set_convergence(baseline)
     assert asyncio.all_tasks() - baseline == set()
 
     # (c) 后续 execute_plan 不再被「已在执行中」拒绝。
@@ -151,6 +168,7 @@ async def test_f6_cancel_during_failure_drain_also_converges(registry):
     assert plan_data["__status__"] in ("cancelled", "failed")
     assert plan_data["__status__"] != "running"
 
+    await _await_task_set_convergence(baseline)
     assert asyncio.all_tasks() - baseline == set()
 
     # 后续 execute_plan 不被「已在执行中」拒绝。
@@ -247,7 +265,8 @@ async def test_cancel_handler_convergence_write_failure_reraises_cancelled(
         with pytest.raises(asyncio.CancelledError):
             await exec_task
 
-    # 波次任务全部回收（无泄漏）
+    # 波次任务全部回收（无泄漏）——先过有界收敛窗。
+    await _await_task_set_convergence(baseline)
     assert asyncio.all_tasks() - baseline == set()
     # 收敛写失败被降级为 warning，而不是替换原始 CancelledError
     assert any("收敛写失败" in r.message for r in caplog.records), (
