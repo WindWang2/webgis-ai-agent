@@ -46,6 +46,8 @@ _counters: Dict[str, int] = {
 }
 _reject_samples: deque = deque(maxlen=_REJECT_SAMPLE_MAX)
 _last_surface: Dict[str, Any] = {}
+_probe_surface_samples = 0
+_last_probe_surface: Dict[str, Any] = {}
 _timing_samples: Dict[str, Deque[float]] = defaultdict(lambda: deque(maxlen=_TIMING_WINDOW))
 
 
@@ -176,26 +178,49 @@ def _timings_snapshot() -> Dict[str, Any]:
     return out
 
 
+#: 预算探测的保留会话标识（精确匹配，不用子串 —— 生产会话即使含
+#: ``probe`` 字样也不被误排除）。pi_doctor、pi-observability 端点与
+#: 预算 CLI 的探测都走这些隔离身份。
+PROBE_SURFACE_SESSION_IDS = frozenset({
+    "pi-doctor", "pi-observability", "budget-report", "budget-cli",
+})
+
+
+def is_probe_surface_session(session_id: Any) -> bool:
+    """预算探测会话判定（封闭名单；未知/空会话按生产口径，不误伤）。"""
+    return str(session_id or "") in PROBE_SURFACE_SESSION_IDS
+
+
 def record_surface_projection(
     *,
     surface_bytes: int = 0,
     budget: int = 0,
     dropped: int = 0,
     dynamic_count: int = 0,
+    session_id: str = "",
 ) -> None:
     """per-turn 激活面投影快照（last-wins，供 /metrics/digest 观测）。
 
     键面固定 → 就地逐键覆写，不存在「清空后短暂为空」的快照窗口。
+    ADR-0351 WP5：预算探测会话不进生产 last-wins 口径；探测样本单独
+    计数并保留独立最近投影，避免 pi_doctor / pi-observability 的只读
+    测量把生产面板刷成 canonical 探测面。
     """
     if not _enabled():
         return
-    _last_surface.update({
+    projection = {
         "surface_bytes": int(surface_bytes),
         "surface_budget": int(budget),
         "budget_dropped": int(dropped),
         "dynamic_count": int(dynamic_count),
         "ts": time.time(),
-    })
+    }
+    if is_probe_surface_session(session_id):
+        global _probe_surface_samples
+        _probe_surface_samples += 1
+        _last_probe_surface.update(projection)
+        return
+    _last_surface.update(projection)
 
 
 def snapshot() -> Dict[str, Any]:
@@ -207,6 +232,8 @@ def snapshot() -> Dict[str, Any]:
         round(out["proxy_wrapped"] / total, 4) if total else 0.0
     )
     out["last_surface_projection"] = dict(_last_surface)
+    out["probe_surface_samples"] = int(_probe_surface_samples)
+    out["last_probe_surface_projection"] = dict(_last_probe_surface)
     out["recent_rejects"] = _snapshot_list(_reject_samples)
     # PI-08（ADR-0286 D4）：时延聚合（有界窗口百分位）。
     out["timings"] = _timings_snapshot()
@@ -214,8 +241,11 @@ def snapshot() -> Dict[str, Any]:
 
 
 def reset_for_tests() -> None:
+    global _probe_surface_samples
     for k in _counters:
         _counters[k] = 0
     _reject_samples.clear()
     _last_surface.clear()
+    _last_probe_surface.clear()
+    _probe_surface_samples = 0
     _timing_samples.clear()

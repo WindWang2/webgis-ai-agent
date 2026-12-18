@@ -17,7 +17,12 @@
     "inputsLabel": "输入引用（逗号分隔的 ref / upload id）",
     "inputsPlaceholder": "ref:geojson-… 或 upload:1",
     "timeoutLabel": "超时（秒，1–120）",
-    "runHint": "Ctrl+Enter 运行本单元格"
+    "runHint": "Ctrl+Enter 运行本单元格",
+    "addNote": "说明块",
+    "addNoteAria": "新建说明块（不执行的文档单元格）",
+    "noteBadge": "说明",
+    "noteEditorAria": "说明块内容",
+    "notePlaceholder": "说明文字（导出 .ipynb 时映射为 markdown 单元）…"
   },
   "status": {
     "running": "运行中",
@@ -28,7 +33,8 @@
     "idle": "待运行",
     "cancel": "取消",
     "cancelAria": "取消本次运行",
-    "duration": "{ms} ms"
+    "duration": "{ms} ms",
+    "queued": "排队中"
   },
   "outputs": {
     "empty": "运行后这里显示输出",
@@ -63,11 +69,48 @@
     "stepDraftTitle": "工作流步骤草稿（WorkflowStepSpec 参数模板化口径）",
     "copyDraft": "复制草稿",
     "copied": "已复制",
-    "detail": "详情"
+    "detail": "详情",
+    "statusAll": "全部状态",
+    "statusFilter": "按状态过滤",
+    "since": "起始日期",
+    "until": "结束日期",
+    "applyFilters": "应用过滤",
+    "reopen": "只读重开",
+    "reopenAria": "把运行 {runId} 以只读视图重新打开",
+    "replayTitle": "只读回放",
+    "closeReplay": "关闭只读回放",
+    "replayDuration": "耗时",
+    "replayExit": "退出码"
   },
   "errors": {
     "runFailed": "运行请求失败",
     "cancelConflict": "运行已结束，无法取消",
-    "loadFailed": "加载失败"
+    "loadFailed": "加载失败",
+    "runTimeout": "异步运行未在上限时间内完成，请稍后在历史中查看"
+  },
+  "state": {
+    "varsTitle": "变量（运行后）",
+    "varsEmpty": "没有内省到的变量",
+    "depsTitle": "依赖（第三方包）",
+    "depsEmpty": "没有第三方包导入",
+    "depsUnsupported": "运行环境不支持"
+  },
+  "notebook": {
+    "import": "导入 .ipynb",
+    "importAria": "导入 Jupyter Notebook 文件",
+    "export": "导出 .ipynb",
+    "exportAria": "把单元格流导出为 Jupyter Notebook 文件",
+    "invalidFile": "不是合法的 .ipynb 文件",
+    "exported": "已导出 pyexec-workbench.ipynb",
+    "exportFailed": "导出失败"
+  },
+  "workflow": {
+    "saveFlow": "整条流另存为工作流",
+    "saveFlowAria": "把整条单元格流另存为工作流",
+    "noProject": "没有活动项目：请先在项目面板选择一个项目",
+    "opened": "工作流「{name}」已生成，编辑器已打开"
+  },
+  "workbench": {
+    "asyncToggle": "异步运行"
   }
 }

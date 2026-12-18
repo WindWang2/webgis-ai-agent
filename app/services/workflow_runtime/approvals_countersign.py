@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone as dt_timezone
-from typing import Any, Dict, Optional
+from typing import Dict, Optional
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -264,7 +264,7 @@ def publish_gate(
 
 def progress(
     db: Session, *, config: ApprovalCountersignConfig,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """会签进度（批准明细 + 委派台账 + 缺口；审批面板数据源）。"""
     approvals = list(db.execute(
         select(ApprovalCountersignApproval)
@@ -291,7 +291,7 @@ def progress(
     }
 
 
-def approval_view(row: ApprovalCountersignApproval) -> Dict[str, Any]:
+def approval_view(row: ApprovalCountersignApproval) -> Dict[str, object]:
     return {
         "reviewer": row.reviewer,
         "delegated_by": row.delegated_by,
@@ -300,7 +300,7 @@ def approval_view(row: ApprovalCountersignApproval) -> Dict[str, Any]:
     }
 
 
-def delegation_view(row: ApprovalDelegation) -> Dict[str, Any]:
+def delegation_view(row: ApprovalDelegation) -> Dict[str, object]:
     return {
         "id": row.id,
         "delegator": row.delegator,

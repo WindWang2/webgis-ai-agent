@@ -659,6 +659,14 @@ async def get_session_runtime(
         "out_of_band": summary.get("out_of_band", {}),
         "pi_side": summary.get("pi_side", {}),
     }
+    # ADR-0349 WP5：回合收口事实（自动取景是否执行 / 收尾窗口豁免是否使用 /
+    # 表达修复是否触发）—— 只读投影，continuation 加性键零 schema 漂移。
+    try:
+        from app.services.chat.pi_turn_closing import turn_closing_facts
+
+        continuation["turn_closing"] = await turn_closing_facts(session_id)
+    except Exception:  # noqa: BLE001 — 观测面绝不阻断运行时聚合视图
+        logger.debug("[session-runtime] turn closing facts unavailable", exc_info=True)
 
     return SessionRuntimeResponse(
         session_id=session_id,

@@ -103,18 +103,32 @@ def _project_failed_checks(checks: Any) -> List[Dict[str, Any]]:
 
 
 def _project_visual_summary(cartography: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """ADR-0158：视觉裁判摘要投影（有界；只披露，不改三态 token）。"""
-    for item in cartography.get("visual_evidence") or []:
-        if (
-            isinstance(item, dict)
-            and item.get("source") == "visual_judge"
-        ):
-            return {
-                "status": str(item.get("status") or "not_evaluated"),
-                "error_count": int(item.get("error_count") or 0),
-                "warning_count": int(item.get("warning_count") or 0),
-            }
-    return None
+    """视觉评审摘要投影（模型优先、规则兜底；只披露，不改三态 token）。"""
+    rows = [
+        item for item in cartography.get("visual_evidence") or []
+        if isinstance(item, dict)
+        and item.get("source") in ("visual_judge", "rule_visual_judge")
+    ]
+    if not rows:
+        return None
+    selected = None
+    for source in ("visual_judge", "rule_visual_judge"):
+        evaluated = [
+            item for item in rows
+            if item.get("source") == source and item.get("status") == "evaluated"
+        ]
+        if evaluated:
+            selected = evaluated[-1]
+            break
+    if selected is None:
+        selected = rows[-1]
+    return {
+        "status": str(selected.get("status") or "not_evaluated"),
+        "source": str(selected.get("source") or ""),
+        "reason": _clip(selected.get("reason"), 80),
+        "error_count": int(selected.get("error_count") or 0),
+        "warning_count": int(selected.get("warning_count") or 0),
+    }
 
 
 def _project_selfheal_suggestions(cartography: Dict[str, Any]) -> List[Dict[str, Any]]:

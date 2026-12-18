@@ -1,0 +1,103 @@
+{
+  "id": "06_aggregation",
+  "title": "聚合 / 分级圆",
+  "query": "按街道聚合学校数量画分级圆",
+  "chapter": {
+    "query": "按街道聚合学校数量画分级圆",
+    "intent": {
+      "query": "按街道聚合学校数量画分级圆",
+      "cartography_intents": []
+    },
+    "recipe_id": "proportional_symbol",
+    "map_layers": [
+      {
+        "layer_id": "aggregate-circles",
+        "role": "primary",
+        "enabled": true
+      }
+    ]
+  },
+  "mapspec": {
+    "version": "2",
+    "sources": {
+      "src-0": {
+        "type": "geojson",
+        "ref_id": "ref:aggregates",
+        "profile": {
+          "bbox": [
+            103.9,
+            30.5,
+            104.4,
+            30.9
+          ],
+          "field_schema": {
+            "value": {
+              "type": "int",
+              "min": 0,
+              "max": 100
+            }
+          }
+        }
+      }
+    },
+    "layers": [
+      {
+        "id": "aggregate-circles",
+        "type": "circle",
+        "source": "src-0",
+        "paint": {
+          "circle-color": "#2563eb",
+          "circle-radius": {
+            "method": "interpolate",
+            "field": "value",
+            "stops": [
+              [
+                0,
+                4
+              ],
+              [
+                100,
+                20
+              ]
+            ]
+          }
+        }
+      }
+    ],
+    "layout": {
+      "components": [
+        {
+          "id": "title",
+          "type": "title",
+          "enabled": true
+        },
+        {
+          "id": "scale-bar",
+          "type": "scale_bar",
+          "enabled": true
+        }
+      ]
+    }
+  },
+  "product_result": {
+    "success": true,
+    "status": "finalized",
+    "layers": [
+      {
+        "layer_id": "aggregate-circles",
+        "ref": "ref:aggregates"
+      }
+    ],
+    "recipe_id": "proportional_symbol",
+    "mutation_revision": 3
+  },
+  "expected": {
+    "product_type": "proportional_symbol",
+    "layer_refs": [
+      "ref:aggregates"
+    ],
+    "finding_codes": [],
+    "auto_framing": false,
+    "expression_repair": false
+  }
+}

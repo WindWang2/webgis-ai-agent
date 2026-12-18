@@ -59,8 +59,8 @@ def is_template(workflow: Workflow) -> bool:
 
 
 def validate_param_values(
-    inputs_schema: Optional[Dict[str, Any]],
-    param_values: Optional[Dict[str, Any]],
+    inputs_schema: Optional[Dict[str, object]],
+    param_values: Optional[Dict[str, object]],
 ) -> Dict[str, str]:
     """模板参数 schema 校验（WP7 的**服务端权威判定**；前端同规则做即时文案）。
 
@@ -111,9 +111,9 @@ def validate_param_values(
 
 
 def parameter_schema_compatibility(
-    old_schema: Optional[Dict[str, Any]],
-    new_schema: Optional[Dict[str, Any]],
-) -> Dict[str, Any]:
+    old_schema: Optional[Dict[str, object]],
+    new_schema: Optional[Dict[str, object]],
+) -> Dict[str, object]:
     """两版模板参数 schema 的**升级兼容性判定**（ADR-0341 WP1）。
 
     breaking 词表（升级拒绝面）：``field_removed``（新 schema 删了旧

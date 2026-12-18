@@ -10,21 +10,21 @@
   "frontend_behavior": {
    "command": "python scripts/gen_frontend_behavior.py --check",
    "detail": [
-    "ok: 0 behaviors"
+    "ok: 2 behaviors"
    ],
    "status": "pass"
   },
   "integration_preflight": {
    "command": "python scripts/check_integration_preflight.py --report",
    "detail": [
-    "    \"docs/integration/RELEASE_READINESS.md 输入未变但内容被改（手改将在下次再生成时静默丢失）\",",
-    "    \"docs/quality/quality-report.json 输入未变但内容被改（手改将在下次再生成时静默丢失）\"",
-    "   ]",
+    "   \"check\": \"generated_hand_edits\",",
+    "   \"ok\": true,",
+    "   \"errors\": []",
     "  }",
     " ]",
     "}"
    ],
-   "status": "fail"
+   "status": "pass"
   },
   "quality_manifest": {
    "command": "python scripts/gen_quality_manifest.py --check",
@@ -34,7 +34,7 @@
    "status": "pass"
   }
  },
- "git_commit_generation_time": "314a441fa5df9c7fd58332680bd2dfd87d179f2a",
+ "git_commit_generation_time": "5a2333eec4af88547fe6d7dab0569be5ceaacb7b",
  "known_gaps": [
   {
    "detail": "real-services 车道为 opt-in 资源纪律；未运行时本报告以 not-run 显式标注，不构成 pass",
@@ -62,7 +62,6 @@
  "runner_evidence": null,
  "verdict": "NOT-READY",
  "violations": [
-  "gate integration_preflight 未通过",
   "lane backend 状态 not-run（需 pass 证据或显式 waiver）",
   "lane quick 状态 not-run（需 pass 证据或显式 waiver）"
  ],

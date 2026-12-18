@@ -74,6 +74,16 @@ async def pyexec_env(tmp_path, monkeypatch):
 
 
 @pytest.fixture
+def async_exec_env(pyexec_env, monkeypatch):
+    """把执行器的会话工厂接到本 fixture 的异步引擎（异步模式 / 中断测试用）。"""
+    from app.core import database
+
+    _client, sessions, _engine = pyexec_env
+    monkeypatch.setattr(database, "AsyncSessionLocal", sessions)
+    return pyexec_env
+
+
+@pytest.fixture
 def owned_headers():
     return {"X-Test-User": "alice"}
 
@@ -161,3 +171,18 @@ def make_standalone_outcome(**overrides):
     )
     defaults.update(overrides)
     return PythonExecOutcome(**defaults)
+
+
+@pytest.fixture(autouse=True)
+def _reset_executor_registry():
+    """每个用例后清空进程内执行器账面（含 review 新增 inflight/submit locks）。"""
+    from app.services.python_exec import executor
+
+    yield
+    executor._ACTIVE.clear()
+    executor._QUEUES.clear()
+    executor._INFLIGHT.clear()
+    executor._SUBMIT_LOCKS.clear()
+    for task in list(executor._DISPATCHERS.values()):
+        task.cancel()
+    executor._DISPATCHERS.clear()

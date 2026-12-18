@@ -1,0 +1,6 @@
+violations 0
+239 webgis_query_view_plan.definition limit=240 params=2
+239 webgis_query_view_preview.definition limit=240 params=4
+237 webgis_diagram_symbol_plan.block limit=240 params=3
+236 set_scene_assets.assets limit=240 params=1
+234 webgis_product_edit.payload limit=240 params=4

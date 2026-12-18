@@ -22,10 +22,10 @@ _GOAL_SATISFIED = {
     "signal": "complete",
     "counts": {"fulfilled": 4},
     "requirements": [
-        {"id": "req-map", "kind": "map", "verdict": "fulfilled"},
-        {"id": "req-analysis", "kind": "analysis", "verdict": "fulfilled"},
-        {"id": "req-stat", "kind": "statistics", "verdict": "fulfilled"},
-        {"id": "req-export", "kind": "export", "verdict": "fulfilled"},
+        {"id": "req-map", "kind": "map", "verdict": "fulfilled", "evidence_ids": ["product_verdict"]},
+        {"id": "req-analysis", "kind": "analysis", "verdict": "fulfilled", "evidence_ids": ["analysis_receipt"]},
+        {"id": "req-stat", "kind": "statistics", "verdict": "fulfilled", "evidence_ids": ["statistics_receipt"]},
+        {"id": "req-export", "kind": "export", "verdict": "fulfilled", "evidence_ids": ["export_receipt"]},
     ],
     "missing_summary": [],
     "uncertainties": [],
@@ -54,6 +54,9 @@ def _reconcile(**kw):
         chapter=_ROLES_BOUND,
         task_complete=True,
         quality_review_present=True,
+        l4_anchor_passed=True,
+        current_revision=3,
+        source_revision=3,
     )
     defaults.update(kw)
     return reconcile_goal_verification(**defaults)
@@ -103,7 +106,7 @@ class TestFalsePassGuards:
     def test_science_not_evaluated_blocks_scientific_quality(self):
         goal = dict(_GOAL_SATISFIED)
         goal["requirements"] = [
-            {"id": "req-map", "kind": "map", "verdict": "fulfilled"},
+            {"id": "req-map", "kind": "map", "verdict": "fulfilled", "evidence_ids": ["product_verdict"]},
             {"id": "req-analysis", "kind": "analysis",
              "verdict": "not_evaluated"},
         ]
@@ -150,7 +153,7 @@ class TestFalsePassGuards:
     def test_export_requirement_unfulfilled_fails(self):
         goal = dict(_GOAL_SATISFIED)
         goal["requirements"] = [
-            {"id": "req-map", "kind": "map", "verdict": "fulfilled"},
+            {"id": "req-map", "kind": "map", "verdict": "fulfilled", "evidence_ids": ["product_verdict"]},
             {"id": "req-export", "kind": "export", "verdict": "partial"},
         ]
         goal["verdict"] = "partial"
@@ -268,7 +271,7 @@ class TestDeterminism:
         assert payload["schema_version"] == "goal_verification.v1"
         assert set(payload) == {
             "schema_version", "goal_verdict", "overall", "slots",
-            "contradictions", "user_wins_notes"}
+            "contradictions", "user_wins_notes", "l5_goal_satisfaction"}
         assert all("counts_toward_overall" in s
                    for s in payload["slots"])
 

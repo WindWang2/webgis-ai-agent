@@ -1105,6 +1105,7 @@ def compute_turn_active_tools(
                 budget=int(_bi.get("budget") or 0),
                 dropped=len(_bi.get("dropped") or ()),
                 dynamic_count=len(selection.names),
+                session_id=session_id,
             )
         except Exception:  # noqa: BLE001 — 指标绝不阻断 turn
             logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)

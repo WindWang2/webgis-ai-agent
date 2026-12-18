@@ -1,0 +1,126 @@
+{
+  "id": "07_flood",
+  "title": "内涝风险态势",
+  "query": "成都内涝风险态势",
+  "chapter": {
+    "query": "成都内涝风险态势",
+    "intent": {
+      "query": "成都内涝风险态势",
+      "cartography_intents": []
+    },
+    "recipe_id": "categorical_thematic",
+    "map_layers": [
+      {
+        "layer_id": "risk",
+        "role": "primary",
+        "enabled": true
+      },
+      {
+        "layer_id": "shelters",
+        "role": "secondary",
+        "enabled": true
+      }
+    ]
+  },
+  "mapspec": {
+    "version": "2",
+    "sources": {
+      "src-0": {
+        "type": "geojson",
+        "ref_id": "ref:risk",
+        "profile": {
+          "bbox": [
+            103.9,
+            30.5,
+            104.4,
+            30.9
+          ],
+          "field_schema": {
+            "value": {
+              "type": "int",
+              "min": 0,
+              "max": 100
+            }
+          }
+        }
+      },
+      "src-1": {
+        "type": "geojson",
+        "ref_id": "ref:shelters",
+        "profile": {
+          "bbox": [
+            103.9,
+            30.5,
+            104.4,
+            30.9
+          ],
+          "field_schema": {
+            "value": {
+              "type": "int",
+              "min": 0,
+              "max": 100
+            }
+          }
+        }
+      }
+    },
+    "layers": [
+      {
+        "id": "risk",
+        "type": "fill",
+        "source": "src-0",
+        "paint": {
+          "fill-color": "#2563eb"
+        }
+      },
+      {
+        "id": "shelters",
+        "type": "fill",
+        "source": "src-1",
+        "paint": {
+          "fill-color": "#2563eb"
+        }
+      }
+    ],
+    "layout": {
+      "components": [
+        {
+          "id": "title",
+          "type": "title",
+          "enabled": true
+        },
+        {
+          "id": "scale-bar",
+          "type": "scale_bar",
+          "enabled": true
+        }
+      ]
+    }
+  },
+  "product_result": {
+    "success": true,
+    "status": "finalized",
+    "layers": [
+      {
+        "layer_id": "risk",
+        "ref": "ref:risk"
+      },
+      {
+        "layer_id": "shelters",
+        "ref": "ref:shelters"
+      }
+    ],
+    "recipe_id": "categorical_thematic",
+    "mutation_revision": 3
+  },
+  "expected": {
+    "product_type": "categorical_thematic",
+    "layer_refs": [
+      "ref:risk",
+      "ref:shelters"
+    ],
+    "finding_codes": [],
+    "auto_framing": false,
+    "expression_repair": false
+  }
+}

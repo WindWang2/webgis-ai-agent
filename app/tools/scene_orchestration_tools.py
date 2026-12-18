@@ -548,8 +548,7 @@ def register_scene_orchestration_tools(registry: ToolRegistry) -> None:
               "target_height": "目标离地高度（米，默认 0）",
               "max_distance": "最大视线距离（米，默认 5000；viewshed/LOS）",
               "options": "其余分析参数 JSON（curvature/observer_z/sampling_step_m/nodata_policy/vertical_datum/"
-                         "curvature/observer_z/sampling_step_m/nodata_policy/vertical_datum/"
-                         "z_units 等——由目标工具的参数契约校验）",
+                         "z_units 等；由目标工具参数契约校验）",
               "dem_source_id": "绑定的 spec 内 raster-dem 源 id（失效对账用，可选）",
               "result_layer_id": "结果挂载层 id（失效对账用，可选）",
               "observer_feature_id": "观察点要素 id（用户点选语义，失效对账用，可选）",

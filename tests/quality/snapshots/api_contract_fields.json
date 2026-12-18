@@ -2182,6 +2182,30 @@
  "GET /api/v1/reports/{report_id}/download": {
   "__type__": "unknown"
  },
+ "GET /api/v1/sessions/{session_id}/eval-evidence": {
+  "__model__": "EvalEvidenceResponse",
+  "granularity": "string",
+  "levels": "array<EvalEvidenceLevel>",
+  "products": "array<EvalEvidenceProduct>",
+  "schema_version": "string",
+  "session_id": "string",
+  "turn_id": "null|string",
+  "turns": "array<EvalEvidenceTurn>"
+ },
+ "GET /api/v1/sessions/{session_id}/eval-evidence/visual/{product_ref}": {
+  "__model__": "VisualRuleEvidenceResponse",
+  "checks": "array<VisualRuleCheckView>",
+  "missing": "array<string>",
+  "normalization_cap_lifted": "boolean",
+  "product_ref": "string",
+  "reason": "string",
+  "schema_version": "string",
+  "score_20_max": "null|number",
+  "session_id": "string",
+  "source": "string",
+  "status": "string",
+  "visual_slice_evaluated": "boolean"
+ },
  "GET /api/v1/sessions/{session_id}/python/runs": {
   "__model__": "PythonRunHistoryResponse",
   "items": "array<PythonRunDetailResponse>",
@@ -2200,6 +2224,9 @@
   "exit_code": "integer|null",
   "finished_at": "null|string",
   "input_refs": "array<string>",
+  "mode": "string",
+  "result_data": "null|unknown",
+  "result_images": "array<unknown>",
   "run_id": "string",
   "script_label": "string",
   "session_id": "string",
@@ -2218,6 +2245,17 @@
   "run_id": "string",
   "session_id": "string",
   "status": "string"
+ },
+ "GET /api/v1/sessions/{session_id}/python/runs/{run_id}/state": {
+  "__model__": "PythonRunStateResponse",
+  "available": "boolean",
+  "declared_imports": "array<string>",
+  "missing_packages": "array<string>",
+  "packages": "array<PythonStatePackageView>",
+  "run_id": "string",
+  "session_id": "string",
+  "status": "string",
+  "variables": "array<PythonStateVariableView>"
  },
  "GET /api/v1/sessions/{session_id}/python/workspace": {
   "__model__": "PythonWorkspaceResponse",
@@ -5207,39 +5245,36 @@
   "message": "string",
   "success": "boolean"
  },
+ "POST /api/v1/sessions/{session_id}/python/notebook/export": {
+  "__model__": "PythonNotebookExportResponse",
+  "notebook": "object"
+ },
+ "POST /api/v1/sessions/{session_id}/python/notebook/import": {
+  "__model__": "PythonNotebookImportResponse",
+  "cells": "array<PythonNotebookCellView>",
+  "hints": "array<string>",
+  "ignored_output_cells": "integer",
+  "note_cells": "integer"
+ },
  "POST /api/v1/sessions/{session_id}/python/runs": {
-  "__model__": "PythonRunResultResponse",
-  "artifacts": "array<PythonRunArtifactView>",
-  "correction_hint": "null|string",
-  "created_at": "null|string",
-  "created_files": "array<string>",
-  "duration_ms": "integer|null",
-  "error_code": "null|string",
-  "error_message": "null|string",
-  "exit_code": "integer|null",
-  "finished_at": "null|string",
-  "geojson_refs": "array<string>",
-  "modified_files": "array<string>",
-  "ok": "boolean",
-  "result_data": "null|unknown",
-  "result_images": "array<unknown>",
-  "run_id": "string",
-  "script": "string",
-  "session_id": "string",
-  "staged_inputs": "array<PythonStagedInputView>",
-  "status": "string",
-  "stderr": "string",
-  "stderr_truncated": "boolean",
-  "stdout": "string",
-  "stdout_truncated": "boolean",
-  "timed_out": "boolean"
+  "__type__": "unknown"
  },
  "POST /api/v1/sessions/{session_id}/python/runs/{run_id}/cancel": {
   "__model__": "PythonRunCancelResponse",
   "cancelled": "boolean",
   "message": "string",
+  "reason_code": "null|string",
   "run_id": "string",
   "status": "string"
+ },
+ "POST /api/v1/sessions/{session_id}/python/workflow": {
+  "__model__": "PythonFlowWorkflowResponse",
+  "fingerprint": "string",
+  "name": "string",
+  "project_id": "string",
+  "steps": "array<PythonFlowStepView>",
+  "warnings": "array<object>",
+  "workflow_id": "string"
  },
  "POST /api/v1/skill-jobs/prepare": {
   "__model__": "SkillJobPrepareResponse",

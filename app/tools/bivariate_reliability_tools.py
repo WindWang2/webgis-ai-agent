@@ -36,14 +36,9 @@ class PlanArgs(BaseModel):
     plan: DictArg = Field(
         ...,
         description=(
-            "typed 作者计划 schema_version=1；mode ∈ bivariate_matrix | "
-            "reliability_dual_channel | revert。"
-            "bivariate_matrix 需要两个**不同**数值字段的 axis_a/axis_b、"
-            "n=2|3、每轴 method(quantiles|equal_interval|manual)、"
-            "boundary_rule、可选 matrix_id 或 n*n 个 #rrggbb colors。"
-            "reliability_dual_channel 需要 estimate_field + measure "
-            "(standard_error|variance|confidence_interval|prediction_interval) "
-            "+ visual 有界映射；只有估计值/sample_count/p 值不能建立可靠性表达"
+            "typed计划schema_version=1;mode∈bivariate_matrix|reliability_dual_channel|revert。"
+            "矩阵:两个不同数值字段axis_a/axis_b,n=2|3,method/boundary_rule按契约,"
+            "可选matrix_id或n*n个colors。可靠性:estimate_field+measure(误差类型)+visual映射"
         ))
 
 

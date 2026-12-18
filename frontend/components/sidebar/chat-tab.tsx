@@ -39,6 +39,7 @@ import { RecoveryBanner } from '@/components/chat/recovery-banner';
 import { ContinuationPanel } from '@/components/chat/continuation-panel';
 import { ForkTreePanel } from '@/components/chat/fork-tree-panel';
 import { PiObservabilityPanel } from '@/components/chat/pi-observability-panel';
+import { EvalEvidencePanel } from '@/components/eval/eval-evidence-panel';
 import { SessionModelSelector } from '@/components/chat/session-model-selector';
 import { TurnContextPanel } from '@/components/chat/turn-context-panel';
 import { TurnContextSources } from '@/components/chat/turn-context-sources';
@@ -746,6 +747,14 @@ export function ChatTab({ messages, aiStatus, onSend, onCancel, onPlanAction, on
             只读聚合，拉取失败整卡隐藏（同上降级约定）。 */}
         <PiObservabilityPanel sessionId={sessionId} ownerToken={ownerToken} />
       </div>
+      {/* ADR-0350：评估证据只读看板（L1–L5 + 规则视觉逐项）。看板内容
+          高于小型水合卡，因而不塞进 42% 水合带；折叠时只占标题行，展开后
+          在独立滚动带内读取，会话未建立时整条隐藏。 */}
+      {sessionId ? (
+        <div className="max-h-[55%] shrink-0 overflow-y-auto border-b border-edge-subtle px-panel py-1">
+          <EvalEvidencePanel sessionId={sessionId} defaultCollapsed />
+        </div>
+      ) : null}
       {/* Messages scroll area */}
       <div ref={scrollRef} onScroll={onListScroll} className="min-h-[140px] flex-1 overflow-y-auto">
 

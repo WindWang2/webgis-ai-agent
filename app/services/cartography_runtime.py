@@ -207,12 +207,37 @@ def _build_session_harness(session_id: str) -> PiAgentHarness:
             "map_state": map_state,
         }
 
+    async def read_goal_satisfaction_context(requested_session_id: str) -> Optional[dict[str, object]]:
+        """Read the persisted ADR-0183 report plus revision provenance.
+
+        The finalizer remains the single evaluator; this reader never
+        recomputes satisfaction and returns honest absence when no product
+        report exists.
+        """
+        from app.services.session_plan import load_session_plan
+
+        plan = await load_session_plan(requested_session_id)
+        chapter = plan.gis_chapter if plan is not None else None
+        if not isinstance(chapter, dict):
+            return None
+        block = chapter.get("map_product")
+        if not isinstance(block, dict):
+            return None
+        report = block.get("goal_satisfaction")
+        if not isinstance(report, dict):
+            return None
+        return {
+            "report": report,
+            "source_revision": block.get("checked_revision"),
+        }
+
     return PiAgentHarness(
         session_id=session_id,
         ref_resolver=make_session_store_resolver(sdm),
         mapspec_validator=validate_mapspec,
         cartography_state_reader=read_cartographic_state,
         map_action_reader=sdm.get_map_action_events,
+        goal_satisfaction_reader=read_goal_satisfaction_context,
     )
 
 

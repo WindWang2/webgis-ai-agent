@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from copy import deepcopy
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,15 @@ CANONICAL_QUERY = "帮我算一下从 A 到 B 的最短路径，看看开车多�
 #: （webgis_component_update 压缩前 1307 字符为历史最大违例）。
 DESCRIPTION_LIMIT_TIER1 = 512
 DESCRIPTION_LIMIT_TIER2 = 640
+
+#: 参数描述长度护栏上限（字符数；ADR-0351 WP1）。参数描述与工具说明同吃
+#: schema 字节预算；按参数个数分级是因为高 arity 工具的描述总量随参数
+#: 数线性增长，单参数必须更严，避免参数面成为工具说明护栏的旁路。
+#: 低 arity 允许一个 typed 合同参数携带紧凑形状说明；中/高 arity 逐级
+#: 收紧到工具说明上限的约 31%/25%。
+PARAM_DESCRIPTION_LIMIT_LOW_ARITY = 240
+PARAM_DESCRIPTION_LIMIT_MID_ARITY = 200
+PARAM_DESCRIPTION_LIMIT_HIGH_ARITY = 160
 
 
 def fresh_catalog() -> Any:
@@ -59,7 +69,7 @@ def fresh_catalog() -> Any:
     return ToolCatalog(reg)
 
 
-def _unavailable(reason_code: str) -> Dict[str, Any]:
+def _unavailable(reason_code: str) -> Dict[str, object]:
     return {"available": False, "reason_code": str(reason_code)[:48]}
 
 
@@ -76,7 +86,7 @@ def tier2_budget_report(
     *,
     session_id: str = "budget-report",
     turn_id: str = "t-budget-report",
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """tier-2 装入预算的占用报告（spy 观察真实贪心，零复制逻辑）。
 
     返回 ``{"available": True, "budget_chars", "used_chars",
@@ -88,7 +98,7 @@ def tier2_budget_report(
 
     if not _MEASURE_LOCK.acquire(blocking=False):
         return _unavailable("measurement_busy")
-    captured: Dict[str, Any] = {}
+    captured: Dict[str, object] = {}
     original = ToolCatalog._enforce_schema_budget
 
     def _spy(
@@ -99,10 +109,12 @@ def tier2_budget_report(
         active_domains: set,
         fresh_domains: Optional[set] = None,
         surface: Any = None,
+        activation_disclosure: Optional[dict] = None,
     ) -> List[dict]:
         out = original(
             self, schemas, msg, declared_domains, active_domains,
             fresh_domains=fresh_domains, surface=surface,
+            activation_disclosure=activation_disclosure,
         )
         try:
             fresh = fresh_domains if fresh_domains is not None \
@@ -131,6 +143,9 @@ def tier2_budget_report(
                 s = self.registry.schema_size(n)
                 sizes[n] = int(s) if s is not None else 0
             used = sum(sizes[n] for n in packed)
+            if activation_disclosure and activation_disclosure.get("on_demand_activation"):
+                captured["on_demand_activation"] = deepcopy(
+                    activation_disclosure["on_demand_activation"])
             captured.update({
                 "budget_chars": int(budget),
                 "used_chars": int(used),
@@ -174,7 +189,7 @@ def dynamic_surface_budget_report(
     session_id: str = "budget-report",
     turn_id: str = "t-budget-report",
     registry: Any = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """per-turn 动态面激活预算的占用报告（spy 观察真实贪心）。
 
     ``dropped`` 为预算贪心的**原始挤出名单**（重钉补回前的装入结果 ——
@@ -208,10 +223,12 @@ def dynamic_surface_budget_report(
 
     if not _MEASURE_LOCK.acquire(blocking=False):
         return _unavailable("measurement_busy")
-    captured: Dict[str, Any] = {}
+    captured: Dict[str, object] = {}
     original = pns.apply_surface_byte_budget
 
-    def _spy(registry: Any, names: Any, *, disclosure: Any = None):
+    def _spy(
+        registry: Any, names: Any, *, disclosure: Any = None
+    ) -> "tuple[Any, Dict[str, Any]]":
         kept, info = original(registry, names, disclosure=disclosure)
         try:
             captured.update({
@@ -257,13 +274,13 @@ def dynamic_surface_budget_report(
     }
 
 
-def description_inventory(registry: Any) -> List[Dict[str, Any]]:
+def description_inventory(registry: Any) -> List[Dict[str, object]]:
     """注册面逐工具说明清单（name / tier / 说明字符数 / schema 字符数）。
 
     说明超限护栏与压缩前后的对照都以此为准（单一测量源）。schema_size
     缺席（缓存未建）→ 0（防御性，与预算面同纪律）。
     """
-    out: List[Dict[str, Any]] = []
+    out: List[Dict[str, object]] = []
     meta = registry.all_metadata()
     for schema in registry.get_schemas():
         fn = schema.get("function", {}) if isinstance(schema, dict) else {}
@@ -281,19 +298,83 @@ def description_inventory(registry: Any) -> List[Dict[str, Any]]:
     return out
 
 
+def param_description_limit(param_count: int) -> int:
+    """按工具参数个数分级的单参数描述上限（ADR-0351 WP1）。"""
+    if int(param_count) <= 5:
+        return PARAM_DESCRIPTION_LIMIT_LOW_ARITY
+    if int(param_count) <= 10:
+        return PARAM_DESCRIPTION_LIMIT_MID_ARITY
+    return PARAM_DESCRIPTION_LIMIT_HIGH_ARITY
+
+
+def param_description_inventory(registry: Any) -> List[Dict[str, Any]]:
+    """注册面逐参数说明清单（tool / param / 字符数 / 参数数 / 上限）。
+
+    口径与工具说明护栏一致：只看 LLM-facing schema 顶层参数（哪个工具的
+    哪个参数），字符数 = Python 字符数；空说明不入清单。手写
+    ``parameters=``、pydantic ``Field(description=...)`` 与
+    ``param_descriptions=`` 三条注册通道最终都落在同一 schema 面，
+    因此无需分通道测量。
+    """
+    out: List[Dict[str, Any]] = []
+    meta = registry.all_metadata()
+    for schema in registry.get_schemas():
+        fn = schema.get("function", {}) if isinstance(schema, dict) else {}
+        name = str(fn.get("name") or "")
+        if not name:
+            continue
+        parameters = fn.get("parameters", {}) if isinstance(fn, dict) else {}
+        properties = parameters.get("properties", {}) if isinstance(parameters, dict) else {}
+        if not isinstance(properties, dict):
+            continue
+        param_count = len(properties)
+        size = registry.schema_size(name)
+        limit = param_description_limit(param_count)
+        for param, spec in properties.items():
+            if not isinstance(spec, dict):
+                continue
+            description = str(spec.get("description") or "")
+            if not description:
+                continue
+            out.append({
+                "name": name,
+                "param": str(param),
+                "tier": int(meta.get(name, {}).get("tier", 1)),
+                "description_chars": len(description),
+                "param_count": param_count,
+                "limit_chars": limit,
+                "schema_size_chars": int(size) if size is not None else 0,
+            })
+    return out
+
+
+def param_description_guardrail_violations(registry: Any) -> List[Dict[str, Any]]:
+    """参数说明长度护栏违例清单（ADR-0351 WP1；空列表 = 通过）。"""
+    violations: List[Dict[str, Any]] = []
+    for item in param_description_inventory(registry):
+        if item["description_chars"] <= item["limit_chars"]:
+            continue
+        violations.append({
+            **item,
+            "over_by_chars": item["description_chars"] - item["limit_chars"],
+        })
+    violations.sort(key=lambda v: (-v["description_chars"], v["name"], v["param"]))
+    return violations
+
+
 def description_guardrail_violations(
     registry: Any,
     *,
     limit_tier1: int = DESCRIPTION_LIMIT_TIER1,
     limit_tier2: int = DESCRIPTION_LIMIT_TIER2,
-) -> List[Dict[str, Any]]:
+) -> List[Dict[str, object]]:
     """说明长度护栏违例清单（ADR-0347 WP2；空列表 = 通过）。
 
     每条违例带 ``over_by_chars``（截断目标 = 上限）；「会挤掉哪些工具」
     的可读提示由调用方（护栏脚本/测试）用 ``tier2_budget_report`` 的
     ``evicted`` 名单给出 —— 本函数只产违例清单，不预模拟挤出面。
     """
-    violations: List[Dict[str, Any]] = []
+    violations: List[Dict[str, object]] = []
     for item in description_inventory(registry):
         limit = limit_tier1 if item["tier"] == 1 else limit_tier2
         if item["description_chars"] <= limit:

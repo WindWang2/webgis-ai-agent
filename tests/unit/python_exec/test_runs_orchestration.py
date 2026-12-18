@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import unittest.mock as unittest_mock
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 
@@ -311,7 +311,7 @@ class TestRunQueries:
             for i in range(3):
                 # distinct created_at：验证「新→旧」排序契约本身（非仅长度）
                 db.add(_row(sid, code_sha256=f"{i:064x}",
-                            created_at=datetime(2026, 12, 16, 0, 0, i)))
+                            created_at=datetime(2026, 12, 16, 0, 0, i, tzinfo=timezone.utc)))
         resp = await client.get(RUNS.format(sid), headers=owned_headers)
         assert resp.status_code == 200
         body = resp.json()

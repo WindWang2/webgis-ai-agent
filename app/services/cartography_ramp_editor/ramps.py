@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence
 
 from app.lib.cartography.model_library import PALETTE_KINDS
 from app.lib.cartography.palettes import (
@@ -43,7 +43,7 @@ class RampValidationError(Exception):
         self.detail = detail
 
 
-def catalog() -> Dict[str, Any]:
+def catalog() -> Dict[str, object]:
     """内置色带目录（分族 + 色盲安全 + 颜色样例；模板选择面数据源）。"""
     items = []
     for name, colors in COLOR_PALETTES.items():
@@ -82,7 +82,7 @@ def validate_ramp(
     custom_colors: Optional[Sequence[str]] = None,
     k: Optional[int] = None,
     breaks: Optional[Sequence[float]] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """色带校验：目录名存在性 / 自定义格式与数量 / 可辨性告警。
 
     ``palette`` 与 ``custom_colors`` 恰给其一（同时给 = 结构性歧义，
@@ -105,8 +105,8 @@ def validate_ramp(
         raise RampValidationError(
             "ramp_class_count_required", "需要 breaks 或 k 之一")
 
-    errors: List[Dict[str, Any]] = []
-    warnings: List[Dict[str, Any]] = []
+    errors: List[Dict[str, object]] = []
+    warnings: List[Dict[str, object]] = []
     colors: List[str] = []
     kind = "sequential"
     colorblind_safe = False

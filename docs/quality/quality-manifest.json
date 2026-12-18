@@ -6134,9 +6134,11 @@
     "tests/unit/gis_harness/test_workflow_v4_semantics.py",
     "tests/unit/test_artifact_registry.py",
     "tests/unit/test_audit4_catalog_and_discovery.py",
+    "tests/unit/test_fork_merge_artifact_failure_typing.py",
     "tests/unit/test_harness_e2e_scenarios_v6.py",
     "tests/unit/test_map_product_design_trace_v1.py",
     "tests/unit/test_map_product_finalization_scenarios.py",
+    "tests/unit/test_pi_dynamic_surface.py",
     "tests/unit/test_session_fork_merge.py",
     "tests/unit/tools/test_behavioral_data_discovery.py",
     "tests/unit/workflow_runtime/test_fingerprints_binding.py",
@@ -6187,6 +6189,7 @@
     "tests/unit/test_execution_wire_contracts.py",
     "tests/unit/test_flow_product_service.py",
     "tests/unit/test_map_comparison_scene_routes.py",
+    "tests/unit/test_pi_dynamic_surface.py",
     "tests/unit/test_tool_dispatch_service.py",
     "tests/unit/workflow_runtime/test_fingerprints_binding.py",
     "tests/unit/workflow_runtime/test_r1_fixes.py"
@@ -7279,9 +7282,11 @@
     "tests/unit/gis_harness/test_workflow_v4_semantics.py",
     "tests/unit/test_artifact_registry.py",
     "tests/unit/test_audit4_catalog_and_discovery.py",
+    "tests/unit/test_fork_merge_artifact_failure_typing.py",
     "tests/unit/test_harness_e2e_scenarios_v6.py",
     "tests/unit/test_map_product_design_trace_v1.py",
     "tests/unit/test_map_product_finalization_scenarios.py",
+    "tests/unit/test_pi_dynamic_surface.py",
     "tests/unit/test_session_fork_merge.py",
     "tests/unit/tools/test_behavioral_data_discovery.py",
     "tests/unit/workflow_runtime/test_fingerprints_binding.py",
@@ -8814,6 +8819,7 @@
    "supports_large_data": true,
    "tests": [
     "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
+    "tests/unit/python_exec/test_to_workflow.py",
     "tests/unit/test_python_tools_contract.py"
    ]
   },
@@ -10457,7 +10463,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "855870517eda5f5ea3a59599eda06a7dccef7d81addc98c439be3f92e05f8fc3",
+ "fingerprint": "58c3b7dc989b787d902fa67476860904bfce5e9d1f1a1e7b83150fd59a6c1e5f",
  "gate": {
   "fields": {
    "capabilities": {
@@ -12946,6 +12952,7 @@
     "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
     "tests/unit/python_exec/test_runs_orchestration.py",
     "tests/unit/python_exec/test_runs_sandbox_e2e.py",
+    "tests/unit/python_exec/test_to_workflow.py",
     "tests/unit/test_python_exec_sandbox.py",
     "tests/unit/test_python_tools_contract.py"
    ],
@@ -13072,6 +13079,7 @@
     "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
     "tests/unit/test_pi_extension_playbook.py",
     "tests/unit/test_pi_turn_closing.py",
+    "tests/unit/test_pi_turn_closing_facts.py",
     "tests/unit/test_pi_turn_closing_window.py"
    ],
    "tier": 2
@@ -13343,6 +13351,7 @@
     "tests/cartography/test_golden_g6_user_wins.py",
     "tests/cartography/test_mutation_transactions.py",
     "tests/integration/modelops/test_v3_layer_delivery.py",
+    "tests/integration/visual_scenarios/test_visual_scenarios.py",
     "tests/perf/test_runtime_v2_perf_contracts.py",
     "tests/test_layer_manager_phase2.py",
     "tests/test_prompt_tool_name_integrity_438.py",
@@ -13362,6 +13371,7 @@
     "tests/unit/test_pi_surface_budget.py",
     "tests/unit/test_pi_surface_metrics.py",
     "tests/unit/test_pi_turn_closing.py",
+    "tests/unit/test_pi_turn_closing_facts.py",
     "tests/unit/test_pi_turn_closing_window.py",
     "tests/unit/test_runtime_v2_mutation_batch.py"
    ],
@@ -16497,7 +16507,8 @@
     "文件管理"
    ],
    "tests": [
-    "tests/test_generated_files_tools.py"
+    "tests/test_generated_files_tools.py",
+    "tests/unit/test_execution_stability_v3.py"
    ],
    "tier": 2
   },
@@ -23792,6 +23803,7 @@
     "precipitation"
    ],
    "tests": [
+    "tests/unit/test_spatial_guardrails.py",
     "tests/unit/test_weather_tools.py"
    ],
    "tier": 2
@@ -26937,8 +26949,10 @@
     "tests/unit/gis_harness/test_skill_job_prepare_v1.py",
     "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
     "tests/unit/test_cartography_tools_evidence.py",
+    "tests/unit/test_eval_evidence_api.py",
     "tests/unit/test_fail_closed_cartography_review.py",
     "tests/unit/test_g29_runtime_interaction.py",
+    "tests/unit/test_goal_satisfaction_l5.py",
     "tests/unit/test_harness_dispatch_hook.py",
     "tests/unit/test_harness_interaction_v3.py",
     "tests/unit/test_history_store.py",
@@ -26951,6 +26965,7 @@
     "tests/unit/test_tool_dispatch_service.py",
     "tests/unit/test_tool_pipeline.py",
     "tests/unit/test_trip_planning.py",
+    "tests/unit/test_visual_rule_projection.py",
     "tests/unit/test_worldbank_tools.py"
    ],
    "tier": 1
@@ -27376,6 +27391,7 @@
     "tests/cartography/test_h02_product_pipeline_gaps.py",
     "tests/governor/test_estimation.py",
     "tests/integration/test_pi_stub_llm_journeys.py",
+    "tests/integration/visual_scenarios/test_visual_scenarios.py",
     "tests/test_harness_kernel_e2e_scenarios.py",
     "tests/test_pi_session_plan_host.py",
     "tests/test_tool_argument_aliases.py",
@@ -27405,6 +27421,7 @@
     "tests/unit/test_pi_extension_hardening.py",
     "tests/unit/test_pi_surface_abi_route.py",
     "tests/unit/test_pi_turn_closing.py",
+    "tests/unit/test_pi_turn_closing_facts.py",
     "tests/unit/test_pi_turn_closing_window.py",
     "tests/unit/test_product_city_switch.py",
     "tests/unit/test_registry_cursor_named_refs.py",
@@ -29225,7 +29242,8 @@
     "tests/harness_replay/test_replay_replayer.py",
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
-    "tests/unit/test_fail_closed_cartography_review.py"
+    "tests/unit/test_fail_closed_cartography_review.py",
+    "tests/unit/test_visual_rule_projection.py"
    ],
    "tier": 2
   },
@@ -30496,10 +30514,13 @@
     "视野"
    ],
    "tests": [
+    "tests/integration/visual_scenarios/test_visual_scenarios.py",
     "tests/test_map_view_tools.py",
     "tests/unit/gis/test_platform_capabilities.py",
+    "tests/unit/gis_harness/test_map_product_viewport_hint.py",
     "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
-    "tests/unit/test_map_command_manifest.py"
+    "tests/unit/test_map_command_manifest.py",
+    "tests/unit/test_pi_turn_closing_facts.py"
    ],
    "tier": 1
   },

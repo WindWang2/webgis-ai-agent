@@ -1,0 +1,12 @@
+.......................                                                  [100%]
+=============================== warnings summary ===============================
+tests/integration/test_pi_vendor_contract.py::test_handshake_and_prompt_acceptance
+  /home/kevin/projects/webgis/wt-20261217-p6/app/schemas/session_context_views_schema.py:211: UserWarning: Field name "schema" in "SourcePolicyView" shadows an attribute in parent "BaseModel"
+    class SourcePolicyView(BaseModel):
+
+tests/integration/test_pi_vendor_contract.py::test_handshake_and_prompt_acceptance
+  /home/kevin/projects/webgis/wt-20261217-p6/app/schemas/session_context_views_schema.py:245: UserWarning: Field name "schema" in "ContextPreviewResponse" shadows an attribute in parent "BaseModel"
+    class ContextPreviewResponse(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+23 passed, 2 warnings in 136.73s (0:02:16)

@@ -35,11 +35,10 @@ class PlanArgs(BaseModel):
     plan: DictArg = Field(
         ...,
         description=(
-            "typed 计划 schema_version=1，mode=dorling_circle。必填 quantity:"
-            "{field, unit, meaning∈count|amount, aggregation=sum}；可选 source_crs"
-            "（默认 EPSG:4326）、projection.crs（默认 EPSG:3857）、scope、"
-            "area_scale、solver、quality_gate、budgets。率/密度/混合单位会被拒绝；"
-            "零/缺失默认 list_only（保留身份、不画圆）。"))
+            "typed计划schema_version=1，mode=dorling_circle。必填quantity:"
+            "{field,unit,meaning∈count|amount,aggregation=sum}；可选source_crs/"
+            "projection.crs/scope/area_scale/solver/quality_gate/budgets。"
+            "率/密度/混合单位拒绝；零/缺失默认list_only"))
 
 
 class RunArgs(PlanArgs):

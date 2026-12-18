@@ -1,0 +1,52 @@
+{
+  "title": "Evaluation evidence",
+  "description": "Read-only persisted evaluation evidence; missing evidence is never treated as a pass.",
+  "emptySession": "Select a session to inspect its evaluation evidence.",
+  "loading": "Loading evaluation evidence…",
+  "loadError": "Could not load evaluation evidence. Try again.",
+  "refresh": "Refresh",
+  "open": "Open board",
+  "collapse": "Collapse board",
+  "missingLabel": "Missing",
+  "status": {
+    "pass": "Pass",
+    "fail": "Fail",
+    "not_evaluated": "Not evaluated"
+  },
+  "levels": {
+    "execution_validity": "Execution validity",
+    "map_state_validity": "Map-state validity",
+    "cartographic_structural_validity": "Cartographic structural validity",
+    "cartographic_quality": "Cartographic quality",
+    "goal_satisfaction": "Goal satisfaction"
+  },
+  "product": {
+    "title": "Product evaluation",
+    "score": "Total score {score}/{max}",
+    "noScore": "No score evidence yet",
+    "capLifted": "The visual slice was evaluated; the 80% cap is lifted for the 100-point scale.",
+    "capHeld": "The visual slice was not evaluated; the total remains normalized to the 80% cap.",
+    "capUnknown": "There is no current-generation score evidence, so the normalization-cap state cannot be determined."
+  },
+  "visual": {
+    "title": "Rule-based visual review",
+    "ruleSource": "Source: deterministic rule checks (not a model review)",
+    "score": "Visual slice score {score}/20",
+    "empty": "No rule-based visual review evidence yet.",
+    "proxyDisclosure": "Proxy metric disclosure: {metrics}; this is not per-text WCAG sampling.",
+    "svgTitle": "Rule-based visual review checks",
+    "svgDescription": "Five check rows show pass, fail, or not evaluated; focus this image to read each state.",
+    "checks": {
+      "legend_presence": "Legend accompanies the product",
+      "scale_north_presence": "Scale bar and north arrow present",
+      "labels_within_frame": "Labels stay inside the frame",
+      "text_contrast": "Text contrast against the basemap",
+      "layer_reference_coverage": "Data layers cover reference layers"
+    }
+  },
+  "turns": {
+    "title": "Turn execution evidence",
+    "steps": "{succeeded}/{total} steps succeeded",
+    "empty": "No turn execution evidence yet."
+  }
+}

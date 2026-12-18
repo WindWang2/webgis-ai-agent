@@ -40,7 +40,7 @@ def _get(run: Any, name: str, default: Any = None) -> Any:
     return getattr(run, name, default)
 
 
-def _as_dict(value: Any) -> Dict[str, Any]:
+def _as_dict(value: Any) -> Dict[str, object]:
     return dict(value) if isinstance(value, Mapping) else {}
 
 
@@ -128,40 +128,40 @@ class RunDiff(BaseModel):
 # ── 内部投影 ─────────────────────────────────────────────────────────────
 
 
-def _graph_steps(run: Any) -> List[Dict[str, Any]]:
+def _graph_steps(run: Any) -> List[Dict[str, object]]:
     """声明序步骤（graph_snapshot.steps）。"""
     snapshot = _get(run, "graph_snapshot")
     steps = _as_list(_as_dict(snapshot).get("steps")) if isinstance(snapshot, Mapping) else []
-    out: List[Dict[str, Any]] = []
+    out: List[Dict[str, object]] = []
     for step in steps[:_MAX_STEPS]:
         if isinstance(step, Mapping) and step.get("step_id"):
             out.append(dict(step))
     return out
 
 
-def _manifest(run: Any) -> Dict[str, Any]:
+def _manifest(run: Any) -> Dict[str, object]:
     manifest = _get(run, "run_manifest")
     return _as_dict(manifest) if isinstance(manifest, Mapping) else {}
 
 
-def _trace_steps(run: Any) -> Dict[str, Dict[str, Any]]:
+def _trace_steps(run: Any) -> Dict[str, Dict[str, object]]:
     """execution_trace 按 step_id 聚合（同 id 取最后一条）。"""
-    out: Dict[str, Dict[str, Any]] = {}
+    out: Dict[str, Dict[str, object]] = {}
     for entry in _as_list(_get(run, "execution_trace")):
         if isinstance(entry, Mapping) and entry.get("step_id"):
             out[str(entry["step_id"])[:64]] = dict(entry)
     return out
 
 
-def _manifest_steps(manifest: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
-    out: Dict[str, Dict[str, Any]] = {}
+def _manifest_steps(manifest: Dict[str, object]) -> Dict[str, Dict[str, object]]:
+    out: Dict[str, Dict[str, object]] = {}
     for step in _as_list(manifest.get("steps")):
         if isinstance(step, Mapping) and step.get("step_id"):
             out[str(step["step_id"])[:64]] = dict(step)
     return out
 
 
-def _artifact_fingerprints(manifest: Dict[str, Any]) -> Dict[str, str]:
+def _artifact_fingerprints(manifest: Dict[str, object]) -> Dict[str, str]:
     """producing_step → content_fingerprint（同步骤多产物取排序后拼接的
     稳定投影——任一产物变化即指纹不同）。"""
     by_step: Dict[str, List[str]] = {}
@@ -175,7 +175,7 @@ def _artifact_fingerprints(manifest: Dict[str, Any]) -> Dict[str, str]:
     return {k: ",".join(sorted(v)) for k, v in by_step.items()}
 
 
-def _duration_ms(entry: Optional[Dict[str, Any]]) -> Optional[int]:
+def _duration_ms(entry: Optional[Dict[str, object]]) -> Optional[int]:
     if not entry:
         return None
     seconds = entry.get("duration_seconds")
