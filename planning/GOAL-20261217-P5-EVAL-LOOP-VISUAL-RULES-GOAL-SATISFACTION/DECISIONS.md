@@ -41,3 +41,9 @@ ADR-0183 的 `evaluate_goal_satisfaction` 仍是唯一评估 oracle；本波不�
 ## D-008 前端挂载与 i18n 注册口径
 
 评估证据是 session-scoped 只读投影，最小侵入挂载点选在 ChatTab 的会话水合区之后：默认折叠，用户显式打开才请求两个只读端点；展开面独立滚动，不挤占既有 42% 小型水合卡带。`messages.ts` 的静态 catalog 架构使一个新 namespace 在机械上必须有 zh import、en import、AppMessages type entry、zh registration、en registration 五处窄行；本波不做动态 import/catalog 重构，也不把 evalEvidence 混进既有 namespace。「1 行注册」按「只新增一个命名空间、且每处注册行都与该命名空间直接相关」的口径执行，避免为字面行数牺牲类型安全或做大范围 i18n 重构。
+
+## D-009 review 后的跨代新鲜度与阈值 oracle 口径
+
+独立 review 指出的两类 staleness 是真实信任边界缺陷，因此收口为强制证明：读侧重新读取权威当前 MapSpec 并用 `cartographic_fingerprint` 计算当前指纹；`cartography.mapspec_fingerprint` 缺失/不匹配时，L2-L4、product 与 visual endpoint 都降级为 `not_evaluated + current_generation_evidence`。L5 以 `map_product.checked_revision` 对当前 `_cartographic_mutation_revision` 强制证明；revision 缺失、不可 parse 或不匹配时，pass/fail 都不得认证当前代次。`satisfied` 要升为 pass 还必须过 L4 anchor；该约束同时落在 harness derive、GoalVerification reconcile 与 eval-evidence 读侧。
+
+review 的 P2-3（satisfied 不得混有 failed/not_evaluated requirement）经复核**有意拒绝**：ADR-0183 `_aggregate` 支持 `success_threshold < 1.0`，且 failed required row 已使全局 failed；强制“所有行 fulfilled”会重算并改写 oracle 阈值语义，违背 D-006 的纯投影边界。最终只保留信任边界所必需的反伪造检查：satisfied 至少有一个 fulfilled row，且每个 fulfilled row 都带 `evidence_ids`。
