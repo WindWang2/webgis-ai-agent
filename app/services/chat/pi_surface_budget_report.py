@@ -25,7 +25,7 @@ import json
 import logging
 import threading
 from copy import deepcopy
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 logger = logging.getLogger(__name__)
 
@@ -320,15 +320,23 @@ def _walk_param_descriptions(
     tier: int,
     schema_size_chars: int,
     out: List[Dict[str, Any]],
+    _visited: Set[int] | None = None,
 ) -> None:
     """递归收集嵌套对象/数组内层字段说明（ADR-0353 WP6①）。
 
     路径用点号/``[]`` 后缀（``bbox.crs``、``steps[].args.name``）；内层
     字段沿用其工具的参数个数分级上限（嵌套描述不该比同工具顶层参数长）。
-    深度超限按防御性截断（不再深入），不抛错。
+    深度超限按防御性截断（不再深入），不抛错；``_visited`` 按对象身份
+    拦截环引用（review P2-2：深度上限拦得住线性自引用，宽扇出环靠
+    visited 拦总功）。组合分支 anyOf/oneOf/allOf 内的嵌套对象同入护栏。
     """
     if depth > _PARAM_NESTED_WALK_MAX_DEPTH or not isinstance(spec, dict):
         return
+    if _visited is None:
+        _visited = set()
+    if id(spec) in _visited:
+        return
+    _visited.add(id(spec))
     properties = spec.get("properties")
     if isinstance(properties, dict):
         for key, sub in properties.items():
@@ -347,7 +355,8 @@ def _walk_param_descriptions(
                     "schema_size_chars": schema_size_chars,
                 })
             _walk_param_descriptions(name, path, sub, depth + 1,
-                                     limit, tier, schema_size_chars, out)
+                                     limit, tier, schema_size_chars, out,
+                                     _visited)
     additional = spec.get("additionalProperties")
     if isinstance(additional, dict):
         path = f"{base_path}.<additional>"
@@ -363,7 +372,8 @@ def _walk_param_descriptions(
                 "schema_size_chars": schema_size_chars,
             })
         _walk_param_descriptions(name, path, additional, depth + 1,
-                                 limit, tier, schema_size_chars, out)
+                                 limit, tier, schema_size_chars, out,
+                                     _visited)
     items = spec.get("items")
     if isinstance(items, dict):
         path = f"{base_path}[]"
@@ -379,7 +389,8 @@ def _walk_param_descriptions(
                 "schema_size_chars": schema_size_chars,
             })
         _walk_param_descriptions(name, path, items, depth + 1,
-                                 limit, tier, schema_size_chars, out)
+                                 limit, tier, schema_size_chars, out,
+                                     _visited)
     # 组合关键字分支（anyOf/oneOf/allOf）内的嵌套对象同样入护栏：分支内
     # 的字段仍是该参数的内层描述，沿用同一路径前缀（分支间路径重合可接
     # 受 —— 护栏只关心「哪工具哪字段的说明多长」）。
@@ -390,7 +401,8 @@ def _walk_param_descriptions(
         for branch in branches[:8]:
             if isinstance(branch, dict):
                 _walk_param_descriptions(name, base_path, branch, depth + 1,
-                                         limit, tier, schema_size_chars, out)
+                                         limit, tier, schema_size_chars, out,
+                                     _visited)
 
 
 def param_description_inventory(registry: Any) -> List[Dict[str, Any]]:

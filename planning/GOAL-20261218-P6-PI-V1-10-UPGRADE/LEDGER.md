@@ -12,3 +12,7 @@
 - 第8轮 | WP4 registerPendingNamespace 受控实验（3 轮内迭代：pi.events.on→pi.on、new_session 触发 session_start、getAllTools→fixture 本地计数）| 1 passed（8.90s）；时序契约+命名契约+声明面逐名一致；eager 1413ms / pending 1508ms；预算余量增加=0 → 不保留生产开关 | 通过 | WP5
 - 第9轮 | WP5：评估测试（3 轮内迭代：TaskDecision 形状/真实任务字面量/分桶修正）+ 阈值全绿（回归0/一致1.0/健康回落0.0/注入1.0/p95=31.7ms）+ 缺省翻转（未设=启用，=0 强制关闭）+ 相邻消费面 56 passed | 决策辅助全相关 71 passed | 通过 | WP6
 - 第10轮 | WP6 四项实现+用例（6 轮内迭代：walk 早退 continue、additionalProperties 误嵌套、boom store 钩错方法、stub 不完整）| 三文件 41 passed；预算余量 1522/1372/1038/1119 与基线逐字节一致；gates 9 passed 1 skipped | 通过 | WP7 哨兵
+- 第11轮 | WP7 哨兵复跑 --from v1.10.0 --to main（隔离克隆）| main=1d5e811fe（2829 领先，无新 tag）：四文档零 diff + 隔离构建 PASS（缓存 843110b7616ae3bb 播种）+ doctor 全 PASS + 契约 23 passed；报告落盘 + 哨兵 §13.2 | 通过 | WP8
+- 第12轮 | WP8：ADR-0353 + 矩阵（头部/§3 六步记录/§4.15 H43-H48/§5 pin 表）+ 哨兵 §13 + 契约 §15.2/15.2.1 + DECISIONS WP5/WP6/WP7 节 | 文档提交 | 通过 | 验收
+- 第13轮 | 验收：ruff（本波 13 py 全清；master 既有 DTZ001=P2 文件如实披露）+ 边界 diff 30 文件无越界 + diff --check 通过 + 新增子集连跑两遍各 147 passed + doctor 终态 vendor PASS pin ok v1.10.0 | 全绿 | 通过 | review
+- 第14轮 | review 前置自查：组合关键字分支（anyOf/oneOf/allOf）补入嵌套护栏 + fork-merge HTTP 消费方形状兼容确认（session_fork.py .get() 透传）+ decision_log append-only 注释自证 | 生产面 8/0 不变、16 passed | 通过 | 独立 review 回填

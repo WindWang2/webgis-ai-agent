@@ -283,10 +283,13 @@ def test_decision_assist_offline_ab_evaluation() -> None:
     assert metrics["consistency"]["applied_changes_real"] == []
     assert metrics["consistency"]["applied_changes_synthetic_tie"] == ["合成平级-采纳"]
 
-    # 数据快照（文档引用；测试自证阈值，快照供 PR/ADR 引用）
+    # 数据快照（文档引用的受管事实）：**仅在缺席时落盘**（ADR-0353 review
+    # P1-2）—— 计时数字天然抖动，仓库内快照是提交时点的证据，测试重复
+    # 运行不得覆写（否则文档引用数字与快照漂移）。刷新 = 删除文件后重跑。
     snapshot = REPO_ROOT / ("planning/GOAL-20261218-P6-PI-V1-10-UPGRADE/"
                             "decision_assist_eval.json")
-    snapshot.parent.mkdir(parents=True, exist_ok=True)
-    snapshot.write_text(json.dumps(
-        {"thresholds": THRESHOLDS, "metrics": metrics},
-        ensure_ascii=False, indent=1), encoding="utf-8")
+    if not snapshot.exists():
+        snapshot.parent.mkdir(parents=True, exist_ok=True)
+        snapshot.write_text(json.dumps(
+            {"thresholds": THRESHOLDS, "metrics": metrics},
+            ensure_ascii=False, indent=1), encoding="utf-8")

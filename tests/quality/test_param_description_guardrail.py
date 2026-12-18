@@ -341,3 +341,35 @@ def test_json_report_only_stays_single_report_document(monkeypatch, capsys):
     assert cli.main() == 0
     doc = json.loads(capsys.readouterr().out)
     assert doc == {"cases": {}}
+
+
+def test_union_branch_nested_descriptions_are_covered():
+    """anyOf/oneOf/allOf 分支内的嵌套对象内层描述同入护栏（review P2-1
+    补口）。"""
+    reg = ToolRegistry()
+    reg.register(
+        "union_probe",
+        "probe",
+        func=lambda **_: {},
+        parameters={
+            "type": "object",
+            "properties": {
+                "shape": {
+                    "anyOf": [
+                        {"type": "object", "properties": {
+                            "polygon": {"type": "string",
+                                        "description": "多边形坐标说明"}},
+                        },
+                        {"type": "object", "properties": {
+                            "circle": {"type": "string",
+                                       "description": "圆要素说明"}},
+                        },
+                    ],
+                },
+            },
+            "required": [],
+        },
+    )
+    paths = {r["param"] for r in param_description_inventory(reg)}
+    # shape 自身无描述 → 不产行（空描述不入清单口径）；分支内层两行必须入
+    assert paths == {"shape.polygon", "shape.circle"}

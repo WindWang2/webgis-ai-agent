@@ -53,8 +53,11 @@ ARTIFACT_MERGE_SOURCE_ARTIFACT_MISSING = "source_artifact_missing"
 ARTIFACT_MERGE_TARGET_REGISTRATION_CONFLICT = "target_registration_conflict"
 ARTIFACT_MERGE_LINEAGE_EDGE_DUPLICATE = "lineage_edge_duplicate"
 #: 整体读写失败（ADR-0353 WP6③）：账本读/写抛错不再以空报告静默通过，
-#: 按阶段（source_load / target_load / target_save / merge）原因码披露。
+#: 按阶段（source_load / target_load / target_save）原因码披露。
 ARTIFACT_MERGE_IO_FAILURE = "artifact_merge_io_failure"
+#: 合并编排的非 IO 异常兜底（ADR-0353 review P1-5）：与 IO 失败分码，
+#: on-call 按「编程/数据形状异常」而非「IO 失败」分诊。
+ARTIFACT_MERGE_FAILED = "artifact_merge_failed"
 
 # 生命周期状态（有限集合）
 A_VALID = "valid"
@@ -774,8 +777,10 @@ async def merge_session_artifacts(
     ``failures/failure_counts`` 逐项事实；source 账本缺席（成功读到空账本）
     → ``merged=0`` 空报告（事实 0）；**整体读写失败**（source/target 账本
     读取或 target 保存抛错，ADR-0353 WP6③）→ ``artifact_merge_io_failure``
-    原因码 + 失败阶段（``source_load``/``target_load``/``target_save``/
-    ``merge``）披露，不再以空报告静默通过。只写 target，source 账本只读。
+    原因码 + 失败阶段（``source_load``/``target_load``/``target_save``）
+    披露；非 IO 的编排异常走独立原因码 ``artifact_merge_failed``
+    （stage=``merge``）—— 两者都不再以空报告静默通过。只写 target，
+    source 账本只读。
     """
     from app.services.distributed_lock import mutation_session_lock
     from app.services.session_data import session_data_manager as sdm
@@ -876,7 +881,20 @@ async def merge_session_artifacts(
             "[ArtifactRegistry] merge failed target=%s source=%s: %s",
             target_session_id, source_session_id, type(exc).__name__,
         )
-        return _io_failure_artifact_merge_report("merge", exc)
+        # 非 IO 的通用兜底用独立原因码（review P1-5）：stage=merge 的
+        # io_failure 会误导按「IO 失败」分诊。
+        failures: List[Dict[str, object]] = [{
+            "reason_code": ARTIFACT_MERGE_FAILED,
+            "stage": "merge",
+            "detail": str(type(exc).__name__)[:40],
+        }]
+        return {
+            "merged": 0,
+            "skipped_existing": 0,
+            "skipped_conflicts": 0,
+            "failures": failures,
+            "failure_counts": _merge_failure_counts(failures),
+        }
 
 
 async def register_tool_artifact(

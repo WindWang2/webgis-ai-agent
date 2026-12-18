@@ -255,3 +255,32 @@ async def test_absent_source_ledger_stays_honest_empty_report(monkeypatch):
         "merged": 0, "skipped_existing": 0, "skipped_conflicts": 0,
         "failures": [], "failure_counts": {},
     }
+
+
+@pytest.mark.asyncio
+async def test_generic_merge_exception_gets_its_own_reason_code(monkeypatch):
+    """非 IO 的编排异常兜底用独立原因码 ``artifact_merge_failed``（review
+    P1-5）：不冒充 IO 失败，on-call 分诊不被误导。"""
+    import app.services.distributed_lock as dl
+    from app.services.artifact_registry import ARTIFACT_MERGE_FAILED
+
+    # 先注册（走真锁），再换上坏锁 —— 只让 merge 编排吃到非 IO 异常。
+    await _register("src", "ref:geojson-generic", producer_tool="tool_a")
+
+    def _boom_lock(session_id, *, fail_on_degraded=True):
+        class _Boom:
+            async def __aenter__(self):
+                raise RuntimeError("lock registry corrupted")
+
+            async def __aexit__(self, *exc):
+                return False
+
+        return _Boom()
+
+    monkeypatch.setattr(dl, "mutation_session_lock", _boom_lock)
+    report = await merge_session_artifacts("target", "src")
+    assert report["merged"] == 0
+    codes = [str(i.get("reason_code")) for i in report["failures"]]
+    assert codes == [ARTIFACT_MERGE_FAILED]
+    assert report["failures"][0]["stage"] == "merge"
+    assert report["failure_counts"] == {ARTIFACT_MERGE_FAILED: 1}

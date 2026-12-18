@@ -52,7 +52,7 @@ v1.9.0（2026-12-09）、v1.9.1（2026-12-10）、v1.10.0（2026-12-11），哨�
 3. **决策辅助缺省值评估（WP5）**：离线对照（真实语料 15 + 合成全平级 3 +
    失败注入 4，两臂各一遍）：规则回归 0、朴素一致率 1.0（≥ 关闭传输）、
    健康回落率 0.0 ≤ 0.20、注入回落率 1.0（诚实通道）、额外耗时 p95 =
-   31.7 ms ≤ 200 ms → **预设阈值全达标 → 缺省改为启用**。`PI_DECISION_ASSIST`
+   30.91 ms ≤ 200 ms，提交快照值 → **预设阈值全达标 → 缺省改为启用**。`PI_DECISION_ASSIST`
    未设 = 启用；`=0/false/off` 强制关闭（保留）；`=1` 显式启用；未识别
    取值保守按关闭；`PI_DECISION_ASSIST_TRANSPORT=none` kill-switch 不变；
    classifier 未配置仍 `no_provider` 诚实回落（不触网零成本）。已知事实
@@ -62,8 +62,9 @@ v1.9.0（2026-12-09）、v1.9.1（2026-12-10）、v1.10.0（2026-12-11），哨�
    `PI_RUNTIME_CONTRACT.md` §15.2.1。
 
 4. **预算护栏残余收口（WP6）**：① 参数护栏递归嵌套对象内层字段描述
-   （`param.inner` / `param[].inner` / `param.<additional>`，深度上限 6，
-   沿用工具级分级上限；生产面 +8 行、零违例）；② 预算 CLI `--json` 恒
+   （`param.inner` / `param[].inner` / `param.<additional>` 与
+   anyOf/oneOf/allOf 分支；深度上限 6 + visited 环防御，沿用工具级分级
+   上限；生产面 +8 行、零违例）；② 预算 CLI `--json` 恒
    单 JSON 文档（双模式合并 `{ok, violations, param_violations, report}`，
    不再两段）；③ fork-merge 整体读写失败按阶段原因码披露
    （`artifact_merge_io_failure` + `source_load/target_load/target_save/
