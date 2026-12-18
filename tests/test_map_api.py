@@ -80,6 +80,26 @@ async def test_download_map_export_not_found(client):
 
 
 @pytest.mark.asyncio
+async def test_upload_map_export_accepts_client_generated_pdf(client):
+    """浏览器 PDF exporter 已把 jsPDF 成品回传 /export；上传面不得把它
+    当作“非图片”拒绝（PNG/SVG 之外的 PDF 是系统一等导出格式）。"""
+    pypdf = pytest.importorskip("pypdf")
+    buffer = io.BytesIO()
+    writer = pypdf.PdfWriter()
+    writer.add_blank_page(width=612, height=792)
+    writer.write(buffer)
+    with patch.object(_export_paths, "exports_root", lambda: Path(_TEST_EXPORT_DIR)):
+        resp = await client.post(
+            "/api/v1/export",
+            files={"file": ("map.pdf", buffer.getvalue(), "application/pdf")},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["success"] is True
+        assert data["filename"].endswith(".pdf")
+
+
+@pytest.mark.asyncio
 async def test_upload_map_export_unsupported_format_rejected(client):
     with patch.object(_export_paths, "exports_root", lambda: Path(_TEST_EXPORT_DIR)):
         resp = await client.post(
