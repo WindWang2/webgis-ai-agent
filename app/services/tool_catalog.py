@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from copy import deepcopy
 
 import json
 import logging
@@ -349,6 +350,7 @@ class ToolCatalog:
         # #684：按用户轮衰减 — 记录 session 上次看到的 turn_id，用于判断是否跨用户轮
         self._sticky_turn: dict[str, Optional[str]] = {}
         self._MAX_STICKY_SESSIONS = 500
+        self._last_selection_disclosure: dict[str, Any] = {}
 
     # ─── 公共接口 ──────────────────────────────────────────────
 
@@ -359,6 +361,7 @@ class ToolCatalog:
         declared_domains: Optional[set[str]] = None,
         turn_id: Optional[str] = None,
         surface: Optional["ToolSurfaceLike"] = None,
+        activation_disclosure: Optional[dict] = None,
     ) -> list[dict]:
         """根据用户消息 + 会话粘性 + 计划声明的 domain，返回本轮 schema 子集。
 
@@ -404,11 +407,16 @@ class ToolCatalog:
             names.difference_update(_SUPPRESS_WHEN_LOCAL_OSM)
         # surface preferred 若被本地抑制集命中则服从抑制（数据源事实优先）。
         schemas = self.registry.get_schemas_subset(names)
+        budget_disclosure: dict[str, Any] = {}
         schemas = self._enforce_schema_budget(
             schemas, user_message, declared_domains, active_domains,
             fresh_domains=fresh_domains,
             surface=surface,
+            activation_disclosure=budget_disclosure,
         )
+        self._last_selection_disclosure = deepcopy(budget_disclosure)
+        if activation_disclosure is not None:
+            activation_disclosure.update(deepcopy(budget_disclosure))
         logger.debug(
             "[ToolCatalog] session=%s domains=%s selected=%d/%d",
             session_id, sorted(active_domains), len(schemas), len(self.registry.get_schemas()),
@@ -423,6 +431,7 @@ class ToolCatalog:
         active_domains: set[str],
         fresh_domains: Optional[set[str]] = None,
         surface: Optional["ToolSurfaceLike"] = None,
+        activation_disclosure: Optional[dict] = None,
     ) -> list[dict]:
         """audit4 #981: tier-2 增量字节硬预算。
 
@@ -445,14 +454,27 @@ class ToolCatalog:
         装入工具。``...RESERVE_KB=0`` → 精确既有行为。
         """
         if not schemas:
+            if activation_disclosure is not None:
+                activation_disclosure["on_demand_activation"] = {
+                    "activated": [], "not_activated": [],
+                    "budget_chars": 0, "pack_ceiling_chars": 0, "reserve_chars": 0,
+                }
             return schemas
         fresh = fresh_domains if fresh_domains is not None else self.detect_domains(user_message or "")
         relevant_priority = sorted(fresh | set(declared_domains or ()))
         budget = _tier2_schema_budget_bytes(len(relevant_priority))
+        reserve_chars = _tier2_headroom_reserve_chars()
         # ADR-0347 WP2：装入保留带 —— 贪心在 budget − reserve 收口（装入
         # 结果按构造满足 预算 − 占用 ≥ reserve）；reserve=0 → 精确既有行为。
         pack_ceiling = max(
-            budget - _tier2_headroom_reserve_chars(), 0)
+            budget - reserve_chars, 0)
+        activation_info: dict[str, Any] = {
+            "activated": [],
+            "not_activated": [],
+            "budget_chars": budget,
+            "pack_ceiling_chars": pack_ceiling,
+            "reserve_chars": reserve_chars,
+        }
         priority_domains: list[str] = list(relevant_priority)
         priority_domains += [d for d in sorted(active_domains) if d not in priority_domains]
         domain_rank = {d: i for i, d in enumerate(priority_domains)}
@@ -476,11 +498,27 @@ class ToolCatalog:
         query_terms = set(re.findall(r"[a-z][a-z0-9_:-]{2,}", (user_message or "").lower()))
         query_terms -= {"the", "and", "for", "with", "this", "that", "from", "into"}
 
-        def _rank(item: tuple[str, dict]) -> tuple:
+        def _explicit_match_count(item: tuple[str, dict]) -> int:
             name, schema = item
             description = schema.get("function", {}).get("description", "").lower()
             identifiers = set(re.findall(r"[a-z][a-z0-9_:-]{2,}", description + " " + name.lower()))
-            explicit_matches = len(query_terms & identifiers)
+            return len(query_terms & identifiers)
+
+        def _explicit_tool_identifier_hit(item: tuple[str, dict]) -> bool:
+            """按需激活的显式工具标识命中（严格口径）。
+
+            ``_explicit_match_count`` 同时服务既有 rank：描述中的技术词
+            （CRS/格式/方法名）可以提高候选排序，但它们是**弱相关证据**，
+            不能授权消耗保留带。否则英文泛用词（data/list/compute 等）
+            会绕过 D3 的强信号裁决，在密集面重新确定性吃光 reserve。
+            激活侧因此只接受 query token 精确命中工具名本身。
+            """
+            name, _schema = item
+            return name.lower() in query_terms
+
+        def _rank(item: tuple[str, dict]) -> tuple:
+            name, schema = item
+            explicit_matches = _explicit_match_count(item)
             ranks = [
                 domain_rank[d]
                 for d in all_meta.get(name, {}).get("domains", [])
@@ -508,12 +546,78 @@ class ToolCatalog:
 
         kept_names = [name for name, _ in tier1]
         used = 0
-        for name, _ in tier2:
-            if used + sizes[name] > pack_ceiling:
+        for item in tier2:
+            name, _ = item
+            size = sizes[name]
+            required = used + size
+            if required <= pack_ceiling:
+                kept_names.append(name)
+                used = required
                 continue
-            kept_names.append(name)
-            used += sizes[name]
+
+            # ADR-0351 WP2：保留带尾部候选的按需激活。触发必须是**强当期
+            # 需求信号**：计划声明域命中候选所属域，或 query token 精确命中
+            # 该工具名。裸 fresh 关键词只说明候选属于密集面；若它
+            # 也能单独激活，canonical 密集面会确定性吃光保留带，保留带
+            # 治理与结构门立即失效（WP2 的预算硬约束优先）。sticky/surface
+            # 是连续性/阶段上下文，同样不单独构成当期需求。激活仍受同一
+            # 硬预算约束：按 rank 顺序走到该候选时装得下才进首轮，装不下
+            # 如实记入 not_activated；未激活候选不消费保留带。
+            tool_domains = sorted(str(d) for d in all_meta.get(name, {}).get("domains", []))
+            declared_hits = sorted(set(tool_domains) & set(declared_domains or ()))
+            explicit_intent = _explicit_tool_identifier_hit(item)
+            if reserve_chars > 0 and (declared_hits or explicit_intent):
+                entry = {
+                    "tool": name,
+                    "domains": tool_domains,
+                }
+                if required <= budget:
+                    before = used
+                    kept_names.append(name)
+                    used = required
+                    activation_info["activated"].append({
+                        **entry,
+                        "reason": (
+                            f"declared_domain_hit:{declared_hits[0]}"
+                            if declared_hits else "explicit_tool_intent"
+                        ),
+                        "bytes": size,
+                        "reserve_consumed_chars": max(
+                            used - max(pack_ceiling, before), 0),
+                    })
+                else:
+                    activation_info["not_activated"].append({
+                        **entry,
+                        "reason": "byte_budget",
+                        "bytes": size,
+                        "required_bytes": required,
+                        "budget_chars": budget,
+                        "missing_chars": required - budget,
+                    })
+
         dropped = len(tier2) - (len(kept_names) - len(tier1))
+        if activation_disclosure is not None:
+            activation_disclosure["on_demand_activation"] = deepcopy(activation_info)
+        if activation_info["activated"] or activation_info["not_activated"]:
+            logger.info(
+                "[ToolCatalog] on-demand tier-2 activation: activated=%d blocked=%d "
+                "(budget=%d ceiling=%d reserve=%d)",
+                len(activation_info["activated"]),
+                len(activation_info["not_activated"]),
+                budget, pack_ceiling, reserve_chars,
+            )
+            for item in activation_info["activated"]:
+                logger.info(
+                    "[ToolCatalog] activated tail tool %s reason=%s bytes=%d",
+                    item["tool"], item["reason"], item["bytes"],
+                )
+            for item in activation_info["not_activated"]:
+                logger.info(
+                    "[ToolCatalog] tail tool %s not activated reason=%s "
+                    "required=%d budget=%d",
+                    item["tool"], item["reason"], item["required_bytes"],
+                    item["budget_chars"],
+                )
         if dropped > 0:
             logger.info(
                 "[ToolCatalog] schema budget: dropped %d/%d tier-2 tools "
@@ -523,12 +627,16 @@ class ToolCatalog:
                 dropped, len(tier2),
                 sum(sizes[name] for name, _ in tier2) // 1024,
                 pack_ceiling // 1024, budget // 1024,
-                _tier2_headroom_reserve_chars() // 1024,
+                reserve_chars // 1024,
                 len(relevant_priority),
             )
             keep = set(kept_names)
             return [s for s in schemas if s.get("function", {}).get("name", "") in keep]
         return schemas
+
+    def last_selection_disclosure(self) -> dict[str, Any]:
+        """最近一次 select_schemas 的预算/按需激活披露（只读拷贝）。"""
+        return deepcopy(self._last_selection_disclosure)
 
     def active_domains(self, session_id: Optional[str]) -> set[str]:
         """诊断用：返回会话当前的 sticky domain 集（不触发新激活）。"""

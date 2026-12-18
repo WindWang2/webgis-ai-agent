@@ -729,6 +729,15 @@ def check_surface() -> Report:
             facts["surface_dropped"] = dyn["dropped"][:16]
             facts["surface_active_count"] = dyn["active_count"]
             facts["surface_dropped_count"] = dyn["dropped_count"]
+        # ADR-0351 WP5：探测样本数单列（本 doctor 进程的动态面预算
+        # 测量走隔离会话；不进生产 last-wins 投影，也不伪装成 0）。
+        try:
+            from app.services.chat.pi_surface_metrics import snapshot as _psm_snapshot
+
+            facts["budget_probe_samples"] = int(
+                _psm_snapshot().get("probe_surface_samples") or 0)
+        except Exception:  # noqa: BLE001 — 诊断恒可产出
+            facts["budget_probe_samples"] = "unavailable"
         if t2.get("available") and dyn.get("available"):
             budget_note = (
                 f"tier2_budget={t2['used_chars']}/{t2['budget_chars']} "
@@ -736,7 +745,8 @@ def check_surface() -> Report:
                 f"evicted={t2['evicted_count']}); "
                 f"surface_budget={dyn['used_chars']}/{dyn['budget_chars']} "
                 f"(headroom={dyn['headroom_chars']}, "
-                f"dropped={dyn['dropped_count']})"
+                f"dropped={dyn['dropped_count']}); "
+                f"probe_samples={facts['budget_probe_samples']}"
             )
         else:
             facts["budget"] = "unavailable"

@@ -34,7 +34,6 @@ Conversation 行**——resume_anchor 同款，杜绝「首个发言者认领」
 from __future__ import annotations
 
 from contextlib import suppress
-import json
 import logging
 import re
 import uuid
@@ -329,36 +328,23 @@ def _decision_summary_projection(
       条 —— recent 在任何日志长度下都是日志真实的最后 16 条）；默认
       无限制 → 键缺席（零截断语义的事实面）。
     """
-    from app.services.chat.decision_log import _LOG_PATH
+    from app.services.chat.decision_log_index import indexed_session_entries
 
+    # ADR-0351 WP3：导出走决策日志只读索引（写入格式不变、可重建）。
+    # 投影字段与既有线性扫描逐键一致；索引 IO 失败时 scan_ok=False，
+    # 摘要按既有纪律缺席降级（matched=[]），绝不让 export 500。
+    entries, scan_ok, _index_meta = indexed_session_entries(session_id)
     matched: list[DecisionSummaryEntry] = []
-    try:
-        if _LOG_PATH.exists():
-            with _LOG_PATH.open("r", encoding="utf-8", errors="replace") as fh:
-                for line in fh:
-                    if not line.strip():
-                        continue
-                    try:
-                        record = json.loads(line)
-                    except ValueError:
-                        continue
-                    if not isinstance(record, dict) \
-                            or record.get("session_id") != session_id:
-                        continue
-                    matched.append({
-                        "ts": str(record.get("ts") or ""),
-                        "round": record.get("round"),
-                        "tool_chosen": str(record.get("tool_chosen") or "")[:96],
-                        "result_quality": str(
-                            record.get("result_quality") or "")[:24],
-                        "failure_class": str(
-                            record.get("failure_class") or "")[:48] or None,
-                        "subset_size": record.get("subset_size"),
-                        "total_tools": record.get("total_tools"),
-                    })
-    except OSError:
-        # IO 失败（读中断/权限）——摘要缺席如实降级，绝不让 export 500。
-        matched = []
+    if scan_ok:
+        matched = [{
+            "ts": str(entry.get("ts") or ""),
+            "round": entry.get("round"),
+            "tool_chosen": str(entry.get("tool_chosen") or "")[:96],
+            "result_quality": str(entry.get("result_quality") or "")[:24],
+            "failure_class": str(entry.get("failure_class") or "")[:48] or None,
+            "subset_size": entry.get("subset_size"),
+            "total_tools": entry.get("total_tools"),
+        } for entry in entries]
     total = len(matched)
     page_size = DECISION_SUMMARY_PAGE_SIZE
     # 显式限制（默认无）：保尾携带最新 max_entries 条（review P1-4 语义

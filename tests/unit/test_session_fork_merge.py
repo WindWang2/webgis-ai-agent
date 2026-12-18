@@ -283,11 +283,20 @@ async def test_merge_decisions_appended_by_ts_with_source_annotation(
         )
     merged = [e for e in _read_entries(ROOT)
               if e.get("recovery_action") != "session_merged"]
-    # fork 诞生披露条目（ts 更早）也按序在列：3 条合并条目按 ts 升序
-    tools = [e["tool_chosen"] for e in merged
-             if isinstance(e.get("tool_args"), dict)
-             and "fork_merge" in (e.get("tool_args") or {})]
-    assert tools == ["session:sess-merge-root", "first_tool", "second_tool"]
+    # 3 条合并条目按原始 ts 升序。fork 诞生披露用真实时钟，硬编码条目
+    # 是固定历史日期 —— 跨天后二者先后会变化，因此断言「按 original_ts
+    # 排序」这一不变式，而非把 fork 披露钉死在首部（原测试的日期炸弹）。
+    annotated = [e for e in merged
+                 if isinstance(e.get("tool_args"), dict)
+                 and "fork_merge" in (e.get("tool_args") or {})]
+    pairs = [
+        (str((e.get("tool_args") or {}).get("fork_merge", {}).get("original_ts") or ""),
+         str(e["tool_chosen"]))
+        for e in annotated
+    ]
+    tools = [tool for _ts, tool in pairs]
+    assert sorted(tools) == ["first_tool", "second_tool", "session:sess-merge-root"]
+    assert tools == [tool for _ts, tool in sorted(pairs)]
     for e in merged:
         fm = (e.get("tool_args") or {}).get("fork_merge") or {}
         if e["tool_chosen"] != "fork-merge":
@@ -898,3 +907,85 @@ async def test_merge_endpoint_typed_refusal_maps_422(monkeypatch, db_factory,
     )
     assert resp.status_code == 422
     assert resp.json()["detail"]["code"] == "fork_family_mismatch"
+
+
+# ── ADR-0351 WP4：产物失败分型进入合并报告（不混入决策面） ─────────────────
+
+
+@pytest.mark.asyncio
+async def test_merge_report_itemizes_artifact_failures_separately(
+        db_factory, fake_store):
+    """冲突与缺失血缘输入逐件披露在 artifacts_failed；决策扫描面不携带
+    产物失败（两类失败不混型）。"""
+    from app.services.artifact_registry import (
+        ARTIFACT_MERGE_SOURCE_ARTIFACT_MISSING,
+        ARTIFACT_MERGE_TARGET_REGISTRATION_CONFLICT,
+    )
+
+    await _seed_root(db_factory)
+    fork_sid = await _make_fork(db_factory, fake_store,
+                                turn_id="turn-merge-artifact-fail-1")
+    await _register_artifact(
+        ROOT, "ref:geojson-conflict", producer_tool="target_tool")
+    await _register_artifact(
+        fork_sid, "ref:geojson-conflict", producer_tool="source_tool")
+    await _register_artifact(
+        fork_sid, "ref:heatmap-orphan", inputs=["ref:geojson-not-anywhere"])
+
+    from app.services.chat.session_fork import merge_fork_sessions
+
+    async with db_factory() as db:
+        result = await merge_fork_sessions(
+            db, session_id=ROOT, source_session_ids=[fork_sid],
+            user_id=USER, owner_token=None,
+        )
+    report = result["sources"][0]
+    codes = sorted(item["reason_code"] for item in report["artifacts_failed"])
+    assert codes == sorted([
+        ARTIFACT_MERGE_TARGET_REGISTRATION_CONFLICT,
+        ARTIFACT_MERGE_SOURCE_ARTIFACT_MISSING,
+    ])
+    assert report["artifacts_failure_counts"] == {
+        ARTIFACT_MERGE_TARGET_REGISTRATION_CONFLICT: 1,
+        ARTIFACT_MERGE_SOURCE_ARTIFACT_MISSING: 1,
+    }
+    assert report["artifacts_skipped_conflicts"] == 1
+    assert report["artifacts_merged"] == 1  # orphan 登记仍复制，血缘失败单列
+    assert "artifacts_failed" not in report["decision_log_scan"]
+    assert "reason_code" not in report["decision_log_scan"]
+
+
+@pytest.mark.asyncio
+async def test_merge_report_itemizes_duplicate_lineage_edge(
+        db_factory, fake_store):
+    """血缘边重复在合并服务报告逐项可见，且目标账本保留来源登记事实。"""
+    from app.services.artifact_registry import (
+        ARTIFACT_MERGE_LINEAGE_EDGE_DUPLICATE,
+        _load_records,
+    )
+    from app.services.session_data import session_data_manager
+
+    await _seed_root(db_factory)
+    fork_sid = await _make_fork(db_factory, fake_store,
+                                turn_id="turn-merge-artifact-fail-2")
+    await _register_artifact(fork_sid, "ref:geojson-dup-base")
+    await _register_artifact(
+        fork_sid, "ref:heatmap-dup-child",
+        inputs=["ref:geojson-dup-base", "ref:geojson-dup-base"])
+
+    from app.services.chat.session_fork import merge_fork_sessions
+
+    async with db_factory() as db:
+        result = await merge_fork_sessions(
+            db, session_id=ROOT, source_session_ids=[fork_sid],
+            user_id=USER, owner_token=None,
+        )
+    report = result["sources"][0]
+    assert [item["reason_code"] for item in report["artifacts_failed"]] == [
+        ARTIFACT_MERGE_LINEAGE_EDGE_DUPLICATE]
+    item = report["artifacts_failed"][0]
+    assert item["artifact_id"] == "ref:heatmap-dup-child"
+    assert item["input"] == "ref:geojson-dup-base"
+    records = await _load_records(ROOT, session_data_manager)
+    assert records["ref:heatmap-dup-child"].inputs == [
+        "ref:geojson-dup-base", "ref:geojson-dup-base"]

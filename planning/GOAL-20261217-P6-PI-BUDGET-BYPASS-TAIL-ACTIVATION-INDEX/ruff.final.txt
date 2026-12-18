@@ -1,0 +1,13 @@
+DTZ001 `datetime.datetime()` called without a `tzinfo` argument
+   --> tests/unit/python_exec/test_runs_orchestration.py:314:40
+    |
+312 |                 # distinct created_at：验证「新→旧」排序契约本身（非仅长度）
+313 |                 db.add(_row(sid, code_sha256=f"{i:064x}",
+314 |                             created_at=datetime(2026, 12, 16, 0, 0, i)))
+    |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+315 |         resp = await client.get(RUNS.format(sid), headers=owned_headers)
+316 |         assert resp.status_code == 200
+    |
+help: Pass a `datetime.timezone` object to the `tzinfo` parameter
+
+Found 1 error.

@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 class MapIntentArgs(BaseModel):
     query: str = Field(..., max_length=2000, description="用户原始 GIS 请求文本（如『成都小学的分布情况』）")
     task_hint: Optional[str] = Field(
-        None, description=f"[可选] LLM 语义提示：任务类型，只能取：{'/'.join(get_args(TaskType))}")
+        None, description=f"[可选]任务类型hint（如 {'/'.join(get_args(TaskType)[:3])} 等封闭词表）；不确定留空，非法值拒绝")
     scope_hint: Optional[str] = Field(None, description="[可选] 范围提示（如 成都市）")
     subject_hint: Optional[str] = Field(None, description="[可选] 主体提示（如 小学）")
     geometry_hint: Optional[str] = Field(

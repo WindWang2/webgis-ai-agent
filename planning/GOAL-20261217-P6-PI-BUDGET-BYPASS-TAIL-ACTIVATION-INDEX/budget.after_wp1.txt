@@ -1,0 +1,23 @@
+--- check ---
+/home/kevin/projects/webgis/wt-20261217-p6/.venv/lib/python3.12/site-packages/pydantic/main.py:280: UserWarning: JWT_SECRET_KEY is not set. A random secret has been generated. Set JWT_SECRET_KEY in .env for persistent sessions.
+  validated_self = self.__pydantic_validator__.validate_python(data, self_instance=self)
+JWT_SECRET_KEY not set, generated random secret for this session
+LLM_API_KEY is set to placeholder value 'your-api-key-here'. LLM calls will fail. Set LLM_API_KEY in .env for full functionality.
+Skipping README.md: no 'name' in frontmatter
+description guardrail: OK (tier1<=512, tier2<=640; param<=240/200/160 chars)
+--- report ---
+/home/kevin/projects/webgis/wt-20261217-p6/.venv/lib/python3.12/site-packages/pydantic/main.py:280: UserWarning: JWT_SECRET_KEY is not set. A random secret has been generated. Set JWT_SECRET_KEY in .env for persistent sessions.
+  validated_self = self.__pydantic_validator__.validate_python(data, self_instance=self)
+JWT_SECRET_KEY not set, generated random secret for this session
+LLM_API_KEY is set to placeholder value 'your-api-key-here'. LLM calls will fail. Set LLM_API_KEY in .env for full functionality.
+Skipping README.md: no 'name' in frontmatter
+Skipping README.md: no 'name' in frontmatter
+Loading weights:   0%|          | 0/199 [00:00<?, ?it/s]Loading weights: 100%|██████████| 199/199 [00:00<00:00, 9063.50it/s]
+Skipping README.md: no 'name' in frontmatter
+Skipping README.md: no 'name' in frontmatter
+[no_domain_first_turn] tier2   used=     0/18432 headroom= 18432 packed=0 evicted=0
+[no_domain_first_turn] dynamic used= 31677/32768 headroom=  1091 dropped=6
+[network_turn] tier2   used= 16910/18432 headroom=  1522 packed=15 evicted=9
+[network_turn] dynamic used= 31503/32768 headroom=  1265 dropped=8
+[multi_domain_turn] tier2   used= 23538/24576 headroom=  1038 packed=23 evicted=219
+[multi_domain_turn] dynamic used= 31381/32768 headroom=  1387 dropped=12

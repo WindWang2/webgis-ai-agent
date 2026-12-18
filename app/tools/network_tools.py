@@ -302,7 +302,7 @@ class NetworkClosestFacilityArgs(BaseModel):
     number_to_find: int = Field(1, description="Number of closest facilities to return per incident")
     cutoff_cost: Optional[float] = Field(
         default=None,
-        description="Maximum travel cost cutoff (in the active impedance's units: seconds for travel_time_s, meters for length_m). Pairs beyond it are excluded from both the routing and the results — bound the analysis before Routes are built.",
+        description="Maximum travel cost cutoff, in the active impedance units (seconds for travel_time_s, meters for length_m). Pairs beyond it are excluded from routing and results.",
     )
 
 
@@ -342,10 +342,8 @@ class LocationAllocationArgs(BaseModel):
     solver: Literal["auto", "heuristic", "exact_milp"] = Field(
         default="auto",
         description=(
-            "Solver path: auto (exact enumeration for small instances, Teitz-Bart/greedy beyond), "
-            "heuristic (forced polynomial heuristic), exact_milp (forced HiGHS MILP optimum for "
-            "p_median/max_coverage/p_center; honestly refuses with ResourceScaleMismatch beyond "
-            "n_demand*n_candidates<=25000 and n_candidates<=500 — never silently falls back)"
+            "Solver: auto=小规模精确枚举、大规模Teitz-Bart/greedy；heuristic=强制多项式启发式；"
+            "exact_milp=强制HiGHS最优（超出n_demand*n_candidates≤25000或n_candidates≤500诚实拒绝，不静默回落）"
         ),
     )
 

@@ -6094,6 +6094,7 @@
     "tests/unit/gis_harness/test_workflow_v4_semantics.py",
     "tests/unit/test_artifact_registry.py",
     "tests/unit/test_audit4_catalog_and_discovery.py",
+    "tests/unit/test_fork_merge_artifact_failure_typing.py",
     "tests/unit/test_harness_e2e_scenarios_v6.py",
     "tests/unit/test_map_product_design_trace_v1.py",
     "tests/unit/test_map_product_finalization_scenarios.py",
@@ -7237,6 +7238,7 @@
     "tests/unit/gis_harness/test_workflow_v4_semantics.py",
     "tests/unit/test_artifact_registry.py",
     "tests/unit/test_audit4_catalog_and_discovery.py",
+    "tests/unit/test_fork_merge_artifact_failure_typing.py",
     "tests/unit/test_harness_e2e_scenarios_v6.py",
     "tests/unit/test_map_product_design_trace_v1.py",
     "tests/unit/test_map_product_finalization_scenarios.py",
@@ -10415,7 +10417,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "80cf0217d83a3a1786eccbd4d6b550d0e0ad52c74c112e3405199fe815d25537",
+ "fingerprint": "3e7515b321a94956d92073343612d6d8167f1715b43dfdf1a01eaa5e413140e4",
  "gate": {
   "fields": {
    "capabilities": {

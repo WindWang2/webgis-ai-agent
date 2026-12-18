@@ -1,0 +1,42 @@
+count 2438
+742	spawn_subagent	role	6	2	可选：专家角色名（如 spatial_scientist/algorithm_reviewer/map_observer/result_verifier/doc_crosschecker/planner/corpus_worker）。不传 = 无角色的通用子代理。可用 role 及预算： / - algorithm_reviewer: 轮次≤5，工具≤10（
+442	webgis_thematic_style_preview	plan	2	2	typed 作者计划（schema_version=1；多余键拒绝）：mode ∈ graduated_auto|graduated_manual|categorical|continuous|divergent|revert_auto；断点 breaks 必须严格递增（服务端不自动排序）；类别表 categories [{key,color,label}]
+442	webgis_thematic_style_apply	plan	3	2	typed 作者计划（schema_version=1；多余键拒绝）：mode ∈ graduated_auto|graduated_manual|categorical|continuous|divergent|revert_auto；断点 breaks 必须严格递增（服务端不自动排序）；类别表 categories [{key,color,label}]
+427	webgis_map_intent	task_hint	5	1	[可选] LLM 语义提示：任务类型，只能取：distribution_overview/simple_view/administrative_statistic/analytical_density/concentration_analysis/categorical_distribution/proximity_analysis/accessibilit
+416	webgis_query_view_preview	definition	4	2	查询定义 JSON 字符串：{"source_ref":"ref:...","source_revision":可选钉版,"where":{"field":"类型","op":"eq","value":"小学"} 或 and/or/not 组合,"spatial":{"kind":"within|intersects|touches|distance_wit
+416	webgis_query_view_plan	definition	2	2	查询定义 JSON 字符串：{"source_ref":"ref:...","source_revision":可选钉版,"where":{"field":"类型","op":"eq","value":"小学"} 或 and/or/not 组合,"spatial":{"kind":"within|intersects|touches|distance_wit
+398	webgis_bivariate_reliability_preview	plan	2	2	typed 作者计划 schema_version=1；mode ∈ bivariate_matrix | reliability_dual_channel | revert。bivariate_matrix 需要两个**不同**数值字段的 axis_a/axis_b、n=2|3、每轴 method(quantiles|equal_interval|manu
+398	webgis_bivariate_reliability_apply	plan	4	2	typed 作者计划 schema_version=1；mode ∈ bivariate_matrix | reliability_dual_channel | revert。bivariate_matrix 需要两个**不同**数值字段的 axis_a/axis_b、n=2|3、每轴 method(quantiles|equal_interval|manu
+330	location_allocation	solver	7	3	Solver path: auto (exact enumeration for small instances, Teitz-Bart/greedy beyond), heuristic (forced polynomial heuristic), exact_milp (forced HiGHS MILP optimum for p_median/max
+326	webgis_symbol_layer_preview	plan	2	2	typed 绑定计划（schema_version=1）：asset_id（cartoasset.*）+ revision + params（点符号 size_px/anchor/rotation_deg/opacity/color；面纹理 spacing_px/angle_deg/stroke_width_px/fg_color/bg_color/patt
+326	webgis_symbol_layer_apply	plan	3	2	typed 绑定计划（schema_version=1）：asset_id（cartoasset.*）+ revision + params（点符号 size_px/anchor/rotation_deg/opacity/color；面纹理 spacing_px/angle_deg/stroke_width_px/fg_color/bg_color/patt
+292	set_scene_assets	assets	1	2	完整资产列表（整表替换）：[{id, source, visible?, placement:{anchor:[lng,lat], altitude_m?, heading_deg?, pitch_deg?, roll_deg?, scale?, ground_clamp?}, vertical?:{datum?:'ellipsoid'|'egm96'|'l
+277	webgis_layout_set	components	5	2	制图组件列表（CartographyComponent 形态：id/type/enabled/position/priority/style/options）。类型：title/subtitle/legend/continuous_colorbar/categorical_legend/north_arrow/scale_bar/attribution/gr
+264	generate_chart	data	14	2	数据，三种形态：(a) JSON数组字符串——柱状/折线/饼图 [{"name":"类别","value":数值}]，散点图 [{"name":"标签","x":数值,"y":数值}]；(b) GeoJSON FeatureCollection、要素/记录数组或 ref:xxx 引用（空间分析结果直接传入），此时必须用 x_field/y_field 指定取
+254	webgis_dorling_cartogram_run	plan	3	2	typed 计划 schema_version=1，mode=dorling_circle。必填 quantity:{field, unit, meaning∈count|amount, aggregation=sum}；可选 source_crs（默认 EPSG:4326）、projection.crs（默认 EPSG:3857）、scope、area_s
+254	webgis_dorling_cartogram_plan	plan	2	2	typed 计划 schema_version=1，mode=dorling_circle。必填 quantity:{field, unit, meaning∈count|amount, aggregation=sum}；可选 source_crs（默认 EPSG:4326）、projection.crs（默认 EPSG:3857）、scope、area_s
+250	export_thematic_map	frames	13	2	多帧导出帧序列（≤50 帧；提供时走 atlas/small-multiple 运行时）。每帧 {title?: str, where?: {layerId, field, equal: str|number}, extent?: [w,s,e,n]}：where 对图层做等值过滤（含 label 子层），extent 做视野定位；两者都省略则用当前相机。f
+246	query_federated_chain	joins	8	2	连接列表（恰好 len(sources)-1 个），每项 {kind: attribute_join|spatial_join|aggregate_join, join_field_left, join_field_right, spatial_op: within|intersects, group_by_right, aggregates: [{func
+237	webgis_diagram_symbol_plan	block	3	2	diagram_symbol.v1 块：{kind: composition_pie|composition_donut|series_bars|segmented_proportional, categories: [str], fields: [str], unit?, missing_policy?: omit|block, size_policy?:
+234	webgis_product_edit	payload	4	2	操作载荷（按 op）：add_view.view={view_id,kind,...}；set_view_filter.filter={...}；replace_component.chart_kind=bar；toggle_component.component_type=chart_panel + enabled=false；set_caption.te
+226	vector_feature_edit_preview	ops	3	2	编辑操作（≤8），如 [{"op":"set_fields","fields":{"type":"小学"}}] 或 [{"op":"create_features","features":[{"geometry":{...},"properties":{...}}]}] 或 [{"op":"split_feature","wfid":"wf1-…","lin
+222	webgis_component_update	action	17	2	生命周期动作（Runtime V4，缺省 patch=局部突变）：'remove'=真删除组件（≠ enabled:false 隐藏；多实例如图表/表格/图例/注记可删）；'duplicate'=复制多实例组件（新 id + 浮动偏移，可用 new_component_id 指定新 id）；'rebind'=重绑定引用字段（需 rebind_chart_re
+222	network_closest_facility	cutoff_cost	6	2	Maximum travel cost cutoff (in the active impedance's units: seconds for travel_time_s, meters for length_m). Pairs beyond it are excluded from both the routing and the results — b
+219	network_centrality	metrics	3	2	Centrality metrics; all = degree+closeness+betweenness+edge_betweenness (edge_betweenness exact only up to 1500 edges, honestly refused beyond; eigenvector is a V3 opt-in metric, r
+216	topology_check_run	bindings	3	2	角色名 → 绑定。如 {'coverage': {'kind':'session_ref','ref':'ref:x-…','session_id':'…'}, 'aoi': {'kind':'bbox','bbox':[w,s,e,n]}}；checked 类角色可加 'scope': {'kind':'where','where':{…}} 或 'sel
+208	temporal_trend	method	4	2	Trend method: ols_sen (default: Sen's slope + OLS, historical behavior), mann_kendall (nonparametric test with tie-corrected variance), seasonal_mann_kendall (per-season pooled tes
+206	webgis_action_plan	actions	2	2	typed 动作声明：[{kind:'analyze', tool:'hotspot_analysis', params:{...}, depends_on:['act-…']}]；kind ∈ data_acquire/inspect/transform/analyze/cartograph/mutate_presentation/export/obser
+185	webgis_layer_features_page	where	8	2	typed 谓词 AST（JSON 字符串）：{"field":"类型","op":"eq","value":"小学"} / {"field":"学生数","op":"gte","value":100} / {"op":"or","terms":[...]}；op ∈ eq|ne|in|between|contains|startswith|gte|gt|l
+174	export_atlas	grid_sheeting	11	2	网格分幅请求（可选对象）：{bbox_wgs84:[W,S,E,N], target_scale:比例尺分母, page_width_mm, page_height_mm, margin_mm?, overlap_ratio?}——按比例尺把范围切成 rows×cols 图幅（每幅一页，含邻接标注与网格索引页；≤20 幅，跨 180°/极区拒绝）
+172	temporal_raster	operation	3	3	Raster temporal operation: all (default: statistics + difference + trend), difference (T2-T1 pixel difference), mean (per-slice statistics), trend (slope over series means)
+168	run_3d_analysis	options	17	2	其余分析参数 JSON（curvature/observer_z/sampling_step_m/nodata_policy/vertical_datum/curvature/observer_z/sampling_step_m/nodata_policy/vertical_datum/z_units 等——由目标工具的参数契约校验）
+157	query_federated_chain	sources	8	2	链上数据集列表（2..4 个），每项 {dataset_id(必填), source_id(可选,默认 s{i}), profile_id(可选), where(可选属性过滤), fields(可选投影), estimated_rows(可选行数提示,驱动成本排序), srs(可选,混用 CRS 会计划期拒绝)}
+156	create_thematic_map	label_template	9	2	可选：在各要素中心标注组合文本（[NEW_FEATURE] 名称+数值注记）。形如 '{dt_name}：{school_count} 所' —— {字段名} 占位引用要素属性，必须真实存在（缺失即拒绝并列出可用字段）。文本派生为 label_text 属性，随层 label 下发到地图/导出；不需要标注时留空
+154	webgis_analysis_workflow_plan	role_refs	5	2	数据角色绑定 JSON：{role: 'ref:geojson-…'} 或 {role: {'ref': …, 'qualifier': {'year': 2018}}}；temporal 族必须带 qualifier.year；栅格角色需 {'ref': …, 'role_kind': 'raster'}
+152	webgis_scenario_propose	intents	3	2	干预序列（MapSpec mutation intent 字段展开，kind 必须在白名单内：PatchLayerStyleIntent/UpsertLayerIntent/PatchComponentIntent/…）。可空 —— 先开候选后用 webgis_scenario_execute 补干预。
+147	webgis_component_update	placement	17	2	typed 布局（position 的超集）：{mode:'anchor',anchor:'bottom-left'} 或 {mode:'floating',x,y,width?,height?,zIndex?,collapsed?}。『移到右下角、缩小一些』→ floating + 坐标尺寸
+143	query_local_poi	subtype	8	2	子类包含匹配，实际值是「大类;小类」格式的 小类 段：高校→'高等院校'（别名'大学/高校'自动映射）、'小学'、'中学'、'幼儿园'、'职业技术学校'、'科研机构'、'培训机构'、'三级甲等'。零命中时返回该范围真实子类分布提示。不能单独使用（必须配合空间或 category 过滤）
+143	export_batch_maps	views	10	2	#725 每张导出的独立视图（与 titles 一一对应，可省略）。每项 {center: [lng,lat], zoom: number, bearing?: number, pitch?: number}；省略该项则沿用当前相机。例如『总览/北部/南部』三张图给三个不同 view。
+142	webgis_map_product	layer_ids	10	2	已存在于 MapSpec 的图层 id（来自先前工具 step_result.layer_id）。按图层类型确定性绑定角色：heatmap→primary、circle→point_overlay、fill→admin_choropleth、raster→raster_surface
+135	repair_spatial_dataset	expected_content_digest	7	2	Optional preview-time content digest anchor; if the input changed since preview the recheck returns status=conflict instead of resolved
+over240 18 over200 27 over160 31

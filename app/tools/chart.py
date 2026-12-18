@@ -537,7 +537,7 @@ def register_chart_tools(registry: ToolRegistry):
         param_descriptions={
             "chart_type": '图表类型: "bar"(柱状图), "line"(折线图), "pie"(饼图), "scatter"(散点图)（别名 type）',
             "title": "图表标题",
-            "data": '数据，三种形态：(a) JSON数组字符串——柱状/折线/饼图 [{"name":"类别","value":数值}]，散点图 [{"name":"标签","x":数值,"y":数值}]；(b) GeoJSON FeatureCollection、要素/记录数组或 ref:xxx 引用（空间分析结果直接传入），此时必须用 x_field/y_field 指定取数字段；(c) 记录数组 [{"ct_name":"武侯区","count":88},...] 配合 x_field="ct_name" y_field="count"',
+            "data": '数据三形态：(a) JSON数组字符串：柱/折/饼 [{name,value}]，散点 [{name,x,y}]；(b) GeoJSON/要素数组/ref:xxx，必须配 x_field/y_field；(c) 记录数组 [{ct_name:"武侯区",count:88}] 配 x_field/y_field',
             "x_label": "X轴标签（可选）",
             "y_label": "Y轴标签（可选）",
             "x_field": "GeoJSON 输入时的类目/名称字段（bar/line/pie 的类目，scatter 的 x 值字段）",
