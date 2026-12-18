@@ -368,6 +368,7 @@ export const JOURNEYS: JourneyEntry[] = [
   { id: 'j81', file: 'journeys/j81-approval-countersign.journey.ts', title: '审批会签与委派：会签提交→评审者批准 1/2→人数不足发布 typed 拒绝→委派→被委派者批准 2/2→发布→重复批准 409（mock 档；ADR-0346）', smoke: true, modes: ['mock'], owner: 'p4-ramp-editor-approval-countersign' },
   { id: 'j82', file: 'journeys/j82-python-async-cancel.journey.ts', title: 'Python 异步运行与中断取消：异步受理→轮询到完成→轮询中取消→立即中断→cancelled（mock 档；ADR-0348）', smoke: true, modes: ['mock'], owner: 'p3-python-workbench-v2' },
   { id: 'j83', file: 'journeys/j83-python-notebook-to-workflow.journey.ts', title: 'Python Notebook 往返与整条流另存：导出 .ipynb→导入序列一致→另存为工作流→编辑器显示步骤与依赖边（mock 档；ADR-0348）', smoke: true, modes: ['mock'], owner: 'p3-python-workbench-v2' },
+  { id: 'j86', file: 'journeys/j86-framer-motion-toast.journey.ts', title: 'framer-motion 15 视觉冒烟：toast popLayout 进入可见→退出 inert 不拦截命中→DOM 移除→自动消失→异步 chunk 零报错（mock 档；不入 smoke，按需定向跑）', smoke: false, modes: ['mock'], owner: 'p2-deterministic-residuals-20261217' },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);
