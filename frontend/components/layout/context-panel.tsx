@@ -619,6 +619,9 @@ export function ContextPanel({
               onClarificationSubmit={onClarificationSubmit}
                 onFeatureEditDecision={onFeatureEditDecision}
               onClarificationRefresh={onClarificationRefresh}
+              onRuntimeInteractionSubmit={onRuntimeInteractionSubmit}
+              onTurnMessage={onTurnMessage}
+              turnActive={turnActive}
               sessionId={sessionId}
               agentRuntime={agentRuntime}
               ownerToken={ownerToken}
