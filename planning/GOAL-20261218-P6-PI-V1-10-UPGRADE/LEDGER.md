@@ -16,3 +16,4 @@
 - 第12轮 | WP8：ADR-0353 + 矩阵（头部/§3 六步记录/§4.15 H43-H48/§5 pin 表）+ 哨兵 §13 + 契约 §15.2/15.2.1 + DECISIONS WP5/WP6/WP7 节 | 文档提交 | 通过 | 验收
 - 第13轮 | 验收：ruff（本波 13 py 全清；master 既有 DTZ001=P2 文件如实披露）+ 边界 diff 30 文件无越界 + diff --check 通过 + 新增子集连跑两遍各 147 passed + doctor 终态 vendor PASS pin ok v1.10.0 | 全绿 | 通过 | review
 - 第14轮 | review 前置自查：组合关键字分支（anyOf/oneOf/allOf）补入嵌套护栏 + fork-merge HTTP 消费方形状兼容确认（session_fork.py .get() 透传）+ decision_log append-only 注释自证 | 生产面 8/0 不变、16 passed | 通过 | 独立 review 回填
+- 第15轮 | 独立 review 返回（无 P0 / P1×5 / P2×7）→ 全部清偿（P1-1/2/5 代码修、P1-3 口径、P1-4 已在库+补测试、P2-1/2/3 代码修、P2-4~7 记录）+ PR_BODY 回填 + REVIEW.md 落盘 | 子集 149 passed；ruff 本波文件全清 | 通过 | PR
