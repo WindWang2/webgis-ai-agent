@@ -20,7 +20,7 @@ MapSpec 解析器）另行裁决，本服务只保证容器合法。
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence
 
 from app.lib.cartography.classify import classify_values
 
@@ -74,7 +74,7 @@ def compute_classification(
     method: str,
     k: int,
     manual_breaks: Optional[Sequence[float]] = None,
-) -> Dict[str, Any]:
+) -> Dict[str, object]:
     """计算分级（确定性）：breaks + 各级计数 + 空级披露。
 
     ``manual`` 要求 ``manual_breaks``（k+1 条严格递增有限值）；自动方法
