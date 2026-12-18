@@ -17,7 +17,7 @@
 ## 改动清单（Architecture & Files）
 
 - **WP1 分诊工具**：新增 `scripts/ci_queue_triage.py`（纯函数 `parse_active_runs`/`triage` + 薄 `gh_*` IO 封装；R1=PR 分支最新 PR 已合并/关闭（取编号最大一条）、R2=默认分支运行提交 ≠ origin 头部（schedule 同规，DEC-1）、R3=同工作流同提交重复保留最早；`FULL_SHA_RE` 强制完整 40 位哈希，位数不足拒绝比较并保留（禁止短哈希/前缀比较）；默认只读打印建议清单，`--json` 机器可读（stdout 即契约，`--apply` 进度走 stderr），`--apply` 才取消且只取消清单内运行；退出码 0/1/2 入 docstring 且两个出口一致；gh 行数据异常降级不崩（缺 id 跳过、null 字段按无法判定保留）；`.gitignore` 按仓内惯例加 `!/scripts/ci_queue_triage.py` 豁免）。新增 `tests/test_ci_queue_triage.py` 22 测试（固定 gh JSON 夹具 + monkeypatch，零触网：三规则、头部运行不误判 push@tip/schedule@tip/OPEN PR/无 PR 分支、前缀哈希不误等、短哈希拒绝比较、--apply 只取消清单、CLI 退出码 0/1/2、--json --apply 组合 stdout 纯净、null 行降级）。`docs/quality/README.md` 追加「CI 队列分诊」节（账号级执行器约 1 并发、合并多个 PR 后**先分诊再等结果**）。
-- **WP2 头部落盘**：新增 `docs/quality/MASTER_CI_STATUS.md`——两条头部运行（run 49756620547 / 49809795630）的 run id、提交（b828b3f9）、两次读取时间（16:20Z / 17:06Z）、各 job 结论表、失败步骤与首批错误行（**均如实标注未完成/queued，无失败步骤**——运行未开始执行）；contract 49756620371 success 作对照。
+- **WP2 头部落盘**：新增 `docs/quality/MASTER_CI_STATUS.md`——两条头部运行（run 49756620547 / 49809795630）的 run id、提交（b828b3f9）、三次读取时间（16:20Z / 17:06Z / 01:34Z）、各 job 结论表、失败步骤与首批错误行（**均如实标注未完成/queued，无失败步骤**——运行未开始执行）；contract 49756620371 success 作对照；附「队列治理落地记录」（含常规 cancel 未落地 → force-cancel 补刀 4 条卡死 stale run 的实情，清理后只读分诊建议清单为空）。
 - **WP3 CORS**：`app/main.py` 仅 CORS 配置段 `expose_headers` 加 `Retry-After`、`X-RateLimit-Bucket`（一行 + 注释；中间件顺序/`_CORS_ALLOW_CREDENTIALS`/威胁模型注释零改动）；`tests/test_main.py::TestMiddleware` 新增实际 GET 响应断言（CORSMiddleware 只在真实响应回 expose 头）。契约面：`expose_headers` 不进 `app.openapi()`（DEC-8）→ OpenAPI/字段契约快照零漂移即 BREAKING=0，双快照测试 + `refresh_derived_artifacts.py --check` 收口，零手改快照。
 - **WP4 依赖复核**：三项校验结果入 planning/BASELINE.md；`refresh_derived_artifacts.py --check` 基线 3 项漂移按工具打印命令刷新——`gen_frontend_behavior.py`（#2461 加 `frontend/tests/behavioral/map-behaviors.test.ts` 后旧文件是 0 行为空壳，补 2 行为）、RELEASE_READINESS 不动点配方（DEC-5）、`--lock` 重编译（diff 19 对变更行 = 17 项版本前移全部 patch/minor + 2 处 via 重挂，无大版本/无回退，DEC-4）。
 - **WP5 CHANGELOG**：`## [0.1.16] - 2026-12-17` 收录 `314a441fa..origin/master` 全部 6 个合并提交；#2461 按「视觉闭环 V2」单独成条并注明 Case 9/10 未完全达标。
@@ -55,7 +55,7 @@
 - 命令：`python scripts/ci_queue_triage.py`（只读）与 `--json` → exit 0，stale_ids=[49710211996, 49710611270, 49711892644, 49712393482, 49745866409]（与上方清单一致）
 - 命令：`uvx ruff@0.16.8 check scripts/ci_queue_triage.py tests/test_ci_queue_triage.py tests/test_main.py app/main.py` → **All checks passed**（本 PR 改动面）
 - 命令：`ruff check app/ tests/ scripts/ main.py manage.py`（CI 同款命令）→ exit 1，唯一违规 DTZ001 @ `tests/unit/python_exec/test_runs_orchestration.py:314`——**master 基线残留**（#2457 合入、其 Pipeline 被取消无人看到；CI pin 0.16.8 与 venv 0.17.6 双确认），该文件属并行 P3 波 python_exec 占用域，按边界让步不碰（DEC-7），归属 P3 清偿
-- `--apply` 执行记录（独立 review 通过后一次性执行）：**exit 0，5/5 条全部取消成功**（run 49710211996 / 49710611270 / 49711892644 / 49712393482 / 49745866409；进度信息走 stderr，stdout 零污染；头部运行 49756620547/49809795630 与 open PR #2462 的三条运行未被触碰）
+- `--apply` 执行记录（独立 review 通过后一次性执行）：**exit 0，5/5 条全部落地 completed/cancelled**——常规 `gh run cancel` 接受 5 条（进度走 stderr，stdout 零污染），1 条（49745866409）32 分钟后落地；其余 4 条（49710211996 / 49710611270 / 49711892644 / 49712393482）被残留 queued `Backend Tests` job 卡死未落地，对同一批准清单经 GitHub **force-cancel** 端点补刀后 10 秒内全部落地；清理后只读分诊复核**建议清单为空**（13 条活动运行全为保留项；头部运行 49756620547/49809795630 与 open PR 的运行未被触碰）。force-cancel 运维坑已写入 `docs/quality/README.md` 分诊节与 MASTER_CI_STATUS.md
 - 纪律：本地串行、单文件定向命令、10 分钟超时；未构建前端、未跑后端全量测试；不等线上 CI（协议第 5 条）；关键 Oracle（新增 pytest 子集）连续两遍一致
 
 ## Review 意见与清偿（Independent Review）

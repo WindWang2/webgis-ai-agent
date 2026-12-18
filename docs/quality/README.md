@@ -78,6 +78,13 @@ pytest tests/test_ci_queue_triage.py -q       # 分诊规则回归（固定夹�
 完整 40 位哈希（短哈希拒绝比较并保留）。头部提交的运行至少保留一条（重复
 时按 R3 留最早）；头部验证结论落盘见 `MASTER_CI_STATUS.md`。
 
+**已知运维坑（12-17 实测）**：`gh run cancel` 对「残留 queued job 卡死」的 run
+可能被 API 接受但不落地（run 仍 queued，updatedAt 变化）——用 force-cancel 补刀：
+
+```bash
+gh api -X POST repos/<owner>/<repo>/actions/runs/<run_id>/force-cancel
+```
+
 ## 旅程车道（quality-e2e，ADR-0146）
 
 journey E2E 三档车道的本地运行口径（lane 定义见

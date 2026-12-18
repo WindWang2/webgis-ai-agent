@@ -23,6 +23,22 @@
 |---|---|---|---|
 | 第 1 次 | 2026-12-17T16:20Z | **未完成**（status=queued） | **未完成**（status=queued） |
 | 第 2 次 | 2026-12-17T17:06Z | **未完成**（status=queued） | **未完成**（status=queued） |
+| 第 3 次 | 2026-12-18T01:34Z | **未完成**（status=queued） | **未完成**（status=queued） |
+
+### 队列治理落地记录（第 3 次读取前后）
+
+- 第 1 次 `--apply`（2026-12-17T17:22Z）对 5 条 R1 过期运行执行常规 `gh run cancel`：1 条
+  （run 49745866409，PR #2461 分支）32 分钟后落地 completed/cancelled；**其余 4 条
+  常规 cancel 被 API 接受但未落地**——run 的 25 个 job 里 24 个已 cancelled，唯独
+  `Backend Tests` job（queued，started_at 12-17T14:22:48Z）卡死拖住 run 状态
+  （12-18T01:34Z 复核仍 queued，复跑 --apply 仍只更新 updatedAt）。
+- 2026-12-18T01:37–01:38Z 对 4 条逐一调用 GitHub **force-cancel** 端点
+  （`POST /repos/{owner}/{repo}/actions/runs/{id}/force-cancel`）→ 全部 10 秒内
+  落地 completed/cancelled。
+- 清理后只读分诊复核（2026-12-18T01:40Z）：**建议清单为空**——13 条活动运行全部
+  是保留项（头部 2 条 + open PR #2462 三条 + 本波 PR #2463 五条 + 并行 P6 PR 四条）。
+- 运维提示（已写入本目录 README）：常规 cancel 未落地（run 仍 queued、updatedAt
+  变化但残留 queued job）时，用 `gh api -X POST repos/{owner}/{repo}/actions/runs/<id>/force-cancel`。
 
 ## run 49756620547 — CI/CD Pipeline（push @ b828b3f9）
 
