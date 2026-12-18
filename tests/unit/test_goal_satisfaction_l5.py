@@ -126,6 +126,29 @@ def test_l5_unproven_revision_is_not_evaluated():
     assert projection["reason"] == "unproven_goal_report_revision"
 
 
+def test_l5_revision_proof_is_mandatory_when_both_sides_absent():
+    projection = project_goal_satisfaction_l5(_report())
+    assert projection["status"] == "not_evaluated"
+    assert projection["reason"] == "unproven_goal_report_revision"
+    assert projection["missing"] == ["goal_report_revision"]
+
+
+def test_l5_satisfied_honors_oracle_threshold_without_recomputing_rows():
+    # ADR-0183 may legitimately satisfy a contract with success_threshold < 1.0.
+    # The projection trusts that verdict and only rejects evidence-less fulfilled rows.
+    report = _report(requirements=[
+        {"requirement_id": "map", "kind": "map", "verdict": "fulfilled",
+         "evidence_ids": ["product_verdict"], "missing": []},
+        {"requirement_id": "export:pdf", "kind": "export", "verdict": "not_evaluated",
+         "evidence_ids": [], "missing": ["receipt_absent"]},
+    ])
+    projection = project_goal_satisfaction_l5(
+        report, current_revision=7, source_revision=7,
+    )
+    assert projection["status"] == "pass"
+    assert projection["reason"] == "goal_satisfied"
+
+
 def test_l5_satisfied_without_evidence_ids_never_passes():
     report = _report(requirements=[
         {"requirement_id": "map", "kind": "map", "verdict": "fulfilled",

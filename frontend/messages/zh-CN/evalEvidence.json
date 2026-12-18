@@ -25,13 +25,15 @@
     "score": "总分 {score}/{max}",
     "noScore": "尚无总分证据",
     "capLifted": "视觉切片已评估，总分按 100 分口径解除 80% 上限。",
-    "capHeld": "视觉切片未评估，总分仍按 80% 上限归一。"
+    "capHeld": "视觉切片未评估，总分仍按 80% 上限归一。",
+    "capUnknown": "尚无当前代次总分证据，无法判定归一上限是否已解除。"
   },
   "visual": {
     "title": "规则型视觉评审",
     "ruleSource": "来源：确定性规则检查（不是模型评审）",
     "score": "视觉切片得分 {score}/20",
     "empty": "尚无规则型视觉评审证据。",
+    "proxyDisclosure": "代理度量披露：{metrics}；该结果不是逐文本 WCAG 采样。",
     "svgTitle": "规则型视觉评审逐项结果",
     "svgDescription": "五行检查分别显示通过、未通过或未评估；聚焦此图后可阅读每项状态。",
     "checks": {

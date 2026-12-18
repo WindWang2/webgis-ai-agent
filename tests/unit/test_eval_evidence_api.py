@@ -103,7 +103,7 @@ def _plan(*, goal_verdict="satisfied", goal_missing=None, steps=None):
     )
 
 
-def _client(monkeypatch, *, plan, review):
+def _client(monkeypatch, *, plan, review, revision=7, current_fingerprint="fp-current"):
     import app.api.routes.eval_evidence as eval_routes
 
     async def fake_load_plan(session_id):
@@ -112,11 +112,21 @@ def _client(monkeypatch, *, plan, review):
 
     async def fake_map_state(session_id):
         assert session_id == "s-eval"
-        return {"_cartographic_review": review} if review is not None else {}
+        state = {"_cartographic_mutation_revision": revision}
+        if review is not None:
+            state["_cartographic_review"] = review
+        return state
+
+    async def fake_current_fingerprint(session_id):
+        assert session_id == "s-eval"
+        return current_fingerprint
 
     monkeypatch.setattr(eval_routes, "load_session_plan", fake_load_plan)
     monkeypatch.setattr(
         eval_routes.session_data_manager, "get_map_state", fake_map_state,
+    )
+    monkeypatch.setattr(
+        eval_routes, "_current_mapspec_fingerprint", fake_current_fingerprint,
     )
     app = FastAPI()
     app.include_router(eval_routes.router, prefix="/api/v1")
@@ -241,6 +251,86 @@ def test_visual_rule_endpoint_missing_evidence_is_not_evaluated(monkeypatch):
     body = response.json()
     assert body["status"] == "not_evaluated"
     assert body["missing"] == ["rule_visual_evidence"]
+    assert body["normalization_cap_lifted"] is False
+
+
+def test_eval_evidence_ignores_stored_l5_projection_without_raw_report(monkeypatch):
+    plan = _plan()
+    del plan.gis_chapter["map_product"]["goal_satisfaction"]
+    client = _client(monkeypatch, plan=plan, review=_review())
+    body = client.get("/api/v1/sessions/s-eval/eval-evidence").json()
+    l5 = body["levels"][4]
+    assert l5["status"] == "not_evaluated"
+    assert l5["reason"] == "goal_satisfaction_absent"
+    assert l5["missing"] == ["goal_satisfaction"]
+
+
+def test_eval_evidence_stale_goal_revision_never_shows_current_pass(monkeypatch):
+    client = _client(monkeypatch, plan=_plan(), review=_review(), revision=8)
+    body = client.get("/api/v1/sessions/s-eval/eval-evidence").json()
+    l5 = body["levels"][4]
+    assert l5["status"] == "not_evaluated"
+    assert l5["reason"] == "stale_goal_satisfaction_report"
+    assert l5["missing"] == ["current_goal_satisfaction"]
+
+
+def test_eval_evidence_unproven_goal_revision_never_shows_current_pass(monkeypatch):
+    client = _client(monkeypatch, plan=_plan(), review=_review(), revision=None)
+    body = client.get("/api/v1/sessions/s-eval/eval-evidence").json()
+    l5 = body["levels"][4]
+    assert l5["status"] == "not_evaluated"
+    assert l5["reason"] == "unproven_goal_report_revision"
+    assert l5["missing"] == ["goal_report_revision"]
+
+
+def test_eval_evidence_l5_never_passes_without_l4_anchor(monkeypatch):
+    client = _client(
+        monkeypatch,
+        plan=_plan(),
+        review=_review(cartography_status="failed_repairable"),
+    )
+    body = client.get("/api/v1/sessions/s-eval/eval-evidence").json()
+    l5 = body["levels"][4]
+    assert l5["status"] == "not_evaluated"
+    assert l5["reason"] == "l4_anchor_not_passed"
+
+
+def test_eval_evidence_stale_cartographic_review_fails_closed(monkeypatch):
+    client = _client(
+        monkeypatch,
+        plan=_plan(),
+        review=_review(),
+        current_fingerprint="fp-next-generation",
+    )
+    body = client.get("/api/v1/sessions/s-eval/eval-evidence").json()
+    for row in body["levels"][1:4]:
+        assert row["status"] == "not_evaluated"
+        assert row["reason"] == "stale_cartographic_review"
+        assert row["missing"] == ["current_generation_evidence"]
+    product = body["products"][0]
+    assert product["product_ref"] == "fp-next-generation"
+    assert product["status"] == "not_evaluated"
+    assert product["total_score"] is None
+    assert product["normalization_cap_lifted"] is False
+    assert product["missing"] == ["current_generation_evidence"]
+
+
+def test_visual_rule_endpoint_stale_product_never_returns_old_pass(monkeypatch):
+    client = _client(
+        monkeypatch,
+        plan=_plan(),
+        review=_review(),
+        current_fingerprint="fp-next-generation",
+    )
+    response = client.get("/api/v1/sessions/s-eval/eval-evidence/visual/current")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["product_ref"] == "fp-next-generation"
+    assert body["status"] == "not_evaluated"
+    assert body["reason"] == "stale_visual_rule_evidence"
+    assert body["missing"] == ["current_generation_evidence"]
+    assert body["score_20_max"] is None
+    assert body["checks"] == []
     assert body["normalization_cap_lifted"] is False
 
 

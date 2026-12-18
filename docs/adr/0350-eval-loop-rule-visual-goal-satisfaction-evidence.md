@@ -70,7 +70,7 @@ ADR-0183 的 `evaluate_goal_satisfaction` 仍是唯一目标 oracle。新增纯�
 
 | ADR-0183 verdict | harness L5 | 说明 |
 |---|---|---|
-| `satisfied` | `pass` | 仅当逐需求 evidence_ids 在证且 L4 anchor 已通过 |
+| `satisfied` | `pass` | 仅当 fulfilled 需求存在、每个 fulfilled 行都有 evidence_ids 且 L4 anchor 已通过 |
 | `partial` / `blocked` / `failed` | `fail` | 用户目标未满足，facets/missing 保留 |
 | `not_evaluated` / malformed / evidence insufficient | `not_evaluated` | 缺失项逐项披露 |
 | revision 不匹配或不可证明 | `not_evaluated` | stale 证据永不认证当前代次 |
@@ -92,7 +92,11 @@ SessionPlan `gis_chapter.map_product` 中的报告与 `checked_revision`；reade
   当前产品指纹的规则视觉逐项检查、metric/threshold/missing 与 cap 状态。
 
 两端点都带 auth-enforcing Depends、`response_model` 与 scope 标注；API 只做
-有界只读投影，不重算 oracle、不写状态。前端 `EvalEvidencePanel` 在会话面板
+有界只读投影，不重算 oracle、不写状态。读侧会重读当前 MapSpec 指纹与
+mutation revision 做新鲜度证明：跨代次 review/goal 证据只降级为
+`not_evaluated` + missing，绝不认证当前代次。L5 只以原始
+`map_product.goal_satisfaction` 报告为权威；`goal_verification.l5_goal_satisfaction`
+是下游披露投影，绝不能替代原始报告来证明 pass。前端 `EvalEvidencePanel` 在会话面板
 默认折叠，用户显式打开后读取证据；阶梯和原生 SVG 逐项结果键盘可达，zh/en
 键集一致。缺失证据渲染为 `not_evaluated + missing`，永不默认通过。
 
@@ -109,13 +113,13 @@ SessionPlan `gis_chapter.map_product` 中的报告与 `checked_revision`；reade
 
 ## Verification（要点）
 
-- `tests/unit/test_visual_rule_evaluator.py`：22 个用例，五项检查均覆盖
+- `tests/unit/test_visual_rule_evaluator.py`：28 个用例，五项检查均覆盖
   pass/fail/not_evaluated 三态与阈值边界。
-- `tests/unit/test_visual_rule_projection.py`：13 个用例，覆盖模型优先、
+- `tests/unit/test_visual_rule_projection.py`：14 个用例，覆盖模型优先、
   规则 fallback、fail-closed、80% cap 只在 evaluated 后解除及分数样例。
 - `tests/unit/test_goal_satisfaction_l5.py` + `test_goal_verification_l5_projection.py`：
-  22 个用例，覆盖五态映射、revision stale、缺失项、L1–L4 不变。
-- `tests/unit/test_eval_evidence_api.py`：11 个用例，覆盖 response shape、
+  25 个用例，覆盖五态映射、revision stale、缺失项、L1–L4 不变。
+- `tests/unit/test_eval_evidence_api.py`：16 个用例，覆盖 response shape、
   owner guard/scope 声明、turn 口径、视觉逐项与 fail-closed。
-- 前端 `eval-evidence-panel.test.tsx`：11 个 vitest 用例；Playwright
+- 前端 `eval-evidence-panel.test.tsx`：13 个 vitest 用例；Playwright
   `j85-eval-evidence-board` mock 旅程通过；i18n key-completeness 通过。

@@ -10,6 +10,7 @@ session model; ownership itself is still enforced by ``require_owned_session``.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, Iterable, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
@@ -29,6 +30,7 @@ from app.services.session_data import session_data_manager
 from app.services.session_plan import load_session_plan
 
 router = APIRouter(tags=["Eval Evidence / 评估证据"])
+logger = logging.getLogger(__name__)
 
 _PASS_VALUES = {"pass", "passed", "passed_with_warnings", "fulfilled", "satisfied"}
 _FAIL_VALUES = {"fail", "failed", "partial", "blocked"}
@@ -42,6 +44,15 @@ def _value(obj: Any, key: str, default: Any = None) -> Any:
 
 def _rows(value: Any) -> List[Any]:
     return list(value) if isinstance(value, list) else []
+
+
+def _int_or_none(value: Any) -> Optional[int]:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _normalise_status(value: Any, *, partial_is_not_evaluated: bool = False) -> str:
@@ -181,7 +192,11 @@ def _level(
     )
 
 
-def _review_projection(cartography: Dict[str, Any]) -> List[EvalEvidenceLevel]:
+def _review_projection(
+    cartography: Dict[str, Any],
+    *,
+    current_generation: bool,
+) -> List[EvalEvidenceLevel]:
     if not cartography:
         absent = {
             "status": "not_evaluated", "evaluated": False,
@@ -192,6 +207,19 @@ def _review_projection(cartography: Dict[str, Any]) -> List[EvalEvidenceLevel]:
             _level("map_state_validity", 2, absent),
             _level("cartographic_structural_validity", 3, absent),
             _level("cartographic_quality", 4, absent),
+        ]
+    if not current_generation:
+        stale = {
+            "status": "not_evaluated", "evaluated": False,
+            "reason": "stale_cartographic_review",
+            "missing": ["current_generation_evidence"],
+            "evidence_refs": ["map_state:_cartographic_review"],
+            "details": {},
+        }
+        return [
+            _level("map_state_validity", 2, stale),
+            _level("cartographic_structural_validity", 3, stale),
+            _level("cartographic_quality", 4, stale),
         ]
     refs = ["map_state:_cartographic_review"]
     evaluated = bool(cartography.get("evaluated")) and bool(cartography.get("trusted"))
@@ -248,20 +276,36 @@ def _review_projection(cartography: Dict[str, Any]) -> List[EvalEvidenceLevel]:
     ]
 
 
-def _goal_projection(map_product: Dict[str, Any]) -> EvalEvidenceLevel:
-    verification = map_product.get("goal_verification") if isinstance(map_product.get("goal_verification"), dict) else {}
-    projection = verification.get("l5_goal_satisfaction") if isinstance(verification.get("l5_goal_satisfaction"), dict) else None
-    if projection is None:
-        report = map_product.get("goal_satisfaction") if isinstance(map_product.get("goal_satisfaction"), dict) else None
-        if report is None:
-            projection = {
-                "status": "not_evaluated", "reason": "goal_satisfaction_absent",
-                "missing": ["goal_satisfaction"], "facets": [],
-            }
-        else:
-            from app.lib.harness.goal_verification import project_goal_satisfaction_l5
+def _goal_projection(
+    map_product: Dict[str, Any],
+    *,
+    current_revision: Any = None,
+    l4_anchor_passed: bool = False,
+) -> EvalEvidenceLevel:
+    source_revision = _int_or_none(map_product.get("checked_revision"))
+    report = map_product.get("goal_satisfaction") if isinstance(map_product.get("goal_satisfaction"), dict) else None
+    if report is not None:
+        from app.lib.harness.goal_verification import project_goal_satisfaction_l5
 
-            projection = project_goal_satisfaction_l5(report)
+        projection = project_goal_satisfaction_l5(
+            report,
+            current_revision=current_revision,
+            source_revision=source_revision,
+        )
+    else:
+        # Never trust the derived goal_verification projection as a substitute
+        # for the authoritative ADR-0183 report: it is a second-hand snapshot
+        # and cannot prove row-level evidence_ids by itself.
+        projection = {
+            "status": "not_evaluated", "reason": "goal_satisfaction_absent",
+            "missing": ["goal_satisfaction"], "facets": [],
+        }
+    if projection.get("status") == "pass" and not l4_anchor_passed:
+        projection = {
+            **projection,
+            "status": "not_evaluated",
+            "reason": "l4_anchor_not_passed",
+        }
     return _level("goal_satisfaction", 5, {
         "status": projection.get("status", "not_evaluated"),
         "evaluated": projection.get("status") in {"pass", "fail"},
@@ -288,9 +332,34 @@ def _product_ref(cartography: Dict[str, Any]) -> str:
     ).strip()
 
 
-def _product_projection(cartography: Dict[str, Any]) -> List[EvalEvidenceProduct]:
+def _trusted_product_ref(cartography: Dict[str, Any]) -> str:
+    # ``reported_fingerprint`` is transport evidence and can prove neither the
+    # generation nor freshness. Only the harness re-read fingerprint is trusted.
+    return str(cartography.get("mapspec_fingerprint") or "").strip()
+
+
+def _is_current_product(cartography: Dict[str, Any], current_fingerprint: str) -> bool:
+    trusted_ref = _trusted_product_ref(cartography)
+    return bool(
+        trusted_ref
+        and current_fingerprint
+        and trusted_ref == current_fingerprint
+    )
+
+
+def _product_projection(
+    cartography: Dict[str, Any],
+    *,
+    current_fingerprint: str,
+) -> List[EvalEvidenceProduct]:
     if not cartography:
         return []
+    if not _is_current_product(cartography, current_fingerprint):
+        return [EvalEvidenceProduct(
+            product_ref=current_fingerprint or "current",
+            status="not_evaluated",
+            missing=["current_generation_evidence"],
+        )]
     scores = cartography.get("runtime_eval_scores") if isinstance(cartography.get("runtime_eval_scores"), dict) else {}
     row = _rule_visual_row(cartography) or {}
     missing: List[str] = []
@@ -319,11 +388,34 @@ def _product_projection(cartography: Dict[str, Any]) -> List[EvalEvidenceProduct
     )]
 
 
-async def _load_eval_inputs(session_id: str) -> tuple[Any, Dict[str, Any]]:
+async def _current_mapspec_fingerprint(session_id: str) -> str:
+    """Read the authoritative current MapSpec fingerprint (never a review oracle)."""
+    try:
+        from app.lib.cartography.quality_loop import cartographic_fingerprint
+        from app.services.mapspec_store import mapspec_store
+
+        mapspec = await mapspec_store.get_mapspec(session_id)
+        if not isinstance(mapspec, dict):
+            return ""
+        return str(cartographic_fingerprint(mapspec) or "")
+    except Exception:  # noqa: BLE001 — freshness proof absent = fail closed
+        logger.debug("eval-evidence current mapspec fingerprint unavailable", exc_info=True)
+        return ""
+
+
+async def _load_eval_inputs(session_id: str) -> tuple[Any, Dict[str, Any], Dict[str, Any], str]:
     plan = await load_session_plan(session_id)
     map_state = await session_data_manager.get_map_state(session_id)
-    review = map_state.get("_cartographic_review") if isinstance(map_state, dict) else {}
-    return plan, review if isinstance(review, dict) else {}
+    if not isinstance(map_state, dict):
+        map_state = {}
+    review = map_state.get("_cartographic_review")
+    current_fingerprint = await _current_mapspec_fingerprint(session_id)
+    return (
+        plan,
+        review if isinstance(review, dict) else {},
+        map_state,
+        current_fingerprint,
+    )
 
 
 def _map_product(plan: Any) -> Dict[str, Any]:
@@ -339,6 +431,8 @@ def build_eval_evidence_response(
     plan: Any,
     review: Dict[str, Any],
     *,
+    map_state: Optional[Dict[str, Any]] = None,
+    current_fingerprint: str = "",
     turn_id: str = "",
 ) -> EvalEvidenceResponse:
     """Assemble the bounded read model from plan + persisted review facts."""
@@ -368,15 +462,29 @@ def build_eval_evidence_response(
             }),
         ])
     else:
-        levels.extend(_review_projection(cartography))
-        levels.append(_goal_projection(_map_product(plan)))
+        current_generation = _is_current_product(cartography, current_fingerprint)
+        current_revision = _int_or_none((map_state or {}).get("_cartographic_mutation_revision"))
+        levels.extend(_review_projection(
+            cartography,
+            current_generation=current_generation,
+        ))
+        levels.append(_goal_projection(
+            _map_product(plan),
+            current_revision=current_revision,
+            l4_anchor_passed=(
+                current_generation and cartography.get("passed") is True
+            ),
+        ))
     return EvalEvidenceResponse(
         session_id=session_id,
         granularity="turn" if turn_id else "product",
         turn_id=turn_id or None,
         levels=levels,
         turns=_turn_projections(steps),
-        products=_product_projection(cartography),
+        products=_product_projection(
+            cartography,
+            current_fingerprint=current_fingerprint,
+        ),
     )
 
 
@@ -391,9 +499,16 @@ async def get_eval_evidence(
     _conv: Conversation = Depends(require_owned_session),
 ) -> EvalEvidenceResponse:
     """Session evaluation evidence ladder plus bounded turn/product summaries."""
-    plan, review = await _load_eval_inputs(session_id)
+    plan, review, map_state, current_fingerprint = await _load_eval_inputs(session_id)
     turn = turn_id.strip()[:128]
-    return build_eval_evidence_response(session_id, plan, review, turn_id=turn)
+    return build_eval_evidence_response(
+        session_id,
+        plan,
+        review,
+        map_state=map_state,
+        current_fingerprint=current_fingerprint,
+        turn_id=turn,
+    )
 
 
 @router.get(
@@ -407,7 +522,7 @@ async def get_visual_rule_evidence(
     _conv: Conversation = Depends(require_owned_session),
 ) -> VisualRuleEvidenceResponse:
     """Per-check deterministic visual-rule evidence for the current product."""
-    _plan, review = await _load_eval_inputs(session_id)
+    _plan, review, _map_state, current_fingerprint = await _load_eval_inputs(session_id)
     cartography = review.get("cartography") if isinstance(review.get("cartography"), dict) else {}
     canonical_ref = _product_ref(cartography)
     if not canonical_ref or (product_ref != "current" and product_ref != canonical_ref):
@@ -417,6 +532,21 @@ async def get_visual_rule_evidence(
                 "code": "EVAL_PRODUCT_NOT_FOUND",
                 "message": "No evaluation evidence exists for the requested product ref.",
             },
+        )
+    if not _is_current_product(cartography, current_fingerprint):
+        response_ref = (
+            current_fingerprint
+            if product_ref == "current" and current_fingerprint
+            else canonical_ref
+        )
+        return VisualRuleEvidenceResponse(
+            session_id=session_id,
+            product_ref=response_ref,
+            status="not_evaluated",
+            reason="stale_visual_rule_evidence",
+            missing=["current_generation_evidence"],
+            visual_slice_evaluated=False,
+            normalization_cap_lifted=False,
         )
     scores = cartography.get("runtime_eval_scores") if isinstance(cartography.get("runtime_eval_scores"), dict) else {}
     row = _rule_visual_row(cartography)

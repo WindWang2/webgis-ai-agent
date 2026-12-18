@@ -131,6 +131,9 @@ def reconcile_goal_verification(
     task_complete: Optional[bool] = None,
     quality_review_present: Optional[bool] = None,
     user_hidden_layers: Optional[List[str]] = None,
+    current_revision: Optional[int] = None,
+    source_revision: Optional[int] = None,
+    l4_anchor_passed: Optional[bool] = None,
 ) -> Optional[GoalVerificationReport]:
     """对账入口（纯函数；goal_report 缺席 → None = 无可对账契约）。"""
     goal = _d(goal_report)
@@ -144,7 +147,18 @@ def reconcile_goal_verification(
         project_goal_satisfaction_l5,
     )
 
-    report.l5_goal_satisfaction = project_goal_satisfaction_l5(goal)
+    l5_projection = project_goal_satisfaction_l5(
+        goal,
+        current_revision=current_revision,
+        source_revision=source_revision,
+    )
+    if l5_projection.get("status") == "pass" and l4_anchor_passed is not True:
+        l5_projection = {
+            **l5_projection,
+            "status": "not_evaluated",
+            "reason": "l4_anchor_not_passed",
+        }
+    report.l5_goal_satisfaction = l5_projection
     contradictions: List[str] = []
     user_wins: List[str] = []
 

@@ -350,3 +350,28 @@ async def test_cartography_runtime_eval_scores_absent_without_current_report():
     harness = await _eval_score_harness("s-rule-eval-scores-missing")
     result = await harness.evaluate_with_evidence()
     assert result["cartography"]["runtime_eval_scores"] == {}
+
+
+@pytest.mark.asyncio
+async def test_runtime_validate_scan_skips_stale_latest_report_for_matching_generation():
+    eval_scores = {
+        "total_score": 92.0,
+        "total_score_max": 100.0,
+        "visual_slice_evaluated": True,
+        "normalization_cap_lifted": True,
+    }
+    harness = await _eval_score_harness(
+        "s-rule-eval-scan-stale",
+        report=_score_report(),
+        eval_scores=eval_scores,
+    )
+    harness.record_tool_call("rv-stale", "webgis_runtime_validate", {})
+    harness.record_tool_result("rv-stale", "webgis_runtime_validate", {
+        "status": "ok",
+        "mapspec_fingerprint": "fp-other-generation",
+        "eval_scores": {"total_score": 1.0},
+        "report": {},
+    })
+    result = await harness.evaluate_with_evidence()
+    assert result["cartography"]["runtime_eval_scores"]["total_score"] == 92.0
+    assert result["cartography"]["runtime_eval_scores"]["normalization_cap_lifted"] is True

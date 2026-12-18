@@ -28,6 +28,9 @@ def _reconcile(goal_report):
         ]}},
         task_complete=False,
         quality_review_present=True,
+        l4_anchor_passed=True,
+        current_revision=7,
+        source_revision=7,
     )
 
 
@@ -39,6 +42,27 @@ def test_goal_verification_surfaces_l5_pass_with_facets():
     assert l5["status"] == "pass"
     assert l5["reason"] == "goal_satisfied"
     assert l5["facets"][0]["requirement_id"] == "map"
+
+
+def test_goal_verification_l5_pass_requires_l4_anchor():
+    report = reconcile_goal_verification(
+        goal_report=_goal(),
+        observation_health={
+            "layers": {"l1": "data_present"},
+            "aggregate": "data_present", "health": "ok", "observed_revision": 7,
+        },
+        chapter={"workflow_contract": {"roles": [
+            {"role": "schools", "required": True, "status": "bound"},
+        ]}},
+        task_complete=False,
+        quality_review_present=True,
+        current_revision=7,
+        source_revision=7,
+        l4_anchor_passed=False,
+    )
+    payload = report.to_bounded_dict()
+    assert payload["l5_goal_satisfaction"]["status"] == "not_evaluated"
+    assert payload["l5_goal_satisfaction"]["reason"] == "l4_anchor_not_passed"
 
 
 def test_goal_verification_surfaces_l5_partial_as_failure():

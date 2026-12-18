@@ -235,13 +235,14 @@ def _component_present(rows: Sequence[Mapping[str, Any]], *types: str) -> bool:
     return False
 
 
-def _layer_rows(mapspec: Optional[Mapping[str, Any]]) -> Tuple[List[Dict[str, Any]], bool]:
+def _layer_rows(mapspec: Optional[Mapping[str, Any]]) -> Tuple[List[Dict[str, Any]], bool, int]:
     if not isinstance(mapspec, Mapping) or "layers" not in mapspec:
-        return [], False
+        return [], False, 0
     layers = mapspec.get("layers")
     if not isinstance(layers, Sequence) or isinstance(layers, (str, bytes, bytearray)):
-        return [], True
-    return [dict(row) for row in layers if isinstance(row, Mapping)], True
+        return [], True, 1
+    rows = [dict(row) for row in layers if isinstance(row, Mapping)]
+    return rows, True, len(layers) - len(rows)
 
 
 def _is_reference_layer(
@@ -271,8 +272,15 @@ def _check_legend_presence(mapspec: Optional[Mapping[str, Any]]) -> VisualRuleCh
             detail="MapSpec evidence is absent.",
             missing=("mapspec",),
         )
-    layers, layers_present = _layer_rows(mapspec)
+    layers, layers_present, malformed_layers = _layer_rows(mapspec)
     components, components_present = _component_rows(mapspec)
+    if malformed_layers:
+        return VisualRuleCheck(
+            CHECK_LEGEND_PRESENCE, _NOT_EVALUATED,
+            metric={"malformed_layer_count": malformed_layers},
+            detail="Layer evidence rows are malformed.",
+            missing=("valid_layers",),
+        )
     if not layers_present or not components_present:
         missing = tuple(
             name for name, present in (("layers", layers_present), ("components", components_present)) if not present
@@ -371,6 +379,7 @@ def _check_labels(product: Mapping[str, Any], report: Optional[Mapping[str, Any]
                 missing=("valid_label_bboxes",),
             )
         labels = _rows(raw_labels)
+        malformed_rows = len(raw_labels) - len(labels)
         if raw_labels and not labels:
             return VisualRuleCheck(
                 CHECK_LABELS_WITHIN_FRAME, _NOT_EVALUATED,
@@ -390,7 +399,7 @@ def _check_labels(product: Mapping[str, Any], report: Optional[Mapping[str, Any]
                 threshold={"frame": [0.0, 0.0, 1.0, 1.0], "max_out_of_frame_count": 0},
                 detail="No labels are present; no label crosses the frame.",
             )
-        invalid = 0
+        invalid = malformed_rows
         outside = 0
         for row in labels:
             bbox = _normalised_bbox(row.get("bbox") or row.get("frame"))
@@ -403,7 +412,7 @@ def _check_labels(product: Mapping[str, Any], report: Optional[Mapping[str, Any]
         if invalid and not outside:
             return VisualRuleCheck(
                 CHECK_LABELS_WITHIN_FRAME, _NOT_EVALUATED,
-                metric={"label_count": len(labels), "invalid_bbox_count": invalid},
+                metric={"label_count": len(raw_labels), "invalid_bbox_count": invalid},
                 detail="Label bbox evidence is malformed.",
                 missing=("valid_label_bboxes",),
             )
@@ -412,7 +421,7 @@ def _check_labels(product: Mapping[str, Any], report: Optional[Mapping[str, Any]
             CHECK_LABELS_WITHIN_FRAME,
             status,
             metric={
-                "label_count": len(labels),
+                "label_count": len(raw_labels),
                 "out_of_frame_count": outside,
                 "invalid_bbox_count": invalid,
                 "overflow_control_count": 0,
@@ -422,9 +431,15 @@ def _check_labels(product: Mapping[str, Any], report: Optional[Mapping[str, Any]
             detail="All labels are inside the frame." if status == _PASS else "One or more labels cross the frame.",
         )
     controls = report.get("controls")
-    if isinstance(controls, Mapping) and ("overflow" in controls or "collisions" in controls):
+    if isinstance(controls, Mapping) and "overflow" in controls:
         overflow = controls.get("overflow")
-        overflow_count = len(overflow) if isinstance(overflow, Sequence) and not isinstance(overflow, (str, bytes, bytearray)) else 0
+        if not isinstance(overflow, Sequence) or isinstance(overflow, (str, bytes, bytearray)):
+            return VisualRuleCheck(
+                CHECK_LABELS_WITHIN_FRAME, _NOT_EVALUATED,
+                detail="Runtime control overflow evidence is malformed.",
+                missing=("valid_control_overflow",),
+            )
+        overflow_count = len(overflow)
         status = _PASS if overflow_count == 0 else _FAIL
         return VisualRuleCheck(
             CHECK_LABELS_WITHIN_FRAME,
@@ -476,9 +491,16 @@ def _check_text_contrast(product: Mapping[str, Any], report: Optional[Mapping[st
     if samples is None:
         samples = report.get("text_samples")
     sample_rows = _rows(samples)
-    if sample_rows:
+    sample_input_count = (
+        len(samples)
+        if isinstance(samples, Sequence)
+        and not isinstance(samples, (str, bytes, bytearray))
+        else (1 if samples is not None else 0)
+    )
+    if sample_input_count:
+        malformed_rows = sample_input_count - len(sample_rows)
         ratios: List[float] = []
-        invalid = 0
+        invalid = malformed_rows
         for row in sample_rows:
             ratio = _contrast_ratio(row.get("foreground") or [], row.get("background") or [])
             if ratio is None:
@@ -488,17 +510,28 @@ def _check_text_contrast(product: Mapping[str, Any], report: Optional[Mapping[st
         if not ratios:
             return VisualRuleCheck(
                 CHECK_TEXT_CONTRAST, _NOT_EVALUATED,
-                metric={"sample_count": len(sample_rows), "invalid_sample_count": invalid},
+                metric={"sample_count": sample_input_count, "invalid_sample_count": invalid},
                 detail="Text contrast samples are malformed.",
                 missing=("valid_text_samples",),
             )
         minimum = round(min(ratios), 3)
+        if invalid:
+            return VisualRuleCheck(
+                CHECK_TEXT_CONTRAST, _NOT_EVALUATED,
+                metric={
+                    "sample_count": sample_input_count,
+                    "invalid_sample_count": invalid,
+                    "min_contrast_ratio": minimum,
+                },
+                detail="Some text contrast samples are malformed.",
+                missing=("valid_text_samples",),
+            )
         status = _PASS if minimum >= TEXT_CONTRAST_WCAG_THRESHOLD else _FAIL
         return VisualRuleCheck(
             CHECK_TEXT_CONTRAST,
             status,
             metric={
-                "sample_count": len(sample_rows),
+                "sample_count": sample_input_count,
                 "invalid_sample_count": invalid,
                 "min_contrast_ratio": minimum,
                 "metric_kind": "wcag_contrast_ratio",
@@ -560,7 +593,14 @@ def _check_layer_reference_coverage(
             detail="MapSpec evidence is absent.",
             missing=("mapspec",),
         )
-    layers, present = _layer_rows(mapspec)
+    layers, present, malformed_layers = _layer_rows(mapspec)
+    if malformed_layers:
+        return VisualRuleCheck(
+            CHECK_LAYER_REFERENCE_COVERAGE, _NOT_EVALUATED,
+            metric={"malformed_layer_count": malformed_layers},
+            detail="Layer order evidence rows are malformed.",
+            missing=("valid_layers",),
+        )
     if not present or not layers:
         return VisualRuleCheck(
             CHECK_LAYER_REFERENCE_COVERAGE, _NOT_EVALUATED,

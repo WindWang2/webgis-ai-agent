@@ -100,7 +100,7 @@ const visualEvidence = {
     check('scale_north_presence', 'fail', { scale_bar_present: false, north_arrow_present: true }),
     check('labels_within_frame', 'pass', { out_of_frame_labels: 0 }),
     check('text_contrast', 'pass', { min_contrast_ratio: 4.8 }),
-    check('layer_reference_coverage', 'not_evaluated', {}),
+    check('layer_reference_coverage', 'pass', { covering_data_layers: 0 }),
   ],
 };
 
@@ -166,7 +166,7 @@ test.describe('journey-85 评估证据看板 @smoke', () => {
     await expect(svg).toHaveAttribute('tabindex', '0');
     await expect(page.getByTestId('visual-rule-check-legend_presence')).toHaveAttribute('data-status', 'pass');
     await expect(page.getByTestId('visual-rule-check-scale_north_presence')).toHaveAttribute('data-status', 'fail');
-    await expect(page.getByTestId('visual-rule-check-layer_reference_coverage')).toHaveAttribute('data-status', 'not_evaluated');
+    await expect(page.getByTestId('visual-rule-check-layer_reference_coverage')).toHaveAttribute('data-status', 'pass');
     await svg.focus();
     await expect(svg).toBeFocused();
 

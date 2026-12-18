@@ -944,7 +944,7 @@ class PiAgentHarness:
                     runtime_eval_scores = dict(runtime_result.get("eval_scores") or {})
                 if isinstance(runtime_result.get("report"), dict):
                     rule_runtime_report = runtime_result.get("report")
-            break
+                break
         cartography.runtime_eval_scores = runtime_eval_scores
         attach_rule_visual_evaluation(
             cartography,

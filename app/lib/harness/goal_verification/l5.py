@@ -107,21 +107,22 @@ def project_goal_satisfaction_l5(
 
     current_rev = _int_or_none(current_revision)
     source_rev = _int_or_none(source_revision)
-    if source_rev is not None or current_rev is not None:
-        if source_rev is None or current_rev is None:
-            return {
-                "status": "not_evaluated",
-                "reason": "unproven_goal_report_revision",
-                "missing": ["goal_report_revision"],
-                **base,
-            }
-        if source_rev != current_rev:
-            return {
-                "status": "not_evaluated",
-                "reason": "stale_goal_satisfaction_report",
-                "missing": ["current_goal_satisfaction"],
-                **base,
-            }
+    # A persisted report is a cross-generation trust boundary: revision proof
+    # is mandatory, not merely checked when one side happens to be present.
+    if source_rev is None or current_rev is None:
+        return {
+            "status": "not_evaluated",
+            "reason": "unproven_goal_report_revision",
+            "missing": ["goal_report_revision"],
+            **base,
+        }
+    if source_rev != current_rev:
+        return {
+            "status": "not_evaluated",
+            "reason": "stale_goal_satisfaction_report",
+            "missing": ["current_goal_satisfaction"],
+            **base,
+        }
 
     requirements = _rows(goal.get("requirements"))
     facets = _facets(requirements)
@@ -133,6 +134,9 @@ def project_goal_satisfaction_l5(
             row for row in requirements
             if _text(row.get("verdict"), 24) == "fulfilled"
         ]
+        # Do not second-guess the oracle's threshold semantics: ADR-0183 may
+        # legitimately mark a contract satisfied below 100% fulfilment. The
+        # projection only refuses evidence-less fulfilled rows at the trust boundary.
         evidence_complete = bool(fulfilled) and all(
             isinstance(row.get("evidence_ids"), list) and bool(row.get("evidence_ids"))
             for row in fulfilled

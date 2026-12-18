@@ -98,7 +98,13 @@ const VISUAL_RESPONSE: VisualRuleEvidenceResponse = {
     check('legend_presence', 'pass'),
     check('scale_north_presence', 'fail'),
     check('labels_within_frame', 'pass'),
-    check('text_contrast', 'pass'),
+    {
+      ...check('text_contrast', 'pass'),
+      metric: {
+        metric_kind: 'canvas_luminance_stddev_proxy',
+        luminance_stddev: 8.2,
+      },
+    },
     check('layer_reference_coverage', 'pass'),
   ],
 };
@@ -150,6 +156,13 @@ describe('EvalEvidencePanel', () => {
     expect(document.activeElement).toBe(svg);
   });
 
+  it('披露视觉代理度量，不把它冒充逐文本 WCAG 采样', async () => {
+    render(<EvalEvidencePanel sessionId="sess-eval" />);
+    const disclosure = await screen.findByTestId('visual-proxy-disclosure');
+    expect(disclosure).toHaveTextContent('canvas_luminance_stddev_proxy');
+    expect(disclosure).toHaveTextContent('不是逐文本 WCAG 采样');
+  });
+
   it('披露归一上限解除与分数口径', async () => {
     render(<EvalEvidencePanel sessionId="sess-eval" />);
     const product = await screen.findByTestId('eval-product-summary');
@@ -178,6 +191,24 @@ describe('EvalEvidencePanel', () => {
     const product = await screen.findByTestId('eval-product-summary');
     expect(product).toHaveTextContent('72/80');
     expect(product).toHaveAttribute('data-cap', 'held');
+  });
+
+  it('缺少当前代次总分证据时不冒充 cap 已保持', async () => {
+    api.fetchEvalEvidence.mockResolvedValue({
+      ...EVAL_RESPONSE,
+      products: [{
+        ...EVAL_RESPONSE.products[0],
+        visual_slice_evaluated: true,
+        normalization_cap_lifted: false,
+        total_score: null,
+        total_score_max: null,
+      }],
+    });
+    render(<EvalEvidencePanel sessionId="sess-eval" />);
+    const product = await screen.findByTestId('eval-product-summary');
+    expect(product).toHaveTextContent('尚无总分证据');
+    expect(product).toHaveTextContent('无法判定归一上限');
+    expect(product).toHaveAttribute('data-cap', 'unknown');
   });
 
   it('加载失败显示错误并允许重试', async () => {

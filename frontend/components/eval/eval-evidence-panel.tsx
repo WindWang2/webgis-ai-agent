@@ -18,6 +18,7 @@ import {
 import {
   fetchEvalEvidence,
   fetchVisualRuleEvidence,
+  type EvalEvidenceProduct,
   type EvalEvidenceResponse,
   type EvalEvidenceStatus,
   type VisualRuleCheck,
@@ -151,6 +152,24 @@ export function EvalEvidencePanel({ sessionId, defaultCollapsed = false }: EvalE
   const [reloadIndex, setReloadIndex] = useState(0);
   const [open, setOpen] = useState(!defaultCollapsed);
   const ownerToken = identity.sessionId === sessionId ? identity.ownerToken ?? null : null;
+  const proxyMetricKinds = visual
+    ? Array.from(new Set(
+      visual.checks
+        .map((check) => check.metric.metric_kind)
+        .filter((value): value is string => typeof value === 'string' && value.includes('_proxy')),
+    ))
+    : [];
+  const capState = (product: EvalEvidenceProduct): 'lifted' | 'unknown' | 'held' => {
+    if (product.normalization_cap_lifted) return 'lifted';
+    if (product.total_score === null) return 'unknown';
+    return 'held';
+  };
+  const capLabel = (product: EvalEvidenceProduct): string => {
+    const state = capState(product);
+    if (state === 'lifted') return t('product.capLifted');
+    if (state === 'unknown') return t('product.capUnknown');
+    return t('product.capHeld');
+  };
   const levelLabel = (key: string): string => {
     switch (key) {
       case 'execution_validity':
@@ -310,7 +329,7 @@ export function EvalEvidencePanel({ sessionId, defaultCollapsed = false }: EvalE
             <div
               className="rounded-sm border border-edge-subtle bg-surface-sunken px-2 py-1.5"
               data-testid="eval-product-summary"
-              data-cap={evidence.products[0].normalization_cap_lifted ? 'lifted' : 'held'}
+              data-cap={capState(evidence.products[0])}
             >
               <p className="text-micro font-medium text-ink">{t('product.title')}</p>
               <p className="mt-0.5 text-micro text-ink-secondary">
@@ -322,7 +341,7 @@ export function EvalEvidencePanel({ sessionId, defaultCollapsed = false }: EvalE
                   : t('product.noScore')}
               </p>
               <p className="mt-0.5 text-micro text-ink-muted">
-                {evidence.products[0].normalization_cap_lifted ? t('product.capLifted') : t('product.capHeld')}
+                {capLabel(evidence.products[0])}
               </p>
             </div>
           ) : null}
@@ -336,6 +355,11 @@ export function EvalEvidencePanel({ sessionId, defaultCollapsed = false }: EvalE
                 {visual.score_20_max !== null ? (
                   <p className="mt-1 text-micro text-ink-secondary">
                     {t('visual.score', { score: visual.score_20_max })}
+                  </p>
+                ) : null}
+                {proxyMetricKinds.length > 0 ? (
+                  <p className="mt-1 text-micro text-ink-muted" data-testid="visual-proxy-disclosure">
+                    {t('visual.proxyDisclosure', { metrics: proxyMetricKinds.join(', ') })}
                   </p>
                 ) : null}
               </>

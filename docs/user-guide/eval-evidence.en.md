@@ -51,7 +51,8 @@ aesthetic review. It checks whether:
 
 The native SVG check list is keyboard focusable. Each check is pass, fail, or
 not evaluated. If any check lacks evidence, the visual slice as a whole is not
-treated as evaluated.
+treated as evaluated. When a check can only use a proxy such as canvas luminance,
+the board discloses that proxy explicitly; it is not per-text WCAG sampling.
 
 ## What the 80-point cap means
 

@@ -143,6 +143,27 @@ def test_labels_within_frame_is_not_evaluated_without_label_or_control_evidence(
     assert "labels_or_controls" in check.missing
 
 
+def test_labels_within_frame_mixed_malformed_rows_never_pass():
+    report = _report(labels=[
+        {"id": "valid", "bbox": [0.1, 0.1, 0.2, 0.15]},
+        "malformed-row",
+    ])
+    evaluation = evaluate_visual_rules(_product(runtime_report=report))
+    check = _check(evaluation, "labels_within_frame")
+    assert check.status == "not_evaluated"
+    assert check.metric["invalid_bbox_count"] == 1
+
+
+def test_labels_within_frame_collision_only_evidence_is_not_overflow_proof():
+    report = _report(labels=None)
+    report.pop("labels")
+    report["controls"] = {"collisions": []}
+    evaluation = evaluate_visual_rules(_product(runtime_report=report))
+    check = _check(evaluation, "labels_within_frame")
+    assert check.status == "not_evaluated"
+    assert "labels_or_controls" in check.missing
+
+
 def test_text_contrast_passes_explicit_wcag_samples_at_threshold():
     samples = [{
         "id": "title",
@@ -166,6 +187,35 @@ def test_text_contrast_fails_explicit_low_contrast_samples():
     check = _check(evaluation, "text_contrast")
     assert check.status == "fail"
     assert check.metric["min_contrast_ratio"] < 4.5
+
+
+def test_text_contrast_mixed_malformed_samples_never_pass():
+    samples = [
+        {"id": "title", "foreground": [0, 0, 0], "background": [255, 255, 255]},
+        "malformed-row",
+    ]
+    evaluation = evaluate_visual_rules(_product(text_samples=samples))
+    check = _check(evaluation, "text_contrast")
+    assert check.status == "not_evaluated"
+    assert check.metric["invalid_sample_count"] == 1
+
+
+def test_text_contrast_all_malformed_samples_never_fall_back_to_proxy_pass():
+    evaluation = evaluate_visual_rules(_product(text_samples=["malformed-row"]))
+    check = _check(evaluation, "text_contrast")
+    assert check.status == "not_evaluated"
+    assert check.metric["sample_count"] == 1
+    assert check.metric["invalid_sample_count"] == 1
+    assert "metric_kind" not in check.metric
+
+
+def test_text_contrast_non_sequence_sample_evidence_is_malformed_not_proxy_pass():
+    samples = {"id": "title", "foreground": [0, 0, 0], "background": [255, 255, 255]}
+    evaluation = evaluate_visual_rules(_product(text_samples=samples))
+    check = _check(evaluation, "text_contrast")
+    assert check.status == "not_evaluated"
+    assert check.metric["sample_count"] == 1
+    assert check.metric["invalid_sample_count"] == 1
 
 
 def test_text_contrast_passes_canvas_proxy_when_luminance_is_differentiated():
@@ -215,6 +265,20 @@ def test_layer_reference_coverage_is_not_evaluated_without_layer_evidence():
     check = _check(evaluation, "layer_reference_coverage")
     assert check.status == "not_evaluated"
     assert "layers" in check.missing
+
+
+def test_layer_reference_coverage_malformed_layer_rows_are_not_evaluated():
+    layers = [
+        {"id": "base", "type": "background", "role": "reference"},
+        "malformed-layer-row",
+        {"id": "cities", "type": "circle"},
+    ]
+    evaluation = evaluate_visual_rules(_product(mapspec=_mapspec(layers=layers)))
+    check = _check(evaluation, "layer_reference_coverage")
+    assert check.status == "not_evaluated"
+    assert check.metric["malformed_layer_count"] == 1
+    assert "valid_layers" in check.missing
+    assert evaluation.status == "not_evaluated"
 
 
 def test_evaluated_product_returns_rule_source_score_and_failed_critiques():

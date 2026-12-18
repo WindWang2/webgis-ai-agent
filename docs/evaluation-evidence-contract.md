@@ -89,7 +89,7 @@ is deliberately small:
 
 | Report state | L5 state | Additional rule |
 |---|---|---|
-| `satisfied` | `pass` | every fulfilled requirement has evidence ids, revision matches, and the L4 anchor passes |
+| `satisfied` | `pass` | fulfilled requirement rows exist and each has evidence ids, revision matches, and the L4 anchor passes |
 | `partial` / `blocked` / `failed` | `fail` | facets and missing items travel with the projection |
 | `not_evaluated` | `not_evaluated` | missing items are listed; no generic success |
 | malformed / stale / unproven revision | `not_evaluated` | machine-readable reason such as `stale_goal_satisfaction_report` |
@@ -107,7 +107,9 @@ itself fulfil a requirement. L1–L4 semantics are unchanged.
   current product (`current` or the exact fingerprint).
 
 Both endpoints are read-only, owner-guarded `session:read` projections with
-response models. The frontend board is a faithful rendering of those payloads:
+response models. The read side re-checks the authoritative current MapSpec
+fingerprint and mutation revision; cross-generation review/goal evidence is
+projected as `not_evaluated` plus missing items rather than as current evidence. L5 uses only the original `map_product.goal_satisfaction` report as authority; the derived `goal_verification.l5_goal_satisfaction` projection is downstream disclosure and can never substitute for that report to prove pass. The frontend board is a faithful rendering of those payloads:
 missing evidence is shown as `not_evaluated` plus machine-readable missing
 items; the rule slice is labelled deterministic rather than a model review;
 the SVG check list is keyboard focusable.
