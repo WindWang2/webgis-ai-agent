@@ -88,6 +88,10 @@ const UNAVAILABLE_REASON_KEYS: Record<string, string> = {
   invalid_id: 'chat.model.reasonInvalid',
 };
 
+// D10：Pi 用量账本在 turn 收尾后异步落账。turnActive 翻转瞬间只拉一次，
+// 徽标会把“暂时未入账”误显示成累计 0；做两次有界延迟复核（不轮询）。
+const TURN_END_USAGE_REFRESH_DELAYS_MS = [750, 2000] as const;
+
 export function SessionModelSelector({
   sessionId,
   ownerToken,
@@ -150,11 +154,24 @@ export function SessionModelSelector({
     load();
   }, [load]);
 
-  // turn 结束（turnActive 翻转 false）→ 刷新回执/用量
+  // turn 结束（turnActive 翻转 false）→ 立即刷新回执/用量，并用两次有界
+  // 延迟复核吸收异步用量账本的落账竞态。effect cleanup 负责 unmount、会话
+  // 切换与新一轮 turn 开始时的取消，绝不形成后台轮询。
   const prevActive = React.useRef(turnActive);
   useEffect(() => {
-    if (prevActive.current && !turnActive) load();
+    if (!(prevActive.current && !turnActive)) {
+      prevActive.current = turnActive;
+      return undefined;
+    }
     prevActive.current = turnActive;
+    void load();
+    const timers = TURN_END_USAGE_REFRESH_DELAYS_MS.map((delay) =>
+      window.setTimeout(() => {
+        void load();
+      }, delay));
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
   }, [turnActive, load]);
 
   const select = useCallback(
