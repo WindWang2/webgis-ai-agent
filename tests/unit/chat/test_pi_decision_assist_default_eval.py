@@ -30,10 +30,7 @@ import asyncio
 import json
 import time
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
-
-import pytest
 
 from app.services.chat import pi_decision as pd
 from app.services.chat.pi_decision_wiring import assist_map_request_intent
@@ -192,7 +189,6 @@ def run_evaluation() -> dict[str, Any]:
              for name, t in inj_cases]
 
     asked_b = [c for c in real_b if c["asked"]]
-    asked_a = [c for c in real_a if c["asked"]]
     by_query_a = {c["query"]: c for c in real_a}
 
     # (a) 规则回归 = 0：B 的最终任务 ∈ {确定性胜者, (spec,span) 平级同伴}

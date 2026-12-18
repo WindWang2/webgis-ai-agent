@@ -27,9 +27,9 @@
    "injected_rate": 1.0
   },
   "latency_ms": {
-   "p50": 30.35,
-   "p95": 30.41,
-   "max": 30.41,
+   "p50": 30.56,
+   "p95": 30.91,
+   "max": 30.91,
    "stub_latency_s": 0.03
   },
   "real_query_detail": [
