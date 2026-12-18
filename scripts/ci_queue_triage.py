@@ -10,7 +10,7 @@ cancel-in-progress 只对 pull_request 为真——master push 与 schedule 运�
 （只取消清单内的运行；当前头部提交的运行最多按 R3「同工作流同提交保留
 最早」保留一条，不会被全部取消）。
 
-三条过期规则：
+三条过期规则（--rules 可选子集，缺省全开）：
   R1 运行所属 PR 分支的最新 PR 已合并或关闭（head_branch 非默认分支时反查
      ``gh pr list --head <branch> --state all``，取编号最大的一条；无 PR 的
      分支无法判定，保守保留）。
@@ -20,19 +20,38 @@ cancel-in-progress 只对 pull_request 为真——master push 与 schedule 运�
      取消过被取代的 nightly）。
   R3 同一工作流对同一提交存在多条活动运行时，只保留最早一条，其余过期。
 
+在途部署保护：R2/R3 命中的运行若仍含有进行中（未 completed）的 job，
+一律保留并打印告警——master push / schedule 运行可能正承载在途部署链
+（release-gate → build → deploy-prod），不能被分诊误杀。R1 不受此守卫约束
+（PR 已合并/关闭，其运行纯属遗留垃圾，取消无部署风险）。
+
 提交比较一律使用完整 40 位十六进制哈希：gh 返回的 head_sha 与 origin 头部
 均经 FULL_SHA_RE 校验，禁止短哈希/前缀比较；任一侧校验不过即跳过比较、
 保留运行并打印告警，绝不误取消（TriageInvariantError → 退出码 2）。
+
+gh 调用加固（12-18 实测：4 次分诊尝试 3 次因 GitHub 接口 TLS handshake
+timeout 整体中止）：读接口（repo view / api / run list / pr list）经有界
+重试——指数退避（1s 起步），至多 5 次，仅对瞬时类失败（超时/连接/EOF/5xx/
+限流）重试，4xx 语义错误不重试；取消命令本身不自动重试（避免重复取消语义
+不明），由落地复核 + force-cancel 回退兜底。--apply 的每条取消在命令被接受
+后复核落地状态（间隔见 CANCEL_VERIFY_DELAYS_SECONDS），仍处活动状态时回退
+GitHub force-cancel 端点（12-17 夜实测：7 条卡在排队的 run 常规 cancel 不
+落地，force-cancel 全部 10 秒内落地）。回退只对建议清单内的运行发生
+（--apply 循环只迭代 stale 清单），头部运行结构性不被触碰。
 
 用法：
   python scripts/ci_queue_triage.py             # 只打印建议清单（只读）
   python scripts/ci_queue_triage.py --json      # 机器可读输出（stdout 即契约，
                                                 # --apply 的进度信息走 stderr）
   python scripts/ci_queue_triage.py --apply     # 取消建议清单中的过期运行
+  python scripts/ci_queue_triage.py --rules R1  # 只应用规则子集（如自动化
+                                                # push 触发只跑 R1；R1,R2,R3
+                                                # 逗号分隔或多次 --rules）
 
 退出码：0 成功（含建议清单为空）；1 gh 调用失败；2 内部不变量被破坏
-（如 40 位哈希校验失败）。需在仓库检出内运行（gh 由 origin remote 解析
-仓库，或显式传 --repo）。单次扫描上限 200 条运行，覆盖排队积压场景。
+（如 40 位哈希校验失败；--rules 参数非法亦为 2）。需在仓库检出内运行
+（gh 由 origin remote 解析仓库，或显式传 --repo）。单次扫描上限 200 条
+运行，覆盖排队积压场景。
 """
 from __future__ import annotations
 
@@ -41,6 +60,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -54,6 +74,33 @@ FULL_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 DEAD_PR_STATES = frozenset({"MERGED", "CLOSED"})
 GH_TIMEOUT_SECONDS = 60
 RUN_SCAN_LIMIT = 200
+
+# 有效规则集（--rules 的取值域；缺省全部启用）
+VALID_RULES = frozenset({"R1", "R2", "R3"})
+DEFAULT_RULES = frozenset({"R1", "R2", "R3"})
+# R2/R3 受在途部署保护；R1（已合并/已关闭 PR 的遗留运行）不受约束
+GUARDED_RULES = frozenset({"R2", "R3"})
+
+# gh 读接口的有界重试：至多 5 次（含首次），指数退避 1s/2s/4s/8s。
+GH_RETRY_ATTEMPTS = 5
+GH_RETRY_BASE_DELAY_SECONDS = 1.0
+# 瞬时类失败特征（TLS handshake timeout / 连接 reset / EOF / 5xx / 限流）
+_RETRYABLE_GH_MARKERS = (
+    "timed out", "timeout", "tls", "handshake", "connection", "eof",
+    "econnreset", "econnaborted", "502", "503", "504", "bad gateway",
+    "service unavailable", "rate limit", "abuse", "temporary",
+)
+# 确定性客户端错误（重试无意义；403 若是限流会被上面的 override 放行）
+_NON_RETRYABLE_GH_MARKERS = (
+    "http 401", "http 403", "http 404", "http 422",
+    "bad credentials", "gh: not logged in",
+)
+
+# --apply 落地复核节奏：常规 cancel 被 API 接受后等 10s 查一次状态，两次
+# 仍未落地（仍 queued 等）即回退 force-cancel（12-17 夜实测 force-cancel
+# 全部 10 秒内落地；常规 cancel 有 32 分钟才落地的个案，长等不划算——
+# force-cancel 的终态与常规取消一致，只是更强制）。
+CANCEL_VERIFY_DELAYS_SECONDS: tuple[float, ...] = (10.0, 10.0)
 
 
 class TriageError(RuntimeError):
@@ -81,12 +128,13 @@ class Run:
 
 @dataclass(frozen=True)
 class Verdict:
-    """单条运行的三规则判定结果。stale=False 时 reason 为空串。"""
+    """单条运行的三规则判定结果。stale=False 时 reason 与 rule 为空。"""
 
     run: Run
     stale: bool
     reason: str
-    warning: str  # 保留但带告警（如 SHA 非 40 位无法比较）；无告警为空串
+    warning: str  # 保留但带告警（如 SHA 非 40 位无法比较；R2/R3 在途守卫保留）；无告警为空串
+    rule: str = ""  # 命中的规则（"R1"/"R2"/"R3"）；保留为空串
 
 
 # ---------------------------------------------------------------------------
@@ -136,8 +184,18 @@ def triage(
     default_branch: str,
     tip_sha: str,
     latest_pr: Callable[[str], tuple[int, str] | None],
+    rules: frozenset[str] = DEFAULT_RULES,
+    protected_run_ids: frozenset[int] = frozenset(),
 ) -> list[Verdict]:
-    """对活动运行逐条套用 R1/R2/R3。runs 需已按创建时间升序（parse 保证）。"""
+    """对活动运行逐条套用启用的规则。runs 需已按创建时间升序（parse 保证）。
+
+    rules：启用的规则子集（--rules）。protected_run_ids：含进行中作业的运行
+    id 集合（IO 层实测后传入）——R2/R3 命中这些运行时改为保留并告警（在途
+    部署保护）；若同一运行同时满足 R1，则 R1 优先（R1 无守卫）。
+    """
+    unknown = rules - VALID_RULES
+    if unknown:
+        raise TriageInvariantError(f"未知规则：{sorted(unknown)}（合法值：{sorted(VALID_RULES)}）")
     if not FULL_SHA_RE.match(tip_sha):
         raise TriageInvariantError(
             f"origin/{default_branch} 头部不是完整 40 位哈希：{tip_sha!r}——拒绝分诊"
@@ -147,36 +205,60 @@ def triage(
     for run in runs:
         reasons: list[str] = []
         warning = ""
+        rule = ""
         key = (run.workflow, run.head_sha)
         first = earliest.get(key)
-        if first is not None:
-            # R3 已判过期（重复）：不再重复反查 PR / 比对头部，理由以 R3 为准
-            reasons.append(f"R3 与 run {first.run_id} 同工作流同提交重复（保留最早一条）")
-        else:
+        if first is None:
             earliest[key] = run
+        # R1 的 PR 反查只在启用 R1 且非默认分支时发生（省 API 调用）；
+        # lru_cache 使同一分支的重复反查免费。
+        pr: tuple[int, str] | None = None
+        if "R1" in rules and run.head_branch != default_branch:
+            pr = latest_pr(run.head_branch)
+        r1_applies = pr is not None and pr[1] in DEAD_PR_STATES
+
+        if first is not None and "R3" in rules:
+            if run.run_id in protected_run_ids and not r1_applies:
+                verdicts.append(Verdict(
+                    run=run, stale=False, reason="",
+                    warning="R3 命中重复但运行含进行中作业，按在途部署保护保留",
+                ))
+                continue
+            if run.run_id not in protected_run_ids:
+                # R3 已判过期（重复）：不再重复比对头部，理由以 R3 为准
+                reasons.append(f"R3 与 run {first.run_id} 同工作流同提交重复（保留最早一条）")
+                rule = "R3"
+        if not reasons:
             if run.head_branch == default_branch:
                 # R2：默认分支上的运行（push/schedule/dispatch）按 SHA 与头部比较。
                 # 位数不足 40 时禁止比较（防止短哈希误判），保留并告警。
-                if not FULL_SHA_RE.match(run.head_sha):
+                if "R2" in rules and not FULL_SHA_RE.match(run.head_sha):
                     warning = f"head_sha 非完整 40 位（{run.head_sha or '空'}），R2 跳过比较并保留"
-                elif run.head_sha != tip_sha:
-                    reasons.append(
-                        f"R2 默认分支运行提交不是 origin/{default_branch} 头部"
-                        f"（{run.head_sha[:12]}… ≠ {tip_sha[:12]}…）"
-                    )
-            else:
-                # R1：PR 分支反查最新 PR（编号最大的一条；无 PR 无法判定 → 保留）
-                pr = latest_pr(run.head_branch)
-                if pr is not None:
-                    number, state = pr
-                    if state in DEAD_PR_STATES:
+                elif "R2" in rules and run.head_sha != tip_sha:
+                    if run.run_id in protected_run_ids:
+                        warning = "R2 命中被取代提交但运行含进行中作业，按在途部署保护保留"
+                    else:
                         reasons.append(
-                            f"R1 分支 {run.head_branch} 的 PR #{number} 已"
-                            f"{'合并' if state == 'MERGED' else '关闭'}"
+                            f"R2 默认分支运行提交不是 origin/{default_branch} 头部"
+                            f"（{run.head_sha[:12]}… ≠ {tip_sha[:12]}…）"
                         )
+                        rule = "R2"
+            elif pr is not None and pr[1] in DEAD_PR_STATES:
+                number, state = pr
+                reasons.append(
+                    f"R1 分支 {run.head_branch} 的 PR #{number} 已"
+                    f"{'合并' if state == 'MERGED' else '关闭'}"
+                )
+                rule = "R1"
         reason = "；".join(reasons)
-        verdicts.append(Verdict(run=run, stale=bool(reason), reason=reason, warning=warning))
+        verdicts.append(Verdict(run=run, stale=bool(reason), reason=reason,
+                                warning=warning, rule=rule))
     return verdicts
+
+
+def stale_run_ids_with_guard_candidates(verdicts: list[Verdict]) -> list[int]:
+    """需要实测「是否含进行中作业」的运行：R2/R3 命中的建议清单成员。"""
+    return [v.run.run_id for v in verdicts if v.stale and v.rule in GUARDED_RULES]
 
 
 def format_report(
@@ -244,6 +326,7 @@ def to_json_payload(
                 "display_title": v.run.display_title,
                 "url": v.run.url,
                 "stale": v.stale,
+                "rule": v.rule,
                 "reason": v.reason,
                 "warning": v.warning,
             }
@@ -256,6 +339,47 @@ def to_json_payload(
 # ---------------------------------------------------------------------------
 # IO 层（gh 子进程；测试通过 monkeypatch 以上纯函数与以下薄封装替身）
 # ---------------------------------------------------------------------------
+
+
+def _is_transient_gh_error(exc: BaseException) -> bool:
+    """是否值得重试：瞬时类失败（超时/连接/EOF/5xx/限流）重试；
+    确定性 4xx 语义错误不重试。403 若为限流（rate limit / abuse）则放行重试。"""
+    text = str(exc).lower()
+    if "rate limit" in text or "abuse" in text:
+        return True
+    return not any(marker in text for marker in _NON_RETRYABLE_GH_MARKERS)
+
+
+def _gh_with_retry(
+    action: Callable[[], Any],
+    *,
+    describe: str,
+    attempts: int | None = None,
+    base_delay: float | None = None,
+    sleep: Callable[[float], None] | None = None,
+) -> Any:
+    """有界重试原语：指数退避，至多 attempts 次（含首次）；仅瞬时类失败重试。
+
+    默认参数从模块全局在调用时解析（而非 def 时绑定），测试可整体替换
+    GH_RETRY_ATTEMPTS / GH_RETRY_BASE_DELAY_SECONDS。
+    """
+    total = GH_RETRY_ATTEMPTS if attempts is None else attempts
+    delay0 = GH_RETRY_BASE_DELAY_SECONDS if base_delay is None else base_delay
+    wait = sleep if sleep is not None else time.sleep
+    for attempt in range(1, total + 1):
+        try:
+            return action()
+        except (TriageError, json.JSONDecodeError) as exc:
+            if attempt >= total or not _is_transient_gh_error(exc):
+                raise
+            delay = delay0 * (2 ** (attempt - 1))
+            print(
+                f"[ci-queue-triage] gh 调用失败（第 {attempt}/{total} 次），"
+                f"{delay:g}s 后重试：{describe}: {exc}",
+                file=sys.stderr,
+            )
+            wait(delay)
+    raise AssertionError("unreachable: retry 循环必然 return 或 raise")
 
 
 def _gh_text(args: list[str]) -> str:
@@ -272,20 +396,35 @@ def _gh_text(args: list[str]) -> str:
     return completed.stdout.strip()
 
 
-def _gh_json(args: list[str]) -> Any:
-    return json.loads(_gh_text(args))
+def _gh_text_retrying(args: list[str], **retry_kw: Any) -> str:
+    return _gh_with_retry(
+        lambda: _gh_text(args), describe=f"gh {' '.join(args)}", **retry_kw
+    )
+
+
+def _gh_json(args: list[str], **retry_kw: Any) -> Any:
+    try:
+        return _gh_with_retry(
+            lambda: json.loads(_gh_text(args)),
+            describe=f"gh {' '.join(args)}",
+            **retry_kw,
+        )
+    except json.JSONDecodeError as exc:
+        # 重试耗尽仍是坏 JSON（瞬时截断或 gh 行为变化）：统一进 TriageError
+        # 退出码契约，不让 ValueError 裸逃逸。
+        raise TriageError(f"gh 输出不是合法 JSON: gh {' '.join(args)}: {exc}") from exc
 
 
 def gh_repo_slug(repo: str | None) -> str:
     """显式 --repo 优先；否则由 gh 按 origin remote 解析。"""
     if repo:
         return repo
-    return _gh_text(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"])
+    return _gh_text_retrying(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"])
 
 
 def gh_default_branch_tip(repo: str, default_branch: str) -> str:
     """origin/<default> 头部的完整 40 位哈希（gh api 保证与远端一致）。"""
-    tip = _gh_text(["api", f"repos/{repo}/commits/{default_branch}", "--jq", ".sha"])
+    tip = _gh_text_retrying(["api", f"repos/{repo}/commits/{default_branch}", "--jq", ".sha"])
     if not FULL_SHA_RE.match(tip):
         raise TriageInvariantError(
             f"origin/{default_branch} 头部不是完整 40 位哈希：{tip!r}——拒绝分诊"
@@ -318,12 +457,97 @@ def gh_latest_pr(repo: str, branch: str) -> tuple[int, str] | None:
 
 
 def gh_cancel_run(repo: str, run_id: int) -> None:
+    # 取消命令不自动重试（重复取消语义不明）；失败由调用方按清单隔离计数，
+    # 「接受但不落地」的情形由 cancel_with_landing_check 复核 + 回退兜底。
     _gh_text(["run", "cancel", str(run_id), "--repo", repo])
+
+
+def gh_force_cancel_run(repo: str, run_id: int) -> None:
+    """GitHub force-cancel 端点：常规 cancel 对卡在排队的 run 不落地时的
+    落地手段（12-17 夜实测 4 条常规 cancel 被接受但不落地，force-cancel
+    全部 10 秒内落地 completed/cancelled）。"""
+    _gh_text(["api", "-X", "POST", f"repos/{repo}/actions/runs/{run_id}/force-cancel"])
+
+
+def gh_run_status(repo: str, run_id: int) -> str:
+    """run 当前状态（落地复核用；读接口，走有界重试）。"""
+    return _gh_text_retrying(
+        ["api", f"repos/{repo}/actions/runs/{run_id}", "--jq", ".status"]
+    )
+
+
+def gh_run_has_in_progress_jobs(repo: str, run_id: int) -> bool:
+    """run 是否仍含未完成（非 completed）的 job——R2/R3 在途部署保护的
+    依据。读接口，走有界重试。"""
+    out = _gh_text_retrying(
+        [
+            "api",
+            f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100",
+            "--jq",
+            '[.jobs[] | select(.status != "completed")] | length',
+        ]
+    )
+    return int(out or "0") > 0
+
+
+def cancel_with_landing_check(
+    repo: str,
+    run_id: int,
+    *,
+    cancel: Callable[[str, int], None] | None = None,
+    force_cancel: Callable[[str, int], None] | None = None,
+    run_status: Callable[[str, int], str] | None = None,
+    sleep: Callable[[float], None] | None = None,
+    verify_delays: tuple[float, ...] | None = None,
+) -> str:
+    """常规取消 + 落地复核；未落地（状态仍活动）时回退 force-cancel。
+
+    返回 "cancelled"（常规取消落地）或 "force-cancelled"（回退强制取消）。
+    仅对 --apply 建议清单内的运行被调用（main 循环只迭代 stale）；
+    头部运行结构性不可达。默认依赖在调用时从模块全局解析（测试可替换）。
+    """
+    cancel_fn = cancel if cancel is not None else gh_cancel_run
+    force_fn = force_cancel if force_cancel is not None else gh_force_cancel_run
+    status_fn = run_status if run_status is not None else gh_run_status
+    wait = sleep if sleep is not None else time.sleep
+    delays = CANCEL_VERIFY_DELAYS_SECONDS if verify_delays is None else verify_delays
+    cancel_fn(repo, run_id)
+    status = ""
+    for delay in delays:
+        wait(delay)
+        status = status_fn(repo, run_id).strip().lower()
+        if status not in ACTIVE_STATUSES:
+            return "cancelled"
+    print(
+        f"[ci-queue-triage] run {run_id} 常规取消未落地（status={status or '未知'}），"
+        "回退 force-cancel",
+        file=sys.stderr,
+    )
+    force_fn(repo, run_id)
+    return "force-cancelled"
 
 
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
+
+
+def parse_rules(chunks: list[str] | None) -> frozenset[str]:
+    """解析 --rules（逗号分隔或多次出现）；空/缺省 → 全部三条。
+
+    非法值抛 TriageError（CLI 捕获后以 argparse error 形式退出码 2）。
+    """
+    if not chunks:
+        return DEFAULT_RULES
+    rules = frozenset(
+        tok.strip().upper() for chunk in chunks for tok in chunk.split(",") if tok.strip()
+    )
+    unknown = rules - VALID_RULES
+    if unknown:
+        raise TriageError(
+            f"--rules 含非法值：{sorted(unknown)}（合法值：{sorted(VALID_RULES)}）"
+        )
+    return rules or DEFAULT_RULES
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -332,7 +556,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--default-branch", default="master", help="默认分支（R2 的比较基准，缺省 master）")
     parser.add_argument("--json", action="store_true", help="机器可读输出（JSON）")
     parser.add_argument("--apply", action="store_true", help="取消建议清单中的过期运行（默认只打印）")
+    parser.add_argument(
+        "--rules",
+        action="append",
+        default=None,
+        help="启用规则子集（R1/R2/R3，逗号分隔或多次出现；缺省全部三条）。"
+             "push 自动化只跑 R1；手动触发可选全部；定时只读建议全开。",
+    )
     args = parser.parse_args(argv)
+
+    try:
+        rules = parse_rules(args.rules)
+    except TriageError as exc:
+        parser.error(str(exc))  # 退出码 2（用法错误与不变量同码，docstring 已注记）
 
     try:
         repo = gh_repo_slug(args.repo)
@@ -352,13 +588,27 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         verdicts = triage(runs, default_branch=args.default_branch, tip_sha=tip_sha,
-                          latest_pr=_latest_pr)
+                          latest_pr=_latest_pr, rules=rules)
+        # 在途部署保护（WP4）：R2/R3 命中的候选运行逐条实测是否仍含进行中
+        # 作业；含则二次判定时守卫保留（R1 命中不守卫——已合并 PR 的遗留
+        # 运行无部署风险）。只在规则交集非空且候选非空时产生额外 API 调用。
+        if rules & GUARDED_RULES:
+            candidates = stale_run_ids_with_guard_candidates(verdicts)
+            if candidates:
+                protected = frozenset(
+                    run_id for run_id in candidates
+                    if gh_run_has_in_progress_jobs(repo, run_id)
+                )
+                if protected:
+                    verdicts = triage(runs, default_branch=args.default_branch,
+                                      tip_sha=tip_sha, latest_pr=_latest_pr,
+                                      rules=rules, protected_run_ids=protected)
     except TriageInvariantError as exc:
         print(f"[ci-queue-triage] 不变量被破坏：{exc}", file=sys.stderr)
         return 2
     except TriageError as exc:
-        # triage 内的反查（gh_latest_pr）也可能失败（网络断等）——统一错误
-        # 消息路径，不让异常裸逃逸。
+        # triage 内的反查（gh_latest_pr / gh_run_has_in_progress_jobs）也可能
+        # 失败（网络断等）——统一错误消息路径，不让异常裸逃逸。
         print(f"[ci-queue-triage] 失败：{exc}", file=sys.stderr)
         return 1
 
@@ -373,13 +623,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.apply and stale:
         # 进度信息一律走 stderr：--json 模式下 stdout 必须保持单一 JSON 文档
         # （stdout 即契约）；人类可读模式的清单已在上方 stdout，进度走 stderr
-        # 不破坏两条流各自的契约。
+        # 不破坏两条流各自的契约。循环只迭代 stale 清单：force-cancel 回退
+        # 因此只可能发生在建议清单内的运行上。
         print(f"--apply：开始取消以上 {len(stale)} 条（不碰保留清单）…", file=sys.stderr)
         failures = 0
         for verdict in stale:
             try:
-                gh_cancel_run(repo, verdict.run.run_id)
-                print(f"  已取消 run {verdict.run.run_id}", file=sys.stderr)
+                outcome = cancel_with_landing_check(repo, verdict.run.run_id)
+                if outcome == "force-cancelled":
+                    print(f"  已强制取消 run {verdict.run.run_id}（常规取消未落地）",
+                          file=sys.stderr)
+                else:
+                    print(f"  已取消 run {verdict.run.run_id}", file=sys.stderr)
             except TriageError as exc:
                 failures += 1
                 print(f"  取消 run {verdict.run.run_id} 失败：{exc}", file=sys.stderr)

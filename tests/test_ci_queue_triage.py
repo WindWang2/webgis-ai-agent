@@ -239,6 +239,8 @@ def test_main_json_output_lists_stale_ids(mod, monkeypatch, capsys):
     monkeypatch.setattr(mod, "gh_list_active_runs", lambda repo: runs)
     monkeypatch.setattr(mod, "gh_default_branch_tip", lambda repo, branch: TIP)
     monkeypatch.setattr(mod, "gh_latest_pr", lambda repo, branch: None)
+    # R2 候选会触发在途守卫实测（WP4）：无进行中作业 → 建议清单不变。
+    monkeypatch.setattr(mod, "gh_run_has_in_progress_jobs", lambda repo, run_id: False)
 
     import json
 
@@ -260,6 +262,14 @@ def test_main_apply_cancels_only_stale_list(mod, monkeypatch, capsys):
     monkeypatch.setattr(mod, "gh_default_branch_tip", lambda repo, branch: TIP)
     monkeypatch.setattr(mod, "gh_latest_pr", lambda repo, branch: (2456, "MERGED"))
     monkeypatch.setattr(mod, "gh_cancel_run", lambda repo, run_id: cancelled.append(run_id))
+    # R2 候选（46）触发在途守卫实测：无进行中作业 → 建议清单不变。
+    monkeypatch.setattr(mod, "gh_run_has_in_progress_jobs", lambda repo, run_id: False)
+    # 落地复核（WP3）：常规取消后状态查询返回 completed（已落地）→ 不回退；
+    # 复核间隔压成 0 避免真实 sleep。
+    monkeypatch.setattr(mod, "gh_run_status", lambda repo, run_id: "completed")
+    monkeypatch.setattr(mod, "gh_force_cancel_run",
+                        lambda repo, run_id: (_ for _ in ()).throw(AssertionError("不应回退")))
+    monkeypatch.setattr(mod, "CANCEL_VERIFY_DELAYS_SECONDS", (0.0,))
 
     assert mod.main(["--apply"]) == 0
     assert cancelled == [44, 46]  # 只取消建议清单；头部运行 45 不被碰
@@ -324,6 +334,8 @@ def test_main_apply_partial_failure_returns_one(mod, monkeypatch, capsys):
     monkeypatch.setattr(mod, "gh_default_branch_tip", lambda repo, branch: TIP)
     monkeypatch.setattr(mod, "gh_latest_pr", lambda repo, branch: (2456, "MERGED"))
     monkeypatch.setattr(mod, "gh_cancel_run", _flaky_cancel)
+    monkeypatch.setattr(mod, "gh_run_status", lambda repo, run_id: "completed")
+    monkeypatch.setattr(mod, "CANCEL_VERIFY_DELAYS_SECONDS", (0.0,))
     assert mod.main(["--apply"]) == 1
     assert cancelled == []  # 只有清单内 51 一条、且它失败
     assert "取消超时" in capsys.readouterr().err
@@ -342,6 +354,8 @@ def test_main_json_apply_stdout_is_pure_json(mod, monkeypatch, capsys):
     monkeypatch.setattr(mod, "gh_default_branch_tip", lambda repo, branch: TIP)
     monkeypatch.setattr(mod, "gh_latest_pr", lambda repo, branch: (2456, "MERGED"))
     monkeypatch.setattr(mod, "gh_cancel_run", lambda repo, run_id: None)
+    monkeypatch.setattr(mod, "gh_run_status", lambda repo, run_id: "completed")
+    monkeypatch.setattr(mod, "CANCEL_VERIFY_DELAYS_SECONDS", (0.0,))
 
     assert mod.main(["--json", "--apply"]) == 0
     captured = capsys.readouterr()
@@ -386,3 +400,338 @@ def test_gh_row_anomalies_degrade_without_crash(mod):
     ]
     dup_verdicts = _triage(mod, sorted(dup, key=lambda r: (not r.created_at, r.created_at, r.run_id)))
     assert _stale_ids(dup_verdicts) == [65]  # 时间未知的重复运行被判过期（保守取消）
+
+
+# ---------------------------------------------------------------------------
+# WP3：gh 读接口有界重试（指数退避 ≤5 次；取消命令不重试；坏 JSON 收敛进
+# TriageError 退出码契约）——12-18 夜 4 次分诊 3 次因 TLS handshake timeout
+# 整体中止的根因修复
+# ---------------------------------------------------------------------------
+
+
+def test_gh_json_retries_transient_failures_then_succeeds(mod, monkeypatch):
+    """瞬时失败（TLS handshake timeout）：指数退避重试后成功。"""
+    import json as _json
+
+    rows = [{"databaseId": 70, "status": "queued", "headBranch": "master",
+             "headSha": TIP, "workflowName": "contract", "event": "push",
+             "createdAt": "2026-12-18T15:55:23Z", "displayTitle": "t", "url": "u"}]
+    calls: list[list[str]] = []
+
+    def _flaky(args):
+        calls.append(list(args))
+        if len(calls) < 3:
+            raise mod.TriageError(f"gh 执行失败: gh {' '.join(args)}: TLS handshake timeout")
+        return _json.dumps(rows)
+
+    monkeypatch.setattr(mod, "_gh_text", _flaky)
+    sleeps: list[float] = []
+    out = mod._gh_json(["run", "list"], attempts=5, base_delay=1.0, sleep=sleeps.append)
+    assert [r["databaseId"] for r in out] == [70]
+    assert len(calls) == 3  # 失败 2 次后第 3 次成功
+    assert sleeps == [1.0, 2.0]  # 指数退避 1s → 2s
+
+
+def test_gh_json_retry_exhausted_raises_triage_error(mod, monkeypatch):
+    """重试耗尽：最后一个瞬时错误原样抛出（TriageError → 退出码 1）。"""
+
+    def _always(args):
+        raise mod.TriageError(f"gh 执行失败: gh {' '.join(args)}: connection reset")
+
+    monkeypatch.setattr(mod, "_gh_text", _always)
+    attempts: list[int] = []
+    with pytest.raises(mod.TriageError):
+        mod._gh_json(["run", "list"], attempts=4, base_delay=0,
+                     sleep=lambda s: attempts.append(s))
+    assert len(attempts) == 3  # 4 次尝试之间退避 3 次
+
+
+def test_gh_json_does_not_retry_client_errors(mod, monkeypatch):
+    """确定性 4xx（HTTP 404）不重试：一次失败即抛。"""
+    calls: list[list[str]] = []
+
+    def _client_err(args):
+        calls.append(list(args))
+        raise mod.TriageError(f"gh 退出码 1: gh {' '.join(args)}\nHTTP 404 Not Found")
+
+    monkeypatch.setattr(mod, "_gh_text", _client_err)
+    with pytest.raises(mod.TriageError):
+        mod._gh_json(["api", "repos/x/y"], attempts=5, base_delay=0, sleep=lambda s: None)
+    assert len(calls) == 1
+
+
+def test_gh_json_retries_truncated_json_then_wraps_garbage(mod, monkeypatch):
+    """坏 JSON 也走重试（瞬时截断可自愈）；耗尽后收敛为 TriageError 而非裸 ValueError。"""
+    payloads = iter(['{"broken', '[]'])
+
+    def _truncated(args):
+        return next(payloads)
+
+    monkeypatch.setattr(mod, "_gh_text", _truncated)
+    assert mod._gh_json(["run", "list"], attempts=5, base_delay=0, sleep=lambda s: None) == []
+
+    def _garbage(args):
+        return "not json at all"
+
+    monkeypatch.setattr(mod, "_gh_text", _garbage)
+    with pytest.raises(mod.TriageError):
+        mod._gh_json(["run", "list"], attempts=2, base_delay=0, sleep=lambda s: None)
+
+
+def test_main_gh_retry_exhausted_aborts_and_cancels_nothing(mod, monkeypatch, capsys):
+    """重试耗尽 → 整体中止（退出码 1），--apply 也不取消任何运行。"""
+    import json as _json
+
+    calls: list[list[str]] = []
+
+    def _flaky_then_ok(args):
+        calls.append(list(args))
+        if args[:2] == ["run", "list"]:
+            raise mod.TriageError(f"gh 执行失败: gh {' '.join(args)}: TLS handshake timeout")
+        if args[:2] == ["repo", "view"]:
+            return _json.dumps({"nameWithOwner": REPO_SLUG})
+        return TIP  # api commits
+
+    monkeypatch.setattr(mod, "_gh_text", _flaky_then_ok)
+    monkeypatch.setattr(mod, "GH_RETRY_ATTEMPTS", 3)  # 调用时解析 → 可整体压缩
+    monkeypatch.setattr(mod, "GH_RETRY_BASE_DELAY_SECONDS", 0.0)
+    monkeypatch.setattr(mod, "gh_latest_pr", lambda repo, branch: None)
+    cancelled: list[int] = []
+    monkeypatch.setattr(mod, "gh_cancel_run", lambda repo, run_id: cancelled.append(run_id))
+
+    assert mod.main(["--apply", "--repo", REPO_SLUG]) == 1
+    assert cancelled == []  # 扫描阶段失败 → 整体中止，不取消任何运行
+    assert "重试" in capsys.readouterr().err
+
+
+def test_cancel_command_itself_is_not_retried(mod, monkeypatch, capsys):
+    """--apply 的取消命令失败 → 不自动重试（单条计 1 次失败，循环继续）。"""
+    runs = [_run(mod, 81, branch="feat/merged-a", event="pull_request", sha=OLD)]
+    monkeypatch.setattr(mod, "gh_repo_slug", lambda repo: REPO_SLUG)
+    monkeypatch.setattr(mod, "gh_list_active_runs", lambda repo: runs)
+    monkeypatch.setattr(mod, "gh_default_branch_tip", lambda repo, branch: TIP)
+    monkeypatch.setattr(mod, "gh_latest_pr", lambda repo, branch: (2456, "MERGED"))
+    cancel_calls: list[int] = []
+
+    def _cancel_boom(repo, run_id):
+        cancel_calls.append(run_id)
+        raise mod.TriageError("gh 退出码 1: gh run cancel: HTTP 409 Conflict")
+
+    monkeypatch.setattr(mod, "gh_cancel_run", _cancel_boom)
+    assert mod.main(["--apply"]) == 1
+    assert cancel_calls == [81]  # 只调用一次，无自动重试
+    assert "409" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------------
+# WP3：常规取消未落地 → force-cancel 回退（12-17 夜 7 条卡排队的实测）
+# ---------------------------------------------------------------------------
+
+
+def test_cancel_with_landing_check_lands_normally(mod):
+    """常规取消后状态离开活动集 → 不回退，返回 cancelled。"""
+    delays: list[float] = []
+    outcome = mod.cancel_with_landing_check(
+        REPO_SLUG, 91,
+        cancel=lambda repo, run_id: None,
+        force_cancel=lambda repo, run_id: (_ for _ in ()).throw(AssertionError("不应回退")),
+        run_status=lambda repo, run_id: "completed",
+        sleep=delays.append,
+        verify_delays=(3.0, 7.0),
+    )
+    assert outcome == "cancelled"
+    assert delays == [3.0]  # 第一次复核即落地，不再等第二次
+
+
+def test_cancel_with_landing_check_falls_back_to_force_cancel(mod):
+    """状态两次复核仍在活动集 → 恰好回退一次 force-cancel。"""
+    sleeps: list[float] = []
+    forced: list[int] = []
+    outcome = mod.cancel_with_landing_check(
+        REPO_SLUG, 92,
+        cancel=lambda repo, run_id: None,
+        force_cancel=lambda repo, run_id: forced.append(run_id),
+        run_status=lambda repo, run_id: "queued",
+        sleep=sleeps.append,
+        verify_delays=(10.0, 10.0),
+    )
+    assert outcome == "force-cancelled"
+    assert sleeps == [10.0, 10.0]
+    assert forced == [92]
+
+
+def test_main_apply_falls_back_to_force_cancel_when_not_landing(mod, monkeypatch, capsys):
+    """--apply 端到端：常规取消不落地 → 自动 force-cancel；头部运行零触碰。"""
+    runs = [
+        _run(mod, 82, branch="feat/merged-a", event="pull_request", sha=OLD),
+        _run(mod, 83, branch="master", event="push", sha=TIP),
+    ]
+    monkeypatch.setattr(mod, "gh_repo_slug", lambda repo: REPO_SLUG)
+    monkeypatch.setattr(mod, "gh_list_active_runs", lambda repo: runs)
+    monkeypatch.setattr(mod, "gh_default_branch_tip", lambda repo, branch: TIP)
+    monkeypatch.setattr(mod, "gh_latest_pr", lambda repo, branch: (2456, "MERGED"))
+    cancelled: list[int] = []
+    monkeypatch.setattr(mod, "gh_cancel_run", lambda repo, run_id: cancelled.append(run_id))
+    monkeypatch.setattr(mod, "gh_run_status", lambda repo, run_id: "queued")  # 永不落地
+    forced: list[int] = []
+    monkeypatch.setattr(mod, "gh_force_cancel_run",
+                        lambda repo, run_id: forced.append(run_id))
+    monkeypatch.setattr(mod, "CANCEL_VERIFY_DELAYS_SECONDS", (0.0,))
+
+    assert mod.main(["--apply"]) == 0
+    assert cancelled == [82] and forced == [82]
+    captured = capsys.readouterr()
+    assert "常规取消未落地" in captured.err and "已强制取消 run 82" in captured.err
+    assert "83" not in captured.err.split("--apply：开始取消")[1]  # 头部运行不被碰
+    assert "已取消" not in captured.out
+
+
+# ---------------------------------------------------------------------------
+# WP4：--rules 规则子集与 R2/R3 在途部署保护
+# ---------------------------------------------------------------------------
+
+
+def test_parse_rules_variants(mod):
+    """逗号分隔 / 多次出现 / 大小写 / 缺省 → 全集；非法值报错。"""
+    assert mod.parse_rules(None) == {"R1", "R2", "R3"}
+    assert mod.parse_rules(["R1,R2"]) == {"R1", "R2"}
+    assert mod.parse_rules(["R1", "R3"]) == {"R1", "R3"}
+    assert mod.parse_rules(["r1"]) == {"R1"}
+    assert mod.parse_rules([""]) == {"R1", "R2", "R3"}  # 空串回退全集
+    with pytest.raises(mod.TriageError):
+        mod.parse_rules(["R9"])
+
+
+def _triage_rules(mod, runs, *, rules, protected=frozenset(),
+                  pr_map: dict[str, tuple[int, str]] | None = None):
+    return mod.triage(
+        runs, default_branch="master", tip_sha=TIP,
+        latest_pr=lambda branch: (pr_map or {}).get(branch),
+        rules=frozenset(rules), protected_run_ids=frozenset(protected),
+    )
+
+
+def test_rules_r1_only_skips_r2_and_r3(mod):
+    runs = [
+        _run(mod, 101, branch="master", event="push", sha=OLD),  # 仅 R2 命中
+        _run(mod, 102, branch="master", event="schedule", sha=TIP,
+             workflow="quality-e2e", created="2026-12-17T02:30:00Z"),  # 最早
+        _run(mod, 103, branch="master", event="schedule", sha=TIP,
+             workflow="quality-e2e", created="2026-12-18T02:30:00Z"),  # 仅 R3 命中
+        _run(mod, 104, branch="feat/merged-a", event="pull_request", sha=OLD),  # R1 命中
+    ]
+    verdicts = _triage_rules(mod, runs, rules={"R1"},
+                             pr_map={"feat/merged-a": (2456, "MERGED")})
+    assert _stale_ids(verdicts) == [104]  # R2/R3 关闭时对应运行全部保留
+    assert {v.rule for v in verdicts if v.stale} == {"R1"}
+
+
+def test_rules_r2_only_keeps_merged_pr_branch(mod):
+    runs = [
+        _run(mod, 105, branch="master", event="push", sha=OLD),
+        _run(mod, 106, branch="feat/merged-a", event="pull_request", sha=OLD),
+    ]
+    verdicts = _triage_rules(mod, runs, rules={"R2"},
+                             pr_map={"feat/merged-a": (2456, "MERGED")})
+    assert _stale_ids(verdicts) == [105]
+
+
+def test_rules_invalid_value_cli_exits_two(mod, capsys):
+    """--rules R9 → 用法错误退出码 2（docstring 已注记与不变量同码）。"""
+    with pytest.raises(SystemExit) as excinfo:
+        mod.main(["--rules", "R9"])
+    assert excinfo.value.code == 2
+    assert "非法" in capsys.readouterr().err
+
+
+def test_cli_r1_only_mode_never_probes_in_progress_jobs(mod, monkeypatch, capsys):
+    """push 自动化（--rules R1）：R2/R3 关闭 → 守卫探测零调用（省 API）。"""
+    import json as _json
+
+    runs = [
+        _run(mod, 107, branch="master", event="push", sha=OLD),  # R2 候选（不启用）
+        _run(mod, 108, branch="feat/merged-a", event="pull_request", sha=OLD),
+    ]
+    monkeypatch.setattr(mod, "gh_repo_slug", lambda repo: REPO_SLUG)
+    monkeypatch.setattr(mod, "gh_list_active_runs", lambda repo: runs)
+    monkeypatch.setattr(mod, "gh_default_branch_tip", lambda repo, branch: TIP)
+    monkeypatch.setattr(mod, "gh_latest_pr", lambda repo, branch: (2456, "MERGED"))
+    probes: list[int] = []
+    monkeypatch.setattr(mod, "gh_run_has_in_progress_jobs",
+                        lambda repo, run_id: probes.append(run_id) or False)
+
+    assert mod.main(["--json", "--rules", "R1"]) == 0
+    payload = _json.loads(capsys.readouterr().out)
+    assert payload["stale_ids"] == [108]
+    assert probes == []  # R1-only 不做在途作业探测
+
+
+def test_r2_run_with_in_progress_jobs_is_kept_with_warning(mod):
+    """R2 命中被取代提交但含进行中作业 → 守卫保留 + 告警（在途部署保护）。"""
+    runs = [_run(mod, 110, branch="master", event="push", sha=OLD, status="in_progress")]
+    verdicts = _triage_rules(mod, runs, rules={"R1", "R2", "R3"}, protected={110})
+    assert _stale_ids(verdicts) == []
+    assert "进行中" in verdicts[0].warning and verdicts[0].rule == ""
+
+
+def test_r3_duplicate_with_in_progress_jobs_kept_earliest_still_kept(mod):
+    """R3 重复对中：含进行中作业的后者被守卫保留，最早一条照常保留。"""
+    runs = [
+        _run(mod, 111, branch="master", event="schedule", sha=TIP,
+             workflow="quality-e2e", created="2026-12-17T02:30:00Z"),
+        _run(mod, 112, branch="master", event="schedule", sha=TIP,
+             workflow="quality-e2e", created="2026-12-18T02:30:00Z"),
+    ]
+    verdicts = _triage_rules(mod, runs, rules={"R1", "R2", "R3"}, protected={112})
+    assert _stale_ids(verdicts) == []
+    assert "进行中" in verdicts[1].warning
+
+
+def test_r1_is_not_guarded_by_in_progress_jobs(mod):
+    """R1（已合并 PR 的遗留运行）不受在途守卫约束：即使列入 protected 仍判过期。"""
+    runs = [_run(mod, 113, branch="feat/merged-a", event="pull_request", sha=OLD)]
+    verdicts = _triage_rules(mod, runs, rules={"R1", "R2", "R3"}, protected={113},
+                             pr_map={"feat/merged-a": (2456, "MERGED")})
+    assert _stale_ids(verdicts) == [113]
+    assert verdicts[0].rule == "R1"
+
+
+def test_r3_guarded_duplicate_still_stale_when_r1_applies(mod):
+    """R3 受保护但同一运行满足 R1（已合并 PR 分支）→ R1 优先照判过期。"""
+    branch = "feat/merged-a"
+    runs = [
+        _run(mod, 114, branch=branch, event="pull_request", sha=OLD,
+             created="2026-12-17T02:30:00Z"),
+        _run(mod, 115, branch=branch, event="pull_request", sha=OLD,
+             created="2026-12-18T02:30:00Z"),
+    ]
+    verdicts = _triage_rules(mod, runs, rules={"R1", "R2", "R3"}, protected={115},
+                             pr_map={branch: (2456, "MERGED")})
+    # 两条都过期：最早一条 114 本就 R1 命中；后一条 115 的 R3 被守卫拦下，
+    # 但 R1 无守卫 → 仍以 R1 记因判过期。
+    assert _stale_ids(verdicts) == [114, 115]
+    assert verdicts[1].rule == "R1"
+
+
+def test_main_r2_guard_keeps_run_and_reports_warning(mod, monkeypatch, capsys):
+    """端到端：R2 候选含进行中作业 → 建议清单为空，告警出现在输出。"""
+    import json as _json
+
+    runs = [
+        _run(mod, 116, branch="master", event="push", sha=OLD, status="in_progress"),
+        _run(mod, 117, branch="master", event="push", sha=TIP),
+    ]
+    monkeypatch.setattr(mod, "gh_repo_slug", lambda repo: REPO_SLUG)
+    monkeypatch.setattr(mod, "gh_list_active_runs", lambda repo: runs)
+    monkeypatch.setattr(mod, "gh_default_branch_tip", lambda repo, branch: TIP)
+    monkeypatch.setattr(mod, "gh_latest_pr", lambda repo, branch: None)
+    probed: list[int] = []
+    monkeypatch.setattr(mod, "gh_run_has_in_progress_jobs",
+                        lambda repo, run_id: probed.append(run_id) or True)
+
+    assert mod.main(["--json"]) == 0
+    payload = _json.loads(capsys.readouterr().out)
+    assert payload["stale_ids"] == []  # R2 候选被守卫保留
+    assert probed == [116]  # 只探测 R2/R3 候选，头部运行 117 不探测
+    guarded = [r for r in payload["runs"] if r["run_id"] == 116][0]
+    assert guarded["stale"] is False and "进行中" in guarded["warning"]
