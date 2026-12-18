@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import re
 from typing import Any, List, MutableMapping, Optional, Sequence, Tuple
 from urllib.parse import quote
 
@@ -23,6 +24,7 @@ from pydantic import BaseModel, Field
 from app.lib.cartography.quantile_breaks import class_breaks
 from app.lib.cartography.thematic_spec import COLOR_PALETTES, resolve_thematic_colors
 from app.lib.public_api_cache import cached_get_json
+from app.services.data_fabric.security import DataFabricSecurity, DataFabricSecurityError
 from app.tools.layer_authoring import author_layers
 from app.tools.registry import ToolRegistry, tool
 
@@ -42,6 +44,8 @@ _ISO3_FIELDS = ("ISO_A3", "ADM0_A3", "iso_a3", "adm0_a3", "ISO3", "iso3")
 NODATA_COLOR = "#c9c9c9"
 _NODATA_LABEL = "无数据"
 _DEFAULT_PALETTE = "Blues"
+# scheme://user:pass@host — 失败文案不得回显 userinfo（凭证）。
+_URL_USERINFO_RE = re.compile(r"//[^/\s@]+@")
 
 
 def _finite(value: Any) -> Optional[float]:
@@ -238,6 +242,49 @@ async def open_swipe_scene(
     return {"opened": False, "error": "；".join(errors)[:400]}, None
 
 
+def boundary_request_url(boundaries: Any) -> str:
+    """调用方 http(s) 国界 URL；否则缺省 Natural Earth（两者都要过 SSRF 门）。"""
+    if isinstance(boundaries, str) and boundaries.strip().startswith("http"):
+        return boundaries.strip()
+    return DEFAULT_BOUNDARIES_URL
+
+
+def _boundary_block_message(exc: DataFabricSecurityError) -> str:
+    """与国界拉取失败同一形态。去掉 URL userinfo，避免凭证进入工具结果。"""
+    detail = _URL_USERINFO_RE.sub("//", str(exc)).strip() or "地址未通过安全校验"
+    return f"国界数据不可用：{detail}"
+
+
+def _blocked_boundary_url(url: str) -> Optional[dict]:
+    """``validate_url(..., allow_private=False)``。拒绝时返回 api_unavailable，不发起请求。"""
+    try:
+        DataFabricSecurity.validate_url(url, allow_private=False)
+    except DataFabricSecurityError as exc:
+        return {"success": False, "code": "api_unavailable", "message": _boundary_block_message(exc)}
+    return None
+
+
+async def load_remote_boundaries(boundaries: Any = None) -> dict:
+    """校验并拉取国界 FeatureCollection（调用方 URL 与缺省 Natural Earth 同一条路径）。
+
+    成功：``{"success": True, "fc", "boundaries_source"}``。
+    SSRF 或拉取失败：``{"success": False, "code": "api_unavailable", "message"}``，
+    且拒绝时不调用 ``cached_get_json``。
+    """
+    url = boundary_request_url(boundaries)
+    blocked = _blocked_boundary_url(url)
+    if blocked is not None:
+        return blocked
+    raw = await cached_get_json("natural-earth", url, ttl_s=86400, timeout=60, json_content_type=None)
+    if isinstance(raw, dict) and isinstance(raw.get("features"), list):
+        return {"success": True, "fc": raw, "boundaries_source": url}
+    return {
+        "success": False,
+        "code": "api_unavailable",
+        "message": f"国界数据不可用：{(raw or {}).get('error') if isinstance(raw, dict) else '非 FeatureCollection'}",
+    }
+
+
 def register_worldbank_tools(registry: ToolRegistry) -> None:
     @tool(
         registry,
@@ -286,6 +333,13 @@ def register_worldbank_tools(registry: ToolRegistry) -> None:
             return {"success": False, "code": "invalid_args", "message": "一次最多 6 个年份（每层一次对比窗格）"}
         k = max(2, min(int(classes), 8))
 
+        # 调用方国界 URL 在任何 cached_get_json 之前过 SSRF 门（私网/元数据/坏 scheme）。
+        # 缺省 Natural Earth 在下方 load_remote_boundaries 里同一函数校验。
+        if isinstance(boundaries, str) and boundaries.strip().startswith("http"):
+            blocked = _blocked_boundary_url(boundaries.strip())
+            if blocked is not None:
+                return blocked
+
         # 1) World Bank：各年份数值（短时缓存；同用例复跑不打接口）
         rows_by_year: dict[int, List[JsonDict]] = {}
         urls: dict[int, str] = {}
@@ -318,14 +372,12 @@ def register_worldbank_tools(registry: ToolRegistry) -> None:
                 fc = data
                 boundaries_source = boundaries.strip()
         if fc is None:
-            url = boundaries.strip() if isinstance(boundaries, str) and boundaries.strip().startswith("http") else DEFAULT_BOUNDARIES_URL
-            raw = await cached_get_json("natural-earth", url, ttl_s=86400, timeout=60, json_content_type=None)
-            if isinstance(raw, dict) and isinstance(raw.get("features"), list):
-                fc = raw
-                boundaries_source = url
-            else:
-                return {"success": False, "code": "api_unavailable",
-                        "message": f"国界数据不可用：{(raw or {}).get('error') if isinstance(raw, dict) else '非 FeatureCollection'}"}
+            # 调用方 URL 与缺省 Natural Earth：validate_url 通过后才 cached_get_json。
+            loaded = await load_remote_boundaries(boundaries)
+            if not loaded.get("success"):
+                return loaded
+            fc = loaded["fc"]
+            boundaries_source = loaded["boundaries_source"]
 
         # 数据质量门禁对自相交多边形是 BLOCK（Natural Earth 1:110m 就有个别国家
         # 不合法）：先按门禁指定的修复路径 make_valid，再关联上图；如实记录修复统计。
