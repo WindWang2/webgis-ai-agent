@@ -413,8 +413,10 @@ dispatch 闸序。nested `mutating` 拒绝时的合法出路：组合结束后�
 
 | 条件 | 语义 |
 |---|---|
-| `PI_DECISION_ASSIST` 未设（默认） | 传输不装配、零网络、零行为差（与未接线逐字节一致） |
-| `PI_DECISION_ASSIST=1` | `get_decision_assist()` 装配宿主传输（若非 kill-switch） |
+| `PI_DECISION_ASSIST` 未设（**缺省，ADR-0353 WP5 起启用**） | `get_decision_assist()` 装配宿主传输（若非 kill-switch）；classifier 未配置时仍 `no_provider` 诚实回落（不触网、零成本） |
+| `PI_DECISION_ASSIST=0` / `false` / `off`（大小写不敏感） | 强制关闭：传输不装配、零网络、零行为差（与未接线逐字节一致；12-03 接线以来的旧缺省语义保留为显式关闭开关） |
+| `PI_DECISION_ASSIST=1` / `true` / `on` | 显式启用 |
+| `PI_DECISION_ASSIST` 其他取值 | 保守按关闭（不猜） |
 | `PI_DECISION_ASSIST_TRANSPORT=none` | kill-switch：工厂返回 None，强制确定性回落（即使门控开） |
 | `PI_DECISION_CLASSIFIER` 为空 | 宿主闸 `no_provider` 诚实拒绝（不触网） |
 
@@ -422,6 +424,30 @@ dispatch 闸序。nested `mutating` 拒绝时的合法出路：组合结束后�
 工厂装配只影响默认单例。门控/kill-switch/classifier 引用在**单例首次
 创建时一次性读 env**（与既有 enabled/model_ref 行为一致）；运行时改
 env 需进程重启或测试 reset（`reset_decision_assist`）后重建单例。
+
+### 15.2.1 缺省值评估（ADR-0353 WP5，2026-12-19）
+
+缺省由「未设即关」（12-03 接线以来）改为「未设即启用」的依据——离线
+对照（`tests/unit/chat/test_pi_decision_assist_default_eval.py`，两臂 =
+关闭传输 vs 启用传输 + 行为化 stub，数据快照
+`planning/GOAL-20261218-P6-PI-V1-10-UPGRADE/decision_assist_eval.json`）：
+
+| 指标 | 预设阈值 | 实测 | 判定 |
+|---|---|---|---|
+| 规则回归（开传输后最终任务违反确定性裁决序） | 0 | **0** | 达标 |
+| 朴素任务一致率（两臂最终任务逐案相同） | 不低于关闭传输 | **1.0**（15/15） | 达标 |
+| 健康回落率（`decision_assist_unavailable`/出题数） | ≤ 0.20 | **0.0**（0/4） | 达标 |
+| 失败注入回落率（malformed/exception/unavailable/低置信） | = 1.0（诚实通道） | **1.0**（4/4） | 达标 |
+| 额外耗时 p95（出题案例，stub 30ms 延迟） | ≤ 200 ms | **31.7 ms**（max 31.7） | 达标 |
+
+语料：15 条真实查询（4 条出题 / 11 条唯一胜者或零候选 not_applicable）+
+3 条合成全平级（真实规则表刻意特异、无全平级，只能合成构造）+ 4 条失败
+注入。**已知事实（随数据记录）**：当前规则表下真实查询零采纳翻转——
+`apply_task_choice` 闸只在 ``(specificity, span)`` 全平级时采纳，而规则表
+按设计特异分离；合成全平级桶的采纳路径 1/1 正常工作。即缺省启用在现网
+的真实收益要等规则表出现全平级（或澄清默认项联动）才兑现；此前代价 =
+出题查询的一次有界 classify 尝试（10s 硬截止、单次无重试、失败/超时/
+不合规一律回落并披露）。
 
 ### 15.3 回落与披露语义
 

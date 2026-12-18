@@ -5,9 +5,10 @@
 > goal-pi-native-gis-host-20261125 升级 v1.6.1（ADR-0301）。
 > goal-pi-v170-gis-host-20261128 升级 v1.7.0（ADR-0307）。
 > goal-p5-pi-v180-upgrade-usage-20261204 升级 v1.8.0（ADR-0326）。
-> 当前 pin：**v1.8.0**（gitlink `867444aa64f64a5dd69efe74a620530fa5fd37ea`，
+> GOAL-20261218-P6 升级 v1.10.0（ADR-0353，2026-12-19）。
+> 当前 pin：**v1.10.0**（gitlink `23b38e60d3506a7fefc2b31db65e680f4d7a8350`，
 > 上游 `earendil-works/pi`，原 `badlogic/pi-mono`；lightweight tag 直指
-> commit，published 2026-12-03）。协议 floor 仍 **v1.5.1**
+> commit，published 2026-12-11）。协议 floor 仍 **v1.5.1**
 > （`PI_MIN_VENDOR_TAG`——floor 是「已消费协议的最低下限」声明，pin/floor
 > 解耦：floor 不盲随 pin 上移，旧 checkout 仍可经 PI_VENDOR_DIR 开发
 > override 使用且身份可追溯）。
@@ -83,6 +84,33 @@
   自定义 session dir / catalog 漂移，no-consumer）—— 逐项证据见 SENTINEL
 - [x] 6. 发布守卫：`v1.8.0` = 正式 release tag（`867444aa6`，无
   prerelease/draft）；零未发布 API 消费
+
+### v1.10.0 六步执行记录（ADR-0353，2026-12-19；逐项证据 = SENTINEL §13 与 planning/GOAL-20261218-P6-PI-V1-10-UPGRADE/）
+
+- [x] 1. gitlink 切 `23b38e60d`（v1.10.0 标签提交，mode 160000 保持）→
+  `bash scripts/build-vendor-pi.sh`：EXIT=0（aggregator 键
+  `843110b7616ae3bb` 缓存缺失 → 在线 1 次 + 缓存收割；lockfile 过期守卫
+  触发 `npm ci`；entry sha16 `4b1b16518f3704fe`）
+- [x] 2. `python scripts/pi_doctor.py`：无 FAIL，各域 PASS（vendor 域在
+  升级提交前 WARN gitlink drift = 预期口径，提交 66d752b6e 后消除；
+  surface 683 tools / strict 639/683 / capabilities 17/17；rpc 域活体
+  事件词表全量）；预算字段与升级前逐字节一致（tier2 headroom=1522 /
+  surface headroom=1372）
+- [x] 3. 两份契约测试（vendor_contract + coercion_golden）：23 passed；
+  **golden 零变化**（coercion golden 无一处改动 —— constrained-sampling.ts
+  与 pi-schema 面零 diff 的旁证，原因说明：无变化即无原因）
+- [x] 4. `PI_JOURNEY_E2E=1` stub 旅程：1 passed（36.78s）
+- [x] 5. 对照 C 项逐一复核：C1–C35 保持零漂移（协议四文档 + modes/rpc +
+  constrained-sampling.ts + appendUsage + fork/get_tree + 事件词表逐字节
+  零 diff，本机 `git diff --shortstat` 空输出自证）；增量记账 **C36**
+  （`registerPendingNamespace`/`getPendingNamespaces`/`PendingNamespace`，
+  v1.10.0 —— 受控实验后 no-consumer，见 §4.15）；ToolInfo.outputSchema
+  （1.9.0）/ SystemPromptModel 导出（1.9.1）no-consumer；1.10.0 codemode
+  `reachesTools` 返回空的 Breaking 不触及宿主（`rg reachesTools
+  app/extensions/` 零命中，扩展 load() 一次性注册）
+- [x] 6. 发布守卫：`v1.10.0` = 正式 release tag（`23b38e60d`，无
+  prerelease/draft）；零未发布 API 消费（`directCallError` 是 main 未发布
+  面，禁止消费）
 
 ## 4b. v1.5.2 → v1.6.0 差异裁决（ADR-0305，2026-11-25）
 
@@ -392,6 +420,22 @@ C25 之外的 stderr 新行形态。
 | H41 | **合并产物失败分型 / 探测指标隔离** | 产物血缘与 metrics 均为宿主编排面 | 产物血缘重建失败三原因码（`source_artifact_missing` / `target_registration_conflict` / `lineage_edge_duplicate`）逐项披露，不混入决策条目失败；`pi-doctor` / `pi-observability` / 预算 CLI 探测会话不进生产 last-wins 投影，探测样本数单列 |
 | H42 | **哨兵复跑** | main（`fd7f04d39`，v1.10.0-2543）领先 4422 commits；无新正式 release tag；协议四文档零 diff；隔离构建 + pi_doctor + 双契约测试（23 passed）全 PASS | 不升 pin（`867444aa6`）、不动 floor（`v1.5.1`）；评估报告 = PI_UPSTREAM_SENTINEL.md §12 |
 
+## 4.15 正式升级 v1.8.0 → v1.10.0 与缺省值/护栏语义更新（ADR-0353，2026-12-19）
+
+> 延续 §4.7–§4.14 体例。本波**正式升级 pin**：gitlink `867444aa6` →
+> `23b38e60d`（v1.10.0 标签提交），floor 不动；六步执行记录见 §3。
+> 上游事实由只读 subagent 梳理 + 主 agent 本机 diff 双向复核（四区间
+> 867444aa..v1.9.0..v1.9.1..v1.10.0..main）。
+
+| # | 项 | 上游事实（v1.10.0 实读） | 宿主裁决 |
+|---|---|---|---|
+| H43 | **协议面零漂移升级** | 协议四文档（json/rpc/rpc-commands/rpc-extension-ui）与 `modes/rpc` 源码全区间逐字节零 diff；`constrained-sampling.ts` 零 diff；`appendUsage`（types.ts:1830）/fork/get_tree/事件词表零变化；engines.node 不变 | 升级零适配（唯一改动 = checkout gitlink 哨兵测试随 pin 推进）；严格清单 CI 双闸绿（manifest 零漂移）；契约 23 passed、golden 零变化；预算字段与升级前逐字节一致 |
+| H44 | **扩展 API 纯新增甄别** | v1.9.0：`ToolInfo.outputSchema` + Provider*ModelConfig 迁 provider-composer（re-export 修复）；v1.9.1：`SystemPromptModel` re-export；v1.10.0：`registerPendingNamespace`/`getPendingNamespaces`/`PendingNamespace`（C36）；**Breaking：codemode `reachesTools` 返回空**（晚期注册扩展需改用 pending namespace） | outputSchema/SystemPromptModel：no-consumer；reachesTools Breaking 不触及宿主（`rg` 零命中，扩展 load() 一次性注册，非晚期注册）；C36 受控实验后 no-consumer（见 H45）；main 的 `directCallError` 未发布 → 禁止消费，不进快照（17 项能力表不变） |
+| H45 | **C36 registerPendingNamespace 受控实验** | v1.10.0 新通道：声明「工具在路上的命名空间」（`<ns>__<tool>` 命名契约；codemode 区列 connecting；脚本调用等待至多 1 分钟；MCP 内置扩展同款） | 实验活体证明时序契约（pending_declared → session_start〔rpc 模式由 new_session 触发，C18 补充事实〕→ ready → registered）+ 两模式首轮模型声明面逐名一致；**预算余量增加 = 0**（宿主预算由 ToolCatalog 投影治理，与 vendor 注册时机解耦）→ 判据不成立，不保留生产开关，只保留评估结论与回归用例（test_pi_pending_namespace_budget_probe）；未来晚期注册消费入口在扩展侧（index.mjs，另行成 PR） |
+| H46 | **决策辅助缺省值评估** | 无上游依赖（宿主传输面，DECISION_MODEL_CLASSIFY 能力 v1.6.1 不变） | 离线对照（15 真实 + 3 合成全平级 + 4 失败注入，两臂各一遍）：规则回归 0、朴素一致率 1.0（≥ 关闭传输）、健康回落率 0.0 ≤ 0.20、注入回落率 1.0（诚实通道）、额外耗时 p95 = 31.7 ms ≤ 200 ms → 阈值全达标 → **缺省改为启用**（`PI_DECISION_ASSIST` 未设 = 启用；`=0/false/off` 强制关闭保留；`=none` 传输 kill-switch 不变）；classifier 未配置仍 `no_provider` 诚实回落（不触网零成本）；已知事实：当前规则表真实查询零采纳翻转（全平级不存在），数据与结论入 PI_RUNTIME_CONTRACT §15 |
+| H47 | **预算护栏残余收口** | 无上游依赖（宿主治理面） | ①参数护栏递归嵌套内层字段（`param.inner`/`param[].inner`/`param.<additional>`，深度 6，沿用工具级分级上限；生产面 +8 行零违例）；②预算 CLI `--json` 恒单 JSON 文档（双模式合并 `{ok,violations,param_violations,report}`）；③fork-merge 整体读写失败按阶段原因码披露（`artifact_merge_io_failure` + stage，空账本事实 0 可区分）；④决策日志索引查询后同快照复核消除追加时间窗（失配落重建）；四项各有用例，预算余量与升级前逐字节一致 |
+| H48 | **哨兵复跑** | main（`1d5e811fe`）领先 2829 commits、无新正式 release tag（v1.10.0 仍最新）；协议四文档零 diff；隔离构建 PASS（缓存键 `843110b7616ae3bb` 播种）+ doctor 全 PASS + 契约 23 passed | pin 已在本波升到 v1.10.0（`23b38e60d`）、floor 不动（`v1.5.1`）；main 未发布 → 本波不再继续升（任务书口径）；评估报告 = PI_UPSTREAM_SENTINEL.md §13 |
+
 ## 5. 版本历史
 
 | pin | 引入 | 备注 |
@@ -403,7 +447,8 @@ C25 之外的 stderr 新行形态。
 | v1.6.0 | 01 线（ADR-0305，2026-11-25） | 行为修复升级（C17–C20）；wire 文档零漂移；前置修复 master broken symlink（1b3f9e415 回归） |
 | v1.6.1 | goal-pi-native-gis-host-20261125（ADR-0301，2026-11-26） | 先修 #2169 symlink 回归再升 pin；消费面零漂移（§4.5 裁决，json/rpc/rpc-extension-ui 文档逐字节一致）；新契约面 C17–C24（供应链守卫/manifest/版本探针/能力快照/v1.6.x 生命周期与 provider 事件）|
 | **v1.7.0** | goal-pi-v170-gis-host-20261128（ADR-0307，2026-11-28） | 协议四文档 + rpc/session/扩展/schema 源码零 diff（C1–C24 全保持）；新契约面 C25（models.json 诊断 stderr 投影）+ C26（--agent-dir compatible）；C27–C32 记账（OSC 7577 terminal-only / telemetry 移除 / catalog / imageOutput / provider 修复 / Ctrl+Break）；能力快照 +2 |
-| **v1.8.0**（当前） | goal-p5-pi-v180-upgrade-usage-20261204（ADR-0326，2026-12-05） | 协议四文档 + modes/rpc 零 diff（C1–C32 全保持）；新契约面 C33（`pi.appendUsage` 用量记账：扩展 usage_recorder 管道 + 宿主 pi_usage_ledger 台账 + 检查点 usage 块 + runtime `last_usage`，经 entry_appended 透传）；C34/C35 记账（并发 prompt 入队修复 compatible / 树导航摘要、自定义 session dir、catalog 漂移 no-consumer）；构建可重复性（上游官方 build:offline 通道 + model-data 仓库缓存 + lockfile 过期守卫）；能力快照 +1（17 项，v1.8.0 下 17/17） |
+| **v1.8.0** | goal-p5-pi-v180-upgrade-usage-20261204（ADR-0326，2026-12-05） | 协议四文档 + modes/rpc 零 diff（C1–C32 全保持）；新契约面 C33（`pi.appendUsage` 用量记账：扩展 usage_recorder 管道 + 宿主 pi_usage_ledger 台账 + 检查点 usage 块 + runtime `last_usage`，经 entry_appended 透传）；C34/C35 记账（并发 prompt 入队修复 compatible / 树导航摘要、自定义 session dir、catalog 漂移 no-consumer）；构建可重复性（上游官方 build:offline 通道 + model-data 仓库缓存 + lockfile 过期守卫）；能力快照 +1（17 项，v1.8.0 下 17/17） |
+| **v1.10.0**（当前） | GOAL-20261218-P6（ADR-0353，2026-12-19） | pin 一步跨过 v1.9.0/v1.9.1/v1.10.0（逐版本接口梳理后单步升级，协议四文档 + modes/rpc 全区间零 diff）；C1–C35 全保持零漂移（含 constrained-sampling/appendUsage/fork/get_tree/事件词表）；增量记账 C36（`registerPendingNamespace`/`getPendingNamespaces`，受控实验后 no-consumer）；1.10.0 codemode reachesTools Breaking 不触及（宿主扩展 load() 一次性注册）；能力快照不变（17 项，v1.10.0 下 17/17）；决策辅助缺省改启用 + 预算护栏四项残余收口（宿主面，见 §4.15 H46/H47） |
 
 ## 6. 能力消费与决策治理（goal-pi-native-decision-governance，2026-11-27）
 
