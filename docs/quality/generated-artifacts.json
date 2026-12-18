@@ -12,7 +12,7 @@
    "scope": "global"
   },
   "docs/integration/RELEASE_READINESS.json": {
-   "content_fingerprint": "cb78abd5dbd46521d8413cc736bcfb640a0eae5493b76d0844003e9a23bbab57",
+   "content_fingerprint": "e45aa5453cd138090872ed273923f2c576557f83c68a9fce26f4afc5da8cb756",
    "generator": "scripts/gen_release_readiness.py",
    "generator_version": 1,
    "input_fingerprint": "0173339dc96a438f8db10bfcb5df40941695d03ff1111850948ef666926495f5",
@@ -22,7 +22,7 @@
    "scope": "global"
   },
   "docs/integration/RELEASE_READINESS.md": {
-   "content_fingerprint": "0895c26299e05bf86aa8434e3da3d604b768480601f4cc1a3e3af3f15af43652",
+   "content_fingerprint": "c0b092d406c9c915680f4141ebac08e5a7ba7e8db410be183148bec9008c0d5a",
    "generator": "scripts/gen_release_readiness.py",
    "generator_version": 1,
    "input_fingerprint": "0173339dc96a438f8db10bfcb5df40941695d03ff1111850948ef666926495f5",
@@ -32,7 +32,7 @@
    "scope": "global"
   },
   "docs/integration/frontend-behavior.json": {
-   "content_fingerprint": "9e4f2384027f788120ca89c6c2aec21c12681bf2d6d4cda81b105be6f9dba33e",
+   "content_fingerprint": "e98b39f593f4d4f09eeebc9f59a5b98f75bf931007828598bc894592727c0de1",
    "generator": "scripts/gen_frontend_behavior.py",
    "generator_version": 1,
    "input_fingerprint": "2cb99222b191f0ec6ff347343de6aad62de542eb0b3bfba553c59af15cec35d8",

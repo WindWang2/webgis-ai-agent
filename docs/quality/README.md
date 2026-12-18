@@ -56,6 +56,35 @@ python scripts/refresh_derived_artifacts.py --lock   # 只重编译 requirements
 跨波集成：`tests/quality/test_system_scenarios.py`（全链
 plan→tools→MapSpec→verify→trace 认证）。
 
+## CI 队列分诊（过期运行清理，12-17）
+
+账号级自托管执行器实际并发约 1：合并多个 PR 后，已合并/已关闭分支的运行、
+被新提交取代的 master 运行、同工作流同提交的重复运行会占住队列，头部的
+验证排不上队。工作流并发组只会取消 pull_request 运行（治理契约
+`tests/test_ci_workflow_governance_contract.py` 锁定：master push 与 schedule
+不受 cancel-in-progress 影响），所以过期运行只能靠人工/工具分诊清理。
+**先分诊、再等结果**——合并一波 PR 后先跑一次，再盯头部运行的结论：
+
+```bash
+python scripts/ci_queue_triage.py             # 只读：打印过期运行建议清单
+python scripts/ci_queue_triage.py --json      # 机器可读（stale_ids 等）
+python scripts/ci_queue_triage.py --apply     # 确认清单后执行取消（只取消清单内运行）
+pytest tests/test_ci_queue_triage.py -q       # 分诊规则回归（固定夹具，不触网）
+```
+
+三条过期规则：R1 运行所属 PR 分支的最新 PR 已合并/关闭；R2 默认分支上的
+运行提交不是当前 origin 头部（schedule 运行 head_branch 恒为默认分支，只能
+按 SHA 判新度）；R3 同工作流同提交的重复运行只保留最早一条。提交比较一律
+完整 40 位哈希（短哈希拒绝比较并保留）。头部提交的运行至少保留一条（重复
+时按 R3 留最早）；头部验证结论落盘见 `MASTER_CI_STATUS.md`。
+
+**已知运维坑（12-17 实测）**：`gh run cancel` 对「残留 queued job 卡死」的 run
+可能被 API 接受但不落地（run 仍 queued，updatedAt 变化）——用 force-cancel 补刀：
+
+```bash
+gh api -X POST repos/<owner>/<repo>/actions/runs/<run_id>/force-cancel
+```
+
 ## 旅程车道（quality-e2e，ADR-0146）
 
 journey E2E 三档车道的本地运行口径（lane 定义见
