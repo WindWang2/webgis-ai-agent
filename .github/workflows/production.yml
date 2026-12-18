@@ -160,8 +160,8 @@ jobs:
   lint:
     name: Code Quality Check
     runs-on: ubuntu-latest
-    # 原 lint(20) + security(20) + dependency-audit(20) 串行上界合并；
-    # 共享安装后典型实跑 ~6 分钟。
+    # hang 保护上界（review P3-3：不取原三 job 串行和 60——共享检出/安装
+    # 已消除其主要来源）。共享安装后典型实跑 ~6 分钟。
     timeout-minutes: 45
     steps:
       - name: Checkout Code
@@ -750,8 +750,9 @@ jobs:
   perf-budget-gate:
     name: Performance Budget Gate
     runs-on: ubuntu-latest
-    # 原 gis(20) + perf(20) + db(30) 各自上界合并；共享安装后典型实跑
-    # ~10 分钟（run 49574512258 三闸合计 8.8 分钟）。
+    # hang 保护上界（review P3-3：不取原三 job 串行和 70——共享检出/安装
+    # 已消除其主要来源）。共享安装后典型实跑 ~10 分钟（run 49574512258
+    # 三闸合计 8.8 分钟）。
     timeout-minutes: 45
     services:
       postgres:

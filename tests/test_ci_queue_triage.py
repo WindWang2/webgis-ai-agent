@@ -531,11 +531,16 @@ def test_cancel_command_itself_is_not_retried(mod, monkeypatch, capsys):
 def test_cancel_with_landing_check_lands_normally(mod):
     """常规取消后状态离开活动集 → 不回退，返回 cancelled。"""
     delays: list[float] = []
+    statuses = iter(["queued", "completed"])  # 取消后短暂仍 queued → 落地
+
+    def _status(repo, run_id):
+        return next(statuses)
+
     outcome = mod.cancel_with_landing_check(
         REPO_SLUG, 91,
         cancel=lambda repo, run_id: None,
         force_cancel=lambda repo, run_id: (_ for _ in ()).throw(AssertionError("不应回退")),
-        run_status=lambda repo, run_id: "completed",
+        run_status=_status,
         sleep=delays.append,
         verify_delays=(3.0, 7.0),
     )
@@ -543,8 +548,9 @@ def test_cancel_with_landing_check_lands_normally(mod):
     assert delays == [3.0]  # 第一次复核即落地，不再等第二次
 
 
-def test_cancel_with_landing_check_falls_back_to_force_cancel(mod):
-    """状态两次复核仍在活动集 → 恰好回退一次 force-cancel。"""
+def test_cancel_with_landing_check_falls_back_to_force_cancel(mod, capsys):
+    """状态两次复核仍在活动集 → 恰好回退一次 force-cancel；回退后仍未见落地
+    只告警不失败（review P2-3：已下达的强制取消不因复核时序误报）。"""
     sleeps: list[float] = []
     forced: list[int] = []
     outcome = mod.cancel_with_landing_check(
@@ -558,6 +564,84 @@ def test_cancel_with_landing_check_falls_back_to_force_cancel(mod):
     assert outcome == "force-cancelled"
     assert sleeps == [10.0, 10.0]
     assert forced == [92]
+    assert "仍未见落地" in capsys.readouterr().err
+
+
+def test_cancel_with_landing_check_empty_status_is_not_landed(mod, capsys):
+    """状态查询返回空串 = 未知 → 不误判为已落地，照常回退（review P2-3）。"""
+    forced: list[int] = []
+    outcome = mod.cancel_with_landing_check(
+        REPO_SLUG, 93,
+        cancel=lambda repo, run_id: None,
+        force_cancel=lambda repo, run_id: forced.append(run_id),
+        run_status=lambda repo, run_id: "",
+        sleep=lambda s: None,
+        verify_delays=(0.0,),
+    )
+    assert outcome == "force-cancelled"
+    assert forced == [93]
+    assert "未知" in capsys.readouterr().err
+
+
+def test_main_apply_force_cancel_failure_returns_one(mod, monkeypatch, capsys):
+    """force-cancel 回退本身失败 → 计 1 条失败、整体退出码 1（契约覆盖）。"""
+    runs = [_run(mod, 94, branch="feat/merged-a", event="pull_request", sha=OLD)]
+    monkeypatch.setattr(mod, "gh_repo_slug", lambda repo: REPO_SLUG)
+    monkeypatch.setattr(mod, "gh_list_active_runs", lambda repo: runs)
+    monkeypatch.setattr(mod, "gh_default_branch_tip", lambda repo, branch: TIP)
+    monkeypatch.setattr(mod, "gh_latest_pr", lambda repo, branch: (2456, "MERGED"))
+    monkeypatch.setattr(mod, "gh_run_has_in_progress_jobs", lambda repo, run_id: False)
+    monkeypatch.setattr(mod, "gh_cancel_run", lambda repo, run_id: None)
+    monkeypatch.setattr(mod, "gh_run_status", lambda repo, run_id: "queued")  # 永不落地
+
+    def _force_boom(repo, run_id):
+        raise mod.TriageError("force-cancel 被拒绝 (HTTP 409)")
+
+    monkeypatch.setattr(mod, "gh_force_cancel_run", _force_boom)
+    monkeypatch.setattr(mod, "CANCEL_VERIFY_DELAYS_SECONDS", (0.0,))
+    assert mod.main(["--apply"]) == 1
+    assert "409" in capsys.readouterr().err
+
+
+def test_is_transient_gh_error_classification(mod):
+    """403+限流放行重试；裸 4xx 语义错误不重试（review P3 测试缺口）。"""
+    assert mod._is_transient_gh_error(mod.TriageError("HTTP 403 ... rate limit exceeded")) is True
+    assert mod._is_transient_gh_error(mod.TriageError("gh 退出码 1: HTTP 403 Forbidden")) is False
+    assert mod._is_transient_gh_error(mod.TriageError("gh 退出码 1: HTTP 404 Not Found")) is False
+    assert mod._is_transient_gh_error(mod.TriageError("TLS handshake timeout")) is True
+    assert mod._is_transient_gh_error(mod.TriageError("connection reset by peer")) is True
+
+
+def test_guard_probe_filters_in_progress_jobs_only(mod, monkeypatch):
+    """守卫探测只认 status=in_progress 的 job（review P2-1：全 queued 的积压
+    运行不受保护，R2/R3 对主打场景保持有效）。"""
+    captured: dict[str, str] = {}
+
+    def _capture(args):
+        captured["jq"] = args[-1]
+        return "2"
+
+    monkeypatch.setattr(mod, "_gh_text", _capture)
+    assert mod.gh_run_has_in_progress_jobs(REPO_SLUG, 95) is True
+    assert 'select(.status == "in_progress")' in captured["jq"]
+    assert 'select(.status != "completed")' not in captured["jq"]
+
+
+def test_r3_does_not_kill_head_push_run_sharing_merge_sha(mod):
+    """对抗推演（review P2-2）：PR 的 pull_request 运行与合并后的 master
+    push 运行共享同一 merge-commit SHA——修复前 R3 键不含 event，会把
+    后创建的头部 push run 当成 PR run 的重复取消之（而 pull_request 运行
+    永不触发部署）；修复后 push run 保留、PR run 按 R1 正常判过期。"""
+    runs = [
+        _run(mod, 120, branch="feat/merged-a", event="pull_request", sha=TIP,
+             workflow="CI/CD Pipeline", created="2026-12-18T15:40:00Z"),
+        _run(mod, 121, branch="master", event="push", sha=TIP,
+             workflow="CI/CD Pipeline", created="2026-12-18T15:55:00Z"),
+    ]
+    verdicts = _triage(mod, runs, pr_map={"feat/merged-a": (2471, "MERGED")})
+    assert _stale_ids(verdicts) == [120]  # 只有 PR run 过期（R1）；头部 push run 保留
+    assert verdicts[0].rule == "R1"
+    assert verdicts[1].stale is False
 
 
 def test_main_apply_falls_back_to_force_cancel_when_not_landing(mod, monkeypatch, capsys):

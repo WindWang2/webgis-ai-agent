@@ -28,7 +28,7 @@
 | 3 | `ruff check app/ tests/ scripts/ main.py manage.py` | **1（失败，归属写明）** | 唯一错误：`tests/unit/test_job_stale_heartbeat_fence.py:36:14 DTZ001`——#2469（fix/trust-boundary-review，f468d5666）引入，文件归并行 P3 承接，越界不修；除该项外 app/tests/scripts/根入口 0 错误（本波 scripts/ci_queue_triage.py 与 tests/test_ci_queue_triage.py 均干净） |
 | 4 | Mypy allowlist 棘轮（`python -m mypy`，files=app/core） | **0** | `Success: no issues found in 41 source files`；本机 mypy 2.4.1（CI lint job pin 2.3.1，差异属仓库既有基线） |
 | 5 | `python scripts/debt_ratchet.py check` | **1（失败，归属写明）** | 全部超额来自已合并 PR 的产品代码增量，非本波引入（本波 diff 零 app/ 改动）：unannotated_defs 总量 1874 > 1870（+4，散布 series_production/visual_evaluator/expression_constraint/jobs store/python_exec/task_chain）；dict_str_any 9641 > 9526（+115）；god_modules app/agent_pi_bridge.py 5164→5228、app/lib/harness/pi_agent_harness.py 2212→2305（pi_* 面归并行 P6）。越界不修（只做注解/收窄的授权不覆盖他人文件） |
-| 6 | （合并项）WP5 派生两检查 | **0 / 0** | `refresh_derived_artifacts.py --check` 0、`check_generated_staleness.py --check` 0（提交树上复核两遍） |
+| 6 | （合并项）WP5 派生两检查 | **0 / 0** | `refresh_derived_artifacts.py --check` 0、`check_generated_staleness.py`（裸跑即检查模式）0（提交树上复核两遍） |
 
 结论：四项干净；ruff 与 debt_ratchet 的失败项全部为头部既有（`fe917e044`）
 且全部落在并行波占用面（P3 的 #2469 文件、P6 的 pi_* 巨型模块、#2462 产品面），

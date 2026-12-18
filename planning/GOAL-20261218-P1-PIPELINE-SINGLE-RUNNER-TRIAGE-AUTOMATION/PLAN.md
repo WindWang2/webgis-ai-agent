@@ -8,7 +8,7 @@
 | WP2 | 流水线作业合并 | `production.yml`：8 轻量只读闸 → 3 个 job（`config-gates` 新建；`lint` 吞 security+dependency-audit；`perf-budget-gate` 吞 gis-manifest+db-migrations 并接管 PostGIS service）；release-gate needs 12→9；`contract.yml` 不需结构改动（单 job matrix，仅保留所有权） | `pytest tests/test_ci_workflow_governance_contract.py tests/test_ci_release_gate_contract.py -q` + 仓库内其余引用 production.yml 的契约测试定向跑 |
 | WP3 | 分诊工具加固 | `scripts/ci_queue_triage.py`：`_gh_text_retrying`（≤5 次指数退避，只包读调用；cancel 不自动重试）、`_gh_json` 包 JSONDecodeError、`cancel_with_landing_check`（常规取消未落地→force-cancel 回退，仅建议清单内） | `pytest tests/test_ci_queue_triage.py -q`（新增重试/回退/守卫用例） |
 | WP4 | 分诊自动化工作流 | 新增 `.github/workflows/ci-queue-triage.yml`（push→R1+apply；dispatch→可选规则+显式确认；schedule→只读写 GITHUB_STEP_SUMMARY）；工具加 `--rules`；R2/R3 不得取消含进行中作业的运行（triage 增加 protected 集合门控） | 治理契约测试 + YAML 可解析 + 手动只读触发一次取摘要 |
-| WP5 | 派生文件对齐 | `python scripts/refresh_derived_artifacts.py --check`；`python scripts/check_generated_staleness.py --update` 后 `--check`；QUALITY_MANIFEST 过期项（master 实测）一并按工具口径处理 | 两 `--check` 退出码 0；diff 只加性 |
+| WP5 | 派生文件对齐 | `python scripts/refresh_derived_artifacts.py --check`；`python scripts/check_generated_staleness.py --update` 后裸跑复核（脚本无 --check 旗标，裸跑即检查模式）；QUALITY_MANIFEST 过期项（master 实测）一并按工具口径处理 | 两 `--check` 退出码 0；diff 只加性 |
 | WP6 | 六项静态/依赖检查 | 结果回填 BASELINE.md；就地修只做注解/收窄且不越界 | 各退出码贴表 |
 | WP7 | CHANGELOG 0.1.17 | `## [0.1.17] - 2026-12-18`，收录 `b828b3f90..origin/master` 全部 first-parent 合并（#2463–#2468、#2462、#2469、#2471 共 9 个，按主题分组） | 条目数 = `git log --merges --first-parent b828b3f90..origin/master --oneline | wc -l`（贴两数） |
 | WP8 | 台账补账 | `.goal-loop-ledger.md` 追加 12-17 波六条完结行（只追加） | diff 只有追加 |

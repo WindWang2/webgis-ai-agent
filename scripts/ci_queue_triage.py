@@ -18,12 +18,17 @@ cancel-in-progress 只对 pull_request 为真——master push 与 schedule 运�
      schedule/workflow_dispatch 都可能落在被取代的提交上——schedule 运行的
      head_branch 恒为默认分支、只能按 SHA 判新度（12-16 分诊实测即按此口径
      取消过被取代的 nightly）。
-  R3 同一工作流对同一提交存在多条活动运行时，只保留最早一条，其余过期。
+  R3 同一工作流对同一提交、同一触发事件的重复活动运行，只保留最早一条，
+     其余过期（review P2-2：键含 event——PR 的 pull_request 运行与合并后的
+     master push 运行共享同一 merge-commit SHA，不含 event 会把头部 push
+     run 误判为 PR run 的重复并取消之，而 pull_request 运行永不触发部署）。
 
-在途部署保护：R2/R3 命中的运行若仍含有进行中（未 completed）的 job，
-一律保留并打印告警——master push / schedule 运行可能正承载在途部署链
-（release-gate → build → deploy-prod），不能被分诊误杀。R1 不受此守卫约束
-（PR 已合并/关闭，其运行纯属遗留垃圾，取消无部署风险）。
+在途部署保护：R2/R3 命中的运行若仍含有**进行中（status=in_progress）**的
+job，一律保留并打印告警——master push / schedule 运行可能正承载在途部署链
+（release-gate → build → deploy-prod）。全 queued/pending 的运行没有正在
+执行面（单并发执行器下积压的正是这类），不受守卫拦截，否则守卫会让 R2/R3
+对本工具的主打场景（排队积压清理）失效。R1 不受此守卫约束（PR 已合并/
+关闭，其运行纯属遗留垃圾，取消无部署风险）。
 
 提交比较一律使用完整 40 位十六进制哈希：gh 返回的 head_sha 与 origin 头部
 均经 FULL_SHA_RE 校验，禁止短哈希/前缀比较；任一侧校验不过即跳过比较、
@@ -31,13 +36,15 @@ cancel-in-progress 只对 pull_request 为真——master push 与 schedule 运�
 
 gh 调用加固（12-18 实测：4 次分诊尝试 3 次因 GitHub 接口 TLS handshake
 timeout 整体中止）：读接口（repo view / api / run list / pr list）经有界
-重试——指数退避（1s 起步），至多 5 次，仅对瞬时类失败（超时/连接/EOF/5xx/
-限流）重试，4xx 语义错误不重试；取消命令本身不自动重试（避免重复取消语义
-不明），由落地复核 + force-cancel 回退兜底。--apply 的每条取消在命令被接受
-后复核落地状态（间隔见 CANCEL_VERIFY_DELAYS_SECONDS），仍处活动状态时回退
-GitHub force-cancel 端点（12-17 夜实测：7 条卡在排队的 run 常规 cancel 不
-落地，force-cancel 全部 10 秒内落地）。回退只对建议清单内的运行发生
-（--apply 循环只迭代 stale 清单），头部运行结构性不被触碰。
+重试——指数退避（1s 起步），至多 5 次；除确定性 4xx 语义错误（401/403/
+404/422 与凭据类，限流 403 放行重试）外均重试（瞬时超时/连接/EOF/5xx/
+坏 JSON 截断为主命中面）。取消命令本身不自动重试（避免重复取消语义不明），
+由落地复核 + force-cancel 回退兜底。--apply 的每条取消在命令被接受后复核
+落地状态（间隔见 CANCEL_VERIFY_DELAYS_SECONDS；状态未知/仍活动即视为未
+落地），回退 GitHub force-cancel 端点（12-17 夜实测：7 条卡在排队的 run
+常规 cancel 不落地，force-cancel 全部 10 秒内落地）并在回退后再查一次
+（仍活动只告警不失败——已下达的强制取消不因复核时序误报）。回退只对建议
+清单内的运行发生（--apply 循环只迭代 stale 清单），头部运行结构性不被触碰。
 
 用法：
   python scripts/ci_queue_triage.py             # 只打印建议清单（只读）
@@ -201,12 +208,14 @@ def triage(
             f"origin/{default_branch} 头部不是完整 40 位哈希：{tip_sha!r}——拒绝分诊"
         )
     verdicts: list[Verdict] = []
-    earliest: dict[tuple[str, str], Run] = {}
+    earliest: dict[tuple[str, str, str], Run] = {}
     for run in runs:
         reasons: list[str] = []
         warning = ""
         rule = ""
-        key = (run.workflow, run.head_sha)
+        # R3 去重键含 event（review P2-2）：pull_request 与 push 运行可共享
+        # 同一 merge-commit SHA，跨事件判重会误杀头部 push run。
+        key = (run.workflow, run.head_sha, run.event)
         first = earliest.get(key)
         if first is None:
             earliest[key] = run
@@ -477,17 +486,23 @@ def gh_run_status(repo: str, run_id: int) -> str:
 
 
 def gh_run_has_in_progress_jobs(repo: str, run_id: int) -> bool:
-    """run 是否仍含未完成（非 completed）的 job——R2/R3 在途部署保护的
-    依据。读接口，走有界重试。"""
+    """run 是否仍含进行中（status=in_progress）的 job——R2/R3 在途部署保护
+    的依据（review P2-1：只认 in_progress；全 queued/pending 的运行没有正在
+    执行面，不受守卫拦截，否则守卫对排队积压场景失效）。读接口，走有界
+    重试。单 run 的 job 条目数远小于 100（Pipeline 24），不分页。"""
     out = _gh_text_retrying(
         [
             "api",
             f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100",
             "--jq",
-            '[.jobs[] | select(.status != "completed")] | length',
+            '[.jobs[] | select(.status == "in_progress")] | length',
         ]
     )
-    return int(out or "0") > 0
+    try:
+        count = sum(int(part) for part in out.split()) if out.strip() else 0
+    except ValueError as exc:
+        raise TriageError(f"gh jobs 查询输出不可解析: {out!r}") from exc
+    return count > 0
 
 
 def cancel_with_landing_check(
@@ -500,30 +515,48 @@ def cancel_with_landing_check(
     sleep: Callable[[float], None] | None = None,
     verify_delays: tuple[float, ...] | None = None,
 ) -> str:
-    """常规取消 + 落地复核；未落地（状态仍活动）时回退 force-cancel。
+    """常规取消 + 落地复核；未落地（状态仍活动/未知）时回退 force-cancel。
 
     返回 "cancelled"（常规取消落地）或 "force-cancelled"（回退强制取消）。
-    仅对 --apply 建议清单内的运行被调用（main 循环只迭代 stale）；
-    头部运行结构性不可达。默认依赖在调用时从模块全局解析（测试可替换）。
+    状态查询返回空串按「未知 → 未落地」处理（review P2-3：绝不把未知状态
+    误判成已落地而跳过回退）。force-cancel 后再查一次落地；仍活动只打
+    stderr 告警、不报失败——强制取消已下达，不因复核时序误报（12-17 教训：
+    force-cancel 全部 10 秒内落地，此处只为可见性）。仅对 --apply 建议清单
+    内的运行被调用（main 循环只迭代 stale）；头部运行结构性不可达。
+    默认依赖在调用时从模块全局解析（测试可替换）。
     """
     cancel_fn = cancel if cancel is not None else gh_cancel_run
     force_fn = force_cancel if force_cancel is not None else gh_force_cancel_run
     status_fn = run_status if run_status is not None else gh_run_status
     wait = sleep if sleep is not None else time.sleep
     delays = CANCEL_VERIFY_DELAYS_SECONDS if verify_delays is None else verify_delays
+
+    def _landed(status: str) -> bool:
+        # 空串 = 未知 → 不算落地（保守：宁可多一次 force-cancel 复核）
+        return bool(status) and status not in ACTIVE_STATUSES
+
     cancel_fn(repo, run_id)
-    status = ""
+    status = status_fn(repo, run_id).strip().lower()
     for delay in delays:
+        if _landed(status):
+            return "cancelled"
         wait(delay)
         status = status_fn(repo, run_id).strip().lower()
-        if status not in ACTIVE_STATUSES:
-            return "cancelled"
+    if _landed(status):
+        return "cancelled"
     print(
         f"[ci-queue-triage] run {run_id} 常规取消未落地（status={status or '未知'}），"
         "回退 force-cancel",
         file=sys.stderr,
     )
     force_fn(repo, run_id)
+    confirm = status_fn(repo, run_id).strip().lower()
+    if not confirm or confirm in ACTIVE_STATUSES:
+        print(
+            f"[ci-queue-triage] run {run_id} force-cancel 后仍未见落地"
+            f"（status={confirm or '未知'}），请人工复核",
+            file=sys.stderr,
+        )
     return "force-cancelled"
 
 

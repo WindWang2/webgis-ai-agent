@@ -53,10 +53,13 @@ concurrency:
 
 jobs:
   # ── push / 手动触发：可取消（最小写面 actions:write，仅取消运行）──
+  # job 级 if（review P3-2）：schedule 不拉起本 job、push 不拉起只读报告 job
+  # ——省 runner 分钟并缩小 actions:write 的暴露面。
   triage-guarded:
     name: CI Queue Triage (guarded)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     permissions:
       contents: read
       # 取消运行（gh run cancel / force-cancel 端点）需要的唯一写权限。
@@ -76,7 +79,11 @@ jobs:
         # push 到 master：只自动清理 R1（已合并/已关闭 PR 分支的遗留运行）。
         # R2 与新 push 的头部判定存在竞态（本 push 的 run 可能尚未出现在
         # run list 里），按保守口径不启用；R3 需要人工确认，同样不启用。
+        # GH_TOKEN（review P0-1）：runner 不注入 gh 凭据，缺失则首个 gh 调用
+        # 即失败（仓库先例 model-catalog-refresh.yml 同款写法）。
         if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python scripts/ci_queue_triage.py --rules R1 --apply
 
       - name: Triage (dispatch → rules selectable, APPLY to confirm)
@@ -84,6 +91,7 @@ jobs:
         # R2/R3 命中且含进行中作业的运行由工具守卫保留（在途部署保护）。
         if: github.event_name == 'workflow_dispatch'
         env:
+          GH_TOKEN: ${{ github.token }}
           TRIAGE_RULES: ${{ inputs.rules }}
           TRIAGE_APPLY_CONFIRM: ${{ inputs.apply_confirm }}
         run: |
@@ -100,6 +108,7 @@ jobs:
     name: CI Queue Triage (read-only report)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    if: github.event_name == 'schedule'
     steps:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -113,6 +122,8 @@ jobs:
         # 顶层 permissions 只有 contents:read 且本 job 未声明 actions:write：
         # 定时触发即便工具被篡改加了 --apply，取消调用也会被 GitHub 拒绝。
         if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           python scripts/ci_queue_triage.py --rules R1,R2,R3 --json > triage.json

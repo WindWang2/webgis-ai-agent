@@ -60,13 +60,13 @@
 ## 验证命令与输出摘要（Test Evidence）
 
 - `pytest tests/test_ci_workflow_governance_contract.py tests/test_ci_release_gate_contract.py -q` → **15 passed**（含新 ci-queue-triage.yml 被治理测试全量扫描）
-- `pytest tests/test_ci_queue_triage.py -q` → **41 passed**（原 18 + 新 23：重试 4、耗尽中止 1、取消不重试 1、回退单测 2 + CLI 端到端 1、--rules 4、守卫 6+2）
+- `pytest tests/test_ci_queue_triage.py -q` → **46 passed**（原 18 + 新 28：重试 4、耗尽中止 1、取消不重试 1、回退单测 3 + CLI 端到端 2、--rules 4、守卫 7、R3 键含 event 对抗 1、瞬时分类 1、jq 形态钉住 1；含 review P0/P2 修复的回归）
 - 耦合面回归：`pytest tests/test_deploy_migration_wiring.py tests/test_deploy_db_state.py tests/test_redis_entrypoint_runtime.py tests/test_ci_local_gate_contract.py tests/test_ci_locked_install_contract.py tests/test_ci_playwright_lane.py tests/test_ci_backend_coverage_aggregation.py tests/test_real_services_ci_wiring.py tests/test_ci_order_randomization_contract.py -q` → **109 passed**；其余引用 production.yml 的 9 个测试文件 → **107 passed**
 - `python scripts/refresh_derived_artifacts.py --check` → 退出码 **0**；`python scripts/check_generated_staleness.py --check` → 退出码 **0**（提交树上复核）
 - `ruff check app/ tests/ scripts/ main.py manage.py` → 退出码 **1**（头部既有唯一错误：`tests/unit/test_job_stale_heartbeat_fence.py:36 DTZ001`，#2469 引入、归并行 P3，越界不修——干净归属记录见 BASELINE.md WP6 表）
 - WP6 其余：`check_dependency_consistency.py` → **0**；`corepack pnpm@10 install --frozen-lockfile --lockfile-only`（frontend）→ **0**（pnpm v10.34.9）；`python -m mypy` → **0**（Success: no issues in 41 source files）；`debt_ratchet.py check` → **1**（超额全部来自已合并 #2462/#2469 产品代码与 pi_* 巨型模块，归 P3/P6/#2462 面，逐项写明 BASELINE.md）
 - `git diff --name-only origin/master...HEAD` → 25 个文件，**零 P2–P6 占用面**（frontend/e2e、quality-e2e.yml、#2469/#2470 文件、pi_*/model_runtime、PMTiles 元数据逐一核对）；`git diff --check origin/master...HEAD` → 通过
-- 关键 Oracle 连续两遍一致：治理+发布门 15 passed ×2、triage 41 passed ×2、两派生检查 0 ×2（第一遍曾遇 lockfile-freshness 子闸网络瞬断 exit 1，复跑即 0——该子闸含 uv 联网重编译，属已知瞬态）
+- 关键 Oracle 连续两遍一致：治理+发布门 15 passed ×2、triage 46 passed（review 修复前后各两遍）、两派生检查 0 ×2（曾遇 lockfile-freshness 子闸网络瞬断 exit 1，复跑即 0——该子闸含 uv 联网重编译，属已知瞬态）
 - 纪律：全程本地串行、`--no-cov`、单命令 ≤10 分钟；未构建前端、未跑后端全量测试；不等线上 CI、无 `--watch`/后台监视。
 
 ## 分诊工作流只读触发摘要
@@ -94,8 +94,17 @@ GitHub 平台约束：`workflow_dispatch` 要求工作流文件已在**默认分
 
 ## Review 意见与清偿（Independent Review）
 
-<!-- REVIEW-SECTION-PLACEHOLDER：独立 review 返回后如实填写 -->
-- Reviewer：独立只读对抗 review subagent（与本实现者不同实例）；结论：待 review 返回后填写
+- Reviewer：独立只读对抗 review subagent（独立上下文，程序化逐块比对 + 180 项契约测试干净环境实跑 + 对抗推演）；结论：**ACCEPT-AFTER-FIXES**
+- 计数：P0 ×1 / P1 ×1 / P2 ×3 / P3 ×6（逐条见 planning/.../REVIEW.md）
+- 逐条清偿（全部在本波修复，含回归测试）：
+  - `P0-1` ci-queue-triage.yml 三处 gh 调用缺 `GH_TOKEN`（runner 不注入凭据，上线即红）→ 三步补 `GH_TOKEN: ${{ github.token }}`（仓库先例 model-catalog-refresh.yml 同款），YAML 结构断言 + 治理测试复验
+  - `P2-1` 在途守卫把 queued 也当「在途」→ 对工具主打场景失效 → jq 改 `select(.status == "in_progress")`（只有真正执行中的 job 构成进行中作业），新增 jq 形态钉住测试
+  - `P2-2` R3 去重键缺 event 维度（PR run 与合并后 push run 共享 merge-commit SHA，会误杀头部 push run）→ 键改 `(workflow, head_sha, event)`，新增对抗测试（仅 PR run 按 R1 过期、头部 push run 保留）
+  - `P2-3` 落地复核空状态误判已落地 / force-cancel 后不复核 / 空元组边界 → 空状态按未落地保守处理 + 取消后即时一查 + force-cancel 后再查（仍活动只告警不误报失败），新增空状态与 force 失败退出码测试
+  - `P3-1..6` 重试口径 docstring 如实化、job 级 if 消除空转暴露面、timeout 注释措辞、jobs 查询 int 解析收敛进退出码契约、403+限流分类测试、`check_generated_staleness.py` 无 `--check` 旗标的措辞修正 → 全部随手清
+- 未清偿项（非代码、有归属）：
+  - `P1-1` **合并窗口 checklist（仓库设置侧，本 PR 不可达）**：分支保护 required-check 名单移除 6 个消失上下文名（Validate Compose Configuration、Deploy Transport Config Gate、Security Scan、GIS Manifest Strict Gate、DB Migration Gate (PostGIS)、Dependency CVE Audit (non-blocking)），加入 `Config Gates (Compose + Transport)`；不做则合并即死锁后续 PR
+  - 分诊工作流的 Actions 真实 dispatch 触发需待本 PR 合并（GitHub 要求工作流在默认分支，详见上方只读触发摘要节）
 
 ## 风险与回滚（Compatibility & Rollback）
 
