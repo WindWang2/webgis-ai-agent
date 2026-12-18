@@ -2,6 +2,8 @@
 
 重量级 upgrade head 全链测试在 tests/test_deploy_migration_wiring.py
 （DB Migration Gate）；本文件做轻量静态护栏。
+0123_python_workbench_v2（ADR-0348）为加列迁移：`mode` / `state` 两列
+纳入列集合护栏，`queued` 纳入状态闭词表护栏。
 """
 from __future__ import annotations
 
@@ -11,6 +13,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 MIGRATION = REPO / "migrations" / "versions" / "0121_python_exec_runs.py"
+MIGRATION_V2 = REPO / "migrations" / "versions" / "0123_python_workbench_v2.py"
 ALLOC = REPO / "migrations" / ".alloc.json"
 
 
@@ -79,10 +82,35 @@ def test_migration_columns_match_model():
 
     model_columns = {c.name for c in PythonExecRun.__table__.columns}
     mig_columns = set(_migration_columns())
+    # 0123 的加列（mode/state）补进迁移侧列集合（create_all 开发库由
+    # 模型建齐；upgrade 链由 0123 add_column 补齐）。
+    v2_src = MIGRATION_V2.read_text(encoding="utf-8")
+    for node in ast.walk(ast.parse(v2_src)):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "add_column"):
+            continue
+        if not (len(node.args) >= 2 and isinstance(node.args[0], ast.Constant)
+                and node.args[0].value == "python_exec_runs"
+                and isinstance(node.args[1], ast.Call)
+                and isinstance(node.args[1].func, ast.Attribute)
+                and node.args[1].func.attr == "Column"):
+            continue
+        col_name = node.args[1].args[0].value
+        mig_columns.add(col_name)
     assert mig_columns == model_columns, (
         f"migration/model column drift: missing_in_migration={model_columns - mig_columns}, "
         f"extra_in_migration={mig_columns - model_columns}"
     )
+
+
+def test_alloc_reservation_0123():
+    data = json.loads(ALLOC.read_text(encoding="utf-8"))
+    branch = "zcode/p3-python-workbench-v2-20261217-b828b3f9"
+    assert branch in data["segments"] and "0123" in data["segments"][branch]
+    reservation = data["reservations"]["0123"]
+    assert reservation["revision"] == "0123_python_workbench_v2"
+    assert reservation["down_revision"] == "0122_ramp_editor_approval_countersign"
+    assert reservation["branch"] == branch
 
 
 def test_status_check_vocabulary_closed():
@@ -91,6 +119,9 @@ def test_status_check_vocabulary_closed():
     src = MIGRATION.read_text(encoding="utf-8")
     assert "'running'" in src and "'succeeded'" in src and "'failed'" in src
     assert "'cancelled'" in src and "'timeout'" in src
+    # 0123：异步排队态 `queued` 纳入闭词表（CHECK 重建）。
+    v2_src = MIGRATION_V2.read_text(encoding="utf-8")
+    assert "'queued'" in v2_src
     checks = {c.name for c in PythonExecRun.__table__.constraints if c.name}
     assert "ck_python_exec_run_status" in checks
 

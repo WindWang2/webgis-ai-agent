@@ -11,6 +11,7 @@ import { useT } from '@/lib/i18n/useT';
 import type { PythonRunStatus } from '@/lib/api/python-exec';
 
 const STATUS_CHIP: Record<PythonRunStatus, string> = {
+  queued: 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30',
   running: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30',
   succeeded: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
   failed: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30',
@@ -19,7 +20,8 @@ const STATUS_CHIP: Record<PythonRunStatus, string> = {
 };
 
 /** 状态文案静态映射（closed 词表 —— i18n 动态键棘轮 ADR-0330 WP6-2 要求静态键）。 */
-const STATUS_LABEL: Record<PythonRunStatus, string> = {
+export const RUN_STATUS_LABEL: Record<PythonRunStatus, string> = {
+  queued: 'status.queued',
   running: 'status.running',
   succeeded: 'status.succeeded',
   failed: 'status.failed',
@@ -28,6 +30,7 @@ const STATUS_LABEL: Record<PythonRunStatus, string> = {
 };
 
 export const RUN_STATUS_TESTIDS: Record<PythonRunStatus, string> = {
+  queued: 'pyexec-status-queued',
   running: 'pyexec-status-running',
   succeeded: 'pyexec-status-succeeded',
   failed: 'pyexec-status-failed',
@@ -49,7 +52,7 @@ export function RunStatusChip({
       data-testid={RUN_STATUS_TESTIDS[status]}
       className={`inline-flex items-center rounded-full border font-medium ${pad} ${STATUS_CHIP[status]}`}
     >
-      {t(STATUS_LABEL[status])}
+      {t(RUN_STATUS_LABEL[status])}
     </span>
   );
 }

@@ -17,7 +17,12 @@
     "inputsLabel": "Input refs (comma-separated ref / upload id)",
     "inputsPlaceholder": "ref:geojson-… or upload:1",
     "timeoutLabel": "Timeout (s, 1–120)",
-    "runHint": "Ctrl+Enter runs this cell"
+    "runHint": "Ctrl+Enter runs this cell",
+    "addNote": "Note block",
+    "addNoteAria": "Add a note block (non-executing documentation cell)",
+    "noteBadge": "Note",
+    "noteEditorAria": "Note block content",
+    "notePlaceholder": "Note text (mapped to a markdown cell on .ipynb export)…"
   },
   "status": {
     "running": "Running",
@@ -28,7 +33,8 @@
     "idle": "Pending",
     "cancel": "Cancel",
     "cancelAria": "Cancel this run",
-    "duration": "{ms} ms"
+    "duration": "{ms} ms",
+    "queued": "Queued"
   },
   "outputs": {
     "empty": "Output appears here after a run",
@@ -63,11 +69,48 @@
     "stepDraftTitle": "Workflow step draft (WorkflowStepSpec args-template contract)",
     "copyDraft": "Copy draft",
     "copied": "Copied",
-    "detail": "Details"
+    "detail": "Details",
+    "statusAll": "All statuses",
+    "statusFilter": "Filter by status",
+    "since": "From date",
+    "until": "To date",
+    "applyFilters": "Apply filters",
+    "reopen": "Reopen read-only",
+    "reopenAria": "Reopen run {runId} as a read-only view",
+    "replayTitle": "Read-only replay",
+    "closeReplay": "Close read-only replay",
+    "replayDuration": "Duration",
+    "replayExit": "Exit code"
   },
   "errors": {
     "runFailed": "Run request failed",
     "cancelConflict": "The run already finished and cannot be cancelled",
-    "loadFailed": "Failed to load"
+    "loadFailed": "Failed to load",
+    "runTimeout": "Async run did not finish within the budget; check history later"
+  },
+  "state": {
+    "varsTitle": "Variables (after run)",
+    "varsEmpty": "No introspected variables",
+    "depsTitle": "Dependencies (third-party packages)",
+    "depsEmpty": "No third-party imports",
+    "depsUnsupported": "Not supported by the runtime"
+  },
+  "notebook": {
+    "import": "Import .ipynb",
+    "importAria": "Import a Jupyter Notebook file",
+    "export": "Export .ipynb",
+    "exportAria": "Export the cell flow as a Jupyter Notebook file",
+    "invalidFile": "Not a valid .ipynb file",
+    "exported": "Exported pyexec-workbench.ipynb",
+    "exportFailed": "Export failed"
+  },
+  "workflow": {
+    "saveFlow": "Save flow as workflow",
+    "saveFlowAria": "Save the whole cell flow as a workflow",
+    "noProject": "No active project: pick one in the project panel first",
+    "opened": "Workflow \"{name}\" generated; editor opened"
+  },
+  "workbench": {
+    "asyncToggle": "Async run"
   }
 }

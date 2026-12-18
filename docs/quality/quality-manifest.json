@@ -8772,6 +8772,7 @@
    "supports_large_data": true,
    "tests": [
     "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
+    "tests/unit/python_exec/test_to_workflow.py",
     "tests/unit/test_python_tools_contract.py"
    ]
   },
@@ -10414,7 +10415,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "7370de0bfcd3e21156820499b57739f13c95f335ad26426cc49838f2ac48c49e",
+ "fingerprint": "3ba02cef3898d58589d251feb3695c837214a82202387ae3ae324bb2ce11f639",
  "gate": {
   "fields": {
    "capabilities": {
@@ -12903,6 +12904,7 @@
     "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
     "tests/unit/python_exec/test_runs_orchestration.py",
     "tests/unit/python_exec/test_runs_sandbox_e2e.py",
+    "tests/unit/python_exec/test_to_workflow.py",
     "tests/unit/test_python_exec_sandbox.py",
     "tests/unit/test_python_tools_contract.py"
    ],
