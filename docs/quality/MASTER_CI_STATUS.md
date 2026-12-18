@@ -92,6 +92,20 @@
 | contract | **50331978771** | `fe917e044` | push (#2471) | 2026-12-18T16:52Z | **未完成**（status=queued；contract (3.12)、contract (3.13) 两 job 均 queued） |
 | quality-e2e | （master push 不触发本工作流） | — | — | 2026-12-18T16:52Z | 同一变更的 PR 运行 **50331933322**（分支 hotfix/restore-worldbank-boundary-ssrf-20261218）已跑完，结论 **success**（37m23s） |
 
+### 第 2 次读取（2026-12-18T17:39Z，本波 PR 收尾前）
+
+| 工作流 | run id | 提交 | 结论（本次读取） |
+|---|---|---|---|
+| contract | 50331978771 | `fe917e044` | **success**（completed；与下表 #2469 contract 成功连续第二次绿灯） |
+| CI/CD Pipeline | 50331978664 | `fe917e044` | **未完成**（status=queued；21 个 job 全部 queued 未抢到执行器，入队 1h44m） |
+| CI/CD Pipeline（对照） | 50329322021 | `e0d31b899` | **failure**（completed 终局；失败集见下节，与首读一致） |
+
+- 判读补记：头部 contract 已绿而 Pipeline 21 个 job 连 checkout 都未开始
+  ——单并发执行器被前一提交的 Pipeline（50329322021）占满整段窗口；
+  本波把轻量闸 8→3 合并（29→24 job 条目）正是为了缩短这条串行链。
+  #2469 的遗留分支运行（run 50331933329，PR #2471 hotfix 分支）在
+  12-19 只读分诊实测中被 R1 正确命中（见本波 PR body 摘要）。
+
 补充对照（前一头部 `e0d31b899`，#2469）：
 
 | 工作流 | run id | 读取时间（UTC） | 结论 |
