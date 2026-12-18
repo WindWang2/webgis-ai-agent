@@ -1158,6 +1158,6 @@
     "scripts/situation_inspect.py": 1,
     "scripts/symbology_audit.py": 1
   },
-  "unannotated_defs_pct": 7.2,
-  "dict_str_any": 9530
+  "unannotated_defs_pct": 7.06,
+  "dict_str_any": 9526
 }
