@@ -2,8 +2,14 @@
 
 - 一次工作台 Python 运行一行；执行本体走 ``app/services/python_exec/
   runner.py`` 的既有沙箱（本表不复制执行语义，只记录运行事实）。
-- ``status`` 闭词表（CHECK 兜底 + 服务层闭集合）：``running`` /
-  ``succeeded`` / ``failed`` / ``cancelled`` / ``timeout``。
+- ``status`` 闭词表（CHECK 兜底 + 服务层闭集合）：``queued`` / ``running`` /
+  ``succeeded`` / ``failed`` / ``cancelled`` / ``timeout``（``queued`` 为
+  ADR-0348 异步模式的排队态）。
+- ``mode``：``sync|async``（ADR-0348 WP1；同步模式保留，默认 sync）。
+- ``state``：运行结束后的变量 / 第三方包内省投影（ADR-0348 WP4；只有
+  名称 / 类型 / 大小摘要，不存对象本体）。
+- ``result_data`` / ``result_images``：结构化 RESULT 与预览图投影
+  （ADR-0348 WP1；异步轮询与同步输出同形）。
 - 代码不落原文：``code_sha256`` 指纹 + ``code_bytes`` 字节数（原文留在
   工作区脚本文件 / 调用方）；stdout / stderr 只存有界摘要，公开错误经
   runner 同源脱敏（``_sanitize_public_error``）。
@@ -46,8 +52,10 @@ class PythonExecRun(Base):
 
     id = Column(String(36), primary_key=True, default=_uuid_hex)
     session_id = Column(String(255), nullable=False)
-    #: running | succeeded | failed | cancelled | timeout（闭词表）。
+    #: queued | running | succeeded | failed | cancelled | timeout（闭词表）。
     status = Column(String(16), nullable=False, default="running")
+    #: 执行模式：sync（请求内等待终态）| async（排队后由执行器跑）。
+    mode = Column(String(8), nullable=False, default="sync")
     #: 运行脚本标签（inline 的 "<inline>" 或工作区相对 .py 路径）。
     script_label = Column(String(300), nullable=False, default="<inline>")
     #: 代码指纹（不存原文；同源回放/审计比对用）。
@@ -69,6 +77,13 @@ class PythonExecRun(Base):
     #: 产物登记投影（ExportedArtifact.to_dict 列表；冻结快照）。
     outputs = Column(JSON, nullable=True)
     geojson_refs = Column(JSON, nullable=True)
+    #: 运行结束后的变量 / 第三方包内省投影（ADR-0348 WP4；不存对象本体）。
+    state = Column(JSON, nullable=True)
+    #: 结构化 RESULT / 预览图投影（ADR-0348 WP1：异步轮询与同步输出同形）。
+    result_data = Column(JSON, nullable=True)
+    result_images = Column(JSON, nullable=True)
+    #: 执行器租约（ADR-0348 review：重启/失联 running 行有界恢复）。
+    lease_until = Column(DateTime, nullable=True)
     #: 归属投影（anonymous 会话凭 owner_token 复核）。
     owner_token = Column(String(64), nullable=True)
     created_at = Column(DateTime, default=_utcnow)
@@ -77,7 +92,7 @@ class PythonExecRun(Base):
     __table_args__ = (
         Index("idx_python_exec_run_session", "session_id", "created_at"),
         CheckConstraint(
-            "status IN ('running', 'succeeded', 'failed', 'cancelled', 'timeout')",
+            "status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled', 'timeout')",
             name="ck_python_exec_run_status",
         ),
     )

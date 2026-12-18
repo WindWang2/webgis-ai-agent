@@ -39,6 +39,11 @@ class GoalSatisfaction(TypedDict, total=False):
     status: Literal["pass", "fail", "not_evaluated"]
     reason: str
     dimensions: list[str | None]
+    verdict: str
+    signal: str
+    missing: list[str]
+    facets: list[dict[str, Any]]
+    evidence_source: str
 
 
 class ExactDiff(TypedDict):

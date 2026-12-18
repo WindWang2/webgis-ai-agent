@@ -141,3 +141,9 @@ class PythonExecOutcome:
     error_code: Optional[str] = None
     error_message: Optional[str] = None
     correction_hint: Optional[str] = None
+    #: ADR-0348 WP2：本运行被取消中断（部分 stdout 已保留在 stdout 字段）。
+    cancelled: bool = False
+    #: ADR-0348 WP4：运行结束后的变量 / 第三方包内省投影（无对象本体）。
+    state: Optional[dict] = None
+    #: 沙箱公开错误类型（结构化 missing-package 判定；不扫描任意 stderr）。
+    error_type: Optional[str] = None

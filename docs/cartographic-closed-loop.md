@@ -14,7 +14,7 @@ The system deliberately keeps these outcomes separate:
 | L2 | map-state validity | a newer frontend observation and, when applicable, a matching terminal action ACK |
 | L3 | cartographic structural validity | deterministic desired-MapSpec checks |
 | L4 | cartographic quality | applicable deterministic rules plus actual-state comparison |
-| L5 | goal satisfaction | explicit goal or visual evidence; otherwise `not_evaluated` |
+| L5 | goal satisfaction | revision-matched persisted goal report projected to three-state L5, or the bounded visual fallback when no goal report exists; otherwise `not_evaluated` |
 
 A non-error tool result proves only L1. A valid MapSpec proves that its
 structure is accepted, not that a user can see the result. A `succeeded` map
@@ -241,7 +241,11 @@ governed by the in-memory/session/harness retention above.
 
 The headless runtime validator's luminance, blank-canvas, and control-layout
 scores are retained as `heuristic_visual_proxies`. They can supplement the
-deterministic evidence but cannot produce L4/L5 PASS by themselves.
+deterministic evidence but cannot produce L4/L5 PASS by themselves, and they
+cannot lift the eval-suite 80% cap. Since ADR-0350, that cap lifts only when
+the deterministic `rule_visual_judge` slice is evaluated for the current
+generation; model visual judgement remains a separate evaluated source when
+configured.
 
 ## Extending the checks
 

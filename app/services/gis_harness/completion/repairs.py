@@ -7,9 +7,11 @@ from typing import Any, Dict, List, Optional
 from .contracts import (
     F_COMPONENT_DISABLED,
     F_COMPONENT_MISSING,
+    F_EXPRESSION_PROPORTIONAL_MISMATCH,
     F_LAYER_HIDDEN,
     R_ADD_COMPONENT,
     R_ENABLE_COMPONENT,
+    R_EXPRESSION_PROPORTIONAL,
     R_SHOW_LAYER,
     MapCompletionFinding,
     _COMPONENT_DEFAULT_IDS,
@@ -39,7 +41,11 @@ async def apply_repairs(
     prior = list(prior_repairs or [])
     applied: List[str] = []
     from app.services.mapspec_store import mapspec_store
+    from app.services.session_data import session_data_manager
+    from app.services.gis_harness.expression_constraint import DECLARATION_KEY, field_exists_on_layer
 
+    state = await session_data_manager.get_map_state(session_id) or {}
+    declaration = state.get(DECLARATION_KEY)
     components = [
         c
         for c in ((mapspec.get("layout") or {}).get("components") or [])
@@ -113,6 +119,60 @@ async def apply_repairs(
                 logger.warning(
                     "[MapFinalizer] enable_component repair failed type=%s", target_type
                 )
+        elif f.repair == R_EXPRESSION_PROPORTIONAL and f.code == F_EXPRESSION_PROPORTIONAL_MISMATCH:
+            # one-shot：同层已经修过就不再对抗（用户改回填色时保留用户选择）。
+            if any(p.startswith(f"{R_EXPRESSION_PROPORTIONAL}:{f.target}") for p in prior):
+                continue
+            layer = next((ly for ly in mapspec.get("layers") or []
+                          if isinstance(ly, dict) and str(ly.get("id") or "") == f.target), None)
+            field = str((declaration or {}).get("field") or "") if isinstance(declaration, dict) else ""
+            if layer is None or not field or layer.get("type") != "fill" \
+                    or not await field_exists_on_layer(mapspec, session_id, f.target, field):
+                continue
+            domain = declaration.get("domain") if isinstance(declaration, dict) else None
+            if not (isinstance(domain, list) and len(domain) == 2
+                    and all(isinstance(v, (int, float)) for v in domain) and domain[1] > domain[0]):
+                continue
+            old_paint = layer.get("paint") if isinstance(layer.get("paint"), dict) else {}
+            color = old_paint.get("fill-color", "#2563eb")
+            from app.services.chat.pi_turn_closing import record_expression_repair
+
+            # 「触发」先记账（尝试即触发）；成功后更新 applied=True。
+            await record_expression_repair(
+                session_id, layer_id=f.target, field=field,
+                finding_code=f.code, applied=False,
+            )
+            try:
+                from app.services.gis_world_state.mutation import apply_gis_mutation_batch
+                from app.services.mapspec.lifecycle_engine import PatchLayerStyleIntent
+
+                batch = await apply_gis_mutation_batch(
+                    session_id,
+                    [PatchLayerStyleIntent(
+                        layer_id=f.target,
+                        layer_type="circle",
+                        paint={
+                            "circle-color": color,
+                            "circle-opacity": old_paint.get("fill-opacity", 0.75),
+                            "circle-radius": {
+                                "method": "interpolate", "field": field,
+                                "stops": [[float(domain[0]), 4.0], [float(domain[1]), 20.0]],
+                            },
+                            "circle-stroke-color": "#ffffff",
+                            "circle-stroke-width": 1.0,
+                        },
+                    )],
+                    origin="agent",
+                    actor="map_finalizer",
+                )
+                if batch.committed and any(o.status == "applied" for o in batch.outcomes):
+                    applied.append(f"{R_EXPRESSION_PROPORTIONAL}:{f.target}")
+                    await record_expression_repair(
+                        session_id, layer_id=f.target, field=field,
+                        finding_code=f.code, applied=True,
+                    )
+            except Exception:  # noqa: BLE001 — user-wins/事务失败留给披露
+                logger.warning("[MapFinalizer] expression repair failed layer=%s", f.target)
         elif f.repair == R_SHOW_LAYER and f.code == F_LAYER_HIDDEN:
             try:
                 from app.services.gis_world_state.mutation import (

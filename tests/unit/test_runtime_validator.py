@@ -54,8 +54,11 @@ def test_scores_full_marks_for_a_clean_run():
   assert scores["traceability_score"] == 10.0
   assert scores["efficiency_score"] == 10.0
   assert scores["total_score_80_max"] == 80.0
-  assert scores["cartographic_quality_status"] == "heuristic_visual_proxies"
-  assert scores["cartographic_quality_evidence_class"] == "heuristic"
+  assert scores["cartographic_quality_status"] == "not_evaluated"
+  assert scores["cartographic_quality_evidence_class"] == "none"
+  assert scores["normalization_cap_lifted"] is False
+  assert scores["total_score"] == 80.0
+  assert scores["total_score_max"] == 80.0
 
 
 def test_scores_visual_judge_full_marks():
@@ -77,10 +80,13 @@ def test_scores_visual_judge_full_marks():
   }
   mapspec = {"sources": {"s1": {}}, "layers": [{"id": "l1"}]}
   scores = compute_eval_scores(report, mapspec)
-  assert scores["cartographic_quality_score"] == 20.0
-  assert scores["total_score_100_max"] == 100.0
-  assert scores["cartographic_quality_status"] == "heuristic_visual_proxies"
-  assert scores["cartographic_quality_evidence_class"] == "heuristic"
+  # Heuristic canvas/layout proxies remain diagnostic only: without the
+  # deterministic rule slice they do not lift the 80% normalization cap.
+  assert scores["cartographic_quality_score"] == 0.0
+  assert scores["total_score"] == 80.0
+  assert scores["total_score_max"] == 80.0
+  assert scores["cartographic_quality_status"] == "not_evaluated"
+  assert scores["cartographic_quality_evidence_class"] == "none"
   assert scores["visual_judge_details"]["visual_contrast_score"] == 8.0
   assert scores["visual_judge_details"]["label_collision_score"] == 6.0
   assert scores["visual_judge_details"]["layout_balance_score"] == 6.0
@@ -111,8 +117,9 @@ def test_scores_visual_judge_penalises_collisions_and_flat_canvas():
   assert scores["visual_judge_details"]["visual_contrast_score"] == 2.0
   assert scores["visual_judge_details"]["label_collision_score"] == 2.0
   assert scores["visual_judge_details"]["layout_balance_score"] == 3.0
-  assert scores["cartographic_quality_score"] == 7.0
-  assert scores["total_score_100_max"] == 87.0
+  assert scores["cartographic_quality_score"] == 0.0
+  assert scores["total_score"] == scores["total_score_80_max"]
+  assert scores["total_score_max"] == 80.0
 
 
 @pytest.mark.parametrize(
@@ -136,7 +143,10 @@ def test_scores_invalid_canvas_metrics_fall_back_to_defaults(field, value):
   )
 
   canvas[field] = value
-  assert compute_eval_scores(report, mapspec) == expected
+  assert (
+      compute_eval_scores(report, mapspec)["visual_judge_details"]
+      == expected["visual_judge_details"]
+  )
 
 
 def test_scores_penalise_browser_failures():

@@ -268,6 +268,9 @@ class CartographicReviewEvidence:
     checks: List["CartographicCheck"] = field(default_factory=list)
     repair_attempts: List[Dict[str, object]] = field(default_factory=list)
     visual_evidence: List[Dict[str, object]] = field(default_factory=list)
+    #: Latest fingerprint-matching runtime validator score report. Bounded by
+    #: the fixed eval-score schema; copied only as evidence, never recomputed here.
+    runtime_eval_scores: Dict[str, object] = field(default_factory=dict)
     # Unified cartography feedback axes (visual / template_codegen / gis_semantics).
     # Populated by cartography_feedback.attach_unified_feedback — never invent pass.
     feedback: Dict[str, object] = field(default_factory=dict)
@@ -306,6 +309,7 @@ class CartographicReviewEvidence:
                 0, len(self.repair_attempts) - len(repair_attempts)
             ),
             "visual_evidence": visual_evidence,
+            "runtime_eval_scores": dict(self.runtime_eval_scores),
             "visual_evidence_omitted": max(
                 0, len(self.visual_evidence) - len(visual_evidence)
             ),

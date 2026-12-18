@@ -54,8 +54,9 @@ def _flow_spec(boundary_hidden=False):
 
 async def test_hint_when_a_visible_context_layer_dwarfs_the_product():
     hint = await product_tool.subject_viewport_hint("s", _flow_spec(), BOUND)
-    # 指向产品主层的数据引用（zoom_to_layer 的 layer_ref 收 ref）。
-    assert hint == {"layer_id": "flow-edges", "ref": "ref:flow-edges"}
+    # 指向产品主层的数据引用（zoom_to_layer 的 layer_ref 收 ref），
+    # 并携带产品层并集 bbox（ADR-0349 WP1 宿主自动取景的下发范围）。
+    assert hint == {"layer_id": "flow-edges", "ref": "ref:flow-edges", "bbox": FLOWS}
 
 
 async def test_no_hint_once_the_context_layer_is_hidden():
@@ -91,7 +92,7 @@ async def test_bbox_falls_back_to_the_ref_descriptor(monkeypatch):
         AsyncMock(return_value={"bbox": CITY}),
     )
     hint = await product_tool.subject_viewport_hint("s", spec, BOUND)
-    assert hint == {"layer_id": "flow-edges", "ref": "ref:flow-edges"}
+    assert hint == {"layer_id": "flow-edges", "ref": "ref:flow-edges", "bbox": FLOWS}
     session_data.session_data_manager.get_ref_descriptor.assert_awaited_once_with("s", "ref:geojson-city")
 
 
@@ -201,3 +202,163 @@ async def test_hint_failure_never_breaks_the_product(registry, session, monkeypa
     res = await _product(registry, session)
     assert res["success"] is True and "viewport_hint" not in res
     assert "zoom_to_layer" not in res["next_action"]["instruction"]
+
+
+# ── ADR-0349 WP1：宿主自动取景（随产品结果下发 zoom_to_bbox）────────────────
+
+HINT_BBOX = [104.0, 30.6, 104.3, 30.8]
+
+
+async def _hinted(monkeypatch, hint=None):
+    monkeypatch.setattr(
+        product_tool, "subject_viewport_hint",
+        AsyncMock(return_value=hint if hint is not None else {
+            "layer_id": "result-existing", "ref": "ref:flow-edges",
+            "bbox": HINT_BBOX,
+        }),
+    )
+
+
+async def test_product_result_attaches_zoom_to_bbox_command(registry, session, monkeypatch):
+    await _author(session, "result-existing")
+    await _hinted(monkeypatch)
+    res = await _product(registry, session)
+    assert res["success"] is True
+    assert res["command"] == "zoom_to_bbox"
+    assert res["params"] == {"bbox": HINT_BBOX, "padding": 60, "auto_framing": True}
+    assert res["auto_framing"] == {
+        "issued": True, "executed": False, "command": "zoom_to_bbox",
+        "bbox": HINT_BBOX, "padding": 60,
+    }
+    # 取景建议保留为说明文本（模型引导与宿主执行并存）。
+    assert res["viewport_hint"]["tool"] == "zoom_to_layer"
+    assert "zoom_to_layer（layer_ref=ref:flow-edges）" in res["next_action"]["instruction"]
+
+
+async def test_auto_framing_not_attached_when_not_applicable(registry, session, monkeypatch):
+    await _author(session, "result-existing")
+    monkeypatch.setattr(product_tool, "subject_viewport_hint", AsyncMock(return_value=None))
+    res = await _product(registry, session)
+    assert res["success"] is True
+    assert "command" not in res and "params" not in res
+    assert "auto_framing" not in res and "viewport_hint" not in res
+
+
+async def test_auto_framing_user_disabled_skips_dispatch(registry, session, monkeypatch):
+    from app.services.session_data import session_data_manager
+
+    await _author(session, "result-existing")
+    await _hinted(monkeypatch)
+    await session_data_manager.set_map_state(
+        session, product_tool.AUTO_FRAMING_PREF_KEY, {"enabled": False},
+    )
+    res = await _product(registry, session)
+    # 不下发命令、不阻断产品落层，并披露原因码。
+    assert res["success"] is True
+    assert res["layers"]
+    assert "command" not in res and "params" not in res
+    assert res["auto_framing"] == {
+        "issued": False, "executed": False, "reason": "auto_framing_disabled",
+    }
+    # 取景建议文本保留（说明面不消失）。
+    assert "viewport_hint" in res
+
+
+async def test_auto_framing_user_enabled_pref_still_dispatches(registry, session, monkeypatch):
+    from app.services.session_data import session_data_manager
+
+    await _author(session, "result-existing")
+    await _hinted(monkeypatch)
+    await session_data_manager.set_map_state(
+        session, product_tool.AUTO_FRAMING_PREF_KEY, {"enabled": True},
+    )
+    res = await _product(registry, session)
+    assert res["command"] == "zoom_to_bbox"
+    assert res["auto_framing"]["issued"] is True
+
+
+async def test_auto_framing_kill_switch_disables_dispatch(registry, session, monkeypatch):
+    await _author(session, "result-existing")
+    await _hinted(monkeypatch)
+    monkeypatch.setenv("PI_MAP_AUTO_FRAMING", "0")
+    res = await _product(registry, session)
+    assert res["success"] is True and res["layers"]
+    assert "command" not in res
+    assert res["auto_framing"]["issued"] is False
+    assert res["auto_framing"]["reason"] == "auto_framing_disabled"
+
+
+async def test_auto_framing_error_disclosed_and_product_still_mounts(registry, session, monkeypatch):
+    await _author(session, "result-existing")
+
+    async def _boom(*_a, **_kw):
+        raise RuntimeError("hint exploded")
+
+    monkeypatch.setattr(product_tool, "subject_viewport_hint", _boom)
+    res = await _product(registry, session)
+    # 失败不阻断产品落层，披露原因码。
+    assert res["success"] is True and res["layers"]
+    assert "command" not in res
+    assert res["auto_framing"] == {
+        "issued": False, "executed": False, "reason": "auto_framing_error",
+    }
+
+
+async def test_auto_framing_bbox_unavailable_disclosed(registry, session, monkeypatch):
+    await _author(session, "result-existing")
+    await _hinted(monkeypatch, hint={"layer_id": "result-existing", "ref": "ref:flow-edges"})
+    res = await _product(registry, session)
+    assert res["success"] is True and res["layers"]
+    assert "command" not in res
+    assert res["auto_framing"] == {
+        "issued": False, "executed": False, "reason": "bbox_unavailable",
+    }
+
+
+def test_auto_framing_kill_switch_default_on(monkeypatch):
+    monkeypatch.delenv("PI_MAP_AUTO_FRAMING", raising=False)
+    assert product_tool.auto_framing_enabled() is True
+    for off in ("0", "false", "False"):
+        monkeypatch.setenv("PI_MAP_AUTO_FRAMING", off)
+        assert product_tool.auto_framing_enabled() is False
+    monkeypatch.setenv("PI_MAP_AUTO_FRAMING", "1")
+    assert product_tool.auto_framing_enabled() is True
+
+
+async def test_auto_framing_user_enabled_defaults_and_store_failure(monkeypatch):
+    import app.services.session_data as session_data
+
+    monkeypatch.setattr(
+        session_data.session_data_manager, "get_map_state",
+        AsyncMock(return_value={}),
+    )
+    assert await product_tool.auto_framing_user_enabled("s") is True
+
+    async def _boom(_sid):
+        raise RuntimeError("store down")
+
+    monkeypatch.setattr(session_data.session_data_manager, "get_map_state", _boom)
+    # 偏好读取失败按默认（开）处理，不抛。
+    assert await product_tool.auto_framing_user_enabled("s") is True
+    assert await product_tool.auto_framing_user_enabled("") is True
+
+
+async def test_product_auto_framing_fact_parses_issued_and_skipped():
+    from app.services.chat.pi_turn_closing import product_auto_framing_fact
+
+    issued = product_auto_framing_fact({
+        "command": "zoom_to_bbox", "action_id": "ma-1",
+        "params": {"bbox": HINT_BBOX, "padding": 60, "auto_framing": True},
+        "auto_framing": {"issued": True, "command": "zoom_to_bbox",
+                         "bbox": HINT_BBOX, "padding": 60},
+    })
+    assert issued == {
+        "issued": True, "command": "zoom_to_bbox", "action_id": "ma-1",
+        "bbox": HINT_BBOX, "padding": 60,
+    }
+    skipped = product_auto_framing_fact({
+        "auto_framing": {"issued": False, "reason": "auto_framing_disabled"},
+    })
+    assert skipped == {"issued": False, "executed": False, "reason": "auto_framing_disabled"}
+    assert product_auto_framing_fact({"success": True, "layers": []}) is None
+    assert product_auto_framing_fact("not-a-dict") is None

@@ -8,11 +8,18 @@
 （收口网 / 导出网）也不运行。此前不少轮次「看起来正常」，只是因为硬停恰好
 在收口之后把它截住。
 
-协议语义落到宿主：回合耗时超过预算的某一比例（默认 75%）、且本轮产品已
+协议语义落到宿主：回合耗时超过预算的某一比例（默认 85%）、且本轮产品已
 定稿或显示已收口时，后续工具调用（导出与收口本身除外）不再执行，直接返回
 一条收尾指令 —— 把剩余预算留给终答。地图还在搭建中的回合不受影响（没有
 产品、也没收口 → 不介入，仍由预算看门狗兜底）；预算内自行结束的回合同样
 不受影响。
+
+最后一步落层豁免（视觉闭环 V2 #2461 待决项 2）：产品已组装后，模型还可能
+需要**一次**落层调用修正表达（Case 10 的比例圆两次在剩 70 s 时被拦；Case 9
+r24 被连拒 8 次）。窗口对「产品落层工具（``webgis_map_product``）」保留
+每回合至多 N 次（默认 1，``PI_TURN_CLOSING_WINDOW_EXEMPT_MAX`` 可配）豁免：
+豁免的使用写入回合收口标记（``closing_exempt_used``），除此之外的调用不在
+豁免范围内。
 
 纪律（与 pi_turn_closing 一致）：never-raise —— 收尾面绝不阻断工具派发；
 模块顶层不 import ``agent_pi_bridge``（防环）；依赖在调用点惰性解析。
@@ -31,11 +38,19 @@ logger = logging.getLogger(__name__)
 
 _WINDOW_FLAG = "PI_TURN_CLOSING_WINDOW"
 _SOFT_ENV = "PI_TURN_CLOSING_WINDOW_SOFT"
+_EXEMPT_ENV = "PI_TURN_CLOSING_WINDOW_EXEMPT_MAX"
 #: 软阈值：回合预算的多少比例之后开始收尾（其余留给终答与显式导出）。
-DEFAULT_SOFT_FRACTION = 0.75
+DEFAULT_SOFT_FRACTION = 0.85
 BLOCK_CODE = "TURN_CLOSING_WINDOW"
 #: 窗口内仍放行的调用：显式交付（导出）与收口本身（幂等、廉价）。
 ALLOWED_TOOLS = frozenset({"export_thematic_map", "finalize_display"})
+#: 最后一步落层豁免（#2461 待决项 2）：产品已组装后仍需要的修正性落层调用。
+#: 只覆盖产品落层工具本身 —— 豁免不扩展到落层以外的调用。
+EXEMPT_TOOLS = frozenset({"webgis_map_product"})
+#: 每回合豁免次数上限（``PI_TURN_CLOSING_WINDOW_EXEMPT_MAX``，非负整数）。
+DEFAULT_EXEMPT_MAX = 1
+#: 收口标记里记录豁免使用次数的键（回合收口事实的字段之一，WP5）。
+EXEMPT_USED_KEY = "closing_exempt_used"
 
 
 def closing_window_enabled() -> bool:
@@ -58,6 +73,23 @@ def soft_fraction() -> float:
             _SOFT_ENV, raw, DEFAULT_SOFT_FRACTION,
         )
     return DEFAULT_SOFT_FRACTION
+
+
+def exempt_max() -> int:
+    """每回合最后一步落层豁免次数上限（非负整数；非法值回落默认）。"""
+    raw = os.getenv(_EXEMPT_ENV, "").strip()
+    if raw:
+        try:
+            value = int(raw)
+        except ValueError:
+            value = -1
+        if value >= 0:
+            return value
+        logger.warning(
+            "[PiBridge][closing-window] invalid %s=%r; using %d",
+            _EXEMPT_ENV, raw, DEFAULT_EXEMPT_MAX,
+        )
+    return DEFAULT_EXEMPT_MAX
 
 
 def window_open(elapsed_s: Optional[float], budget_s: float) -> bool:
@@ -100,6 +132,10 @@ async def closing_window_block(
     介入条件（全部成立）：开关开；回合耗时已过软阈值；该调用不在放行名单；
     本回合的收口标记显示产品已定稿（``product_bound``）或显示已收口
     （``finalized``）。标记的回合号与本调用不一致（往轮的旧标记）不介入。
+
+    最后一步落层豁免：调用是产品落层工具（``EXEMPT_TOOLS``）且本回合的
+    豁免额度还有剩余时放行，并把使用次数写回收口标记（``closing_exempt_used``，
+    回合收口事实字段）——写失败只损失记账，不阻断放行。
     """
     if not closing_window_enabled() or not session_id or not turn_id:
         return None
@@ -122,6 +158,24 @@ async def closing_window_block(
         )
         if not closed_by:
             return None
+        if tool_name in EXEMPT_TOOLS:
+            used = marker.get(EXEMPT_USED_KEY)
+            used = used if isinstance(used, int) and used >= 0 else 0
+            if used < exempt_max():
+                marker[EXEMPT_USED_KEY] = used + 1
+                try:
+                    await sdm.set_map_state(session_id, CLOSING_STATE_KEY, marker)
+                except Exception:  # noqa: BLE001 — 记账失败不阻断放行
+                    logger.debug(
+                        "[PiBridge][closing-window] exempt-use record skipped "
+                        "session=%s turn=%s", session_id, turn_id, exc_info=True,
+                    )
+                logger.info(
+                    "[PiBridge][closing-window] last layering call exempted "
+                    "(%d/%d) session=%s turn=%s",
+                    used + 1, exempt_max(), session_id, turn_id,
+                )
+                return None
         pending = await pending_export_formats(session_id, turn_id)
         remaining = max(0, int(float(budget_s) - float(elapsed_s or 0.0)))
         return {

@@ -128,6 +128,14 @@ def _validate_all(inputs: dict[str, object], chapter: dict[str, object]) -> List
         )
     )
     findings.extend(validate_layout(mapspec))
+    # ADR-0349 WP3：声明比例圆但主结果层落成 fill（可修复一次）。
+    try:
+        from app.services.gis_harness.expression_constraint import validate_expression_constraint
+
+        findings.extend(validate_expression_constraint(
+            chapter, mapspec, inputs.get("expression_declaration")))
+    except Exception:  # noqa: BLE001 — 表达约束是增值披露，绝不阻断终验
+        observe_optional_failure(__name__)
     findings.extend(
         validate_semantics(
             chapter,
@@ -1011,6 +1019,12 @@ def map_product_block(
                 reconcile_goal_verification,
             )
 
+            review_cartography = (
+                cartographic_review.get("cartography")
+                if isinstance(cartographic_review, dict)
+                and isinstance(cartographic_review.get("cartography"), dict)
+                else {}
+            )
             verification = reconcile_goal_verification(
                 goal_report=block.get("goal_satisfaction"),
                 observation_health=block.get("observation_health"),
@@ -1018,6 +1032,9 @@ def map_product_block(
                 task_complete=block.get("task_complete"),
                 quality_review_present=cartographic_review is not None,
                 user_hidden_layers=user_hidden_layers,
+                current_revision=checked_revision,
+                source_revision=checked_revision,
+                l4_anchor_passed=review_cartography.get("passed") is True,
             )
             if verification is not None:
                 block["goal_verification"] = verification.to_bounded_dict()

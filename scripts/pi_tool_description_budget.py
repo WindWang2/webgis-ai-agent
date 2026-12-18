@@ -28,6 +28,10 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.services.tool_catalog import ToolCatalog
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
@@ -42,7 +46,7 @@ CANONICAL_CASES = {
 GUARDRAIL_QUERY = CANONICAL_CASES["network_turn"]
 
 
-def _build_report(catalog) -> dict:
+def _build_report(catalog: "ToolCatalog") -> dict:
     from app.services.chat.pi_surface_budget_report import (
         description_inventory,
         dynamic_surface_budget_report,
@@ -79,7 +83,7 @@ def _format_param_violation(violation: dict) -> str:
     )
 
 
-def _guardrail_check(catalog) -> tuple[int, list[str]]:
+def _guardrail_check(catalog: "ToolCatalog") -> tuple[int, list[str]]:
     from app.services.chat.pi_surface_budget_report import (
         description_guardrail_violations,
         param_description_guardrail_violations,

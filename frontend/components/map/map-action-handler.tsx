@@ -11,6 +11,7 @@ import type { MapActionTerminalStatus } from '@/lib/types';
 import { ensureAnnotationLayers, refreshAnnotations } from '@/lib/map-commands/annotationHelpers';
 import { whenStyleReady } from '@/lib/map-commands/style-ready';
 import { useT } from '@/lib/i18n/useT';
+import { isAutoFramingEnabled, isHostAutoFramingCommand } from '@/lib/map-commands/auto-framing';
 
 import { devOnly } from "@/lib/utils/logger";
 
@@ -122,6 +123,12 @@ export const MapActionHandler = React.memo(function MapActionHandler() {
         // 队头 id 守卫），重复 finish 无害。
         try {
           const commandName = action.command.toLowerCase();
+          // ADR-0349 WP1：用户关闭自动取景时只拒绝宿主相机命令，正常产品
+          // 落层命令照常执行；终态回执携带原因码，不阻断队列。
+          if (isHostAutoFramingCommand(commandName, action.params) && !isAutoFramingEnabled()) {
+            finish('cancelled', { error: 'auto_framing_disabled' });
+            return;
+          }
           const entry = Object.prototype.hasOwnProperty.call(COMMAND_CATALOGUE, commandName)
             ? (COMMAND_CATALOGUE as Record<string, CommandEntry>)[commandName]
             : undefined;

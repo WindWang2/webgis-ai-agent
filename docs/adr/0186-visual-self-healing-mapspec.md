@@ -6,7 +6,7 @@
 
 ## 背景 / 上下文
 
-自适应制图闭环目前存在一条**断裂的最后一公里**：视觉裁判（`app/lib/harness/visual_evaluator.py`，
+自适应制图闭环目前存在一条**断裂的最后一公里**：视觉裁判（`app/lib/harness/visual_evaluator/__init__.py`，
 ADR-0158）已经能产出结构化的 `VisualJudgeReport`（`VisualCritique` 按
 readability / color_discriminability / composition_balance / information_density / polish_completeness
 五维度给出 error/warning 批评），但下游没有任何机制把这些批评**编译**成 MapSpec 补丁：
