@@ -349,6 +349,29 @@ def test_t5_gateway_blocks_fabricated_adcode():
     assert verdict.blocking()[0].code == "FABRICATED_ADMIN_CODE"
 
 
+def test_t5_explicit_lng_lat_fields_are_not_heuristic_flipped():
+    """显式命名 lon/lat（或 lng/lat、longitude/latitude）已经声明轴序；
+    海陆启发式不得把沿海城市的正确坐标反向改写。"""
+    gw = SpatialGuardrails()
+    args = {
+        "cities": [
+            {"name": "Lisbon", "lon": -9.1393, "lat": 38.7223},
+            {"name": "Barcelona", "lon": 2.1686, "lat": 41.3874},
+            {"name": "Dublin", "longitude": -6.2603, "latitude": 53.3498},
+        ]
+    }
+    verdict = gw.check_tool_args("weather_radar_overlay", args)
+    assert verdict.passed
+    assert not verdict.mutated
+    assert not any(i.code == "LATLON_INVERTED_AUTO_FLIP" for i in verdict.issues)
+    assert args["cities"][0]["lon"] == pytest.approx(-9.1393)
+    assert args["cities"][0]["lat"] == pytest.approx(38.7223)
+    assert args["cities"][1]["lon"] == pytest.approx(2.1686)
+    assert args["cities"][1]["lat"] == pytest.approx(41.3874)
+    assert args["cities"][2]["longitude"] == pytest.approx(-6.2603)
+    assert args["cities"][2]["latitude"] == pytest.approx(53.3498)
+
+
 def test_t5_gateway_reports_duration():
     gw = SpatialGuardrails()
     verdict = gw.check_tool_args("poi_search", {"location": [116.4, 39.9]})

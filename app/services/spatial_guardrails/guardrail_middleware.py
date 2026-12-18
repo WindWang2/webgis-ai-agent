@@ -470,43 +470,26 @@ class SpatialGuardrails:
 
     def _check_lnglat_dict(self, container: dict, lng_key: str, lat_key: str,
                            path: str, state: _ScanState) -> None:
-        a, b = float(container[lng_key]), float(container[lat_key])
+        """显式命名经纬字段的语义校验。
+
+        ``lon/lat``、``lng/lat``、``longitude/latitude`` 已经由键名无歧义
+        声明轴序；海陆启发式只能用于未命名二元数组，不得把沿海城市的正确
+        显式坐标反向改写。值域越界按显式语义 BLOCK，不再做双解释纠偏。
+        """
+        lng, lat = float(container[lng_key]), float(container[lat_key])
         location = f"{path}.{lng_key}/{lat_key}"
-        if not self._domain_ok(a, b):
+        if not (-180.0 <= lng <= 180.0 and -90.0 <= lat <= 90.0):
             state.block(
                 GuardLevel.L1_FORMAT_CRS,
                 CODE_L1_INVALID_COORDINATE,
-                f"坐标 ({a}, {b}) 双解释值域非法",
+                f"显式坐标 {lng_key}={lng}, {lat_key}={lat} 值域非法"
+                "（经度 ∈ [-180,180]，纬度 ∈ [-90,90]）",
                 location,
-                {"pair": [a, b]},
+                {"pair": [lng, lat], "lng_key": lng_key, "lat_key": lat_key},
             )
             return
         if not state.take_point():
             return
-        report = detect_pair([a, b], ocean_confirm_km=self._config.ocean_confirm_km)
-        lng, lat = a, b
-        if report.is_inverted:
-            if report.confidence >= self._config.auto_flip_min_confidence:
-                lng, lat = report.corrected
-                container[lng_key], container[lat_key] = lng, lat
-                state.mutated = True
-                state.issues.append(GuardrailIssue(
-                    level=GuardLevel.L1_FORMAT_CRS,
-                    mode=DefenseMode.AUTO_FLIP,
-                    code=CODE_LATLON_INVERTED_AUTO_FLIP,
-                    message=f"检出经纬度倒置并自动纠偏为 [{lng}, {lat}]",
-                    location=location,
-                    evidence=dict(report.evidence, confidence=report.confidence),
-                    corrected=[lng, lat],
-                ))
-            else:
-                state.warn(
-                    GuardLevel.L1_FORMAT_CRS,
-                    CODE_SUSPICIOUS_LATLON_ORDER,
-                    f"坐标 ({a}, {b}) 疑似经纬度倒置（置信度不足），未自动修改",
-                    location,
-                    dict(report.evidence, confidence=report.confidence),
-                )
         self._facility_zone_checks(lng, lat, None, location, state)
 
     @staticmethod
