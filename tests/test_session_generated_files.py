@@ -234,6 +234,123 @@ async def test_delivery_members_are_downloadable_only_for_their_session(catalog)
             assert (await client.get(item["download_url"], headers={"X-Test-User": "bob"})).status_code == 404
 
 
+async def test_failed_export_attempts_enter_catalog_from_action_acks(catalog, monkeypatch):
+    """D02 回归：浏览器导出失败/取消终态（权威 = map-action ACK store）必须
+    以诚实状态进入生成文件目录 —— 此前失败导出对模型/用户完全隐身
+    （Open-6 PDF 导出静默消失）。"""
+    client, _ = catalog
+    events = [
+        {
+            "action_id": "act-export-pdf-1", "command": "export_map", "status": "failed",
+            "error": "Export upload error: 400 Unsupported export image format",
+            "started_at": "2026-01-02T03:04:05.000Z",
+            "finished_at": "2026-01-02T03:04:09.500Z",
+            "requested": {"format": "pdf", "title": "成都学校分布"},
+        },
+        {
+            # 成功导出由 artifact ledger（ref:export/*）投影，不重复建行。
+            "action_id": "act-export-png-ok", "command": "export_map", "status": "succeeded",
+            "requested": {"format": "png", "title": "成功不建行"},
+            "finished_at": "2026-01-02T03:05:00.000Z",
+        },
+        {
+            # 非导出命令的失败终态不属于生成文件事实面。
+            "action_id": "act-camera-1", "command": "fly_to", "status": "failed",
+            "error": "interrupted", "finished_at": "2026-01-02T03:06:00.000Z",
+        },
+        {
+            "action_id": "act-vpdf-1", "command": "export_vector_pdf", "status": "cancelled",
+            "finished_at": "2026-01-02T03:07:00.000Z", "requested": {},
+        },
+    ]
+    from app.services.session_data import session_data_manager
+
+    async def fake_events(session_id):
+        return events if session_id == "owned" else []
+
+    monkeypatch.setattr(session_data_manager, "get_map_action_events", fake_events)
+
+    body = (await client.get(CATALOG.format("owned"), headers=OWNER)).json()
+    attempts = {
+        i["id"]: i for i in body["items"] if i["id"].startswith("export-action:")
+    }
+    assert set(attempts) == {"export-action:act-export-pdf-1", "export-action:act-vpdf-1"}
+    pdf = attempts["export-action:act-export-pdf-1"]
+    assert pdf["status"] == "failed"
+    assert pdf["source"] == "export"
+    assert pdf["format"] == "pdf"
+    assert pdf["download_url"] is None
+    assert pdf["size_bytes"] is None
+    assert pdf["media_type"] == "application/pdf"
+    assert "成都学校分布" in pdf["name"]
+    assert pdf["created_at"] == datetime(
+        2026, 1, 2, 3, 4, 9, 500000, tzinfo=timezone.utc).timestamp()
+    vpdf = attempts["export-action:act-vpdf-1"]
+    assert vpdf["status"] == "cancelled"
+    assert vpdf["format"] == "pdf"  # vector pdf 命令缺省格式
+    assert vpdf["download_url"] is None
+    # v2 status 过滤面同样可见（模型按 failed 检索时不再为空）。
+    failed = await client.get("/api/v1/files/sessions/owned?status=failed", headers=OWNER)
+    failed_ids = [i["id"] for i in failed.json()["items"]]
+    assert "export-action:act-export-pdf-1" in failed_ids
+
+
+async def test_export_attempt_detail_resolves_with_failure_reason(catalog, monkeypatch):
+    """D02：目录列出的 export-action 稳定 id 必须可解析 detail —— 生命周期
+    携带具体失败原因；无会话 hint / 跨租户一律 404（不泄漏存在性）。"""
+    client, _ = catalog
+    events = [
+        {
+            "action_id": "act-export-pdf-1", "command": "export_map", "status": "failed",
+            "error": "Export upload error: 400 Unsupported export image format",
+            "finished_at": "2026-01-02T03:04:09.500Z",
+            "requested": {"format": "pdf", "title": "成都学校分布"},
+        },
+    ]
+    from app.services.session_data import session_data_manager
+
+    async def fake_events(session_id):
+        return events if session_id == "owned" else []
+
+    monkeypatch.setattr(session_data_manager, "get_map_action_events", fake_events)
+
+    detail = await client.get(
+        "/api/v1/files/detail",
+        params={"file_id": "export-action:act-export-pdf-1", "session_id": "owned"},
+        headers=OWNER,
+    )
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert body["id"] == "export-action:act-export-pdf-1"
+    assert body["source"] == "export" and body["format"] == "pdf"
+    assert body["lifecycle"]["status"] == "failed"
+    assert "400 Unsupported export image format" in (
+        body["lifecycle"]["progress_message"] or "")
+    assert body["capabilities"]["download"] is False
+    assert body["download_url"] is None
+    assert body["provenance"]["kind"] == "export"
+    assert body["provenance"]["authority_id"] == "act-export-pdf-1"
+    assert body["provenance"]["session_id"] == "owned"
+    # 无字节产物：证据诚实 none、无本地路径。
+    assert body["evidence"]["attestation"] == "none"
+    assert body.get("path") is None
+    # 无会话 hint → 统一 404；跨租户 → 统一 404。
+    no_hint = await client.get(
+        "/api/v1/files/detail",
+        params={"file_id": "export-action:act-export-pdf-1"}, headers=OWNER)
+    assert no_hint.status_code == 404
+    denied = await client.get(
+        "/api/v1/files/detail",
+        params={"file_id": "export-action:act-export-pdf-1", "session_id": "owned"},
+        headers={"X-Test-User": "bob"})
+    assert denied.status_code == 404
+    # 未知 action id → 统一 404。
+    missing = await client.get(
+        "/api/v1/files/detail",
+        params={"file_id": "export-action:act-nope", "session_id": "owned"}, headers=OWNER)
+    assert missing.status_code == 404
+
+
 # ── GOAL-20261130-02：归档漏点与目录扩展 ──────────────────────────────
 
 def test_export_name_whitelist_covers_real_downloadable_formats():

@@ -34,7 +34,7 @@ from app.schemas.generated_files_schema import (
 from app.services import artifact_registry, export_storage, report_service
 from app.services.data_delivery import store as delivery_store
 from app.services.data_delivery.source_resolver import DeliveryActor
-from app.services.generated_files import media_types
+from app.services.generated_files import export_attempts, media_types
 from app.services.generated_files.evidence import deep_verify, hmac_eq
 
 #: detail 深度校验的默认预算（evidence.deep_verify 内部同值；此处显式传参可测）。
@@ -55,7 +55,7 @@ def parse_file_id(file_id: str) -> tuple[str, str]:
         raise FileResolutionError("malformed")
     kind, rest = file_id.split(":", 1)
     if kind not in ("ref", "report", "delivery", "georef", "brief",
-                    "atlas", "temporal", "batch"):
+                    "atlas", "temporal", "batch", "export-action"):
         raise FileResolutionError("unknown_kind")
     if not rest or len(rest) > 480:
         raise FileResolutionError("malformed")
@@ -800,6 +800,67 @@ async def _detail_brief(
     )
 
 
+# ── export-action:{action_id}（浏览器导出非成功终态，D02）─────────────
+
+async def _detail_export_action(
+    db: AsyncSession, action_id: str, user_id: Optional[str],
+    owner_token: Optional[str], session_hint: Optional[str], *,
+    authorized_session: Optional[str] = None,
+) -> GeneratedFileDetail:
+    """导出尝试 detail：无字节产物（download 恒不可用），生命周期携带
+    ACK 权威中的具体失败原因。授权语义与 georef 一致 —— 需 session hint
+    （或票据 s: 绑定派生的 authorized_session）。"""
+    if not session_hint:
+        raise FileResolutionError("session_required")
+    if authorized_session is not None:
+        if session_hint != authorized_session:
+            raise FileResolutionError("forbidden")
+    else:
+        await _own_session(db, session_hint, user_id, owner_token)
+    # Resolve at call time（与 catalog/ACK 路由同纪律）：替换 session-store
+    # adapter 的部署/测试读取同一事实源。
+    from app.services.session_data import session_data_manager as action_store
+
+    try:
+        events = await action_store.get_map_action_events(session_hint)
+    except Exception as exc:  # noqa: BLE001 — store 降级按 404（不泄漏内部）
+        raise FileResolutionError("not_found") from exc
+    projection = None
+    for event in events:
+        candidate = export_attempts.project_export_attempt(event)
+        if candidate is not None and candidate.action_id == action_id:
+            projection = candidate
+            break
+    if projection is None:
+        raise FileResolutionError("not_found")
+    return GeneratedFileDetail(
+        id=f"export-action:{action_id}",
+        name=projection.name, format=projection.format, source="export",
+        media_type=(
+            media_types.export_media_type(projection.format)
+            if projection.format else None
+        ),
+        created_at=projection.created_at,
+        download_url=None,
+        path=None,
+        lifecycle=_lifecycle(
+            projection.status,
+            message=projection.error or None,
+        ),
+        # 无字节产物：证据诚实 none（不是缺失 —— 从来就没有字节）。
+        evidence=FileEvidence(attestation="none"),
+        capabilities=FileCapabilities(
+            download=False, range_requests=False, native_ticket=False,
+            preview=[], local_only=False,
+        ),
+        provenance=FileProvenance(
+            kind="export", authority_id=action_id,
+            producer_tool=projection.command,
+            session_id=session_hint,
+        ),
+    )
+
+
 # ── 统一入口 ─────────────────────────────────────────────────────────
 
 async def resolve_file_detail(
@@ -843,6 +904,11 @@ async def resolve_file_detail(
             session_hint = authorized_session
         return await _detail_georef(db, rest, user_id, owner_token, session_hint,
                                     authorized_session=authorized_session)
+    if kind == "export-action":
+        if authorized_session is not None:
+            session_hint = authorized_session
+        return await _detail_export_action(db, rest, user_id, owner_token, session_hint,
+                                           authorized_session=authorized_session)
     if kind in ("atlas", "temporal", "batch"):
         # GOAL-20261201-04：新 producer adapter（producers.py 内聚各自
         # 权威与归属；typed 异常映射回统一 404 语义）。

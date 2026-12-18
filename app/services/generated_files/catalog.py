@@ -1,7 +1,8 @@
 """会话生成文件目录（read-only aggregation，GOAL-20261130-02）。
 
 单一投影层：producer 权威（delivery receipt / reports 表 / artifact
-ledger / georef state / brief release）→ ``GeneratedFileItem``。
+ledger / georef state / brief release / map-action ACK 导出终态）
+→ ``GeneratedFileItem``。
 
 纪律（承接 #2289 read-only 语义）：
 - **稳定 File ID**：沿用 #2289 既有格式（``delivery:{job}:{member}`` /
@@ -43,7 +44,7 @@ from app.services import artifact_registry, export_storage, report_service
 from app.services.data_delivery import store as delivery_store
 from app.services.data_delivery.service import list_completed_session_deliveries
 from app.services.data_delivery.source_resolver import DeliveryActor
-from app.services.generated_files import media_types
+from app.services.generated_files import export_attempts, media_types
 
 #: 会话目录单次聚合的投影子帽（权威列表本身已有界；防御未来上限放宽）。
 _MAX_PER_SOURCE = 2000
@@ -341,6 +342,30 @@ def _export_status(ref_status: str, exists: bool) -> GeneratedFileStatus:
     return mapped or GeneratedFileStatus.UNKNOWN
 
 
+def _export_attempt_items(events: Sequence[dict]) -> list[GeneratedFileItem]:
+    """浏览器导出非成功终态的目录可见性（D02；权威 = map-action ACK store）。
+
+    只投影永远不会有字节产物的终态 —— download_url 恒 None。成功导出的
+    字节由 artifact ledger（ref:export/*）投影，两侧不重叠。
+    """
+    items: list[GeneratedFileItem] = []
+    for event in events:
+        projection = export_attempts.project_export_attempt(event)
+        if projection is None:
+            continue
+        items.append(GeneratedFileItem(
+            id=f"export-action:{projection.action_id}",
+            name=projection.name, format=projection.format, source="export",
+            created_at=projection.created_at, download_url=None,
+            status=projection.status.value, size_bytes=None,
+            media_type=(
+                media_types.export_media_type(projection.format)
+                if projection.format else None
+            ),
+        ))
+    return items
+
+
 def _report_items(reports: Sequence[Report]) -> list[GeneratedFileItem]:
     items = []
     for report in reports[:_MAX_PER_SOURCE]:
@@ -490,9 +515,14 @@ async def list_session_files(
     # 瞬时不隐身被打破）。先读未完成行、再读已完成交付：此后才完成的作业已在
     # 未完成读里，此前已完成的作业其回执先于状态提交落盘、已完成读必然读到。
     pending_rows = await _pending_delivery_rows(session_id)
-    deliveries, records = await asyncio.gather(
+    # Resolve at call time（与 ACK 路由同纪律）：部署/测试替换 session-store
+    # adapter 时，目录读取与 ACK 写入使用同一事实源。
+    from app.services.session_data import session_data_manager as action_store
+
+    deliveries, records, action_events = await asyncio.gather(
         list_completed_session_deliveries(actor, session_id),
         artifact_registry.list_artifacts(session_id),
+        action_store.get_map_action_events(session_id),
     )
     pending_rows = _drop_completed(pending_rows, deliveries)
     reports = await _session_reports(db, session_id, actor)
@@ -510,6 +540,7 @@ async def list_session_files(
     items = await asyncio.to_thread(_aggregate_items, (
         deliveries, pending_rows, records, reports, brief_rows,
         session_id, actor.user_id, atlas_rows, batch_rows, temporal_items,
+        action_events,
     ))
     truncated = [
         name for name, capped in (
@@ -525,13 +556,14 @@ def _aggregate_items(
     payload: tuple,
 ) -> list[GeneratedFileItem]:
     (deliveries, pending_rows, records, reports, brief_rows, session_id,
-     user_id, atlas_rows, batch_rows, temporal_items) = payload
+     user_id, atlas_rows, batch_rows, temporal_items, action_events) = payload
     from app.services.generated_files import producers
 
     return [
         *_delivery_files(deliveries),
         *_pending_delivery_items(pending_rows),
         *_export_items(records, session_id, user_id),
+        *_export_attempt_items(action_events),
         *_report_items(reports),
         *_georef_items(session_id),
         *_brief_items(brief_rows, session_id),
