@@ -446,7 +446,7 @@ python-dotenv==1.2.4
     #   -r requirements.txt
     #   pydantic-settings
     #   uvicorn
-python-multipart==0.0.36
+python-multipart==0.0.37
     # via -r requirements.txt
 pytz==2026.6
     # via pandas
@@ -518,7 +518,7 @@ sqlalchemy==2.0.59
     # via
     #   -r requirements.txt
     #   alembic
-starlette==1.10.0
+starlette==1.11.0
     # via
     #   -r requirements.txt
     #   fastapi
@@ -556,7 +556,7 @@ truststore==0.10.5
     # via
     #   httpcore2
     #   httpx2
-typer==0.29.4
+typer==0.29.5
     # via transformers
 typing-extensions==4.16.0
     # via
