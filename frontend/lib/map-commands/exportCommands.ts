@@ -144,7 +144,7 @@ export const exportCommands: Record<string, CommandEntry> = {
             if (settled) return;
             if (!outcome.ok) {
               devOnly.error('[export_map] Export failed:', outcome.error);
-              settle({ status: 'failed', error: 'export_failed' });
+              settle({ status: 'failed', error: outcome.error || 'export_failed' });
             } else {
               settle({ status: 'succeeded' });
             }

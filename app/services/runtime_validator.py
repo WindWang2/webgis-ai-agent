@@ -129,10 +129,12 @@ def _float_or_default(value: Any, default: float) -> float:
 
 def compute_eval_scores(report: Dict[str, Any], mapspec: Dict[str, Any]) -> Dict[str, Any]:
   """
-  Computes the legacy 5-dimension score plus rendered-image heuristic proxies.
+  Compute the deterministic 80-point core score plus the visual-review slice.
 
-  The 20-point segment is retained for backward compatibility, but is not a
-  deterministic cartographic PASS and is explicitly labelled heuristic below.
+  The deferred 20-point visual slice is authoritative only when the
+  deterministic ``rule_visual_judge`` slice is actually evaluated. Rendered
+  canvas/layout heuristics remain useful diagnostics, but they no longer lift
+  the 80% normalization cap by themselves.
   """
   # Browser health now reflects the *actual* headless run, not a hardcoded True.
   map_loaded = bool(report.get("mapLoaded"))
@@ -165,11 +167,10 @@ def compute_eval_scores(report: Dict[str, Any], mapspec: Dict[str, Any]) -> Dict
       2,
   )
 
-  # ── Rendered-image heuristic proxy segment (20.0 pts max) ──────────────
+  # ── Rendered-image heuristic proxies (diagnostic only, not score authority) ──
   canvas_stats = report.get("canvas") or {}
   ctrl_stats = report.get("controls") or {}
 
-  # 1. Visual Contrast & Luminance Variance (8.0 pts max)
   lum_stddev = _float_or_default(canvas_stats.get("luminanceStdDev", 0.0), 0.0)
   dominant_ratio = _float_or_default(canvas_stats.get("dominantRatio", 1.0), 1.0)
   if lum_stddev >= 15.0 and dominant_ratio < 0.90:
@@ -179,23 +180,39 @@ def compute_eval_scores(report: Dict[str, Any], mapspec: Dict[str, Any]) -> Dict
   else:
       visual_contrast_score = 2.0
 
-  # 2. Control & Label Collision Score (6.0 pts max)
   overflow_count = len(ctrl_stats.get("overflow", []))
   collision_count = len(ctrl_stats.get("collisions", []))
   total_issues = overflow_count + collision_count
   label_collision_score = max(0.0, round(6.0 - (total_issues * 2.0), 2))
 
-  # 3. Layout Balance & Composition Score (6.0 pts max)
   transparent_ratio = _float_or_default(canvas_stats.get("transparentRatio", 1.0), 1.0)
   if transparent_ratio < 0.80 and not canvas_stats.get("blank", False):
       layout_balance_score = 6.0
   else:
       layout_balance_score = 3.0
 
-  cartographic_quality_score = round(
-      visual_contrast_score + label_collision_score + layout_balance_score, 2
+  # ── Rule-based visual-review slice (ADR-0350; deterministic evidence) ──
+  from app.lib.harness.visual_evaluator.rules import evaluate_visual_rules
+
+  visual_evaluation = evaluate_visual_rules({
+      "mapspec": mapspec,
+      "runtime_report": report,
+  })
+  visual_slice_evaluated = visual_evaluation.status == "evaluated"
+  cartographic_quality_score = (
+      visual_evaluation.score_20_max if visual_slice_evaluated else 0.0
   )
-  total_score_100 = round(total_score_80 + cartographic_quality_score, 2)
+  normalization_cap_lifted = visual_slice_evaluated
+  total_score = round(
+      total_score_80 + cartographic_quality_score
+      if normalization_cap_lifted else total_score_80,
+      2,
+  )
+  total_score_max = 100.0 if normalization_cap_lifted else 80.0
+  failed_checks = [
+      check.check_id for check in visual_evaluation.checks
+      if check.status == "fail"
+  ]
 
   return {
       "spatial_data_score": spatial_data_score,
@@ -205,15 +222,35 @@ def compute_eval_scores(report: Dict[str, Any], mapspec: Dict[str, Any]) -> Dict
       "efficiency_score": efficiency_score,
       "total_score_80_max": total_score_80,
       "cartographic_quality_score": cartographic_quality_score,
-      "total_score_100_max": total_score_100,
+      # Legacy key retained as a score alias; consumers should prefer
+      # total_score / total_score_max which state the active normalization cap.
+      "total_score_100_max": total_score,
+      "total_score": total_score,
+      "total_score_max": total_score_max,
+      "visual_slice_evaluated": visual_slice_evaluated,
+      "normalization_cap_lifted": normalization_cap_lifted,
+      "cartographic_quality_status": (
+          "rule_visual_judge" if visual_slice_evaluated else "not_evaluated"
+      ),
+      "cartographic_quality_evidence_class": (
+          "deterministic" if visual_slice_evaluated else "none"
+      ),
+      "visual_rule_evaluation": {
+          "status": visual_evaluation.status,
+          "reason": visual_evaluation.reason,
+          "score_20_max": visual_evaluation.score_20_max,
+          "failed_checks": failed_checks,
+          "missing": list(visual_evaluation.missing),
+          "checks": [check.to_dict() for check in visual_evaluation.checks],
+      },
       # These scores are useful rendered-image/layout proxies, not a proof of
       # aesthetic or goal satisfaction and not an LLM/vision quality oracle.
-      "cartographic_quality_status": "heuristic_visual_proxies",
-      "cartographic_quality_evidence_class": "heuristic",
+      "heuristic_visual_proxy_status": "diagnostic_only",
       "visual_judge_details": {
           "visual_contrast_score": visual_contrast_score,
           "label_collision_score": label_collision_score,
           "layout_balance_score": layout_balance_score,
+          "scoring_authority": "diagnostic_only",
       },
   }
 
@@ -390,7 +427,7 @@ class RuntimeValidator:
 
     return {
         "valid": valid,
-        "score": scores["total_score_100_max"],
+        "score": scores["total_score"],
         "report": report,
         "eval_scores": scores,
         "runtime_dir": str(runtime_dir),
@@ -404,7 +441,7 @@ class RuntimeValidator:
         },
         "summary": (
             f"Runtime validation {'passed' if valid else 'failed'} "
-            f"(score: {scores['total_score_80_max']}/80.0)"
+            f"(score: {scores['total_score']}/{scores['total_score_max']})"
         ),
     }
 

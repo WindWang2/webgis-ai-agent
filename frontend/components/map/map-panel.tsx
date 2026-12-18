@@ -2162,7 +2162,6 @@ export function MapPanel({
           attributionControl={false}
           transformRequest={transformRequest}
         >
-        <MapActionHandler />
         <SketchEditor mapRef={mapRef} />
         <LabelEditor mapRef={mapRef} />
         {/* G14：真实图层编辑手势面（editTarget 在场时激活；与草图工具互斥）。 */}
@@ -2251,6 +2250,10 @@ export function MapPanel({
         />
       </Map>
         )}
+        {/* 指令处理器留在主图之外：对比左窗格绑定历史来源时主图被卸载，队列
+            （含把左窗格绑回 current 的 set_comparison 自身）仍须有人消费 ——
+            处理器在分离宿主在场时回退到它。 */}
+        <MapActionHandler />
       </div>
       )}
 
@@ -2263,6 +2266,7 @@ export function MapPanel({
 
       <ComparisonView
         primaryMapRef={mapRef}
+        primaryViewRef={viewStateRef}
         mapStyle={currentMapStyle}
         transformRequest={transformRequest}
         sessionId={sessionId}

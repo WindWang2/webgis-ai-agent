@@ -136,8 +136,8 @@ def test_step_summary_carries_label_without_touching_fingerprint():
     assert cartographic_fingerprint(base) == cartographic_fingerprint(with_label)
 
 
-def test_step_summary_label_keeps_scalar_members_only():
-    """label 只取标量成员 —— 不把嵌套对象/要素体带上 SSE 摘要通道。"""
+def test_step_summary_label_drops_arbitrary_nested_members():
+    """任意嵌套对象不上 SSE；唯一例外是下方有界的 G16 authoring。"""
     from app.services.llm_result_formatter import slim_event_result
 
     spec = _spec()
@@ -146,3 +146,40 @@ def test_step_summary_label_keeps_scalar_members_only():
     }
     slim = slim_event_result({"mapspec": spec})
     assert slim["mapspec"]["layers"][0]["label"] == {"field": "label_text", "size": 12}
+
+
+def test_step_summary_label_carries_bounded_authoring():
+    """Open-2 r13：authoring 被标量补丁裁掉 → live 注记没有 offset/pinned。
+
+    SSE 必须带上这组小型、已校验的覆写；指纹投影仍完全不包含 label。
+    """
+    from app.services.llm_result_formatter import slim_event_result
+
+    spec = _spec()
+    authoring = {"overrides": [
+        {"featureId": "route-origin", "idKey": "id", "pinned": True,
+         "offset": {"dx": 0, "dy": -1.54}, "origin": "agent"},
+    ]}
+    spec["layers"][0]["label"] = {"field": "name", "size": 13, "authoring": authoring}
+    slim = slim_event_result({"mapspec": spec})
+    label = slim["mapspec"]["layers"][0]["label"]
+    assert label["authoring"] == authoring
+    assert "authoringOmitted" not in label
+    assert cartographic_fingerprint(spec) == cartographic_fingerprint(_spec())
+
+
+def test_step_summary_label_omits_invalid_authoring_with_disclosure():
+    """非法覆写不部分投影（会把文字移到错误要素上），整组省略并披露。"""
+    from app.lib.cartography.label_authoring import MAX_AUTHORING_TEXT_CHARS
+    from app.services.llm_result_formatter import slim_event_result
+
+    spec = _spec()
+    spec["layers"][0]["label"] = {
+        "field": "name",
+        "authoring": {"overrides": [
+            {"featureId": "a", "offset": {"dx": 0, "dy": -1}},
+            {"featureId": "b", "text": "x" * (MAX_AUTHORING_TEXT_CHARS + 1)},
+        ]},
+    }
+    label = slim_event_result({"mapspec": spec})["mapspec"]["layers"][0]["label"]
+    assert label == {"field": "name", "authoringOmitted": True}

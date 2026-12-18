@@ -161,12 +161,15 @@ export function snapshotMap(map: QaProbeMap, hudLayers: ReadonlyArray<Layer>) {
       ...(layer.minzoom !== undefined ? { minzoom: layer.minzoom } : {}),
       ...(layer.maxzoom !== undefined ? { maxzoom: layer.maxzoom } : {}),
       paint: summarizePaint(layer.paint),
-      // symbol 层补充 layout 摘要（text-field/text-size/filter）——标注不出字
-      // 时，paint 摘要无法区分「文本表达式为空」与「被 filter 滤光」。
+      // symbol 层补充 layout 摘要（field/size/offset/anchor/collision/filter）——
+      // 标注不出字或压住要素时，paint 摘要无法区分表达式、偏移与碰撞问题。
       ...(layer.type === "symbol" ? {
         labelLayout: {
           textField: summarizePaintValue(layer.layout?.["text-field"]),
           textSize: summarizePaintValue(layer.layout?.["text-size"]),
+          textOffset: summarizePaintValue(layer.layout?.["text-offset"]),
+          textAnchor: summarizePaintValue(layer.layout?.["text-anchor"]),
+          textAllowOverlap: summarizePaintValue(layer.layout?.["text-allow-overlap"]),
           filter: summarizePaintValue((layer as unknown as { filter?: unknown }).filter),
         },
       } : {}),

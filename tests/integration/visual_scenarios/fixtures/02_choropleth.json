@@ -1,0 +1,89 @@
+{
+  "id": "02_choropleth",
+  "title": "区县分层设色 + 注记",
+  "query": "成都各区县学校分层设色",
+  "chapter": {
+    "query": "成都各区县学校分层设色",
+    "intent": {
+      "query": "成都各区县学校分层设色",
+      "cartography_intents": []
+    },
+    "recipe_id": "administrative_choropleth",
+    "map_layers": [
+      {
+        "layer_id": "district-fill",
+        "role": "primary",
+        "enabled": true
+      }
+    ]
+  },
+  "mapspec": {
+    "version": "2",
+    "sources": {
+      "src-0": {
+        "type": "geojson",
+        "ref_id": "ref:districts",
+        "profile": {
+          "bbox": [
+            103.9,
+            30.5,
+            104.4,
+            30.9
+          ],
+          "field_schema": {
+            "value": {
+              "type": "int",
+              "min": 0,
+              "max": 100
+            }
+          }
+        }
+      }
+    },
+    "layers": [
+      {
+        "id": "district-fill",
+        "type": "fill",
+        "source": "src-0",
+        "paint": {
+          "fill-color": "#2563eb"
+        }
+      }
+    ],
+    "layout": {
+      "components": [
+        {
+          "id": "title",
+          "type": "title",
+          "enabled": true
+        },
+        {
+          "id": "scale-bar",
+          "type": "scale_bar",
+          "enabled": true
+        }
+      ]
+    }
+  },
+  "product_result": {
+    "success": true,
+    "status": "finalized",
+    "layers": [
+      {
+        "layer_id": "district-fill",
+        "ref": "ref:districts"
+      }
+    ],
+    "recipe_id": "administrative_choropleth",
+    "mutation_revision": 3
+  },
+  "expected": {
+    "product_type": "administrative_choropleth",
+    "layer_refs": [
+      "ref:districts"
+    ],
+    "finding_codes": [],
+    "auto_framing": false,
+    "expression_repair": false
+  }
+}

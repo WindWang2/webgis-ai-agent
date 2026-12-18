@@ -1622,6 +1622,7 @@ def _hk_turn_status(
     send_failed: bool,
     process_died: bool,
     error: bool = False,
+    empty_completion: bool = False,
     abort_source: str = "",
 ) -> str:
     """Turn settle flags → kernel TurnStatus (ADR-0180/0204, single mapping).
@@ -1647,6 +1648,7 @@ def _hk_turn_status(
         send_failed=send_failed,
         process_died=process_died,
         error=error,
+        empty_completion=empty_completion,
         abort_source=abort_source,
     ))
 
@@ -2433,6 +2435,7 @@ class PiBridge:
         send_failed: bool,
         process_died: bool,
         error: bool = False,
+        empty_completion: bool = False,
         error_detail: str = "",
         timeout_reason: str = "",
         projections_settled: bool,
@@ -2482,6 +2485,7 @@ class PiBridge:
             send_failed=send_failed,
             process_died=process_died,
             error=error,
+            empty_completion=empty_completion,
             abort_source=abort_source,
         )
         status = hk_settle.status_for_cause(cause)
@@ -2492,6 +2496,8 @@ class PiBridge:
             failure_class = "pi_process_died"
         elif send_failed:
             failure_class = "pi_send_error"
+        elif empty_completion:
+            failure_class = "empty_result"
         elif error:
             failure_class = "pi_unclassified_error"
         elif abort_source in ("system", "policy"):
@@ -4019,6 +4025,13 @@ class PiBridge:
                 # 异常穿透 try 落进 finally，flags 全 False 被结算成 completed。
                 # 显式捕获置位后 re-raise，finally 的单结算 seam 记 failed。
                 unclassified_error = False
+                # D04：provider/agent 结束回合但没有任何用户可见正文时置位。
+                # 与 legacy CORRECTNESS-4 同义：这不是成功答复，而是 empty_result。
+                empty_completion = False
+                # 本轮是否真的向客户端放行过非 reasoning 正文（只凭最终
+                # message snapshot 会误伤测试桩/残缺 snapshot —— 用户实际
+                # 已看到 token 时不算空白终态）。
+                _turn_user_visible_stream = False
                 _error_detail = ""
                 # G37（WP05/WP08）：本 turn 的模型应用结果与 usage 采集器 ——
                 # 与其他 flags 同点初始化，早退路径的 finally 也有诚实缺省。
@@ -4636,18 +4649,44 @@ class PiBridge:
                                             reason="turn_settled",
                                         )
                                         _projections_settled = True
-                                sse = "" if _duplicate_tool_end else map_event_to_sse(
-                                    event,
-                                    turn_sid,
-                                    cache_lookup=lookup_result,
-                                    turn_stats=lambda: {
-                                        "tool_step_count": _turn_tool_steps,
-                                        "final_text": _turn_final_text,
-                                        "map_product": _turn_map_product,
-                                        "composition_summary": _turn_composition_summary,
-                                    },
-                                    text_gate=_turn_text_gate,
-                                )
+                                if event.get("type") == "agent_settled" and (
+                                    not _turn_final_text.strip()
+                                    and not _turn_user_visible_stream
+                                    and _turn_clarification is None
+                                ):
+                                    # D04：没有任何用户可见正文（reasoning 不计）却
+                                    # task_complete，会让客户端只看到一个空白成功泡。
+                                    # 终止事件必须由下面的 empty_result task_error 承担；
+                                    # 地图完成态/宿主收口 disclosure 仍照常下发。
+                                    empty_completion = True
+                                    sse = None
+                                else:
+                                    sse = "" if _duplicate_tool_end else map_event_to_sse(
+                                        event,
+                                        turn_sid,
+                                        cache_lookup=lookup_result,
+                                        turn_stats=lambda: {
+                                            "tool_step_count": _turn_tool_steps,
+                                            "final_text": _turn_final_text,
+                                            "map_product": _turn_map_product,
+                                            "composition_summary": _turn_composition_summary,
+                                        },
+                                        text_gate=_turn_text_gate,
+                                    )
+                                if sse and "event: token" in sse:
+                                    for _line in sse.splitlines():
+                                        if not _line.startswith("data: "):
+                                            continue
+                                        try:
+                                            _token_payload = json.loads(_line[len("data: "):])
+                                        except (TypeError, ValueError):
+                                            continue
+                                        if (
+                                            _token_payload.get("is_reasoning") is False
+                                            and str(_token_payload.get("content") or "").strip()
+                                        ):
+                                            _turn_user_visible_stream = True
+                                            break
                                 if event.get("type") == "agent_settled" and (
                                     _turn_text_gate.dropped_narration
                                     or _turn_text_gate.dropped_header
@@ -4725,6 +4764,16 @@ class PiBridge:
                                             ),
                                             turn_id,
                                         )
+                                    if empty_completion:
+                                        rt_ev.inc_sse_event()
+                                        yield sse_event("task_error", {
+                                            "task_id": turn_sid,
+                                            "session_id": turn_sid,
+                                            "turn_id": turn_id,
+                                            "run_id": run_id,
+                                            "error": "模型返回了空响应，请重试。",
+                                            "error_class": error_class_for_turn_failure("empty_result"),
+                                        })
                                     break
                                 # Re-arm the queue waiter for the next event; the
                                 # completed waiter task is dropped from `pending` by
@@ -4905,6 +4954,7 @@ class PiBridge:
                             send_failed=send_failed,
                             process_died=process_died,
                             error=unclassified_error,
+                            empty_completion=empty_completion,
                             error_detail=_error_detail,
                             timeout_reason=timeout_reason,
                             projections_settled=_projections_settled,
@@ -4939,6 +4989,8 @@ class PiBridge:
                             failure_class = "pi_process_died"
                         elif send_failed:
                             failure_class = "pi_send_error"
+                        elif empty_completion:
+                            failure_class = "empty_result"
                         elif unclassified_error:
                             failure_class = "pi_unclassified_error"
                         elif _hk_status == "aborted":

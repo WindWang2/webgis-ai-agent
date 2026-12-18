@@ -20,6 +20,10 @@ from app.lib.harness.template_codegen_evaluator import (
     TemplateCodegenReport,
     evaluate_template_codegen,
 )
+from app.lib.harness.visual_evaluator.rules import (
+    RULE_VISUAL_SOURCE,
+    select_visual_review_summary,
+)
 
 _STATUS_PASS = "pass"
 _STATUS_FAIL = "fail"
@@ -39,6 +43,7 @@ class FeedbackAxis:
     score: Optional[float] = None
     evaluated: bool = False
     reason: str = ""
+    source: str = ""
     findings: List[Dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -49,6 +54,7 @@ class FeedbackAxis:
             "score": self.score,
             "evaluated": self.evaluated,
             "reason": _clip(self.reason, 120),
+            "source": self.source,
             "findings": findings,
             "findings_omitted": max(0, len(self.findings) - len(findings)),
         }
@@ -86,15 +92,11 @@ class UnifiedCartographyFeedback:
 
 
 def _axis_from_visual_evidence(cartography: Any) -> FeedbackAxis:
-    """Project visual_judge evidence into the visual feedback axis."""
+    """Project model/rule visual review evidence into the visual feedback axis."""
     visual_evidence = getattr(cartography, "visual_evidence", None)
     if visual_evidence is None and isinstance(cartography, dict):
         visual_evidence = cartography.get("visual_evidence")
-    summaries = [
-        item for item in (visual_evidence or [])
-        if isinstance(item, dict) and item.get("source") == "visual_judge"
-    ]
-    summary = summaries[-1] if summaries else None
+    summary = select_visual_review_summary(visual_evidence)
     if not isinstance(summary, dict):
         return FeedbackAxis(
             name="visual",
@@ -103,6 +105,7 @@ def _axis_from_visual_evidence(cartography: Any) -> FeedbackAxis:
             evaluated=False,
             reason="no_visual_judgement",
         )
+    source = str(summary.get("source") or "")
     status_raw = str(summary.get("status") or "")
     if status_raw != "evaluated":
         return FeedbackAxis(
@@ -111,6 +114,7 @@ def _axis_from_visual_evidence(cartography: Any) -> FeedbackAxis:
             score=None,
             evaluated=False,
             reason=str(summary.get("reason") or "visual_not_evaluated"),
+            source=source,
         )
     error_count = int(summary.get("error_count") or 0)
     warning_count = int(summary.get("warning_count") or 0)
@@ -120,13 +124,17 @@ def _axis_from_visual_evidence(cartography: Any) -> FeedbackAxis:
             continue
         if critique.get("severity") not in ("error", "warning"):
             continue
-        findings.append({
+        finding = {
             "dimension": _clip(critique.get("dimension"), 40),
             "severity": critique.get("severity"),
             "suggestion": _clip(critique.get("suggestion"), 120),
-        })
+        }
+        if critique.get("rule_check"):
+            finding["rule_check"] = _clip(critique.get("rule_check"), 60)
+        findings.append(finding)
         if len(findings) >= _MAX_AXIS_FINDINGS:
             break
+    is_rule = source == RULE_VISUAL_SOURCE
     if error_count > 0:
         # Bounded penalty — never invent a green score when errors exist.
         score = max(0.0, round(1.0 - 0.35 * error_count - 0.1 * warning_count, 3))
@@ -135,7 +143,11 @@ def _axis_from_visual_evidence(cartography: Any) -> FeedbackAxis:
             status=_STATUS_FAIL,
             score=score,
             evaluated=True,
-            reason="visual_error_critique",
+            reason=(
+                "rule_visual_error_critique" if is_rule
+                else "visual_error_critique"
+            ),
+            source=source,
             findings=findings,
         )
     return FeedbackAxis(
@@ -143,7 +155,11 @@ def _axis_from_visual_evidence(cartography: Any) -> FeedbackAxis:
         status=_STATUS_PASS,
         score=1.0,
         evaluated=True,
-        reason="visual_judge_concurred",
+        reason=(
+            "rule_visual_judge_concurred" if is_rule
+            else "visual_judge_concurred"
+        ),
+        source=source,
         findings=findings,
     )
 

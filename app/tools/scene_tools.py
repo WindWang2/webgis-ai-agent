@@ -221,12 +221,10 @@ def register_scene_tools(registry: ToolRegistry):
           param_descriptions={
               "session_id": "会话 ID",
               "assets": (
-                  "完整资产列表（整表替换）：[{id, source, visible?, "
-                  "placement:{anchor:[lng,lat], altitude_m?, heading_deg?, "
-                  "pitch_deg?, roll_deg?, scale?, ground_clamp?}, vertical?:"
-                  "{datum?:'ellipsoid'|'egm96'|'local', unit?:'m', "
-                  "elevation_ref?}, render_order?, lod?:{max_sse?, "
-                  "max_visible_tiles?}, provenance_ref?}]；[] = 清空"
+                  "完整资产列表（整表替换；[]=清空）：[{id,source,visible?,"
+                  "placement:{anchor:[lng,lat],altitude_m?,heading_deg?,pitch_deg?,"
+                  "roll_deg?,scale?,ground_clamp?},vertical?:{datum?:ellipsoid|egm96|local,"
+                  "unit?:m,elevation_ref?},render_order?,lod?,provenance_ref?}]"
               ),
           },
           side_effect="state_mutation",

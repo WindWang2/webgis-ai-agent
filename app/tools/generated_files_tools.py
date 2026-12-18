@@ -153,7 +153,10 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
         async with factory() as db:
             try:
                 detail = await resolve_file_detail(
-                    db, file_id, actor_user, origin_token, session_hint=session_id)
+                    db, file_id, actor_user, origin_token,
+                    # georef / export-action 类文件按会话存储：缺省回落当前
+                    # 会话 origin，模型无需知道要额外传 session_id。
+                    session_hint=session_id or _origin_session)
             except FileResolutionError as exc:
                 return {"status": "error", "error_type": exc.reason.upper(),
                         "error": "文件不存在或不可访问"}

@@ -48,11 +48,9 @@ class ComponentUpdateArgs(BaseModel):
                                             "面板加新图表/统计卡用同一入口）")
     action: Optional[str] = Field(
         None, description=(
-            "生命周期动作（Runtime V4，缺省 patch=局部突变）："
-            "'remove'=真删除组件（≠ enabled:false 隐藏；多实例如图表/表格/"
-            "图例/注记可删）；'duplicate'=复制多实例组件（新 id + 浮动偏移，"
-            "可用 new_component_id 指定新 id）；'rebind'=重绑定引用字段"
-            "（需 rebind_chart_ref / rebind_table_ref / rebind_layer_id 其一）"))
+            "生命周期动作（缺省patch=局部突变）：remove=真删除（≠隐藏）；"
+            "duplicate=复制多实例（可指定new_component_id）；"
+            "rebind=重绑引用（需rebind_chart_ref/rebind_table_ref/rebind_layer_id其一）"))
     new_component_id: Optional[str] = Field(
         None, max_length=128,
         description="action=duplicate 时的新组件 id（缺省自动 -copy 后缀）")

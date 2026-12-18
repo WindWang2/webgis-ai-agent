@@ -243,7 +243,7 @@ class Settings(BaseSettings):
     INTENT_ENTITY_SERVICE: bool = True
 
     # OSM
-    OVERPASS_API_URL: str = "https://overpass.openstreetmap.fr/api/interpreter"
+    OVERPASS_API_URL: str = "https://overpass-api.de/api/interpreter"
     # E-9（#900）：运行期可覆盖的行为参数登记（各读取点保留 lazy env 读以
     # 兼容逐 case 重置的测试；登记目的是可发现/可审计/模板可见）。
     # 安全面：公开注册开关 —— 生产环境为 true 时下方 fail-fast 校验直接拒绝启动。

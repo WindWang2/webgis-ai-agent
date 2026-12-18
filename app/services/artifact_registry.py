@@ -47,6 +47,12 @@ _PROFILE_DIGEST_MAX_KEYS = 24
 LEDGER_PREFIX = "artifact-ledger"
 LEDGER_ALIAS = "artifacts"
 
+#: fork-merge 产物血缘重建失败的封闭原因码（ADR-0351 WP4）。逐件披露，
+#: 不混入决策条目失败；目标同 id 幂等命中不是失败。
+ARTIFACT_MERGE_SOURCE_ARTIFACT_MISSING = "source_artifact_missing"
+ARTIFACT_MERGE_TARGET_REGISTRATION_CONFLICT = "target_registration_conflict"
+ARTIFACT_MERGE_LINEAGE_EDGE_DUPLICATE = "lineage_edge_duplicate"
+
 # 生命周期状态（有限集合）
 A_VALID = "valid"
 A_STALE = "stale"
@@ -679,6 +685,41 @@ async def register_artifact(
         return None
 
 
+def _merge_failure_counts(failures: List[Dict[str, object]]) -> Dict[str, int]:
+    counts: Dict[str, int] = {}
+    for item in failures:
+        code = str(item.get("reason_code") or "")
+        if code:
+            counts[code] = counts.get(code, 0) + 1
+    return counts
+
+
+def _empty_artifact_merge_report() -> Dict[str, object]:
+    return {
+        "merged": 0,
+        "skipped_existing": 0,
+        "skipped_conflicts": 0,
+        "failures": [],
+        "failure_counts": {},
+    }
+
+
+def _same_registration(
+    source_record: ArtifactRecord,
+    target_record: ArtifactRecord,
+    target_session_id: str,
+) -> bool:
+    """同 id 幂等判定：除会话归属外的登记字段逐字段一致。
+
+    不使用序列化哈希：dataclass  equality 对 inputs 顺序、status/replaces/
+    created_at/inputs/metadata 等登记事实逐项比较；session_id 按合并目标
+    归一化（复制时唯一允许改写的字段）。
+    """
+    desired = ArtifactRecord.from_dict(source_record.to_dict())
+    desired.session_id = target_session_id
+    return desired == target_record
+
+
 async def merge_session_artifacts(
     target_session_id: str,
     source_session_id: str,
@@ -691,10 +732,17 @@ async def merge_session_artifacts(
     （status / replaces / created_at / inputs 全保留，仅 session_id 改写
     为 target）—— 血缘边（inputs / replaces）随条目落地在 target 图中
     重建，不重算、不晋升、不复活终态记录。幂等：artifact_id 已在
-    target 账本的条目跳过（首合并后重复合并不重复计入）。有界纪律不变
-    （``_evict`` / ``MAX_ARTIFACT_RECORDS``）。返回 ``{"merged": n,
-    "skipped_existing": m}``；source 账本缺席/读失败 → ``merged=0``（不
-    产假值）。只写 target，source 账本只读。
+    target 且登记逐字段一致的条目跳过（首合并后重复合并不重复计入）。
+
+    ADR-0351 WP4：血缘重建失败独立分型并逐件披露，不混入决策条目失败：
+    - ``source_artifact_missing``：血缘输入在 source 与 target 账本都
+      不存在，边没有可落地端点（产物登记本身仍按来源事实复制）；
+    - ``target_registration_conflict``：target 已有同 id 但登记事实不
+      一致的产物，target 登记胜出、source 条目不覆写；
+    - ``lineage_edge_duplicate``：source 登记的 inputs 中同一边重复。
+    返回 ``merged/skipped_existing/skipped_conflicts`` 计数与
+    ``failures/failure_counts`` 逐项事实；source 账本缺席/读失败 →
+    ``merged=0``（不产假值）。只写 target，source 账本只读。
     """
     from app.services.distributed_lock import mutation_session_lock
     from app.services.session_data import session_data_manager as sdm
@@ -702,15 +750,25 @@ async def merge_session_artifacts(
     backend = backend if backend is not None else sdm
     source_records = await _load_records(source_session_id, backend)
     if not source_records:
-        return {"merged": 0, "skipped_existing": 0}
+        return _empty_artifact_merge_report()
 
     async def _mutate() -> Dict[str, object]:
         records = await _load_records(target_session_id, backend)
         merged = 0
         skipped = 0
+        conflicts = 0
+        failures: List[Dict[str, object]] = []
         for aid, rec in source_records.items():
             if aid in records:
-                skipped += 1
+                if _same_registration(rec, records[aid], target_session_id):
+                    skipped += 1
+                else:
+                    conflicts += 1
+                    failures.append({
+                        "artifact_id": aid,
+                        "reason_code": ARTIFACT_MERGE_TARGET_REGISTRATION_CONFLICT,
+                        "detail": "target already carries a different registration",
+                    })
                 continue
             new_rec = ArtifactRecord.from_dict(rec.to_dict())
             new_rec.session_id = target_session_id
@@ -719,8 +777,42 @@ async def merge_session_artifacts(
         if merged:
             await _save_records(
                 target_session_id, _evict(records), backend)
+        # 血缘边诊断在全部可复制条目落地后执行：source 内部前向引用
+        # （子产物先于输入产物登记）不误判 missing。重复合并时已存在的
+        # 同登记条目同样参与诊断 —— 失败事实每次如实披露，不变成静默 skip。
+        final_ids = set(records)
+        for aid, rec in source_records.items():
+            seen_inputs: set[str] = set()
+            duplicate_reported: set[str] = set()
+            for raw_dep in list(rec.inputs or [])[:16]:
+                dep = str(raw_dep or "")
+                if not dep:
+                    continue
+                if dep in seen_inputs and dep not in duplicate_reported:
+                    duplicate_reported.add(dep)
+                    failures.append({
+                        "artifact_id": aid,
+                        "input": dep,
+                        "reason_code": ARTIFACT_MERGE_LINEAGE_EDGE_DUPLICATE,
+                        "detail": "source registration repeats the same lineage edge",
+                    })
+                seen_inputs.add(dep)
+            for dep in sorted(seen_inputs):
+                if dep not in final_ids:
+                    failures.append({
+                        "artifact_id": aid,
+                        "input": dep,
+                        "reason_code": ARTIFACT_MERGE_SOURCE_ARTIFACT_MISSING,
+                        "detail": "lineage input is absent from source and target ledgers",
+                    })
         # 纯幂等命中（merged=0）不落盘 —— 避免无谓的 store 覆写。
-        return {"merged": merged, "skipped_existing": skipped}
+        return {
+            "merged": merged,
+            "skipped_existing": skipped,
+            "skipped_conflicts": conflicts,
+            "failures": failures,
+            "failure_counts": _merge_failure_counts(failures),
+        }
 
     try:
         async with mutation_session_lock(
@@ -731,7 +823,7 @@ async def merge_session_artifacts(
             "[ArtifactRegistry] merge failed target=%s source=%s",
             target_session_id, source_session_id,
         )
-        return {"merged": 0, "skipped_existing": 0}
+        return _empty_artifact_merge_report()
 
 
 async def register_tool_artifact(

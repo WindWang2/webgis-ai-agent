@@ -87,6 +87,12 @@ class _ScanState:
         self.mutated = False
         self.network_fetch = False
         self.point_checks = 0
+        #: 参数名 → 工具自报的 bbox 抓取预算（km²）；None = 该参数不设面积上限。
+        self.bbox_budgets: dict[str, float | None] = {}
+
+    def bbox_budget(self, path: str) -> float | None:
+        """``path`` 末段参数名对应的面积预算；未自报则用全局默认。"""
+        return self.bbox_budgets.get(path.rsplit(".", 1)[-1], self.config.max_bbox_km2)
 
     def take_point(self) -> bool:
         self.point_checks += 1
@@ -137,9 +143,14 @@ class SpatialGuardrails:
     # ------------------------------------------------------------------
     # 公共入口
     # ------------------------------------------------------------------
-    def check_tool_args(self, tool_name: str, args: object, *, network_fetch: bool = False) -> GuardrailVerdict:
+    def check_tool_args(self, tool_name: str, args: object, *, network_fetch: bool = False,
+                        bbox_budgets: dict[str, float | None] | None = None) -> GuardrailVerdict:
         """工具参数全层校验（L1–L4）。BLOCK → 调用方拒绝执行工具；
-        AUTO_FLIP → 参数已就地纠偏（verdict.mutated=True）。"""
+        AUTO_FLIP → 参数已就地纠偏（verdict.mutated=True）。
+
+        ``bbox_budgets``：工具参数自报的 bbox 面积预算（参数名 → km²，None =
+        不设上限），只影响面积预算这一项；红线围栏等其余检查照常。
+        """
         t0 = time.perf_counter()
         verdict = GuardrailVerdict()
         if not guardrails_enabled():
@@ -147,6 +158,7 @@ class SpatialGuardrails:
             return verdict
         state = _ScanState(self._config)
         state.network_fetch = network_fetch
+        state.bbox_budgets = dict(bbox_budgets or {})
         try:
             if isinstance(args, dict):
                 self._scan_value(args, "$", state, facility=None)
@@ -389,7 +401,9 @@ class SpatialGuardrails:
             # Source-specific fetch boundaries enforce their own quotas.
             self._redlines.check_bbox(bbox, action="fetch" if state.network_fetch else "view")
             if state.network_fetch:
-                check_area_budget(bbox, max_km2=self._config.max_bbox_km2)
+                budget = state.bbox_budget(path)
+                if budget is not None:
+                    check_area_budget(bbox, max_km2=budget)
         except SpatialGuardrailError as exc:
             state.issues.append(exc.issue)
             if exc.issue.code == CODE_BBOX_AREA_BUDGET_EXCEEDED:
@@ -456,43 +470,26 @@ class SpatialGuardrails:
 
     def _check_lnglat_dict(self, container: dict, lng_key: str, lat_key: str,
                            path: str, state: _ScanState) -> None:
-        a, b = float(container[lng_key]), float(container[lat_key])
+        """显式命名经纬字段的语义校验。
+
+        ``lon/lat``、``lng/lat``、``longitude/latitude`` 已经由键名无歧义
+        声明轴序；海陆启发式只能用于未命名二元数组，不得把沿海城市的正确
+        显式坐标反向改写。值域越界按显式语义 BLOCK，不再做双解释纠偏。
+        """
+        lng, lat = float(container[lng_key]), float(container[lat_key])
         location = f"{path}.{lng_key}/{lat_key}"
-        if not self._domain_ok(a, b):
+        if not (-180.0 <= lng <= 180.0 and -90.0 <= lat <= 90.0):
             state.block(
                 GuardLevel.L1_FORMAT_CRS,
                 CODE_L1_INVALID_COORDINATE,
-                f"坐标 ({a}, {b}) 双解释值域非法",
+                f"显式坐标 {lng_key}={lng}, {lat_key}={lat} 值域非法"
+                "（经度 ∈ [-180,180]，纬度 ∈ [-90,90]）",
                 location,
-                {"pair": [a, b]},
+                {"pair": [lng, lat], "lng_key": lng_key, "lat_key": lat_key},
             )
             return
         if not state.take_point():
             return
-        report = detect_pair([a, b], ocean_confirm_km=self._config.ocean_confirm_km)
-        lng, lat = a, b
-        if report.is_inverted:
-            if report.confidence >= self._config.auto_flip_min_confidence:
-                lng, lat = report.corrected
-                container[lng_key], container[lat_key] = lng, lat
-                state.mutated = True
-                state.issues.append(GuardrailIssue(
-                    level=GuardLevel.L1_FORMAT_CRS,
-                    mode=DefenseMode.AUTO_FLIP,
-                    code=CODE_LATLON_INVERTED_AUTO_FLIP,
-                    message=f"检出经纬度倒置并自动纠偏为 [{lng}, {lat}]",
-                    location=location,
-                    evidence=dict(report.evidence, confidence=report.confidence),
-                    corrected=[lng, lat],
-                ))
-            else:
-                state.warn(
-                    GuardLevel.L1_FORMAT_CRS,
-                    CODE_SUSPICIOUS_LATLON_ORDER,
-                    f"坐标 ({a}, {b}) 疑似经纬度倒置（置信度不足），未自动修改",
-                    location,
-                    dict(report.evidence, confidence=report.confidence),
-                )
         self._facility_zone_checks(lng, lat, None, location, state)
 
     @staticmethod

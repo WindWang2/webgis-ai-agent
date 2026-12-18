@@ -582,6 +582,27 @@ async def test_stream_stuck_chain_closes_at_deadline(monkeypatch):
     assert 1 <= polls["n"] <= 60, f"deadline did not bound the polls: {polls['n']}"
 
 
+
+
+def test_progress_update_is_fail_soft_when_eager_task_has_no_result_id(monkeypatch):
+    """eager/in-process Celery 执行没有可寻址 result id；进度投影绝不能
+    把 explorer 主链路打崩（进度是观测增值面，不是执行依赖面）。"""
+    import types
+    import app.services.explorer.validate_stage as validate_stage
+
+    async def fake_validate(*args, **kwargs):
+        kwargs["on_progress"](25)
+        return types.SimpleNamespace(data={"task_id": "t-eager-progress", "status": "completed"})
+
+    monkeypatch.setattr(validate_stage, "run_validate_stage", fake_validate)
+    result = task_chain.explorer_validate_task.apply(args=[{
+        "task_id": "t-eager-progress",
+        "geocoded_ref_id": None,
+        "total_rows": 0,
+    }]).get()
+    assert result["status"] == "completed"
+
+
 # ─── #774: fetch errors are threaded through parse→geocode→validate ─────────
 
 

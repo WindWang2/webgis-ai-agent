@@ -98,7 +98,8 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
          "webgis_dorling_cartogram_run",
          "webgis_dorling_cartogram_status",
          "webgis_dorling_cartogram_apply",
-         "webgis_dorling_cartogram_export"],
+         "webgis_dorling_cartogram_export",
+         "worldbank_choropleth"],
     ),
     _platform_binding(
         "map_export_publishing", "地图导出发布（工具面绑定契约）",

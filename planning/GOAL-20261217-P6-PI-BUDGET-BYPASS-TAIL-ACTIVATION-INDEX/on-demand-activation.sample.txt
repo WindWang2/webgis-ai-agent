@@ -1,0 +1,40 @@
+{
+  "query": "帮我规划一条路径",
+  "declared_domains": [
+    "network"
+  ],
+  "selected": [
+    "webgis_front",
+    "a_mid",
+    "b_tail"
+  ],
+  "on_demand_activation": {
+    "activated": [
+      {
+        "tool": "b_tail",
+        "domains": [
+          "network"
+        ],
+        "reason": "declared_domain_hit:network",
+        "bytes": 500,
+        "reserve_consumed_chars": 164
+      }
+    ],
+    "not_activated": [
+      {
+        "tool": "c_tail",
+        "domains": [
+          "network"
+        ],
+        "reason": "byte_budget",
+        "bytes": 400,
+        "required_bytes": 2100,
+        "budget_chars": 2048,
+        "missing_chars": 52
+      }
+    ],
+    "budget_chars": 2048,
+    "pack_ceiling_chars": 1536,
+    "reserve_chars": 512
+  }
+}

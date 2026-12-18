@@ -362,11 +362,14 @@ async def tracked_provider_get(
     ssl_context: Any = None,
     proxy: str | None = None,
     timeout: float = 10.0,
+    json_content_type: str | None = "application/json",
 ) -> dict:
     """Execute a tracked HTTP request using get_shared_client() with circuit breaker protection.
 
     `method` 支持 "GET"（默认，用 `params`）与 "POST"（用 `data`）——Overpass 走
-    POST 提交查询体，其余第三方 API 均为 GET。
+    POST 提交查询体，其余第三方 API 均为 GET。`json_content_type` 是响应
+    必须声明的 JSON 类型；传 None 跳过类型检查（如 raw.githubusercontent.com
+    以 text/plain 返回的 GeoJSON）。
     """
     ht = tracker or health_tracker
     if not await ht.record_attempt(provider):
@@ -400,7 +403,7 @@ async def tracked_provider_get(
 
             import json
             try:
-                data = await resp.json()
+                data = await resp.json(content_type=json_content_type)
             except (json.JSONDecodeError, TypeError, Exception) as e:
                 await ht.record_error(provider, e)
                 return {"error": f"{provider.capitalize()} JSON decode error: {e}"}

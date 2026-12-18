@@ -44,9 +44,15 @@ def get_ssl_context(verify: bool = True) -> ssl.SSLContext:
     return ctx
 
 def get_base_headers() -> dict:
-    """获取基础请求头，符合 Nominatim 等服务的 Usage Policy"""
+    """获取基础请求头，符合 Nominatim 等服务的 Usage Policy。
+
+    Nominatim 的 Usage Policy 要求 UA 带**真实可联系**的应用标识；此前 UA 里的
+    `contact@example.com` 是 example.com 占位邮箱（保留示例域名，非真实联系方式），
+    被 Nominatim 直接返回 403 "Access denied"（实测）。改为只保留应用名 + 项目 URL，
+    不再携带占位邮箱。
+    """
     return {
-        "User-Agent": "WebGIS-AI-Agent-V2/1.0 (https://github.com/WindWang2/webgis-ai-agent; contact@example.com)",
+        "User-Agent": "WebGIS-AI-Agent-V2/1.0 (https://github.com/WindWang2/webgis-ai-agent)",
         "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
         "Accept": "application/json",
     }

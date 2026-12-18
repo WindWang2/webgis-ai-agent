@@ -1,0 +1,6 @@
+/home/kevin/projects/webgis/wt-20261217-p6/.venv/lib/python3.12/site-packages/pydantic/main.py:280: UserWarning: JWT_SECRET_KEY is not set. A random secret has been generated. Set JWT_SECRET_KEY in .env for persistent sessions.
+  validated_self = self.__pydantic_validator__.validate_python(data, self_instance=self)
+JWT_SECRET_KEY not set, generated random secret for this session
+LLM_API_KEY is set to placeholder value 'your-api-key-here'. LLM calls will fail. Set LLM_API_KEY in .env for full functionality.
+Skipping README.md: no 'name' in frontmatter
+description guardrail: OK (tier1<=512, tier2<=640; param<=240/200/160 chars)

@@ -109,6 +109,17 @@ def test_native_annotations_conservative_semantics():
     assert idem == {"readOnlyHint": True, "idempotentHint": True}
 
 
+def test_list_available_tools_spawn_snippet_discloses_activation_path(registry):
+    """前门 snippet 是模型最先读到的契约；不能只喊 call DIRECTLY。
+    deferred 长尾必须先经 tool_search 激活，下一轮再直调。"""
+    surface = pi_surface_for_spawn(registry)
+    row = next(t for t in surface["tools"] if t["name"] == "list_available_tools")
+    snippet = row.get("promptSnippet") or ""
+    assert "tool_search" in snippet
+    assert "activate" in snippet or "激活" in snippet
+    assert "webgis_execute" in snippet
+
+
 def test_spawn_surface_never_contains_tier3_or_hidden(registry):
     surface = pi_surface_for_spawn(registry)
     for tool in surface["tools"]:
@@ -172,6 +183,31 @@ def test_compute_turn_active_tools_gate(monkeypatch, registry):
     assert "heatmap_data" in names
     for name in names:
         assert int(registry.descriptor(name).tier) < 3
+
+
+def test_session_artifact_types_snapshot_consumes_async_registry(monkeypatch):
+    """V4 rerank 的会话证据不能卡在 coroutine 对象上。surface 选择在
+    asyncio.to_thread  worker 中执行，经 run_sync 桥读取 async artifact
+    ledger；失败仍诚实降级为空。"""
+    from types import SimpleNamespace
+
+    import app.services.artifact_registry as artifact_registry
+    from app.lib.runtime.context import bind_runtime_context
+    from app.services.chat import pi_native_surface as pns
+
+    async def fake_list_artifacts(session_id):
+        assert session_id == "sess-artifact-rerank"
+        return [
+            SimpleNamespace(artifact_type="density_surface"),
+            SimpleNamespace(artifact_type="feature_collection"),
+            SimpleNamespace(artifact_type="density_surface"),
+        ]
+
+    monkeypatch.setattr(artifact_registry, "list_artifacts", fake_list_artifacts)
+    with bind_runtime_context(session_id="sess-artifact-rerank"):
+        assert pns._session_artifact_types_snapshot() == [
+            "density_surface", "feature_collection",
+        ]
 
 
 def test_active_tools_block_marker_ordering():

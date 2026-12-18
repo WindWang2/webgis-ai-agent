@@ -62,6 +62,7 @@ from app.api.routes import review_proposals
 from app.api.routes import visual_context  # G36 视觉上下文证据（ADR-0291）
 from app.api.routes import visual_repairs
 from app.api.routes import cartography_acceptance  # GOAL-20261128-03 成图验收投影（只读）
+from app.api.routes import eval_evidence as eval_evidence_routes  # ADR-0350 评估证据投影（只读）
 from app.api.routes import extensions_marketplace as extensions_marketplace_routes
 from app.api.routes import lakehouse_datasets as lakehouse_datasets_routes
 # V9 data-lifecycle（ADR-0140）：质量规则引擎 / 统一生命周期策略 —— 新增路由
@@ -1255,7 +1256,11 @@ app.add_middleware(
         "traceparent",
         "tracestate",
     ],
-    expose_headers=["X-Request-ID", "X-Trace-ID"],
+    # Retry-After / X-RateLimit-Bucket：429 限流拒绝（RateLimitMiddleware 与
+    # 路由内背压）都带这两个结构化头，浏览器脚本必须能读到才能归因并按窗口
+    # 退避（12-15 P1 波遗留项 P3-3 移交收口；属 API 可见面变更，已按契约流程
+    # 复核——expose_headers 不进 OpenAPI schema，快照零漂移）。
+    expose_headers=["X-Request-ID", "X-Trace-ID", "Retry-After", "X-RateLimit-Bucket"],
 )
 # #691：X-Request-ID 关联与回显。add_middleware 是反序（最后注册最先执行），
 # 故该 middleware 必须在 CORS 之后注册才能成为最外层——即使 CORS 直接处理
@@ -1375,6 +1380,8 @@ app.include_router(review_proposals.router, prefix="/api/v1", tags=["审查会�
 app.include_router(visual_repairs.router, prefix="/api/v1", tags=["AI对话"])
 # GOAL-20261128-03：证据绑定的成图验收投影/预检/产物实测（只读面）。
 app.include_router(cartography_acceptance.router, prefix="/api/v1", tags=["AI对话"])
+# ADR-0350：评估证据阶梯与规则视觉逐项证据（只读，session owner/scoped）。
+app.include_router(eval_evidence_routes.router, prefix="/api/v1", tags=["评估证据"])
 # G36（ADR-0291）：视觉上下文证据受权入口（当前图/局部/参考图 → Pi 原生 images）。
 app.include_router(visual_context.router, prefix="/api/v1", tags=["AI对话"])
 app.include_router(workflow_resume_routes.router, prefix="/api/v1", tags=["AI对话"])

@@ -297,11 +297,9 @@ class WebgisLayoutSetArgs(BaseModel):
       description="导出注记配置：collision='deterministic'、maxLabels、obstaclePolicy、forbiddenZones")
   components: OptDictListArg = Field(
       default=None,
-      description="制图组件列表（CartographyComponent 形态：id/type/enabled/position/"
-                  "priority/style/options）。类型：title/subtitle/legend/continuous_colorbar/"
-                  "categorical_legend/north_arrow/scale_bar/attribution/graticule/map_border/"
-                  "statistics_panel/chart_panel/export_layout。整体替换（局部突变用 "
-                  "webgis_component_update）")
+      description="组件列表（整体替换；局部用webgis_component_update）："
+                  "CartographyComponent={id,type,enabled,position,priority,style,options};"
+                  "type为制图组件封闭词表（图例/色条/指北针/比例尺/统计/图表/导出布局等）")
 
 
 class WebgisValidateArgs(BaseModel):

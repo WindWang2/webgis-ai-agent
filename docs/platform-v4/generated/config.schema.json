@@ -646,7 +646,7 @@
       "type": "boolean"
     },
     "OVERPASS_API_URL": {
-      "default": "https://overpass.openstreetmap.fr/api/interpreter",
+      "default": "https://overpass-api.de/api/interpreter",
       "title": "Overpass Api Url",
       "type": "string"
     },

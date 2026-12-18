@@ -246,10 +246,18 @@ _MODULE_DEFAULTS: Dict[str, str] = {
     "app.tools.view_history_tools": "inspection",
     # 会话隔离 Python 代码与数据处理执行面（execute_python / python_workspace）
     "app.tools.python_tools": "analysis",
+    # 公开 API 场景工具：取数归数据面；路由 / 聚合是分析；专题图产品归渲染。
+    "app.tools.weather_tools": "data_access",
+    "app.tools.biodiversity_tools": "analysis",
+    "app.tools.osrm_routing": "analysis",
+    "app.tools.trip_planning": "analysis",
+    "app.tools.worldbank_tools": "rendering",
 }
 
 # 工具名覆盖（模块默认之外的精确归类）
 _NAME_OVERRIDES: Dict[str, str] = {
+    # GBIF 是在线观测取数；同模块 hexbin_extrusion 保持 analysis。
+    "gbif_occurrences": "data_access",
     # G34：只读能力/检视/页清单/预览/提议 → inspection；应用 → map_mutation；
     # 导出 → export（分类只是元数据投影，不改变注册与 dispatch）。
     "webgis_print_layout_capabilities": "inspection",

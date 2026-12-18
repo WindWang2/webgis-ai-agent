@@ -250,12 +250,9 @@ class ExportMapArgs(BaseModel):
     frames: OptDictListArg = Field(
         default=None,
         description=(
-            "多帧导出帧序列（≤50 帧；提供时走 atlas/small-multiple 运行时）。"
-            "每帧 {title?: str, where?: {layerId, field, equal: str|number}, "
-            "extent?: [w,s,e,n]}：where 对图层做等值过滤（含 label 子层），"
-            "extent 做视野定位；两者都省略则用当前相机。"
-            "format=pdf 时逐帧分页（首页封面嵌第 1 帧），png 时单画布网格拼板。"
-            "例如『按地市分区的小倍数图』传 10 个 where 帧。"
+            "多帧序列（≤50，atlas/small-multiple）：{title?,where?:{layerId,field,equal},"
+            "extent?:[w,s,e,n]}；where等值过滤（含label子层），extent定位视野，"
+            "皆空用当前相机；pdf逐帧分页，png网格拼板"
         ),
     )
 

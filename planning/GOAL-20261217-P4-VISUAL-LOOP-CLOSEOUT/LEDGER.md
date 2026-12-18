@@ -1,0 +1,13 @@
+# LEDGER — GOAL-20261217-P4-VISUAL-LOOP-CLOSEOUT
+
+| 轮 | 改动 | 验证 | 结果 | 下一步 |
+|---|---|---|---|---|
+| 1 | WP2：`pi_turn_closing_window.py` 软阈值 0.75→0.85、落层豁免（`webgis_map_product` 每回合 ≤ `PI_TURN_CLOSING_WINDOW_EXEMPT_MAX` 默认 1，记 `closing_exempt_used`）、`.env.example` 登记 3 项配置；`tests/unit/test_pi_turn_closing_window.py` 既有边界/回落更新 + 新增 10 例 | `pytest tests/unit/test_pi_turn_closing_window.py --no-cov -q` | ✅ 28 passed | WP1 取景宿主执行 |
+| 2 | WP1 后端：`tool_map_product.py` `subject_viewport_hint` 携带产品并集 bbox；产品结果随收口指引下发 `command=zoom_to_bbox` + `params{bbox,padding:60,auto_framing:true}`，`viewport_hint` 说明文本保留；`auto_framing` 披露块（`issued`/`reason`: `auto_framing_disabled` / `auto_framing_error` / `bbox_unavailable`）；用户偏好 `_map_auto_framing`（会话 map_state）+ kill switch `PI_MAP_AUTO_FRAMING` | `pytest tests/unit/gis_harness/test_map_product_viewport_hint.py --no-cov -q` | ✅ 20 passed（新增 10 例） | WP5 投影 |
+| 3 | WP5：`pi_turn_closing.py` `product_auto_framing_fact` + `record_turn_map_activity` 记 `auto_framing`（含派发铸出的 action_id）；`turn_closing_facts` 投影（`auto_framing_executed` / `closing_exempt_used` / `expression_repair_triggered` + ACK 对账）；`session_model_views.py` `continuation["turn_closing"]` 加性键 | `pytest tests/unit/test_pi_turn_closing_facts.py --no-cov -q` | ✅ 9 passed | WP3 表达约束 |
+| 4 | WP3：新增 `expression_constraint.py`（供需/数量对比 + 数值字段声明比例圆，显式填色/热力不改写）；产品结果/会话声明；completion finding `expression_proportional_declared_fill` + repair `restore_proportional_symbol`（fill→circle、数值半径、one-shot）；修复记入收口事实 | `pytest tests/unit/test_expression_constraint.py tests/unit/test_pi_turn_closing_facts.py --no-cov -q` | ✅ 17 passed（表达 8 + 事实 9） | WP4 十大场景夹具 |
+| 5 | WP4：`tests/integration/visual_scenarios/fixtures/*.json` 十场景固定输入/期望 + Scripted LLM stub 回合执行器（产品记录→真实完成度校验→修复→事实） | `pytest tests/integration/visual_scenarios/test_visual_scenarios.py --no-cov -q` | ✅ 11 passed（10 场景 + 完整性） | WP6 |
+| 6 | WP6：前端自动取景偏好与宿主命令识别、handler 拒绝并回执；vitest 6 例；j84 + registry 末尾 1 行 | `vitest run lib/map-commands/auto-framing.test.ts`；`playwright …j84… --project=journeys --workers=1` | ✅ 6 passed；1 passed | WP8 / 收尾 |
+| 7 | 全量收尾：pi_doctor 构建 vendor 后六域 PASS；auth/vendor/quality 78 passed 21 skipped；completion 81 passed；前端 lint/typecheck 0；vitest 6；j84 1；新增子集两遍 116/116；refresh --check 0；ruff 仅基线 python_exec DTZ001（干净 master 同口径复现） | 见 PR_BODY 逐命令 | ✅ 除禁区基线 ruff 1 条外全过 | review / PR |
+| 8 | 独立 review：P0×0/P1×3 → 旧声明污染、canonical pin、主层字段三修；复核残余 descriptor-only 误判 → 异步同源取证；最终 ACCEPT P0/P1=0 | reviewer 复核 + 新增 4 回归 | ✅ ACCEPT | 提交 PR |
+| 9 | 完结：ADR-0349、#2461 处置、用户指南/词表、REVIEW/PR_BODY 落盘；准备提交（不合并、不等 CI） | `git diff --check`；禁路径检查 | ✅ | PR |

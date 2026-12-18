@@ -222,6 +222,16 @@ class TestRenderVerdictForLlm:
         block = render_verdict_for_llm({"session_id": "s1", "overall_passed": False})
         assert '"not_evaluated"' in block
 
+    def test_superseded_review_hints_refresh_not_correction(self):
+        """过期代审查（后续变更未重新审查）不是制图缺陷：引导刷新审查，而不是
+        「规划纠正动作」——后者会让模型反复改版式 / 找模板直至循环被中止。"""
+        block = render_verdict_for_llm(_review(status="superseded", reason="stale_mapspec_fingerprint"))
+        assert "superseded by a newer MapSpec generation" in block
+        assert "ONE webgis_map_product" in block
+        assert "Plan a corrective" not in block
+        # 当前代的真实失败仍要求纠正
+        assert "Plan a corrective webgis_* action." in render_verdict_for_llm(_review())
+
 
 class TestBoundedJson:
     def test_oversized_dict_suggested_fix_keeps_valid_json(self):

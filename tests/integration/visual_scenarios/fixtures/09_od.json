@@ -1,0 +1,169 @@
+{
+  "id": "09_od",
+  "title": "OD 流向",
+  "query": "成都OD流向",
+  "chapter": {
+    "query": "成都OD流向",
+    "intent": {
+      "query": "成都OD流向",
+      "cartography_intents": []
+    },
+    "recipe_id": "od_flow",
+    "map_layers": [
+      {
+        "layer_id": "flow-edges",
+        "role": "primary",
+        "enabled": true
+      },
+      {
+        "layer_id": "flow-nodes",
+        "role": "secondary",
+        "enabled": true
+      }
+    ]
+  },
+  "mapspec": {
+    "version": "2",
+    "sources": {
+      "src-0": {
+        "type": "geojson",
+        "ref_id": "ref:flows",
+        "profile": {
+          "bbox": [
+            103.9,
+            30.5,
+            104.4,
+            30.9
+          ],
+          "field_schema": {
+            "value": {
+              "type": "int",
+              "min": 0,
+              "max": 100
+            }
+          }
+        }
+      },
+      "src-1": {
+        "type": "geojson",
+        "ref_id": "ref:flows",
+        "profile": {
+          "bbox": [
+            103.9,
+            30.5,
+            104.4,
+            30.9
+          ],
+          "field_schema": {
+            "value": {
+              "type": "int",
+              "min": 0,
+              "max": 100
+            }
+          }
+        }
+      }
+    },
+    "layers": [
+      {
+        "id": "flow-edges",
+        "type": "line",
+        "source": "src-0",
+        "paint": {
+          "line-color": "#2563eb"
+        }
+      },
+      {
+        "id": "flow-nodes",
+        "type": "circle",
+        "source": "src-1",
+        "paint": {
+          "circle-color": "#2563eb",
+          "circle-radius": {
+            "method": "interpolate",
+            "field": "value",
+            "stops": [
+              [
+                0,
+                4
+              ],
+              [
+                100,
+                20
+              ]
+            ]
+          }
+        }
+      }
+    ],
+    "layout": {
+      "components": [
+        {
+          "id": "title",
+          "type": "title",
+          "enabled": true
+        },
+        {
+          "id": "scale-bar",
+          "type": "scale_bar",
+          "enabled": true
+        }
+      ]
+    }
+  },
+  "product_result": {
+    "success": true,
+    "status": "finalized",
+    "layers": [
+      {
+        "layer_id": "flow-edges",
+        "ref": "ref:flows"
+      },
+      {
+        "layer_id": "flow-nodes",
+        "ref": "ref:flows"
+      }
+    ],
+    "recipe_id": "od_flow",
+    "mutation_revision": 3,
+    "command": "zoom_to_bbox",
+    "action_id": "ma-od",
+    "params": {
+      "bbox": [
+        104.0,
+        30.6,
+        104.2,
+        30.8
+      ],
+      "padding": 60,
+      "auto_framing": true
+    },
+    "auto_framing": {
+      "issued": true,
+      "command": "zoom_to_bbox",
+      "bbox": [
+        104.0,
+        30.6,
+        104.2,
+        30.8
+      ],
+      "padding": 60
+    },
+    "viewport_hint": {
+      "tool": "zoom_to_layer",
+      "arguments": {
+        "layer_ref": "ref:flows"
+      }
+    }
+  },
+  "expected": {
+    "product_type": "od_flow",
+    "layer_refs": [
+      "ref:flows",
+      "ref:flows"
+    ],
+    "finding_codes": [],
+    "auto_framing": true,
+    "expression_repair": false
+  }
+}

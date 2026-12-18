@@ -187,7 +187,7 @@
 | C17 | vendor/pi git 树形态必须是 gitlink（mode 160000）；120000 symlink = 供应链回归（#2169 实证），pin 判定不得静默降级 | `pi_compat._expected_pin`（type 必须 `commit`，symlink blob 40-hex 不再误判）、`pi_doctor` vendor 域 FAIL、identity `vendor_tree_not_gitlink` | `tests/unit/test_pi_vendor_capability_snapshot.py`（临时 git 仓 fixture） |
 | C18 | 构建清单 `.build-manifest.json`（pin/node/lock/entry sha16；位于子模块工作树内、超项目索引不可见）；状态机 absent/consistent/manifest_only/pin_mismatch/entry_drift/unparsed | `build-vendor-pi.sh` 写入；Dockerfile(.prod) pi-builder 经 `PI_VENDOR_PIN` build-arg 写入；`pi_compat._manifest_facts` 对账；doctor build/vendor 域消费 | 同上（manifest 状态机用例） |
 | C19 | 入口自证版本：`node <rpc-entry> --version`（mode 分发前处理，v1.5.1 即支持）；identity `observed_version`（`entry_probe` 证据） | `pi_rpc_client.probe_pi_entry_version`（唯一 spawn 点，10s 上限）；`pi_compat.pi_vendor_identity` 汇聚 | 同上（live 本 checkout 断言随 pin 推进：ADR-0301 时 1.6.1，ADR-0307 起 1.7.0） |
-| C20 | typed 能力快照：feature→min-version 唯一映射（引入时 14 项封闭词表；ADR-0307 扩至 16 项）；未知版本一律 unsupported 不谎报；消费方查 `caps.has()` 禁止散落版本比较 | `pi_compat.PiCapabilitySnapshot`/`capabilities_for_version`；v1.6.0 组=extension_error/abort_batch_terminal/session_lifecycle_fix/unreported_diagnostics，v1.6.1 组=provider_failure_events/decision_model_classify/rpc_line_scan_fix | 同上（边界用例 v1.5.1/v1.6.0/v1.6.1/unknown/prerelease） |
+| C20 | typed 能力快照：feature→min-version 唯一映射（引入时 14 项封闭词表；ADR-0307 扩至 16 项、ADR-0326 扩至 17 项）；未知版本一律 unsupported 不谎报；消费方查 `caps.has()` 禁止散落版本比较 | `pi_compat.PiCapabilitySnapshot`/`capabilities_for_version`；v1.6.0 组=extension_error/abort_batch_terminal/session_lifecycle_fix/unreported_diagnostics，v1.6.1 组=provider_failure_events/decision_model_classify/rpc_line_scan_fix，v1.8.0 组=extension_usage_api | 同上（边界用例 v1.5.1/v1.6.0/v1.6.1/v1.8.0/unknown/prerelease） |
 | C21 | v1.6.0 RPC 会话生命周期修复：`new_session`/`switch_session`/`fork` 的扩展 `session_start` 单跑 + `entry_appended` 事件转发 RPC 客户端；Esc 中止批量工具未启动项获 "Operation aborted" 终态结果 | 事件映射按封闭词表处理（桥无需行为变化）；能力位 `RPC_SESSION_LIFECYCLE_FIX`/`ABORT_BATCH_TERMINAL` 记录 | vendor contract 车道（真 rpc-entry）+ 能力快照测试 |
 | C22 | v1.6.1 provider 可观测性：`after_provider_response` 覆盖 HTTP 4xx/5xx 与每次重试尝试（WP5 挂点）；codemode `models.classify()` + `responseId`（默认不启用，能力门控） | 能力位 `PROVIDER_FAILURE_EVENTS`/`DECISION_MODEL_CLASSIFY`；WP5 把失败/重试事件接入 typed usage/diagnostic ledger（不记录请求全文/密钥） | 能力快照测试 + WP5 治理测试 |
 | C23 | 手动 `compact` wire 契约（v1.6.1 实测）：`compaction_start(reason="manual")` → `compaction_end`（result 含 summary/tokensBefore/estimatedTokensAfter；失败/中止时 result 缺席 + errorMessage/aborted）→ response(success, data=result)；**keepRecentTokens(20k) 从尾部保留——单条超限消息整条进保留区会诚实拒绝 "session too small"** | `tests/integration/test_pi_vendor_contract.py::test_manual_compaction_contract_and_post_compaction_usability`（真实 rpc-entry：N 个中等 turn 累积历史 → compact → 压缩后回话仍 settle → get_state 一致） | 同左（C23 专测） |
@@ -375,6 +375,22 @@ C25 之外的 stderr 新行形态。
 | H35 | **预算报告** | 无上游依赖（宿主治理面） | pi_doctor surface budget facts + pi-observability `tool_budget` 加性块 + 面板预算区（原生 SVG、键盘可达、chat.json 只新增键） |
 | H36 | **分叉族合并** | RPC 协议有 `fork/get_tree` 命令面；合并无上游对应物 | `POST .../fork-merge`：决策日志 ts 归并 + 来源标注 + 指纹幂等；产物来源登记为准重建血缘；用量派生 id `mg-<sha256[:16]>` 复制；检查点不合并 + revalidate 披露；非同族/缺席/非本人 typed 拒绝；幂等不重复计入 |
 | H37 | **哨兵复跑** | main（`43445a305`，v1.10.0-1586）领先 3465 commits；无新正式 release tag | 不升 pin（`867444aa6`）、不动 floor（`v1.5.1`）；评估报告 = PI_UPSTREAM_SENTINEL.md §11 |
+
+
+## 4.14 宿主预算旁路 / 按需激活 / 索引化 / 指标隔离语义更新（pin 不变 v1.8.0；ADR-0351，2026-12-17）
+
+> 延续 §4.7–§4.13 体例（gitlink `867444aa6` 不动；上游 main
+> `fd7f04d39` 领先 4422 commits、无新正式 release —— §3 六步评估与
+> 哨兵复跑见 PI_UPSTREAM_SENTINEL.md §12，本波不升 pin），ADR-0351 的
+> 宿主语义更新补记。
+
+| # | 项 | 上游事实（v1.8.0 实读） | 宿主裁决 |
+|---|---|---|---|
+| H38 | **参数描述护栏** | registerTool schema/parameters 无宿主预算概念（C7 形状面） | 参数描述按工具参数个数分级封顶 240/200/160 字符；超限提示精确到 tool.param 与超出字符数；当前注册面超限项清零，工具说明护栏旁路收口 |
+| H39 | **密集面尾部按需激活** | 上游无宿主 tier/budget 编排概念 | tier-2 尾部候选仅在 declared-domain hit 或精确工具名命中时按需消耗保留带激活；激活仍在硬预算内按序贪心装入，装不下不激活并逐项披露 `missing_chars`；未命中保持不进首轮 |
+| H40 | **决策日志只读索引** | decision_log 是宿主可观测性面，无上游对应物 | JSONL 写入格式与事实源不变；派生 SQLite 索引按 `(session_id, round)` 建键、`(size,mtime_ns)` freshness、可整体重建；fork-merge 与会话导出只读命中会话投影；重建后与源日志逐条一致 |
+| H41 | **合并产物失败分型 / 探测指标隔离** | 产物血缘与 metrics 均为宿主编排面 | 产物血缘重建失败三原因码（`source_artifact_missing` / `target_registration_conflict` / `lineage_edge_duplicate`）逐项披露，不混入决策条目失败；`pi-doctor` / `pi-observability` / 预算 CLI 探测会话不进生产 last-wins 投影，探测样本数单列 |
+| H42 | **哨兵复跑** | main（`fd7f04d39`，v1.10.0-2543）领先 4422 commits；无新正式 release tag；协议四文档零 diff；隔离构建 + pi_doctor + 双契约测试（23 passed）全 PASS | 不升 pin（`867444aa6`）、不动 floor（`v1.5.1`）；评估报告 = PI_UPSTREAM_SENTINEL.md §12 |
 
 ## 5. 版本历史
 

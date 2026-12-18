@@ -509,3 +509,23 @@ def test_preflight_detects_watermark_violation(tmp_path):
     assert not report["ok"]
     adr_check = next(c for c in report["checks"] if c["check"] == "adr_watermark")
     assert any(f"{_dup:04d}" in e for e in adr_check["errors"])
+
+
+def test_release_readiness_self_reference_is_not_a_hand_edit():
+    """ADR-0349：release 产物内嵌 preflight，重新生成不应被判手改。"""
+    from app.lib.quality.artifact_graph import find_hand_edits, find_stale
+
+    current = {
+        "docs/integration/RELEASE_READINESS.json": {
+            "input_fingerprint": "same", "content_fingerprint": "new",
+        },
+    }
+    recorded = {
+        "docs/integration/RELEASE_READINESS.json": {
+            "input_fingerprint": "same", "content_fingerprint": "old",
+        },
+    }
+    assert find_hand_edits(recorded, current=current) == []
+    # 输入漂移仍必须被发现（豁免只针对自指 hand-edit）。
+    current["docs/integration/RELEASE_READINESS.json"]["input_fingerprint"] = "changed"
+    assert find_stale(recorded, current=current) == ["docs/integration/RELEASE_READINESS.json"]

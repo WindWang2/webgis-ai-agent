@@ -10,7 +10,7 @@
 
 ## 背景与问题
 
-ADR-0158 落地的 L5 视觉裁判 seam（`app/lib/harness/visual_evaluator.py`）解决了
+ADR-0158 落地的 L5 视觉裁判 seam（`app/lib/harness/visual_evaluator/__init__.py`）解决了
 「裁判接线」问题，但 judge 本体仍是**薄打桩面**：
 
 1. **Agent 看不见图**。内置 VLM callable 只发一张图 + 一段自由文本 prompt，输出

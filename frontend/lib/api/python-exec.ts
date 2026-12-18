@@ -1,12 +1,16 @@
 /**
- * Python 执行工作台 API 客户端（ADR-0345 WP1-WP6，python_exec_runs）。
+ * Python 执行工作台 API 客户端（ADR-0345 WP1-WP6 + ADR-0348 WP1-WP6）。
  *
  * 对应后端：
- * - POST /api/v1/sessions/{session_id}/python/runs            运行（同步等待终态，沙箱 ≤120s）
- * - GET  /api/v1/sessions/{session_id}/python/runs             会话级运行历史
+ * - POST /api/v1/sessions/{session_id}/python/runs            运行（?mode=async 立即返回 run_id）
+ * - GET  /api/v1/sessions/{session_id}/python/runs             会话级运行历史（status/since/until 过滤）
  * - GET  /api/v1/sessions/{session_id}/python/runs/{run_id}    运行详情（有界摘要）
+ * - GET  /api/v1/sessions/{session_id}/python/runs/{run_id}/state    变量与依赖（无对象本体）
  * - GET  /api/v1/sessions/{session_id}/python/runs/{run_id}/outputs   产物清单
- * - POST /api/v1/sessions/{session_id}/python/runs/{run_id}/cancel    取消（尽力而为）
+ * - POST /api/v1/sessions/{session_id}/python/runs/{run_id}/cancel    取消（真中断）
+ * - POST /api/v1/sessions/{session_id}/python/notebook/import         .ipynb 导入
+ * - POST /api/v1/sessions/{session_id}/python/notebook/export         .ipynb 导出
+ * - POST /api/v1/sessions/{session_id}/python/workflow                整条流另存为工作流
  * - GET  /api/v1/sessions/{session_id}/python/workspace             只读工作区文件树
  *
  * 鉴权与 transport 纪律照 batch-runs.ts：ownerToken → X-Session-Token，
@@ -14,8 +18,8 @@
  */
 import { apiFetch } from './transport';
 
-/** 运行状态闭词表（后端 CHECK 兜底）。 */
-export type PythonRunStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'timeout';
+/** 运行状态闭词表（后端 CHECK 兜底；queued = ADR-0348 异步排队态）。 */
+export type PythonRunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'timeout';
 
 /** 输入引用（会话数据 ref / 上传 ID；服务端解析，拒绝越界路径）。 */
 export interface PythonRunCreateRequest {
@@ -51,6 +55,7 @@ export interface PythonRunResultResponse {
   run_id: string;
   session_id: string;
   status: PythonRunStatus;
+  mode?: string;
   ok: boolean;
   exit_code?: number | null;
   timed_out: boolean;
@@ -78,6 +83,7 @@ export interface PythonRunDetail {
   run_id: string;
   session_id: string;
   status: PythonRunStatus;
+  mode?: string;
   script_label: string;
   code_sha256: string;
   code_bytes: number;
@@ -91,6 +97,8 @@ export interface PythonRunDetail {
   error_code?: string | null;
   error_message?: string | null;
   correction_hint?: string | null;
+  result_data?: unknown;
+  result_images?: Array<{ type: string; mimeType: string; data: string }>;
   created_at?: string | null;
   finished_at?: string | null;
 }
@@ -128,38 +136,124 @@ export interface PythonRunCancelResponse {
   run_id: string;
   status: PythonRunStatus;
   cancelled: boolean;
+  reason_code?: string | null;
   message: string;
+}
+
+/** 异步受理响应（ADR-0348 WP1：立即返回，轮询 detail 获知终态）。 */
+export interface PythonRunAccepted {
+  run_id: string;
+  session_id: string;
+  status: 'queued';
+  mode: 'async';
+  queue_position: number;
+  created_at?: string | null;
+}
+
+/** 运行后变量清单条目（只有名称 / 类型 / 大小摘要 —— 无对象本体）。 */
+export interface PythonStateVariable {
+  name: string;
+  type: string;
+  bytes?: number | null;
+  length?: number | null;
+}
+
+/** 运行中成功导入的第三方包（version 缺席 = 元数据不可得）。 */
+export interface PythonStatePackage {
+  name: string;
+  version?: string | null;
+}
+
+/** GET …/runs/{run_id}/state 响应（WP4 变量与依赖面板数据面）。 */
+export interface PythonRunStateResponse {
+  run_id: string;
+  session_id: string;
+  status: PythonRunStatus;
+  available: boolean;
+  variables: PythonStateVariable[];
+  packages: PythonStatePackage[];
+  declared_imports: string[];
+  missing_packages: string[];
+}
+
+/** Notebook 单元格草稿（kind ∈ code|note；note = 说明块，不执行）。 */
+export interface PythonNotebookCell {
+  kind: 'code' | 'note';
+  code: string;
+}
+
+export interface PythonNotebookImportResponse {
+  cells: PythonNotebookCell[];
+  ignored_output_cells: number;
+  note_cells: number;
+  hints: string[];
+}
+
+export interface PythonNotebookExportResponse {
+  notebook: Record<string, unknown>;
+}
+
+/** 整条流另存为工作流的响应（WP5：步骤 + 依赖边投影）。 */
+export interface PythonFlowWorkflowResponse {
+  workflow_id: string;
+  project_id: string;
+  name: string;
+  fingerprint: string;
+  steps: Array<{ step_id: string; dependencies: string[]; bound_variables: string[] }>;
+  warnings: Array<Record<string, string>>;
 }
 
 type CommonOptions = { ownerToken?: string | null; signal?: AbortSignal };
 
-/** 运行一段 Python（同步等待终态；超时预算 150s ≥ 沙箱上限 120s）。 */
+/**
+ * 运行一段 Python。mode=sync（默认）：等待终态（超时预算 150s ≥ 沙箱上限
+ * 120s）；mode=async：立即返回受理（run_id + 排队位），由调用方轮询。
+ */
 export async function createPythonRun(
   sessionId: string,
   req: PythonRunCreateRequest,
-  options: CommonOptions = {},
-): Promise<PythonRunResultResponse> {
-  return apiFetch<PythonRunResultResponse>(
-    `/api/v1/sessions/${encodeURIComponent(sessionId)}/python/runs`,
+  options: CommonOptions & { mode?: 'sync' | 'async' } = {},
+): Promise<PythonRunResultResponse | PythonRunAccepted> {
+  const qs = options.mode === 'async' ? '?mode=async' : '';
+  return apiFetch<PythonRunResultResponse | PythonRunAccepted>(
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/python/runs${qs}`,
     {
       method: 'POST',
       body: req,
       ownerToken: options.ownerToken ?? undefined,
       signal: options.signal,
-      timeoutMs: 150_000,
+      timeoutMs: options.mode === 'async' ? 30_000 : 150_000,
       label: 'Python run API error',
     },
   );
 }
 
-/** 会话级运行历史（新→旧；200 条帽）。 */
+/** 异步运行是否已受理（区分同步终态与异步受理两种返回形状）。 */
+export function isRunAccepted(
+  res: PythonRunResultResponse | PythonRunAccepted,
+): res is PythonRunAccepted {
+  return (res as PythonRunAccepted).mode === 'async'
+    && (res as PythonRunAccepted).status === 'queued';
+}
+
+/** 会话级运行历史（新→旧；200 条帽；ADR-0348 WP6 status/since/until 过滤）。 */
 export async function listPythonRuns(
   sessionId: string,
-  options: CommonOptions & { limit?: number } = {},
+  options: CommonOptions & {
+    limit?: number;
+    status?: string;
+    since?: string;
+    until?: string;
+  } = {},
 ): Promise<PythonRunHistoryResponse> {
-  const limit = options.limit ? `?limit=${options.limit}` : '';
+  const params = new URLSearchParams();
+  if (options.limit) params.set('limit', String(options.limit));
+  if (options.status) params.set('status', options.status);
+  if (options.since) params.set('since', options.since);
+  if (options.until) params.set('until', options.until);
+  const qs = params.toString();
   return apiFetch<PythonRunHistoryResponse>(
-    `/api/v1/sessions/${encodeURIComponent(sessionId)}/python/runs${limit}`,
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/python/runs${qs ? `?${qs}` : ''}`,
     {
       method: 'GET',
       ownerToken: options.ownerToken ?? undefined,
@@ -233,6 +327,77 @@ export async function getPythonWorkspace(
       ownerToken: options.ownerToken ?? undefined,
       signal: options.signal,
       label: 'Python workspace API error',
+    },
+  );
+}
+
+/** 运行后变量与依赖面板数据（WP4；只有摘要，无对象本体）。 */
+export async function getPythonRunState(
+  sessionId: string,
+  runId: string,
+  options: CommonOptions = {},
+): Promise<PythonRunStateResponse> {
+  return apiFetch<PythonRunStateResponse>(
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/python/runs/${encodeURIComponent(runId)}/state`,
+    {
+      method: 'GET',
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: 'Python run state API error',
+    },
+  );
+}
+
+/** 导入 .ipynb（WP3：code 单元 → 单元格，markdown/raw → 说明块，输出忽略并提示）。 */
+export async function importPythonNotebook(
+  sessionId: string,
+  notebook: Record<string, unknown>,
+  options: CommonOptions = {},
+): Promise<PythonNotebookImportResponse> {
+  return apiFetch<PythonNotebookImportResponse>(
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/python/notebook/import`,
+    {
+      method: 'POST',
+      body: { notebook },
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: 'Python notebook import API error',
+    },
+  );
+}
+
+/** 导出 .ipynb（WP3：合法 nbformat 4.5，code 单元输出占位）。 */
+export async function exportPythonNotebook(
+  sessionId: string,
+  cells: PythonNotebookCell[],
+  options: CommonOptions & { title?: string } = {},
+): Promise<PythonNotebookExportResponse> {
+  return apiFetch<PythonNotebookExportResponse>(
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/python/notebook/export`,
+    {
+      method: 'POST',
+      body: { cells, title: options.title },
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: 'Python notebook export API error',
+    },
+  );
+}
+
+/** 整条单元格流另存为工作流（WP5：变量引用 → 输入绑定 + 依赖边）。 */
+export async function savePythonFlowWorkflow(
+  sessionId: string,
+  req: { project_id: string; name?: string; cells: PythonNotebookCell[] },
+  options: CommonOptions = {},
+): Promise<PythonFlowWorkflowResponse> {
+  return apiFetch<PythonFlowWorkflowResponse>(
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/python/workflow`,
+    {
+      method: 'POST',
+      body: req,
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: 'Python flow workflow API error',
     },
   );
 }

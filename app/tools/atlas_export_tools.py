@@ -46,7 +46,7 @@ def register_atlas_export_tools(registry: ToolRegistry) -> None:
             "classification_scope": "分级语义：shared=全册同一阈值图例（跨页可比）；local=逐页分级（仅 frames 驱动，跨页不可比；与 grid_sheeting 互斥）",
             "target_dpi": "目标 DPI（72-600，缺省 300）",
             "title": "PDF 元数据标题",
-            "grid_sheeting": "网格分幅请求（可选对象）：{bbox_wgs84:[W,S,E,N], target_scale:比例尺分母, page_width_mm, page_height_mm, margin_mm?, overlap_ratio?}——按比例尺把范围切成 rows×cols 图幅（每幅一页，含邻接标注与网格索引页；≤20 幅，跨 180°/极区拒绝）",
+            "grid_sheeting": "网格分幅（可选）：{bbox_wgs84:[W,S,E,N],target_scale,page_width_mm,page_height_mm,margin_mm?,overlap_ratio?}；按比例尺切 rows×cols 图幅（每幅一页，含邻接标注与索引页；≤20幅，跨180°/极区拒绝）",
         },
         side_effect="artifact_creation",  # PDF + manifest 产物入 exports+lineage
         deterministic=True,

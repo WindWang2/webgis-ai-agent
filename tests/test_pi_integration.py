@@ -1050,6 +1050,57 @@ def _retry_event_sequence() -> list[dict]:
     ]
 
 
+class TestPiEmptyCompletion:
+    """D04：Pi 回合没有任何用户可见正文时不得伪装成成功答复。"""
+
+    @pytest.mark.asyncio
+    async def test_stream_prompt_empty_final_answer_is_task_error_not_success(self):
+        rpc = MagicMock()
+        rpc.events = asyncio.Queue()
+        rpc.start = AsyncMock()
+        rpc.stop = AsyncMock()
+        bridge = PiBridge(rpc=rpc)
+
+        async def fake_request(cmd, data=None):
+            if cmd == "prompt":
+                await rpc.events.put({
+                    "type": "message_update",
+                    "message": {"role": "assistant", "content": []},
+                    "assistantMessageEvent": {
+                        "type": "thinking_delta", "contentIndex": 0,
+                        "delta": "still reasoning, never answers",
+                    },
+                })
+                await rpc.events.put({
+                    "type": "agent_end",
+                    "willRetry": False,
+                    "messages": [
+                        {"role": "user", "content": [{"type": "text", "text": "q"}]},
+                        {"role": "assistant", "content": []},
+                    ],
+                })
+                await rpc.events.put({"type": "agent_settled"})
+
+        rpc.request = AsyncMock(side_effect=fake_request)
+
+        events = []
+        async for ev in bridge.stream_prompt("q"):
+            events.append(ev)
+
+        event_types = [
+            line[len("event: "):]
+            for ev in events if ev.strip()
+            for line in ev.split("\n")
+            if line.startswith("event: ")
+        ]
+        assert "task_complete" not in event_types, event_types
+        assert "task_error" in event_types, event_types
+        error_frame = next(e for e in events if e.startswith("event: task_error"))
+        assert '"error_class": "empty_result"' in error_frame
+        assert "模型返回了空响应" in error_frame
+        assert event_types[-1] == "done"
+
+
 class TestVendorAutoRetryTurns:
     """#855 regression: turns must drain to agent_settled, not the first agent_end."""
 
@@ -1108,10 +1159,17 @@ class TestVendorAutoRetryTurns:
         assert event_types.count("task_complete") == 1, event_types
         assert event_types[-1] == "done"
         assert event_types[-2] == "task_complete", event_types
-        # The retry notice surfaces as a transient content note.
-        assert "content" in event_types, event_types
-        content_frames = [e for e in events if e.startswith("event: content")]
-        assert any("自动重试" in e for e in content_frames), content_frames
+        # D05: retry notices are lifecycle status, never assistant content.
+        # They must not enter the streamed answer body that the client
+        # concatenates into the visible final message.
+        assert "pi_ui" in event_types, event_types
+        retry_content_frames = [
+            e for e in events
+            if e.startswith("event: content") and "自动重试" in e
+        ]
+        assert retry_content_frames == [], retry_content_frames
+        pi_ui_frames = [e for e in events if e.startswith("event: pi_ui")]
+        assert any("自动重试" in e and '"kind": "status"' in e for e in pi_ui_frames), pi_ui_frames
         # The recovered run's tokens flowed after the failed attempt's.
         assert "recovered final answer" in "\n".join(events)
         # The failed attempt's partial must not win the task_complete summary.

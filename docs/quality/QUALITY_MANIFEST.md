@@ -3,14 +3,14 @@
 > 本文件由 `python scripts/gen_quality_manifest.py` 从各 registry 与测试引用索引派生，请勿手改。唯一事实源：ToolRegistry / AlgorithmRegistry / CapabilityRegistry / ArtifactTypeRegistry / RecipeRegistry 与 tests/ 源码本身。
 
 - Manifest 版本：**2**
-- 内容指纹：`7370de0bfcd3e211…`
+- 内容指纹：`58c3b7dc989b787d…`
 
 ## 总览
 
 | section | total | 静态测试引用 | findings |
 |---|---|---|---|
-| tools | 689 | 689 | 0 |
-| algorithms | 274 | 203 | 0 |
+| tools | 696 | 696 | 0 |
+| algorithms | 276 | 203 | 0 |
 | capabilities | 238 | 151 | 0 |
 | artifact_types | 24 | 24 | 0 |
 | recipes | 166 | 166（conformance 由 workflow 闸保护） | 0 |
@@ -25,12 +25,12 @@
 | memory_class | 100% | 95% | PASS（缺 0） |
 | capabilities | 100% | 95% | PASS（缺 0） |
 
-**gate: PASS**（`total=689`）
+**gate: PASS**（`total=696`）
 
 ## 行为化覆盖与 findings 棘轮（Quality V2）
 
-- 工具行为证据：dispatch **350** / mention 339 / none 0（dispatch 覆盖率 51%）
-- findings 棘轮：**PASS**（dispatch 下限 347，当前 350；active waivers 0，过期 0，被豁免 findings 0 —— 豁免项仍在上方法量清单中可见）
+- 工具行为证据：dispatch **352** / mention 344 / none 0（dispatch 覆盖率 51%）
+- findings 棘轮：**PASS**（dispatch 下限 347，当前 352；active waivers 0，过期 0，被豁免 findings 0 —— 豁免项仍在上方法量清单中可见）
 
 ## Findings（派生线索，非缺陷判定）
 

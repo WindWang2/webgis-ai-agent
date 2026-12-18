@@ -70,6 +70,15 @@ _LEVEL_ADCODE_COL = {
     "district": ("dt_adcode", "adcode"),
 }
 
+# ChinaAdminDivisonSHP 的 country 行使用正式国名；用户与模型更常输入
+# 短名「中国」。只在 country 级做闭词表归一，避免把省/市/县名宽松化。
+_COUNTRY_NAME_ALIASES = {
+    "中国": "中华人民共和国",
+    "中华人民共和国": "中华人民共和国",
+    "china": "中华人民共和国",
+    "prc": "中华人民共和国",
+}
+
 _gdf_cache: Dict[str, Optional[gpd.GeoDataFrame]] = {}
 _cache_lock = threading.Lock()
 
@@ -315,7 +324,10 @@ def query_admin_boundary(
         name_col = _name_column(gdf, level)
         if name_col is None:
             return {"error": f"数据缺少名称列（尝试过 {_LEVEL_NAME_COL[level]}）"}
-        result = gdf[gdf[name_col].astype(str).str.contains(str(name), na=False, regex=False)]
+        query_name = str(name).strip()
+        if level == "country":
+            query_name = _COUNTRY_NAME_ALIASES.get(query_name.lower(), query_name)
+        result = gdf[gdf[name_col].astype(str).str.contains(query_name, na=False, regex=False)]
         if result.empty:
             return {
                 "error": f"未找到名为 '{name}' 的行政区（level={level}）",

@@ -103,18 +103,32 @@ def _project_failed_checks(checks: Any) -> List[Dict[str, Any]]:
 
 
 def _project_visual_summary(cartography: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """ADR-0158：视觉裁判摘要投影（有界；只披露，不改三态 token）。"""
-    for item in cartography.get("visual_evidence") or []:
-        if (
-            isinstance(item, dict)
-            and item.get("source") == "visual_judge"
-        ):
-            return {
-                "status": str(item.get("status") or "not_evaluated"),
-                "error_count": int(item.get("error_count") or 0),
-                "warning_count": int(item.get("warning_count") or 0),
-            }
-    return None
+    """视觉评审摘要投影（模型优先、规则兜底；只披露，不改三态 token）。"""
+    rows = [
+        item for item in cartography.get("visual_evidence") or []
+        if isinstance(item, dict)
+        and item.get("source") in ("visual_judge", "rule_visual_judge")
+    ]
+    if not rows:
+        return None
+    selected = None
+    for source in ("visual_judge", "rule_visual_judge"):
+        evaluated = [
+            item for item in rows
+            if item.get("source") == source and item.get("status") == "evaluated"
+        ]
+        if evaluated:
+            selected = evaluated[-1]
+            break
+    if selected is None:
+        selected = rows[-1]
+    return {
+        "status": str(selected.get("status") or "not_evaluated"),
+        "source": str(selected.get("source") or ""),
+        "reason": _clip(selected.get("reason"), 80),
+        "error_count": int(selected.get("error_count") or 0),
+        "warning_count": int(selected.get("warning_count") or 0),
+    }
 
 
 def _project_selfheal_suggestions(cartography: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -249,6 +263,15 @@ def render_verdict_for_llm(review: Dict[str, Any]) -> str:
         )
     if token == "pass":
         hint = "No corrective action needed."
+    elif str(cartography.get("termination_reason") or "") == "stale_mapspec_fingerprint":
+        # 审查属于更早的 MapSpec 代（后续变更未重新审查）：这里的 fail 只说明这份
+        # 审查已过期，不代表地图有错。引导刷新审查而不是「纠正」——后者实测会让
+        # 模型反复改版式 / 找模板，直到回合被循环保护中止。
+        hint = (
+            "This review is superseded by a newer MapSpec generation (not a cartography "
+            "defect): refresh it with ONE webgis_map_product on the current layers, then "
+            "answer. Do not re-fetch data, re-mount layers, or change templates. "
+        )
     else:
         hint = "Plan a corrective webgis_* action."
     return (
