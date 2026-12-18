@@ -34,6 +34,14 @@ def admin_env(tmp_path, monkeypatch):
     local_admin._reset_cache_for_tests()
 
     _write_admin_shp(
+        tmp_path, "1. Country", "country.shp",
+        [
+            {"cn_name": "中华人民共和国", "cn_adcode": "100000",
+             "geometry": box(73, 18, 135, 54)},
+        ],
+        "cn_name", ["cn_adcode"],
+    )
+    _write_admin_shp(
         tmp_path, "2. Province", "province.shp",
         [
             {"pr_name": "四川省", "adcode": "510000",
@@ -97,6 +105,19 @@ async def test_admin_boundary_by_name(registry, admin_env):
     assert res["features"][0]["properties"]["ct_name"] == "成都市"
     assert res["type"] == "FeatureCollection"
     assert res["total_bounds"] == [103.0, 30.5, 104.5, 31.5]
+
+
+@pytest.mark.asyncio
+async def test_admin_country_boundary_accepts_common_china_alias(registry):
+    res = await registry.dispatch(
+        "get_local_admin_boundary",
+        {"name": "中国", "level": "country"},
+        session_id="s-test",
+    )
+    assert "error" not in res
+    assert res["count"] == 1
+    assert res["features"][0]["properties"]["cn_name"] == "中华人民共和国"
+    assert res["metadata"]["admin_level"] == "country"
 
 
 @pytest.mark.asyncio

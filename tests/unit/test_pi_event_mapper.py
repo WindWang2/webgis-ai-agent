@@ -202,14 +202,18 @@ def test_map_agent_end_is_not_final_emits_nothing():
 
 
 def test_map_auto_retry_start_and_end():
-    """#855: vendor auto-retry events surface as transient content notes."""
+    """D05：vendor auto-retry 是 run lifecycle，不是 assistant 正文。
+    SSE 只允许走 pi_ui status 投影；若进入 content，前端会把它拼进本轮
+    可见答复正文，伪装成模型写出的内容。"""
     sse_start = map_event_to_sse(
         {"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3,
          "delayMs": 2000, "errorMessage": "429 rate limited"},
         session_id="s1",
     )
     assert sse_start is not None
-    assert "event: content" in sse_start
+    assert "event: pi_ui" in sse_start
+    assert "event: content" not in sse_start
+    assert '"kind": "status"' in sse_start
     assert "自动重试" in sse_start
     assert "429 rate limited" in sse_start
 
@@ -217,7 +221,8 @@ def test_map_auto_retry_start_and_end():
         {"type": "auto_retry_end", "success": True, "attempt": 1}, session_id="s1"
     )
     assert sse_ok is not None
-    assert "event: content" in sse_ok
+    assert "event: pi_ui" in sse_ok
+    assert "event: content" not in sse_ok
     assert "自动重试成功" in sse_ok
 
     sse_fail = map_event_to_sse(
@@ -226,7 +231,8 @@ def test_map_auto_retry_start_and_end():
         session_id="s1",
     )
     assert sse_fail is not None
-    assert "event: content" in sse_fail
+    assert "event: pi_ui" in sse_fail
+    assert "event: content" not in sse_fail
     assert "自动重试失败" in sse_fail
     assert "provider down" in sse_fail
 

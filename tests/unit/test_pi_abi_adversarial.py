@@ -961,6 +961,9 @@ def test_extension_echoes_v3_spec_fingerprint(tmp_path):
     wrap = parsed["wrapRejected"]
     assert wrap["isError"] is True
     assert wrap["details"]["error"] == "native_wrap_rejected"
+    wrap_text = wrap["content"][0]["text"]
+    assert "tool_search" in wrap_text
+    assert "active" in wrap_text
 
     unknown = bodies[1]
     assert unknown["body"]["name"] == "webgis_execute"

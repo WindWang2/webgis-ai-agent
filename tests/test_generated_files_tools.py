@@ -106,6 +106,47 @@ async def test_list_and_detail_are_refs_only(tool_env, monkeypatch):
     assert "ticket_url" not in blob
 
 
+async def test_export_attempt_detail_defaults_to_origin_session(tool_env, monkeypatch):
+    """D02：模型按 list_generated_files 返回的 export-action id 查详情时，
+    无需知道要额外传 session_id —— 缺省回落当前会话 origin。"""
+    registry, _engine = tool_env
+    events = [
+        {
+            "action_id": "act-export-pdf-1", "command": "export_map", "status": "failed",
+            "error": "Export upload error: 400 Unsupported export image format",
+            "finished_at": "2026-01-02T03:04:09.500Z",
+            "requested": {"format": "pdf", "title": "成都学校分布"},
+        },
+    ]
+    from app.services.session_data import session_data_manager
+
+    async def fake_events(session_id):
+        return events if session_id == "owned" else []
+
+    monkeypatch.setattr(session_data_manager, "get_map_action_events", fake_events)
+
+    async def fake_verify(db, session_id, user_id=None, owner_token=None):
+        return None
+
+    from app.services import auth_history_bridge
+
+    monkeypatch.setattr(auth_history_bridge, "verify_session_owner", fake_verify)
+
+    from app.services.jobs.context import JobOrigin, use_origin
+
+    origin = JobOrigin(owner_id="alice", session_id="owned")
+    with use_origin(origin):
+        detail = await _tool(registry, "get_generated_file")(
+            file_id="export-action:act-export-pdf-1")
+    assert detail["status"] == "success", detail
+    file_body = detail["file"]
+    assert file_body["lifecycle"]["status"] == "failed"
+    assert "400 Unsupported export image format" in (
+        file_body["lifecycle"]["progress_message"] or "")
+    assert file_body["capabilities"]["download"] is False
+    assert "download_url" not in file_body
+
+
 async def test_batch_eligibility_reports_rejections(tool_env, monkeypatch):
     registry, _engine = tool_env
 

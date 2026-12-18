@@ -160,6 +160,19 @@ def register_meta_tools(registry: ToolRegistry) -> None:
                         rec.unverified_reasons[:2])
             matched.append(row)
         out: dict = {"domain": domain, "count": len(matched)}
+        # D09：后端 catalog 可见不等于 Pi 本轮 schema 已激活。发现面必须
+        # 显式给出可执行恢复路径；否则模型会把注册工具错误塞进 webgis_execute
+        # （被客户端拒）或 codemode（绕过 activation 且消耗组合预算）。
+        out["pi_activation"] = {
+            "catalog_visibility": "backend_catalog_only",
+            "direct_call_requires": "active Pi tool schema",
+            "how_to_activate": (
+                "In Pi, call tool_search with the exact tool name or a focused "
+                "capability query. After tool_search reports the tool as loaded, "
+                "call that tool directly by name. Do not wrap registered tools in "
+                "webgis_execute; codemode is not the activation path."
+            ),
+        }
         # 计划里的下一步随发现结果一起返回，且放在工具清单之前：发现是为了
         # 执行计划，不是替代它（视觉闭环 QA Case 9 r7：next_action 已给出
         # 上传入口，模型仍连做 7 次发现后空手结束回合）；大清单会被截断，

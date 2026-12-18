@@ -175,10 +175,16 @@ def cause_from_host_signals(
     send_failed: bool,
     process_died: bool,
     error: bool = False,
+    empty_completion: bool = False,
     abort_source: str = "",
 ) -> str:
     """Pi bridge 的 settle 信号 → 归一化 cause（优先级与 F03 ``_hk_turn_status``
-    逐位一致：显式取消 > abort 来源 > 失败族 > success）。纯函数。"""
+    逐位一致：显式取消 > abort 来源 > 失败族 > success）。纯函数。
+
+    ``empty_completion`` 与 legacy ``empty_result`` 同义：provider 结束了
+    回合却没有给用户可见正文。它是模型异常（``model_error``），不是
+    unclassified host crash。
+    """
     if cancelled:
         return "user_cancel"
     if abort_source:
@@ -192,6 +198,8 @@ def cause_from_host_signals(
         return "send_error"
     if process_died:
         return "host_process_death"
+    if empty_completion:
+        return "model_error"
     if error:
         return "unclassified_error"
     return "success"

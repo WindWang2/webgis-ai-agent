@@ -105,6 +105,67 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
         ),
 
         AlgorithmDescriptor(
+            id="public.observation.materialize", name="公开观测点数据物化（GBIF / Open-Meteo）",
+            category="data_access",
+            capabilities=["dataset_materialization"],
+            input_artifact_types=[],
+            output_artifact_type="point_feature_set",
+            geometry_requirements=["point"],
+            tool_candidates=["gbif_occurrences", "weather_current_points"],
+            cpu_cost="low", memory_cost="medium", io_cost="high",
+            preferred_execution_policy="ASYNC",
+            algorithm_family="data_access",
+            assumptions=[
+                "真实公开 API 由后端代理拉取，响应落会话 ref；不伪造观测点",
+                "GBIF 限量样本与 Open-Meteo 站点参数均随请求披露",
+            ],
+            limitations=[
+                "外部可用性 / 配额 / 传输错误不可控；last-good 复用必须披露，不能冒充新响应",
+                "GBIF 样本不是全量；气象站点缺字段时跳过并计数",
+            ],
+            crs_class="GEOGRAPHIC_OK",
+            random_seed_policy="unseeded",
+            deterministic=False,
+            scientific_status="EXPERIMENTAL",
+            conformance_tests=[
+                "tests/unit/test_biodiversity_tools.py::test_gbif_results_to_fc_drops_rows_without_coordinates",
+                "tests/unit/test_weather_tools.py::test_station_feature_wind_from_direction_becomes_to_bearing",
+            ],
+            priority=10,
+        ),
+
+        AlgorithmDescriptor(
+            id="raster.source.weather_radar", name="公开气象雷达栅格获取",
+            category="data_access",
+            capabilities=["raster_source"],
+            input_artifact_types=[],
+            output_artifact_type="raster_surface",
+            geometry_requirements=["raster"],
+            tool_candidates=["weather_radar_overlay"],
+            cpu_cost="low", memory_cost="medium", io_cost="high",
+            preferred_execution_policy="ASYNC",
+            algorithm_family="data_access",
+            assumptions=[
+                "RainViewer 帧元数据与瓦片由后端拉取并拼成透明 PNG，官方 dBZ 色表",
+                "同帧同范围复用会话缓存；瓦片数有硬上限",
+            ],
+            limitations=[
+                "雷达帧有观测延迟；瓦片可用性与第三方字体 / CDN 故障不影响数据真实性披露",
+                "超预算时自动降低 zoom，不拆成大量重复叠加层",
+            ],
+            crs_class="RASTER_GRID",
+            random_seed_policy="unseeded",
+            deterministic=False,
+            scientific_status="EXPERIMENTAL",
+            compatible_map_models=["raster_surface"],
+            conformance_tests=[
+                "tests/unit/test_weather_tools.py::test_tile_grid_picks_largest_zoom_within_tile_budget",
+                "tests/unit/test_weather_tools.py::test_pick_frame_by_offset",
+            ],
+            priority=10,
+        ),
+
+        AlgorithmDescriptor(
             id="raster.source.dem", name="DEM 栅格获取",
             conformance_tests=[
                 "tests/unit/gis/test_algo_conformance_v2.py::test_fetch_dem_bbox_typed",

@@ -239,7 +239,7 @@ async def upload_map_export(
         raise HTTPException(status_code=400, detail="未提供文件名")
 
     ext = os.path.splitext(file.filename)[1].lower()
-    if ext not in [".png", ".jpg", ".jpeg", ".svg"]:
+    if ext not in [".png", ".jpg", ".jpeg", ".svg", ".pdf"]:
         raise HTTPException(415, "Unsupported export image format")
 
     filename = f"map_export_{int(time.time())}_{uuid.uuid4().hex[:12]}{ext}"
@@ -269,6 +269,9 @@ async def upload_map_export(
         # 避免阻塞事件循环上所有并发 SSE 流（#386 同类遗留）。
         if ext == ".svg":
             content = await asyncio.to_thread(_sanitize_svg, content)
+        elif ext == ".pdf":
+            from app.services.export_image_security import verify_pdf
+            await asyncio.to_thread(verify_pdf, content)
         else:
             from app.services.export_image_security import verify_bitmap
             await asyncio.to_thread(verify_bitmap, content, ext)

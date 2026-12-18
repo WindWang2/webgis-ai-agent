@@ -92,6 +92,9 @@ DOMAIN_KEYWORDS: dict[str, list[str]] = {
         "NDVI", "NDWI", "EVI", "NBR", "植被指数", "植被", "植被覆盖",
         "Sentinel", "Landsat", "湿地", "燃烧比", "火灾", "干旱",
         "云覆盖", "波段",
+        # 实时气象雷达 / 站点天气复用栅格与遥感数据面，不新增全局 domain 键。
+        "天气", "气象", "降雨", "雷达", "风向", "风速", "气温", "风场",
+        "weather", "rain", "rainfall", "wind", "temperature", "meteo",
         "模型", "推理", "GeoAI", "modelops", "分割", "目标检测",
     ],
     # G48 控制点影像配准
@@ -123,6 +126,9 @@ DOMAIN_KEYWORDS: dict[str, list[str]] = {
         # canonical webgis_map_intent/webgis_map_product use case — without
         # these keywords the product layer was invisible exactly there.
         "统计", "数量", "多少", "排名", "各区", "个数", "计数",
+        # 物种观测聚合复用统计域，不新增全局 domain 键。
+        "生物多样性", "生态观测", "物种", "鸟类", "野外观测", "观测记录",
+        "GBIF", "biodiversity", "species", "occurrence", "Aves",
     ],
     # MapSpec 意图域（#713）：图层增删改/版面调整的 desired-state 工具。
     # 之前挂在 report 域，『把这个图层删掉』这类纯编辑追问一个关键词都

@@ -971,3 +971,35 @@ async def test_corrupt_descriptor_does_not_fail_dispatch(
     # 工具已执行成功；descriptor 不可得只应降级元数据，不应整体失败
     assert result.status == "ok"
     assert result.geojson_ref and result.geojson_ref.startswith("ref:")
+
+
+@pytest.mark.asyncio
+async def test_guardrail_uses_self_declared_bbox_budget(clean_session, monkeypatch):
+    """挂载点透传工具自报的 bbox 抓取预算：声明不设上限的网络工具整幅大范围
+    一次放行；未声明的工具仍被全局 25 万 km² 预算拦截。"""
+    from pydantic import BaseModel, Field
+
+    from app.tools.registry import ToolRegistry, tool
+
+    monkeypatch.setenv("SPATIAL_GUARDRAILS", "1")
+    east_asia = [93.3, 24.5, 139.5, 52.5]  # ≈ 1.27e7 km²
+
+    class _Declared(BaseModel):
+        bbox: list = Field(..., json_schema_extra={"bbox_budget_km2": None})
+
+    class _Plain(BaseModel):
+        bbox: list
+
+    async def _noop(bbox):
+        return {"success": True, "summary": "ok"}
+
+    reg = ToolRegistry()
+    tool(reg, name="probe_declared", description="probe", args_model=_Declared, network=True)(_noop)
+    tool(reg, name="probe_plain", description="probe", args_model=_Plain, network=True)(_noop)
+    service = ToolDispatchService(registry=reg)
+
+    ok = await service.dispatch(_tc("probe_declared", {"bbox": east_asia}, "call_a"), clean_session, set())
+    assert ok.status == "ok", ok.llm_payload
+    blocked = await service.dispatch(_tc("probe_plain", {"bbox": east_asia}, "call_b"), clean_session, set())
+    assert blocked.status == "error"
+    assert blocked.raw_result["code"] == "GUARDRAIL_BBOX_AREA_BUDGET_EXCEEDED"

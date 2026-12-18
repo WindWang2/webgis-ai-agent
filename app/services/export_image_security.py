@@ -80,3 +80,22 @@ def verify_bitmap(content: bytes, extension: str) -> None:
             image.verify()
     except Exception as exc:
         raise HTTPException(400, "Export image is invalid or exceeds its pixel budget") from exc
+
+
+def verify_pdf(content: bytes) -> None:
+    """上传面 PDF 结构校验（pypdf 解析 + 至少一页）。
+
+    这里只做格式边界，不做出版质量验收：空白页仍是合法容器，质量门禁归
+    ``app.lib.cartography.export_acceptance``。下载面以 attachment + nosniff
+    + sandbox CSP 提供，上传侧必须拒绝伪装/截断 PDF。
+    """
+    try:
+        from pypdf import PdfReader
+
+        reader = PdfReader(io.BytesIO(content))
+        if len(reader.pages) < 1:
+            raise ValueError("pdf has no pages")
+        # 访问首页面盒迫使对象图解析，截断/损坏文件不会只在文件名层面放行。
+        _ = reader.pages[0].mediabox
+    except Exception as exc:
+        raise HTTPException(400, "Export PDF is invalid") from exc

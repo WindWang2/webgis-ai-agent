@@ -44,11 +44,11 @@ describe('exportCommands export_map (V3 Promise<MapCommandResult> contract)', ()
     await expect(promise).resolves.toEqual({ status: 'succeeded' });
   });
 
-  it('resolves failed export_failed when the engine reports a failure', async () => {
+  it('propagates the concrete engine failure reason into the terminal command result', async () => {
     const { MapExporterEngine } = await import('@/lib/map-kit/exporter');
     (MapExporterEngine.export as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       ok: false,
-      error: 'canvas busy',
+      error: 'Export upload error: 400 Unsupported export image format',
     });
 
     const map = makeMockMaplibreMap();
@@ -56,7 +56,10 @@ describe('exportCommands export_map (V3 Promise<MapCommandResult> contract)', ()
 
     map._fire('render');
     await vi.advanceTimersByTimeAsync(0);
-    await expect(promise).resolves.toEqual({ status: 'failed', error: 'export_failed' });
+    await expect(promise).resolves.toEqual({
+      status: 'failed',
+      error: 'Export upload error: 400 Unsupported export image format',
+    });
   });
 
   it('resolves failed timeout if render never fires (queue cannot stall)', async () => {

@@ -10,16 +10,31 @@ import type { CommandEntry, MapCommandContext, MapCommandResult } from '@/lib/ma
 import type { MapActionTerminalStatus } from '@/lib/types';
 import { ensureAnnotationLayers, refreshAnnotations } from '@/lib/map-commands/annotationHelpers';
 import { whenStyleReady } from '@/lib/map-commands/style-ready';
+import { paneNeedsDetachedHost } from '@/lib/map-comparison/binding';
 import { useT } from '@/lib/i18n/useT';
 import { isAutoFramingEnabled, isHostAutoFramingCommand } from '@/lib/map-commands/auto-framing';
 
 import { devOnly } from "@/lib/utils/logger";
 
+/**
+ * 卷帘 / 双窗格的左窗格绑定历史来源（checkpoint / candidate / history_anchor）时，
+ * map-panel 卸载主图、由 ComparisonView 的分离宿主接管「主图」职责。本组件必须
+ * 留在主图之外并跟随该宿主：否则指令队列（含把左窗格绑回 current 的
+ * ``set_comparison`` 自身）无人消费 —— 队头滞留、相机不可控、场景同步随版本失步。
+ */
+const COMPARISON_PRIMARY_HOST_ID = 'comparison-primary-external';
+
 export const MapActionHandler = React.memo(function MapActionHandler() {
   const t = useT('map');
   const { actions, popAction, setSelectedBaseLayer, reportTerminal } = useMapAction();
   const mapContext = useMap();
-  const mapInstance = mapContext.default;
+  // 目标实例由 HUD 对比态决定，而不是「谁在场」：set_comparison 把左窗格绑到历史
+  // 来源后，主图要到下一次提交才卸载 —— 若仍按在场实例取，紧随其后的相机指令
+  // 会落在即将卸载的主图上而丢失。分离宿主尚未注册时队头原地等待。
+  const detachedHostWanted = useHudStore((s) => paneNeedsDetachedHost(s.comparison?.panes?.left));
+  const mapInstance = detachedHostWanted
+    ? mapContext[COMPARISON_PRIMARY_HOST_ID]
+    : mapContext.default;
   const annotations = useHudStore((s) => s.annotations);
   const action = actions[0];
 

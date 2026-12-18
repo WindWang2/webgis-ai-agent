@@ -519,6 +519,11 @@
     "strict_clean": true,
     "strict_upload": true
   },
+  "gbif_occurrences": {
+    "bucket": "typed_non_strict",
+    "strict_clean": false,
+    "strict_upload": false
+  },
   "geary_c": {
     "bucket": "clean",
     "strict_clean": true,
@@ -783,6 +788,11 @@
     "bucket": "clean",
     "strict_clean": true,
     "strict_upload": true
+  },
+  "hexbin_extrusion": {
+    "bucket": "bare",
+    "strict_clean": false,
+    "strict_upload": false
   },
   "horizon_angle_analysis": {
     "bucket": "clean",
@@ -1234,6 +1244,11 @@
     "strict_clean": true,
     "strict_upload": true
   },
+  "osrm_route": {
+    "bucket": "bare",
+    "strict_clean": false,
+    "strict_upload": false
+  },
   "overlay_analysis": {
     "bucket": "clean",
     "strict_clean": true,
@@ -1531,6 +1546,11 @@
   },
   "robust_normalize": {
     "bucket": "typed_non_strict",
+    "strict_clean": false,
+    "strict_upload": false
+  },
+  "route_with_poi": {
+    "bucket": "bare",
     "strict_clean": false,
     "strict_upload": false
   },
@@ -2145,6 +2165,16 @@
     "strict_upload": true
   },
   "watershed_morphometry_analysis": {
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": true
+  },
+  "weather_current_points": {
+    "bucket": "bare",
+    "strict_clean": false,
+    "strict_upload": false
+  },
+  "weather_radar_overlay": {
     "bucket": "clean",
     "strict_clean": true,
     "strict_upload": true
@@ -3363,6 +3393,11 @@
     "bucket": "clean",
     "strict_clean": true,
     "strict_upload": true
+  },
+  "worldbank_choropleth": {
+    "bucket": "bare",
+    "strict_clean": false,
+    "strict_upload": false
   },
   "zonal_stats": {
     "bucket": "clean",

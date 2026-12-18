@@ -63,8 +63,9 @@ _SNIPPETS = {
     # 旧文案「then call them via webgis_execute」引导模型把原生工具包进
     # proxy —— 正是守卫拒绝的用法（do not wrap native tool …），在 QA 实测中
     # 反复触发 exact_repeat_failure 并导致回合被 no-progress 守卫收尾。
-    # 原生工具是一等公民：发现后直接点名调用。
-    "list_available_tools": "Discover long-tail GIS names by domain, then call them DIRECTLY (native tools are first-class — never wrap them inside webgis_execute).",
+    # D09：但「DIRECTLY」只适用于已激活 schema；后端 catalog 的 deferred 长尾
+    # 必须先经 vendor tool_search 激活，下一轮再直调。
+    "list_available_tools": "Discover long-tail GIS names by domain. To use a deferred result, first activate it with tool_search; after it is loaded, call it directly. Never wrap registered tools inside webgis_execute.",
 }
 
 ResolvedKind = Literal["native", "execute", "reject", "passthrough"]
@@ -674,10 +675,32 @@ def _session_artifact_types_snapshot() -> list[str]:
     if not session_id:
         return []
     try:
+        import asyncio
+        import inspect
+
         from app.services.artifact_registry import list_artifacts
 
+        records_or_coro = list_artifacts(session_id)
+        if inspect.iscoroutine(records_or_coro):
+            # 本选择器生产调用点在 pi_turn_context 的 asyncio.to_thread worker
+            # 中（线程内无运行 loop），可经共享 run_sync 桥消费 async ledger。
+            # 若调用方直接把本同步函数放进主 loop（预算报告/测试），绝不嵌套
+            # loop；关闭未消费 coroutine，证据诚实缺席，避免 RuntimeWarning。
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                pass
+            else:
+                records_or_coro.close()
+                return []
+            from app.core.async_runner import run_sync
+
+            records = run_sync(records_or_coro)
+        else:
+            records = records_or_coro
+
         types: list[str] = []
-        for rec in list_artifacts(session_id):
+        for rec in records:
             t = str(getattr(rec, "artifact_type", "") or "")
             if t and t not in types:
                 types.append(t)

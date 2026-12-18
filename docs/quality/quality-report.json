@@ -19,18 +19,18 @@
   },
   "quality_manifest": {
    "counts": {
-    "algorithms": 274,
+    "algorithms": 276,
     "artifact_types": 24,
     "capabilities": 238,
     "findings": 0,
     "recipes": 166,
-    "tools": 689
+    "tools": 696
    },
    "findings_by_code": {},
-   "fingerprint": "80cf0217d83a3a1786eccbd4d6b550d0e0ad52c74c112e3405199fe815d25537",
+   "fingerprint": "58c3b7dc989b787d902fa67476860904bfce5e9d1f1a1e7b83150fd59a6c1e5f",
    "gate": {
     "pass": true,
-    "total": 689
+    "total": 696
    }
   },
   "scenario_corpus": {
