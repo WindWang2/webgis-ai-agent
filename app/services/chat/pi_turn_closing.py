@@ -41,9 +41,10 @@ from typing import Any, Optional
 logger = logging.getLogger(__name__)
 
 #: 会话 map_state 里的回合活动标记键：{turn_id, product_bound, product_revision,
-#: finalized, export_issued}。只在本回合的 map_product 成功 / finalize_display
-#: 成功 / 导出任务签发时写入（每回合至多三次状态写），跨回合的旧标记按
-#: turn_id 不匹配自然失效。
+#: finalized, export_issued, auto_framing, closing_exempt_used,
+#: expression_repair_triggered, expression_repair}。只在本回合的
+#: map_product 成功 / finalize_display 成功 / 导出任务签发 / 收尾窗口豁免 /
+#: 表达修复触发时写入（跨回合的旧标记按 turn_id 不匹配自然失效）。
 CLOSING_STATE_KEY = "_cartographic_turn_closing"
 
 _CLOSING_FLAG = "PI_TURN_DISPLAY_CLOSING"
@@ -51,6 +52,8 @@ _EXPORT_FLAG = "PI_TURN_EXPORT_DELIVERY"
 PRODUCT_TOOL = "webgis_map_product"
 FINALIZE_TOOL = "finalize_display"
 EXPORT_TOOL = "export_thematic_map"
+#: 宿主自动取景下发的命令名（app/contracts/map_commands.py 已注册）。
+AUTO_FRAMING_COMMAND = "zoom_to_bbox"
 #: 地图出版格式（与 export_thematic_map 支持集、goal_repair_execution.bindings
 #: .MAP_EXPORT_FORMATS 一致）；章节契约里的数据交付格式不走这条兜底。
 MAP_EXPORT_FORMATS = ("png", "pdf", "svg")
@@ -89,6 +92,40 @@ def export_task_format(raw_result: Any) -> str:
     return str(params.get("format") or "").strip().lower() if isinstance(params, dict) else ""
 
 
+def product_auto_framing_fact(raw_result: Any) -> Optional[dict]:
+    """产品结果里的自动取景事实（ADR-0349 WP1）。
+
+    结果自带 ``auto_framing`` 披露块（``issued`` / ``reason``）或直接携带
+    ``command == zoom_to_bbox`` 时成立；``action_id`` 取派发时铸出的 id
+    （前端回执按它对账）。非产品结果 → None。
+    """
+    if not isinstance(raw_result, dict):
+        return None
+    framing = raw_result.get("auto_framing")
+    if framing is None and raw_result.get("command") != AUTO_FRAMING_COMMAND:
+        return None
+    if not isinstance(framing, dict):
+        framing = {"issued": True}
+    issued = bool(framing.get("issued"))
+    fact: dict[str, object] = {"issued": issued}
+    if issued:
+        fact["command"] = str(framing.get("command") or AUTO_FRAMING_COMMAND)
+        action_id = raw_result.get("action_id") or framing.get("action_id")
+        if action_id:
+            fact["action_id"] = str(action_id)
+        bbox = framing.get("bbox")
+        if isinstance(bbox, list) and len(bbox) == 4:
+            fact["bbox"] = [float(v) for v in bbox]
+        padding = framing.get("padding")
+        if isinstance(padding, (int, float)):
+            fact["padding"] = int(padding)
+    else:
+        fact["executed"] = False
+        if framing.get("reason"):
+            fact["reason"] = str(framing["reason"])
+    return fact
+
+
 async def record_turn_map_activity(
     session_id: str,
     turn_id: str,
@@ -98,6 +135,7 @@ async def record_turn_map_activity(
     """记录本回合与收口裁决有关的事实（never-raise）。
 
     - ``webgis_map_product`` 成功且 ``status == "finalized"`` → 绑定层 id；
+      结果带 ``auto_framing``（下发 / 跳过原因码）→ 记录自动取景事实；
     - ``finalize_display`` 成功 → 模型已自行收口，宿主不再介入；
     - ``export_thematic_map`` 签发导出任务 → 该格式本回合已交付，宿主不再
       签发（前端合成上传前回执尚未入章，去重只能靠回合标记）。
@@ -110,19 +148,18 @@ async def record_turn_map_activity(
         patch: dict[str, object]
         if tool_name == FINALIZE_TOOL and raw_result.get("success") is not False:
             patch = {"turn_id": turn_id, "finalized": True}
-        elif (
-            tool_name == PRODUCT_TOOL
-            and raw_result.get("status") == "finalized"
-            and raw_result.get("success") is not False
-        ):
-            bound = product_bound_layers(raw_result)
-            if not bound:
+        elif tool_name == PRODUCT_TOOL and raw_result.get("success") is not False:
+            patch = {"turn_id": turn_id}
+            if raw_result.get("status") == "finalized":
+                bound = product_bound_layers(raw_result)
+                if bound:
+                    patch["product_bound"] = bound
+                    patch["product_revision"] = raw_result.get("mutation_revision")
+            framing = product_auto_framing_fact(raw_result)
+            if framing is not None:
+                patch["auto_framing"] = framing
+            if len(patch) == 1:
                 return
-            patch = {
-                "turn_id": turn_id,
-                "product_bound": bound,
-                "product_revision": raw_result.get("mutation_revision"),
-            }
         elif tool_name == EXPORT_TOOL and export_task_format(raw_result):
             patch = {"turn_id": turn_id,
                      "export_issued": [export_task_format(raw_result)]}
@@ -532,3 +569,113 @@ async def settle_display_closing(
             session_id, turn_id, exc_info=True,
         )
         return None
+
+
+# ── 回合收口事实（ADR-0349 WP5）：自动取景 / 豁免 / 表达修复 ──────────────
+
+
+async def record_expression_repair(
+    session_id: str,
+    *,
+    layer_id: str,
+    field: str,
+    finding_code: str,
+    applied: bool,
+) -> None:
+    """表达约束修复记入回合收口事实（ADR-0349 WP3/WP5，never-raise）。"""
+    if not session_id:
+        return
+    try:
+        from app.services.session_data import session_data_manager as sdm
+
+        state = await sdm.get_map_state(session_id) or {}
+        marker = state.get(CLOSING_STATE_KEY)
+        if not isinstance(marker, dict):
+            marker = {}
+        else:
+            marker = dict(marker)
+        marker["expression_repair_triggered"] = True
+        marker["expression_repair"] = {
+            "layer_id": str(layer_id)[:64], "field": str(field)[:64],
+            "finding": str(finding_code)[:64], "applied": bool(applied),
+        }
+        await sdm.set_map_state(session_id, CLOSING_STATE_KEY, marker)
+    except Exception:  # noqa: BLE001 — 修复事实绝不阻断终验
+        logger.debug("[PiBridge][turn-closing] expression repair record skipped", exc_info=True)
+
+
+async def _auto_framing_receipt(
+    sdm: Any, session_id: str, action_id: str,
+) -> Optional[dict]:
+    """按 action_id 对账前端地图动作 ACK（无终态回执 → None）。"""
+    try:
+        events = await sdm.get_map_action_events(session_id) or []
+    except Exception:  # noqa: BLE001 — 回执面降级（如实「尚无回执」）
+        return None
+    for event in events:
+        if isinstance(event, dict) and str(event.get("action_id") or "") == action_id:
+            receipt: dict[str, object] = {"status": str(event.get("status") or "")}
+            if event.get("error"):
+                receipt["error"] = str(event["error"])[:120]
+            return receipt
+    return None
+
+
+async def turn_closing_facts(session_id: str) -> dict:
+    """当前回合收口事实（只读有界投影；never-raise → 空 dict）。
+
+    三字段（进入会话运行时视图的加性键）：
+    - ``auto_framing`` / ``auto_framing_executed``：宿主自动取景是否下发
+      （命令 + bbox）、前端回执状态（ACK 对账；未回执 → executed=False）；
+    - ``closing_exempt_used``：收尾窗口「最后一步落层」豁免使用次数；
+    - ``expression_repair_triggered``：表达约束修复是否触发（+ 明细）。
+    """
+    if not session_id:
+        return {}
+    try:
+        from app.services.session_data import session_data_manager as sdm
+
+        state = await sdm.get_map_state(session_id) or {}
+        marker = state.get(CLOSING_STATE_KEY)
+        if not isinstance(marker, dict) or not (
+            marker.get("turn_id") or marker.get("expression_repair_triggered")
+        ):
+            return {}
+        try:
+            exempt_used = int(marker.get("closing_exempt_used") or 0)
+        except (TypeError, ValueError):
+            exempt_used = 0
+        raw_framing = marker.get("auto_framing")
+        framing_fact: dict[str, object] = (
+            dict(raw_framing) if isinstance(raw_framing, dict)
+            else {"issued": False, "executed": False}
+        )
+        receipt: Optional[dict] = None
+        if framing_fact.get("issued") and framing_fact.get("action_id"):
+            receipt = await _auto_framing_receipt(
+                sdm, session_id, str(framing_fact["action_id"]),
+            )
+        if receipt is not None:
+            framing_fact["receipt"] = receipt
+            framing_fact["executed"] = receipt.get("status") == "succeeded"
+        else:
+            framing_fact.setdefault("executed", False)
+        facts: dict[str, object] = {
+            "turn_id": str(marker.get("turn_id") or ""),
+            "auto_framing": framing_fact,
+            "auto_framing_executed": bool(framing_fact.get("executed")),
+            "closing_exempt_used": exempt_used,
+            "expression_repair_triggered": bool(
+                marker.get("expression_repair_triggered")
+            ),
+        }
+        repair = marker.get("expression_repair")
+        if isinstance(repair, dict):
+            facts["expression_repair"] = dict(repair)
+        return facts
+    except Exception:  # noqa: BLE001 — 观测面绝不阻断调用方
+        logger.debug(
+            "[PiBridge][turn-closing] facts projection skipped session=%s",
+            session_id, exc_info=True,
+        )
+        return {}

@@ -2,6 +2,7 @@
 from __future__ import annotations
 import asyncio
 import copy
+import os
 from app.services.session_data import session_data_manager
 from app.tools.registry import tool
 from functools import partial
@@ -202,7 +203,7 @@ async def subject_viewport_hint(
     bound_layers: List[Dict[str, str]],
     *,
     ratio: float = 0.5,
-) -> Optional[Dict[str, str]]:
+) -> Optional[Dict[str, object]]:
     """产品层远小于图上仍可见的未绑定层 → 收口前先把视野对准产品层的指引。
 
     视觉闭环 QA Case 9 r20：流向产品组装之后模型又加了市界作参照，相机停在
@@ -210,6 +211,9 @@ async def subject_viewport_hint(
     相机由最近一次落层的取景决定，与主题范围无关。这里只依据数据范围给出
     指引（不动相机）：产品层在两个方向上的跨度都不超过可见参照层的
     ``ratio`` 时成立。bbox 取自规范 source 的 profile，缺失时按 ref 查描述符。
+
+    返回同时携带产品层并集 bbox（``bbox``，WGS84 ``[w, s, e, n]``）——
+    ADR-0349 WP1 宿主随产品结果下发 ``zoom_to_bbox`` 的前端执行范围。
     """
     from app.services.gis_harness.scope_ref_guard import layer_source_ref
     from app.services.session_data import session_data_manager
@@ -258,7 +262,53 @@ async def subject_viewport_hint(
     ref = layer_source_ref(spec, str(primary["layer_id"]))
     if not ref:
         return None
-    return {"layer_id": str(primary["layer_id"]), "ref": ref}
+    return {
+        "layer_id": str(primary["layer_id"]),
+        "ref": ref,
+        "bbox": [float(v) for v in subject],
+    }
+
+
+# ── 宿主自动取景（ADR-0349 WP1）────────────────────────────────────────────
+#: 自动取景命令名（app/contracts/map_commands.py 已注册；前端 fitBounds 执行）。
+AUTO_FRAMING_COMMAND = "zoom_to_bbox"
+#: fitBounds 的像素内边距（与 zoom_to_bbox 参数同义）。
+AUTO_FRAMING_PADDING = 60
+#: 宿主 kill switch：``PI_MAP_AUTO_FRAMING=0`` 关闭自动取景下发（默认开）。
+_AUTO_FRAMING_ENV = "PI_MAP_AUTO_FRAMING"
+#: 用户偏好（会话 map_state 键）：``{"enabled": false}`` = 用户关闭自动取景。
+AUTO_FRAMING_PREF_KEY = "_map_auto_framing"
+
+
+def auto_framing_enabled() -> bool:
+    """宿主自动取景 kill switch（``PI_MAP_AUTO_FRAMING=0`` 关闭；默认开）。"""
+    return os.getenv(_AUTO_FRAMING_ENV, "1") not in ("0", "false", "False")
+
+
+async def auto_framing_user_enabled(session_id: str) -> bool:
+    """用户自动取景偏好（会话 map_state；缺席 / 读失败 = 开，读失败不阻断）。
+
+    只有用户显式关闭（``{"enabled": false}``）才不下发 —— 默认行为保持
+    「宿主随产品结果下发 zoom_to_bbox」不变。
+    """
+    if not session_id:
+        return True
+    try:
+        state = await session_data_manager.get_map_state(session_id) or {}
+        pref = state.get(AUTO_FRAMING_PREF_KEY)
+        if isinstance(pref, dict) and pref.get("enabled") is False:
+            return False
+    except Exception:  # noqa: BLE001 — 偏好读取失败按默认（开）处理
+        logger.debug(
+            "[webgis_map_product] auto-framing preference read skipped "
+            "session=%s", session_id, exc_info=True,
+        )
+    return True
+
+
+def _auto_framing_skipped(reason: str) -> Dict[str, object]:
+    """自动取景未下发时的披露块（不阻断产品落层）。"""
+    return {"issued": False, "executed": False, "reason": reason}
 
 
 async def webgis_map_product(
@@ -1429,8 +1479,13 @@ async def webgis_map_product(
         out["error"] = f"Failed to mount any map layers: {'; '.join(authoring_failures)}"
     final_spec = layout_res.get("mapspec") if isinstance(layout_res.get("mapspec"), dict) else None
     # 视野指引（视觉闭环 QA Case 9 r20）：图上仍可见的参照层远大于产品层时，
-    # 相机会停在参照层的范围里，主题缩成一小团。只随收口指引带一句建议，不动相机。
+    # 相机会停在参照层的范围里，主题缩成一小团。指引文本继续保留（说明面），
+    # 并叠加宿主自动取景（ADR-0349 WP1）：随产品结果直接下发前端可执行的
+    # zoom_to_bbox（与 zoom_to_layer 同形 command/params；由地图命令桥接
+    # fitBounds 执行并回执）。用户关闭自动取景 / 宿主 kill switch → 不下发，
+    # 披露原因码；取景失败同样不阻断产品落层。
     if isinstance(out.get("next_action"), dict):
+        _auto_framing: Optional[Dict[str, object]] = None
         try:
             _viewport_hint = await subject_viewport_hint(
                 session_id, final_spec if final_spec is not None else spec, bound_layers,
@@ -1438,6 +1493,7 @@ async def webgis_map_product(
         except Exception:  # noqa: BLE001 — 指引面降级
             logger.debug("webgis_map_product viewport hint skipped", exc_info=True)
             _viewport_hint = None
+            _auto_framing = _auto_framing_skipped("auto_framing_error")
         if _viewport_hint:
             out["next_action"] = {
                 **out["next_action"],
@@ -1453,6 +1509,30 @@ async def webgis_map_product(
                 "layer_id": _viewport_hint["layer_id"],
                 "reason": "visible_context_much_larger",
             }
+            _hint_bbox = _viewport_hint.get("bbox")
+            if not (auto_framing_enabled() and await auto_framing_user_enabled(session_id)):
+                # 用户关闭自动取景：不下发，披露原因码（产品照常落层）。
+                _auto_framing = _auto_framing_skipped("auto_framing_disabled")
+            elif isinstance(_hint_bbox, list) and len(_hint_bbox) == 4:
+                _bbox = [float(v) for v in _hint_bbox]
+                out["command"] = AUTO_FRAMING_COMMAND
+                out["params"] = {
+                    "bbox": _bbox,
+                    "padding": AUTO_FRAMING_PADDING,
+                    # 标记来源：前端据此识别「宿主自动取景」并可被用户偏好拦截。
+                    "auto_framing": True,
+                }
+                _auto_framing = {
+                    "issued": True,
+                    "executed": False,
+                    "command": AUTO_FRAMING_COMMAND,
+                    "bbox": _bbox,
+                    "padding": AUTO_FRAMING_PADDING,
+                }
+            else:
+                _auto_framing = _auto_framing_skipped("bbox_unavailable")
+        if _auto_framing is not None:
+            out["auto_framing"] = _auto_framing
     if final_spec is not None:
         out["mapspec"] = final_spec
         out = _forward_keeping_warnings(layout_res, out)
@@ -1480,6 +1560,23 @@ async def webgis_map_product(
         out["warnings"] = merged
     if isinstance(scope_verdict, dict):
         out["scope_geography"] = scope_verdict
+    # ADR-0349 WP3：产品规格声明表达方式（供需/数量对比 + 数值字段 → 比例圆；
+    # 用户明确填色/热力时不声明、不改写）。声明随结果披露并进入会话，供
+    # completion 校验「声明比例圆但落层为填色」。
+    if out.get("success") is not False:
+        try:
+            from app.services.gis_harness.expression_constraint import declare_quantity_expression
+            from app.services.session_plan import load_session_plan
+
+            plan_view = await load_session_plan(session_id)
+            chapter = getattr(plan_view, "gis_chapter", None) if plan_view is not None else None
+            if isinstance(chapter, dict):
+                _declaration = await declare_quantity_expression(
+                    session_id, chapter, final_spec if final_spec is not None else spec)
+                if _declaration is not None:
+                    out["expression_declaration"] = _declaration
+        except Exception:  # noqa: BLE001 — 表达声明是增值约束，不阻断产品
+            logger.debug("webgis_map_product expression declaration skipped", exc_info=True)
     return out
 
 

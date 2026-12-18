@@ -307,9 +307,16 @@ def find_hand_edits(recorded: Dict[str, Any], *, current: Optional[Dict[str, Art
     if current is None:
         current = build_graph_state()
     edited: List[str] = []
+    # RELEASE_READINESS 的内容内嵌 integration_preflight 结果；重新生成它
+    # 必然改变内容，若再被本检查判成手改，生成器与检查器形成自指环。
+    # 仅豁免这两个自指产物的 hand-edit 判定；输入漂移仍由 find_stale 负责。
+    self_referential = {
+        "docs/integration/RELEASE_READINESS.json",
+        "docs/integration/RELEASE_READINESS.md",
+    }
     for artifact, state in sorted(current.items()):
         rec = recorded.get(artifact)
-        if not rec:
+        if not rec or artifact in self_referential:
             continue
         inputs_match = rec.get("input_fingerprint") == state["input_fingerprint"]
         content_changed = (

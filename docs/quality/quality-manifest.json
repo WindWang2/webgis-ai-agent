@@ -10414,7 +10414,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "7370de0bfcd3e21156820499b57739f13c95f335ad26426cc49838f2ac48c49e",
+ "fingerprint": "9972fc9b31fea12b4e8f5c6b2f2b693a6bfb2b88ab4ef348feda68f83de150da",
  "gate": {
   "fields": {
    "capabilities": {
@@ -30242,6 +30242,7 @@
    "tests": [
     "tests/test_map_view_tools.py",
     "tests/unit/gis/test_platform_capabilities.py",
+    "tests/unit/gis_harness/test_map_product_viewport_hint.py",
     "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
     "tests/unit/test_map_command_manifest.py"
    ],

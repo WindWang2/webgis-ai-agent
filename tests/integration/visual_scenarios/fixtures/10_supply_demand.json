@@ -1,0 +1,93 @@
+{
+  "id": "10_supply_demand",
+  "title": "供需评估",
+  "query": "各区县小学资源供需评估",
+  "chapter": {
+    "query": "各区县小学资源供需评估",
+    "intent": {
+      "query": "各区县小学资源供需评估",
+      "cartography_intents": [
+        "proportional_symbol"
+      ]
+    },
+    "recipe_id": "proportional_symbol",
+    "map_layers": [
+      {
+        "layer_id": "supply",
+        "role": "primary",
+        "enabled": true
+      }
+    ]
+  },
+  "mapspec": {
+    "version": "2",
+    "sources": {
+      "src-0": {
+        "type": "geojson",
+        "ref_id": "ref:supply",
+        "profile": {
+          "bbox": [
+            103.9,
+            30.5,
+            104.4,
+            30.9
+          ],
+          "field_schema": {
+            "value": {
+              "type": "int",
+              "min": 0,
+              "max": 100
+            }
+          }
+        }
+      }
+    },
+    "layers": [
+      {
+        "id": "supply",
+        "type": "fill",
+        "source": "src-0",
+        "paint": {
+          "fill-color": "#2563eb"
+        }
+      }
+    ],
+    "layout": {
+      "components": [
+        {
+          "id": "title",
+          "type": "title",
+          "enabled": true
+        },
+        {
+          "id": "scale-bar",
+          "type": "scale_bar",
+          "enabled": true
+        }
+      ]
+    }
+  },
+  "product_result": {
+    "success": true,
+    "status": "finalized",
+    "layers": [
+      {
+        "layer_id": "supply",
+        "ref": "ref:supply"
+      }
+    ],
+    "recipe_id": "proportional_symbol",
+    "mutation_revision": 3
+  },
+  "expected": {
+    "product_type": "proportional_symbol",
+    "layer_refs": [
+      "ref:supply"
+    ],
+    "finding_codes": [
+      "expression_proportional_declared_fill"
+    ],
+    "auto_framing": false,
+    "expression_repair": true
+  }
+}

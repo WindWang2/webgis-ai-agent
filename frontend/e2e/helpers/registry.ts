@@ -366,6 +366,7 @@ export const JOURNEYS: JourneyEntry[] = [
   { id: 'j79', file: 'journeys/j79-python-output-to-map.journey.ts', title: 'Python 产物上图：GeoJSON 产物→加入图层→用于制图打开制图面板（mock 档；ADR-0345）', smoke: true, modes: ['mock'], owner: 'p3-python-execution-workbench' },
   { id: 'j80', file: 'journeys/j80-ramp-editor.journey.ts', title: '色带与分级编辑器：打开编辑器→分位数 5 级→断点微调→实时预览→写回面板草稿→提交 MapSpec→保存为模板（mock 档；ADR-0346）', smoke: true, modes: ['mock'], owner: 'p4-ramp-editor-approval-countersign' },
   { id: 'j81', file: 'journeys/j81-approval-countersign.journey.ts', title: '审批会签与委派：会签提交→评审者批准 1/2→人数不足发布 typed 拒绝→委派→被委派者批准 2/2→发布→重复批准 409（mock 档；ADR-0346）', smoke: true, modes: ['mock'], owner: 'p4-ramp-editor-approval-countersign' },
+  { id: 'j84', file: 'journeys/j84-auto-framing-receipt.journey.ts', title: '宿主自动取景：产品落层→zoom_to_bbox 执行→ACK 回执→会话运行时 turn_closing 可见（mock 档；ADR-0349）', smoke: true, modes: ['mock'], owner: 'p4-visual-loop-closeout' },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

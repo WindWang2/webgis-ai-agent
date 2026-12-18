@@ -258,4 +258,7 @@ async def gather_completion_inputs(
         "mapspec_revision": mapspec_revision,
         "facet_contract": facet_contract,
         "artifact_records": artifact_records,
+        # ADR-0349 WP3：产品规格的表达声明（宿主数量对比约束 / 用户指定）。
+        "expression_declaration": map_state.get("_map_expression_declaration")
+        if isinstance(map_state, dict) else None,
     }
