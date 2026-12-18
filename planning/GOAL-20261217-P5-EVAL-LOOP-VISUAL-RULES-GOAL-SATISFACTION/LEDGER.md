@@ -19,3 +19,4 @@
 - 2026-12-18 最终增量复审：text_samples 非 Sequence/全畸形输入也已 fail-closed，新增 threshold-oracle pinning test；同一 reviewer 确认该增量与 ADR-0183 语义一致、无新 P0/P1。
 - 2026-12-18 最终信任边界硬化：eval-evidence 移除 stored L5 projection fallback，原始 ADR-0183 report 缺席恒 NE；reviewer 复核无新 P0/P1。
 - 2026-12-18 最终 malformed layer 硬化：核心 layer rows 畸形时 legend/coverage 均 NE，cap 不解除；reviewer 复核兼容且无新 P0/P1。新增后端子集最终两遍 84 passed，合并 reconcile 两遍 109 passed。
+- 2026-12-18 完结：origin/master 复 fetch 仍为 b828b3f9，rebase 无操作；分支已 push 至 HEAD `b619262e5ac4c0602f2aa89e0a4faffa670260f7`。PR #2466 已创建且保持 OPEN/未合并：https://github.com/WindWang2/webgis-ai-agent/pull/2466 。未等待线上 CI。
