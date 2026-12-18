@@ -1,3 +1,81 @@
+# SHARD RED LIST — 2026-12-18 重写（基线 `b828b3f90` + 本波 diff；本地六分片实测）
+
+> **取数**：`origin/master b828b3f90` + 本波未提交 diff；按 CI 分片清单执行 `python scripts/backend_test_shards.py --shard N` + `pytest -n 2 --dist loadfile --no-cov --timeout=180 --timeout-method=thread -m "not perf and not cartography and not real_services"`，串行一遍，`PYTHONFAULTHANDLER=1`。每片 501/502 模块；分片 3/4 帽 60min，其余 40min，截断后以 60min 补跑。应用重启中断不计有效读数，恢复日志与 junitxml 在 `/tmp/p2-20261217/shards-resume/`。
+>
+> **归属方法**：失败集按 junitxml 逐案提取；14 个相关文件在**纯净 `b828b3f90`** 与本波工作树各定向复跑一遍（94.86s / 286.27s）。**18 = 纯净基线同红 10 + 分片时派生物指纹 2（review 后已修复）+ 两棵树定向均未复现 6（疑似负载/顺序相关）；无归属失败项 = 0。** review 后最终残余 16；P1 派生物零改动。
+
+## 一、六分片总账（有效完成遍；失败并集 18）
+
+| 分片 | 模块 | 结果 | 失败数 | 归属 |
+|---|---|---|---|---|
+| 1 | 502 | 3 failed / 6023 passed / 24 skipped（43:30，60min 补跑） | 3 | 基线同红 2（mutation parity golden）+ worker 崩溃 1（现场 GC/pydantic 注册期，根因未定） |
+| 2 | 502 | 6 failed / 6090 passed / 24 skipped / 1 xfailed（21:22） | 6 | 基线同红 3（subagent/model metadata）+ 分片时派生物指纹 2（review 后已修复）（preflight 与 ledger 同根）+ 分片级未复现 3（疑似负载/顺序相关）（retrieval rerank，两棵树定向均绿） |
+| 3 | 502 | 1 failed / 5985 passed / 34 skipped（24:51） | 1 | 基线同红 1（session fork merge，a64c38da6） |
+| 4 | 502 | 2 failed / 5643 passed / 47 skipped（25:29） | 2 | 基线同红 1（PreviewResponse 短名）+ 分片时派生物指纹 1（review 后已修复）（与分片 2 同根） |
+| 5 | 501 | 1 failed / 8760 passed / 49 skipped（39:10） | 1 | 基线同红 1（ADR section 归属） |
+| 6 | 501 | 5 failed / 5603 passed / 23 skipped / 5 xfailed（22:30） | 5 | 基线同红 2（runtime chaos pi ×2）+ 基线前置红 1（quality release）+ 分片级未复现 2（疑似负载/顺序相关）（geocompute，两棵树定向均绿） |
+| **合计** | **3010** | **38104 passed / 18 failed** | **18** | **10 基线同红 + 2 分片时派生物（review 后已修复）+ 6 分片级未复现；最终残余 16，无归属 = 0** |
+
+## 二、逐项归属（18 项）
+
+### A. 纯净基线同红（10；本波不越界修）
+
+| # | 分片 | 失败项 | 归属与证据 |
+|---|---|---|---|
+| 1 | 1 | `tests/cartography/test_mutation_parity_corpus.py::test_mutation_parity_corpus[workbench_state_stale_cas_superseded]` | MapSpec/workbench CAS 响应 golden 漂移；纯净 b828b3f90 同红；源文件 afc5b922c |
+| 2 | 1 | `tests/cartography/test_mutation_parity_corpus.py::test_mutation_parity_corpus[user_cas_superseded]` | 同上（另一 case）；纯净基线同红 |
+| 3 | 2 | `tests/unit/test_subagent_team_v4.py::test_spawn_tool_description_documents_role_budgets` | 子代理角色说明与测试契约不一致；3735264a4；纯净基线同红 |
+| 4 | 2 | `tests/test_model_metadata_registration.py::test_alembic_env_imports_every_table_module` | `migrations/env.py` 缺 `approval_countersign` / `ramp_editor` import；模型 8a9ade987（#2458）；纯净基线同红 |
+| 5 | 3 | `tests/unit/test_session_fork_merge.py::test_merge_decisions_appended_by_ts_with_source_annotation` | session fork 合并顺序/来源注解；a64c38da6（#2459）；纯净基线同红 |
+| 6 | 4 | `tests/data/test_field_compute_review_v1.py::TestOpenApiCompatibility::test_existing_short_schema_names_preserved` | `PreviewResponse` 短名被消歧；6431852f9；纯净基线同红 |
+| 7 | 5 | `tests/test_adr_numbering.py::test_ubiquitous_language_adr_section_attribution` | 术语表 ADR section 归属漂移；c36632b84；纯净基线同红 |
+| 8 | 6 | `tests/test_runtime_chaos_pi.py::test_abort_skips_when_other_session_turn_in_flight` | 错误会话 abort 标记残留；fcd1b8883；纯净基线同红 |
+| 9 | 6 | `tests/test_runtime_chaos_pi.py::test_prompt_publishes_active_turn_markers` | 同上（另一用例）；纯净基线同红 |
+| 10 | 6 | `tests/integration/test_quality_v3_release.py::test_no_evidence_is_not_ready_with_explicit_violations` | 现场闸前置红（frontend-behavior 派生物过期）；ef8d6a743；纯净基线同红 |
+
+### B. 分片时派生物指纹（2；review 后已修复，P1 派生物零改动）
+
+| # | 分片 | 失败项 | 归属与证据 |
+|---|---|---|---|
+| 11 | 2 | `tests/integration/test_quality_v3_coordination.py::test_preflight_full_pass_on_master` | preflight `generated_staleness` 报 `CONTRACT_DRIFT_REPORT.md` / `contract-drift-report.json` 输入指纹变；分片时 routes/schema 注解是输入变化源；review 后已把全部转换移出输入，定向复跑 2 passed |
+| 12 | 4 | `tests/quality/test_generated_artifact_graph.py::test_ledger_is_current` | 与 #11 同根、同一对派生物；review 后已移出输入并定向转绿；派生物归 P1，本波零改动 |
+
+### C. 分片级未复现（6；两棵树定向均绿，疑似负载/顺序相关，不以重跑掩盖）
+
+| # | 分片 | 失败项 | 归属与证据 |
+|---|---|---|---|
+| 13 | 1 | `tests/unit/gis/test_capability_ecosystem_oracles.py::test_cap_o05_golden_lexicon_cases` | **worker 崩溃**；faulthandler 转储现场：GC → pydantic `json_schema.generate_inner` → `registry.register` → terrain 工具注册；根因未定；本波/基线文件定向均绿 |
+| 14 | 2 | `tests/unit/test_tool_retrieval_v4.py::test_rerank_prior_failure_downrank_and_fallback_boost` | 合批状态/负载敏感；两棵树定向均绿 |
+| 15 | 2 | `tests/unit/test_tool_retrieval_v4.py::test_rerank_continuation_boost_and_injection` | 同上 |
+| 16 | 2 | `tests/unit/test_tool_retrieval_v4.py::test_rerank_deterministic_preference` | 同上 |
+| 17 | 6 | `tests/unit/test_geocompute_v8_fabric.py::TestSchedulerReservationAndFallback::test_gpu_fallback_strips_gpu_request` | 调度时序；两棵树定向均绿 |
+| 18 | 6 | `tests/unit/test_geocompute_v6_chaos.py::TestKillScheduler::test_delayed_heartbeat_reclaim` | 调度时序；两棵树定向均绿 |
+
+## 三、12-16 红灯清单逐项对账
+
+| 12-16 清单项 | 本波终态 |
+|---|---|
+| structural_perf `multi_domain_turn` 39940>39467 | **绿**：#2456 已显式 bless 6 键；b828b3f90 实测==基线逐字节；本波零键改动 |
+| debt_ratchet checked_in_baseline | **绿**：+34 具名化 + 3 注解；dict_str_any 9561→9526、unannotated 1871→1868；基线只减不增 |
+| ws_collab worker 崩溃 | 定向单跑×2 + `-n 2`×2 全绿；本波分片未复现，保留历史归属 |
+| chaos F6 取消收敛竞态 | **绿（本波根治）**：10s 有界收敛窗 + 原断言保留；4/4 绿 |
+| scale_20k worker 段错误 | 定向单跑×2 + `-n 2`×2 全绿；本波分片未复现，保留历史归属 |
+| golden_surface 间歇 | **绿（复验确认）**：单跑×2 + `-n 2`×2 = 8 passed×4 |
+| 会签路由测试竞争 | **绿（复验确认）**：连续 4 遍 5 passed |
+| 分片 3/4 未跑完（40min 帽 97%） | **本波跑完**：3=24:51、4=25:29；本波另补分片 1 的 60min 截断恢复 |
+| ruff DTZ001（新增披露） | master 既有 1 项，P3 `python_exec` 占用文件，127cfde21/#2457；不越界修，归属 P3 |
+
+## 四、纪律与证据
+
+- 分片原始日志/junitxml：`/tmp/p2-20261217/shards/`（中断前）、`/tmp/p2-20261217/shards-resume/`（有效遍）；归属对照：`baseline-attribution.log` / `current-attribution.log`。
+- worker 崩溃逐线程转储：`shards-resume/shard-1-rerun60.log` 第 89–101 行（GC/pydantic/registry/terrain）。
+- 本波无完整构建；六分片外全部单文件定向。关键验证两遍一致；不删除/弱化断言、不以 retries 洗红。
+- 决策与根因：`planning/GOAL-20261217-P2-DETERMINISTIC-RESIDUALS-INTERMITTENT/{BASELINE,DECISIONS,LEDGER}.md`。
+
+---
+
+## 历史存档：2026-12-16 版（原文保留；其数字不进入上方结论）
+
 # SHARD RED LIST — 2026-12-16 重写（基线 `314a441fa` + 本波 `84cc20bd0`；本地六分片实测）
 
 > **取数**：本地按 CI 分片命令实测（`.github/workflows/production.yml:435-436`；

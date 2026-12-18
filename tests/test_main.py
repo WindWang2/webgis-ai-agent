@@ -69,6 +69,27 @@ class TestMiddleware:
         assert response.status_code == 200, response.text
         assert response.headers.get("access-control-allow-origin") == "http://127.0.0.1:3000"
 
+    def test_cors_exposes_rate_limit_headers_on_actual_response(self):
+        """12-15 P1 遗留项 P3-3：429 拒绝带 Retry-After / X-RateLimit-Bucket
+        结构化头，浏览器脚本必须能读到（Access-Control-Expose-Headers）才能
+        归因并按窗口退避。CORSMiddleware 只在真实响应（非预检）上回 expose
+        头，故用存活探针的实际 GET 断言。
+        """
+        from fastapi.testclient import TestClient
+        from app.main import app
+
+        client = TestClient(app)
+        response = client.get(
+            "/api/v1/health/live",
+            headers={"Origin": "http://localhost:3000"},
+        )
+        assert response.status_code == 200, response.text
+        exposed = response.headers.get("access-control-expose-headers")
+        assert exposed is not None, "CORS expose_headers missing on actual response"
+        exposed_names = {name.strip().lower() for name in exposed.split(",")}
+        assert "retry-after" in exposed_names, exposed_names
+        assert "x-ratelimit-bucket" in exposed_names, exposed_names
+
 
 class TestRouters:
     def test_health_router_registered(self):

@@ -366,7 +366,11 @@ export const JOURNEYS: JourneyEntry[] = [
   { id: 'j79', file: 'journeys/j79-python-output-to-map.journey.ts', title: 'Python 产物上图：GeoJSON 产物→加入图层→用于制图打开制图面板（mock 档；ADR-0345）', smoke: true, modes: ['mock'], owner: 'p3-python-execution-workbench' },
   { id: 'j80', file: 'journeys/j80-ramp-editor.journey.ts', title: '色带与分级编辑器：打开编辑器→分位数 5 级→断点微调→实时预览→写回面板草稿→提交 MapSpec→保存为模板（mock 档；ADR-0346）', smoke: true, modes: ['mock'], owner: 'p4-ramp-editor-approval-countersign' },
   { id: 'j81', file: 'journeys/j81-approval-countersign.journey.ts', title: '审批会签与委派：会签提交→评审者批准 1/2→人数不足发布 typed 拒绝→委派→被委派者批准 2/2→发布→重复批准 409（mock 档；ADR-0346）', smoke: true, modes: ['mock'], owner: 'p4-ramp-editor-approval-countersign' },
+  { id: 'j82', file: 'journeys/j82-python-async-cancel.journey.ts', title: 'Python 异步运行与中断取消：异步受理→轮询到完成→轮询中取消→立即中断→cancelled（mock 档；ADR-0348）', smoke: true, modes: ['mock'], owner: 'p3-python-workbench-v2' },
+  { id: 'j83', file: 'journeys/j83-python-notebook-to-workflow.journey.ts', title: 'Python Notebook 往返与整条流另存：导出 .ipynb→导入序列一致→另存为工作流→编辑器显示步骤与依赖边（mock 档；ADR-0348）', smoke: true, modes: ['mock'], owner: 'p3-python-workbench-v2' },
+  { id: 'j84', file: 'journeys/j84-auto-framing-receipt.journey.ts', title: '宿主自动取景：产品落层→zoom_to_bbox 执行→ACK 回执→会话运行时 turn_closing 可见（mock 档；ADR-0349）', smoke: true, modes: ['mock'], owner: 'p4-visual-loop-closeout' },
   { id: 'j85', file: 'journeys/j85-eval-evidence-board.journey.ts', title: '评估证据看板：五级证据→未评估缺失原因→SVG 规则视觉逐项（mock 档；ADR-0350）', smoke: true, modes: ['mock'], owner: 'p5-eval-loop-visual-rules-goal-satisfaction' },
+  { id: 'j86', file: 'journeys/j86-framer-motion-toast.journey.ts', title: 'framer-motion 15 视觉冒烟：toast popLayout 进入可见→退出 inert 不拦截命中→DOM 移除→自动消失→异步 chunk 零报错（mock 档；不入 smoke，按需定向跑）', smoke: false, modes: ['mock'], owner: 'p2-deterministic-residuals-20261217' },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

@@ -97,6 +97,8 @@ F_MAP_MODEL_MISMATCH = "map_model_mismatch"
 #   enabled+visible —— 像素级空白画布验证仍是 agent 工具
 #   （heuristic_visual_proxies，不进判定门），本码只做诚实披露。
 F_LAYER_TRANSPARENT = "layer_transparent"
+# ADR-0349 WP3：数量对比图声明比例圆但主结果层落成 fill（可修复一次）。
+F_EXPRESSION_PROPORTIONAL_MISMATCH = "expression_proportional_declared_fill"
 
 # H01（K4）：任务语义存续 —— 受保护分析任务（intent 层 hint 护栏的
 # 完成层对偶）不得由纯视觉族交付：定量密度被降级为视觉热力是语义违约，
@@ -573,6 +575,8 @@ def _cartography_review_summary(
 R_ADD_COMPONENT = "add_component"
 R_ENABLE_COMPONENT = "enable_component"
 R_SHOW_LAYER = "show_layer"
+# ADR-0349 WP3：声明比例圆但落成 fill → 圆层 + 数据驱动半径（有界一次）。
+R_EXPRESSION_PROPORTIONAL = "restore_proportional_symbol"
 
 # 环内修复停止原因词表（W-C）：同一 finding 指纹在同一次终验运行内
 # 复现且重复索要同一修复（或全量 findings 集合在修复后不变）→

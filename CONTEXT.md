@@ -753,27 +753,35 @@ import），发布端点**双门禁**（审批 published + 年鉴 QA 同源复�
 一处 StudioSection；i18n ns=yearbook zh/en 同键集）；旅程 j73/j74。
 边界：不做自定义色带编辑器 / 服务端 headless MapLibre / 跨组织共享。
 
-## Python execution workbench (ADR-0345)
+## Python execution workbench v2 (ADR-0345 / ADR-0348)
 
 Python 执行能力的产品面：把只有 Agent 工具形态的执行能力做成可视化工作
 台，执行本体**只**转发 `app/services/python_exec/runner.py::
 run_python_in_session`（沙箱/资源上限/路径围栏/产物登记全部既有实现，
-`_sandbox_entry.py` 与 `python_tools.py` 零改动、不另建第二沙箱）。
-REST = `app/api/routes/python_exec.py`（6 端点，全部
+`_sandbox_entry.py` 的隔离语义与 `python_tools.py` 工具契约零改动、不另建
+第二沙箱）。REST = `app/api/routes/python_exec.py`（**10 端点**，全部
 `require_owned_session`；scope 走既有 `sessions` 域规则 GET=session:read /
-POST=session:write；`app/main.py` +2 行挂载）。同步执行模型（POST 等终态
-≤120s；cancel 尽力而为，终态 typed 409）。运行事实 = `PythonExecRun`
-（迁移 **0121** `python_exec_runs`，状态闭词表 CHECK；代码只存 sha256
-指纹不落原文；公开错误 runner 同源脱敏）。产物经
-`collect_and_register_outputs` 既有链登记（`ref:export/*` 短时下载 +
+POST=session:write）。v2（ADR-0348）：同步模式保留且默认（POST 等终态
+≤120s）；`?mode=async` 立即返回 run_id，进程内执行器
+（`app/services/python_exec/executor.py`）按会话 FIFO 串行执行（排队帽 8；
+不接 Celery——无 Redis eager 退化与会话锁 per-loop 语义不匹配）。取消
+（cancel_event → 杀沙箱子进程树 → 回收 → 部分输出摘要入库）为真中断；
+不可回收 typed `PYTHON_RUN_CANCEL_UNREAPED`，跨进程尽力而为 typed 披露。
+运行事实 = `PythonExecRun`（迁移 **0121** 建表 + **0123** 加 `mode`/`state`/`result_data`/`result_images`/`lease_until`
+与 `queued` 词表；代码只存 sha256 指纹不落原文；公开错误 runner 同源脱敏）。
+`GET …/runs/{run_id}/state` 返回变量/第三方包摘要（**无对象本体**；
+`collect_state` opt-in 沙箱内省，缺失包只以运行期 ModuleNotFoundError 为准）。
+Notebook 导入导出（2 MiB / 200 单元帽；code→单元格、markdown/raw→说明块、
+outputs 忽略提示）与整条流另存为工作流（AST 变量引用 → 依赖边 + input_roles 绑定元数据，DAG 校验 + save_workflow 后经 store 桥打开编辑器）均已落地。
+产物经 `collect_and_register_outputs` 既有链登记（`ref:export/*` 短时下载 +
 `producer_tool="execute_python"` 血缘 + FeatureCollection 会话 ref）。
 前端 `frontend/components/python-workbench/**`（零新依赖：textarea +
 既有 code-highlight CodeBlock 预览；挂载 context-panel 的 `python` rail
 tab，全模式可见 append-only；i18n ns=pythonWorkbench zh/en 同键集）；
 GeoJSON 产物「加入图层」复用 `useHudStore.addLayer`（引用式 FC source
 `metadata.ref_id`），「用于制图」= 挂图层 + 打开 export_layout 制图面板，
-表格产物诚实禁用；「另存为工作流步骤」生成 WorkflowStepSpec 形状草稿
-（from_session 参数模板化口径）。旅程 j78/j79。
+表格产物诚实禁用；历史支持状态/时间过滤与只读重开；「另存为工作流步骤」
+保留 v1 草稿。旅程 j78/j79（v1）+ j82/j83（v2）。
 边界：不做协作编辑 / 交互式内核常驻 / 包安装接口；新端点零进入
 PUBLIC_MUTATING_ALLOWLIST。
 ## Ramp editor & approval countersign (ADR-0346)

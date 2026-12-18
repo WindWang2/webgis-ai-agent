@@ -23,13 +23,21 @@ BUDGET = 300.0
 
 @pytest.fixture
 def marker(monkeypatch):
-    """会话收口标记（本模块唯一的会话态输入）。"""
+    """会话收口标记（本模块唯一的会话态输入；写回走同一 dict）。"""
     import app.services.session_data as session_data
 
     state: dict = {}
+
+    async def _set(_sid, key, value):
+        state[key] = value
+
     monkeypatch.setattr(
         session_data.session_data_manager, "get_map_state",
         AsyncMock(side_effect=lambda sid: dict(state)),
+    )
+    monkeypatch.setattr(
+        session_data.session_data_manager, "set_map_state",
+        AsyncMock(side_effect=_set),
     )
     return state
 
@@ -42,11 +50,11 @@ async def test_not_open_before_the_soft_threshold(marker):
     marker[CLOSING_STATE_KEY] = {"turn_id": TURN, "finalized": True}
     assert await window.closing_window_block(
         SESSION, TURN, "webgis_cartography_status",
-        elapsed_s=_elapsed(0.74), budget_s=BUDGET,
+        elapsed_s=_elapsed(0.84), budget_s=BUDGET,
     ) is None
     block = await window.closing_window_block(
         SESSION, TURN, "webgis_cartography_status",
-        elapsed_s=_elapsed(0.75), budget_s=BUDGET,
+        elapsed_s=_elapsed(0.85), budget_s=BUDGET,
     )
     assert block is not None and block["code"] == "TURN_CLOSING_WINDOW"
 
@@ -65,11 +73,11 @@ async def test_kill_switch_and_soft_fraction_env(marker, monkeypatch):
         SESSION, TURN, "webgis_cartography_status",
         elapsed_s=_elapsed(0.5), budget_s=BUDGET,
     ) is not None
-    # 非法值回落默认 0.75，不炸。
+    # 非法值回落默认 0.85，不炸。
     monkeypatch.setenv("PI_TURN_CLOSING_WINDOW_SOFT", "1.7")
-    assert window.soft_fraction() == 0.75
+    assert window.soft_fraction() == 0.85
     monkeypatch.setenv("PI_TURN_CLOSING_WINDOW_SOFT", "abc")
-    assert window.soft_fraction() == 0.75
+    assert window.soft_fraction() == 0.85
 
 
 @pytest.mark.parametrize("state", [
@@ -202,6 +210,11 @@ def dispatched(monkeypatch):
         calls.append("export")
         return {"command": "export_map", "params": {"format": format}}
 
+    def _product(query=""):
+        calls.append("product")
+        return {"success": True, "status": "finalized",
+                "layers": [{"layer_id": "layer-a", "ref": "ref:pending-result"}]}
+
     registry = ToolRegistry()
     registry.register(
         "qa_read", "review", _read,
@@ -211,6 +224,11 @@ def dispatched(monkeypatch):
     registry.register(
         "export_thematic_map", "report", _export,
         parameters={"type": "object", "properties": {"format": {"type": "string"}}},
+        side_effect="state_mutation",
+    )
+    registry.register(
+        "webgis_map_product", "report", _product,
+        parameters={"type": "object", "properties": {"query": {"type": "string"}}},
         side_effect="state_mutation",
     )
     monkeypatch.setattr(bridge, "get_tool_registry", lambda: registry)
@@ -276,3 +294,152 @@ async def test_dispatch_untouched_before_deadline_or_without_a_closed_marker(dis
     resp = await _call("webgis_execute", {"toolName": "qa_read", "arguments": {"i": 2}})
     assert not resp.isError, [c.get("text") for c in resp.content]
     assert dispatched == ["qa_read", "qa_read"]
+
+
+# ── 收尾窗口 V2（ADR-0349）：阈值 0.85 + 最后一步落层豁免 ──────────────────
+
+
+def test_default_soft_fraction_is_085(monkeypatch):
+    monkeypatch.delenv("PI_TURN_CLOSING_WINDOW_SOFT", raising=False)
+    assert window.DEFAULT_SOFT_FRACTION == 0.85
+    assert window.soft_fraction() == 0.85
+    assert window.window_open(_elapsed(0.84), BUDGET) is False
+    assert window.window_open(_elapsed(0.85), BUDGET) is True
+    # 旧默认 0.75 不再是边界：0.80 仍未到窗口。
+    assert window.window_open(_elapsed(0.80), BUDGET) is False
+
+
+async def test_layering_tool_exempted_once_and_use_recorded(marker):
+    marker[CLOSING_STATE_KEY] = {"turn_id": TURN, "product_bound": ["layer-a"]}
+    block = await window.closing_window_block(
+        SESSION, TURN, "webgis_map_product",
+        elapsed_s=_elapsed(0.9), budget_s=BUDGET,
+    )
+    assert block is None  # 豁免放行：最后一步落层调用
+    recorded = marker[CLOSING_STATE_KEY]
+    assert recorded[window.EXEMPT_USED_KEY] == 1
+    assert recorded["turn_id"] == TURN and recorded["product_bound"] == ["layer-a"]
+
+
+async def test_exemption_exhausted_blocks_second_layering_call(marker):
+    marker[CLOSING_STATE_KEY] = {"turn_id": TURN, "product_bound": ["layer-a"]}
+    assert await window.closing_window_block(
+        SESSION, TURN, "webgis_map_product",
+        elapsed_s=_elapsed(0.9), budget_s=BUDGET,
+    ) is None
+    block = await window.closing_window_block(
+        SESSION, TURN, "webgis_map_product",
+        elapsed_s=_elapsed(0.91), budget_s=BUDGET,
+    )
+    assert block is not None and block["code"] == "TURN_CLOSING_WINDOW"
+    assert marker[CLOSING_STATE_KEY][window.EXEMPT_USED_KEY] == 1
+
+
+async def test_exemption_also_applies_after_display_finalized(marker):
+    marker[CLOSING_STATE_KEY] = {"turn_id": TURN, "finalized": True}
+    assert await window.closing_window_block(
+        SESSION, TURN, "webgis_map_product",
+        elapsed_s=_elapsed(0.9), budget_s=BUDGET,
+    ) is None
+    assert marker[CLOSING_STATE_KEY][window.EXEMPT_USED_KEY] == 1
+
+
+async def test_exemption_not_extended_to_non_layering_tools(marker):
+    marker[CLOSING_STATE_KEY] = {"turn_id": TURN, "product_bound": ["layer-a"]}
+    # 未用豁免时其他工具照常被拦（豁免只覆盖 webgis_map_product）。
+    for tool in ("webgis_thematic_style_preview", "webgis_cartography_status",
+                 "create_thematic_map"):
+        block = await window.closing_window_block(
+            SESSION, TURN, tool, elapsed_s=_elapsed(0.9), budget_s=BUDGET,
+        )
+        assert block is not None and block["code"] == "TURN_CLOSING_WINDOW"
+    assert window.EXEMPT_USED_KEY not in marker[CLOSING_STATE_KEY]
+
+
+async def test_exemption_requires_assembled_product_marker(marker):
+    # 标记存在但既没有产品绑定也没有收口：窗口不介入，也不消耗豁免额度。
+    marker[CLOSING_STATE_KEY] = {"turn_id": TURN}
+    assert await window.closing_window_block(
+        SESSION, TURN, "webgis_map_product",
+        elapsed_s=_elapsed(0.95), budget_s=BUDGET,
+    ) is None
+    assert window.EXEMPT_USED_KEY not in marker[CLOSING_STATE_KEY]
+    # 往轮旧标记同样不授予豁免。
+    marker[CLOSING_STATE_KEY] = {"turn_id": "turn-old", "product_bound": ["x"]}
+    assert await window.closing_window_block(
+        SESSION, TURN, "webgis_map_product",
+        elapsed_s=_elapsed(0.95), budget_s=BUDGET,
+    ) is None
+    assert window.EXEMPT_USED_KEY not in marker[CLOSING_STATE_KEY]
+
+
+async def test_exempt_max_is_configurable(marker, monkeypatch):
+    marker[CLOSING_STATE_KEY] = {"turn_id": TURN, "product_bound": ["layer-a"]}
+    monkeypatch.setenv("PI_TURN_CLOSING_WINDOW_EXEMPT_MAX", "2")
+    assert window.exempt_max() == 2
+    assert await window.closing_window_block(
+        SESSION, TURN, "webgis_map_product",
+        elapsed_s=_elapsed(0.9), budget_s=BUDGET,
+    ) is None
+    assert await window.closing_window_block(
+        SESSION, TURN, "webgis_map_product",
+        elapsed_s=_elapsed(0.92), budget_s=BUDGET,
+    ) is None
+    block = await window.closing_window_block(
+        SESSION, TURN, "webgis_map_product",
+        elapsed_s=_elapsed(0.94), budget_s=BUDGET,
+    )
+    assert block is not None and block["code"] == "TURN_CLOSING_WINDOW"
+    assert marker[CLOSING_STATE_KEY][window.EXEMPT_USED_KEY] == 2
+
+
+async def test_exempt_max_zero_disables_exemption(marker, monkeypatch):
+    marker[CLOSING_STATE_KEY] = {"turn_id": TURN, "product_bound": ["layer-a"]}
+    monkeypatch.setenv("PI_TURN_CLOSING_WINDOW_EXEMPT_MAX", "0")
+    assert window.exempt_max() == 0
+    block = await window.closing_window_block(
+        SESSION, TURN, "webgis_map_product",
+        elapsed_s=_elapsed(0.9), budget_s=BUDGET,
+    )
+    assert block is not None and block["code"] == "TURN_CLOSING_WINDOW"
+    assert marker[CLOSING_STATE_KEY].get(window.EXEMPT_USED_KEY, 0) == 0
+
+
+def test_exempt_max_invalid_env_falls_back_to_default(monkeypatch):
+    monkeypatch.delenv("PI_TURN_CLOSING_WINDOW_EXEMPT_MAX", raising=False)
+    assert window.exempt_max() == 1
+    monkeypatch.setenv("PI_TURN_CLOSING_WINDOW_EXEMPT_MAX", "abc")
+    assert window.exempt_max() == 1
+    monkeypatch.setenv("PI_TURN_CLOSING_WINDOW_EXEMPT_MAX", "-3")
+    assert window.exempt_max() == 1
+
+
+async def test_exemption_never_raises_when_record_write_fails(marker, monkeypatch):
+    import app.services.session_data as session_data
+
+    marker[CLOSING_STATE_KEY] = {"turn_id": TURN, "product_bound": ["layer-a"]}
+
+    async def _boom(*_a, **_kw):
+        raise RuntimeError("state store down")
+
+    monkeypatch.setattr(session_data.session_data_manager, "set_map_state", _boom)
+    # 记账写失败只丢事实，不阻断放行（never-raise）。
+    assert await window.closing_window_block(
+        SESSION, TURN, "webgis_map_product",
+        elapsed_s=_elapsed(0.9), budget_s=BUDGET,
+    ) is None
+
+
+async def test_dispatch_runs_exempted_layering_call_then_blocks(dispatched, marker):
+    marker[CLOSING_STATE_KEY] = {"turn_id": TURN, "product_bound": ["layer-a"]}
+    bridge.mark_turn_budget_clock(TURN, bridge.time.monotonic() - BUDGET * 0.9)
+    # 豁免额度内：落层工具真实执行（不拦、不吞）。
+    resp = await _call("webgis_map_product", {"query": "供需"})
+    assert not resp.isError, [c.get("text") for c in resp.content]
+    assert dispatched == ["product"]
+    assert marker[CLOSING_STATE_KEY][window.EXEMPT_USED_KEY] == 1
+    # 额度耗尽：同一回合再次落层被拦，且不再执行。
+    resp = await _call("webgis_map_product", {"query": "供需2"})
+    assert resp.isError and resp.details["error"] == "TURN_CLOSING_WINDOW"
+    assert resp.details["tool"] == "webgis_map_product"
+    assert dispatched == ["product"]

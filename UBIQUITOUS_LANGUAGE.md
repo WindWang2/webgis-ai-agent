@@ -353,16 +353,20 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **运行 SLA (Run SLA)** | 运行服务等级声明与监控（WP4）：`workflow_slas`（project/workflow 目标维度 × 三项判据 max_duration_ms / min_success_rate / max_queue_minutes，可空 = 不判）；评估 = **终态 run 读路径物化**（不改执行引擎；`last_evaluated_run_id` 每 run 幂等位）；排队判据仅调度 run 有证据面（手工 run `queue_evidence=none` 跳过不造数）；违约/恢复状态机发 typed `sla_breached`/`sla_recovered`；达成率 = 窗口终态 run 判据重放（不消费状态机位；无样本 rate=None）。 | 告警（无外部渠道）、监控大盘（达成率是指标端点字段） |
 | **工作流通知 (Workflow notification)** | 项目级 typed 通知总线（WP5）：`workflow_notifications`（`type` CHECK 四态 budget_threshold_exceeded / sla_breached / sla_recovered / template_version_available；`project_id` 反规范化——来源删除通知仍在账；`payload_json` 引用式证据指针；`read_at` 已读幂等位）。写入面三个（预算/SLA/上游发布），全走 SAVEPOINT 旁路面（失败只回滚通知行，绝不阻断主路径）；读取 = 分页 + 类型过滤 + 已读标记。 | 站内信（无 IM/邮件通道——本波边界）、推送（轮询读面，无 WebSocket） |
 
-## Python Execution Workbench (ADR-0345)
+## Python Execution Workbench (ADR-0345 / ADR-0348)
 
 | Term | Definition | Aliases to avoid |
 | ---- | ---------- | ---------------- |
-| **执行单元 (Cell)** | 工作台的一次代码编辑与运行单位（WP4）：受控 textarea + 零依赖高亮预览（不引入编辑器依赖）；运行 = `Ctrl+Enter` 或按钮 → `POST /python/runs`。单元格流操作（新增/上移/下移/删除/运行单个/全部运行）只重排 UI 顺序，沙箱执行按会话锁串行。 | 笔记本（无内核常驻/富文本）、脚本文件（save_as 才落工作区） |
-| **运行记录 (Run record)** | 一次工作台 Python 运行的持久事实（WP1，`python_exec_runs` 表）：状态闭词表 CHECK（running/succeeded/failed/cancelled/timeout）、代码只存 sha256 指纹 + 字节数（**原文不落库**）、stdout/stderr 有界摘要、脱敏公开错误、产物投影冻结快照。runner 意外崩溃也收口为 `PYTHON_RUN_INTERNAL`，不留 running 尸体。 | 执行日志（journal 是 turn 面）、任务（无任务队列语义——同步模型） |
+| **执行单元 (Cell)** | 工作台的一次代码编辑与运行单位（ADR-0345 WP4）：受控 textarea + 零依赖高亮预览（不引入编辑器依赖）；运行 = `Ctrl+Enter` 或按钮 → `POST /python/runs`。单元格流操作（新增/上移/下移/删除/运行单个/全部运行）只重排 UI 顺序，沙箱执行按会话锁串行。v2 增加 `kind ∈ (code, note)`：note 为说明块，随流排序/导出但不执行。 | 笔记本（无内核常驻/富文本）、脚本文件（save_as 才落工作区） |
+| **运行记录 (Run record)** | 一次工作台 Python 运行的持久事实（ADR-0345 WP1 + ADR-0348 WP1，`python_exec_runs` 表）：状态闭词表 CHECK（queued/running/succeeded/failed/cancelled/timeout）、`mode ∈ (sync, async)`（默认 sync）、代码只存 sha256 指纹 + 字节数（**原文不落库**）、stdout/stderr 有界摘要、脱敏公开错误、产物投影冻结快照、运行后变量/依赖内省投影（无对象本体）。runner 意外崩溃也收口为 `PYTHON_RUN_INTERNAL`，不留 running 尸体。 | 执行日志（journal 是 turn 面）、Celery 任务（本波不用 Celery——eager 退化与会话锁语义不匹配） |
+| **异步运行 (Async run)** | `POST /python/runs?mode=async` 的受理模式（ADR-0348 WP1）：运行行落 `queued` 后立即返回 `run_id`，执行交给进程内会话 FIFO 执行器（同会话按提交序串行，排队帽 8）；前端口径 = 轮询既有 `GET /python/runs/{run_id}` 到终态。同步模式保留且为默认。 | 后台线程（不是 fire-and-forget——行是 durable 事实源）、Celery 作业（无 Redis eager 模式会退化为同步） |
+| **说明块 (Note block)** | Notebook 导入时由 markdown/raw 单元映射而来的工作台单元格（ADR-0348 WP3，`kind='note'`）：用于记录思路，随单元格流排序与导出（映射回 markdown 单元），但不参与执行（无运行按钮，全部运行跳过）。 | 注释（代码注释不占单元格）、输出单元（历史 outputs 被忽略并计数提示） |
 | **输入引用 (Input refs)** | 把会话数据资产带进沙箱的唯一通道（WP3）：`ref:*` / `upload:N` 经 `stage_inputs` 服务端解析入 `_inputs/`；**前端永远不传路径**——越界路径（`..`/绝对路径/symlink）由 workspace fail-closed 拒绝；未知/失效/非本人会话的引用 typed 拒绝（INPUT_REF_NOT_FOUND / UPLOAD_NOT_FOUND）。 | 文件上传（upload 是其中一档）、数据绑定（那是 workflow input_bindings） |
 | **产物上图 (Artifact to map)** | GeoJSON 产物的两条挂载链（WP2/WP5）：**加入图层** = 既有 `useHudStore.addLayer`（引用式 FC source，`metadata.ref_id` 由地图运行时按会话 ref 取数，不复制字节）；**用于制图** = 挂图层草稿 + `setActiveLeftTab('export_layout')` 打开既有制图面板。表格产物诚实降级为禁用态（无空间锚不给假入口）。 | 数据源绑定（MapSpec source_ref 是另一机制）、导出（export 是渲染产物面） |
-| **取消运行 (Run cancel)** | 同步执行模型下的尽力而为收口（WP1）：`running` 记录标 `cancelled`；终态记录 typed 409（进程不可中断，诚实披露，不冒充已终止）。 | 中断内核（无内核可中断）、强制终止（沙箱超时/洪泛守卫是另一层） |
-| **工作流步骤草稿 (Workflow step draft)** | 「另存为工作流步骤」的产物（WP6）：**WorkflowStepSpec 形状**（复用 workflow_compiler from_session 参数模板化口径——字面默认进 `args_template`、能力语义进 `capability`），前端生成展示 + 复制，不发明第二格式、不新增后端端点。 | 工作流保存（无持久化——草稿是 JSON 面）、配方编译（from_session 是会话轨迹面） |
+| **中断取消 (Interruptible cancel)** | 取消请求向沙箱子进程树投递终止信号并等待回收（ADR-0348 WP2）：queued 行直接收口；running 行经执行器注册表 `cancel_event` → runner 杀进程树 → 部分 stdout/stderr 摘要入库 → 行落 `cancelled`。不可回收边界 typed `PYTHON_RUN_CANCEL_UNREAPED`；跨进程只能尽力而为标记并披露（执行进程可能继续到自然结束）。 | 尽力而为取消（v1 旧语义，不冒充中断）、终止内核（无内核可中断）、撤销 Celery 任务（本波不用 Celery） |
+| **运行状态面板 (Run state panel)** | 运行结束后变量与依赖的只读检查面（ADR-0348 WP4）：`GET /python/runs/{run_id}/state` 返回名称/类型/大小摘要与第三方包清单（**不返回对象本体**）；缺失包只以运行期 `ModuleNotFoundError` 为准并标「运行环境不支持」。cancelled/timeout/未收集时 `available=False` 诚实缺席。 | 变量查看器（不返回对象本体）、包管理器（本波无安装接口）、内核状态（无常驻内核） |
+| **工作流步骤草稿 (Workflow step draft)** | 「另存为工作流步骤」的产物（ADR-0345 WP6）：**WorkflowStepSpec 形状**（复用 workflow_compiler from_session 参数模板化口径——字面默认进 `args_template`、能力语义进 `capability`），前端生成展示 + 复制，不发明第二格式、不新增后端端点。 | 工作流保存（无持久化——草稿是 JSON 面）、配方编译（from_session 是会话轨迹面） |
+| **整条流另存 (Whole-flow workflow promotion)** | 把工作台单元格流提升为工作流（ADR-0348 WP5）：按顺序生成 `execute_python` 步骤；后格引用最近上游格的赋值 → 依赖边；变量绑定语义记录在 `input_roles[var]="step_i.output"` 元数据（运行期不展开为未知工具参数；note 不生成步骤）；DAG 校验 + `save_workflow` 落库后经 store 桥打开编辑器。 | 单步草稿（v1 的「另存为工作流步骤」仅生成可复制 JSON，无持久化）、会话轨迹编译（from_session 的数据源是 journal） |
 ## Ramp Editor & Approval Countersign (ADR-0346)
 
 | Term | Definition | Aliases to avoid |
@@ -371,3 +375,11 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **色带模板 (Ramp template)** | 「色带 + 分级方法 + 断点」一组一模板（`cartography_ramp_templates`，ADR-0346 WP3）：palette 是目录名字引用或自定义 `#rrggbb` 列表（互斥）；保存前经同源校验 + 图例可构建性裁决（不存半非法模板）；归属 = 本人创建 / 同 owner_token。 | 配色方案（palette 是模板的一个字段非同义词）、符号资产（那是 G40 点符号面） |
 | **审批会签 (Approval countersign)** | N 个不同评审者批准才可进入 approved / 允许发布（ADR-0346 WP6）：active 会签配置（`(domain, target_id)` 部分唯一索引——cancelled 行留账不占位）是唯一事实源；approve = 记账式（每评审者一行，重复批准 typed 409），达阈值才翻转状态；人数不足发布 typed 409（进度 n/N 披露）；单审批语义零变化（无配置 = 既有四动作）。 | 联合签发（无文档签名语义）、多数投票（是「恰 N 个」不是过半） |
 | **评审委派 (Review delegation)** | reviewer 把本评审周期的批准权**转移**给同项目另一 reviewer 授权成员（或 owner）（ADR-0346 WP7）：理由必填、活跃委派唯一、原评审者自批 409（批准权已转移）；被委派者批准计入会签（delegated_by 委派链入账）；撤回 = active→withdrawn 行态翻转（行不删，审计只增不减）。 | 代理投票（无权重语义）、转发（非通知语义）、跨组织评审（边界外——资格锚定同 project） |
+
+## Visual loop closing（ADR-0349）
+
+| 术语 | 定义 | 不混淆 |
+|---|---|---|
+| **自动取景（auto framing）** | 宿主随产品结果下发 `zoom_to_bbox`，由前端地图命令桥执行并回报 ACK；只移动相机，不改 desired view。 | 模型取景建议 `viewport_hint`；用户手动取景 |
+| **收尾豁免（closing exemption）** | 收尾窗口打开后，对产品已组装后的最后一次 `webgis_map_product` 落层调用放行，每回合至多一次（可配）。 | 不是关闭收尾窗口；不覆盖落层以外调用 |
+| **表达修复（expression repair）** | 声明比例圆却落成 fill 时，宿主在有界终验中执行一次 fill→circle 与数值半径修复。 | 不改写用户明确指定的填色/热力表达 |

@@ -32269,6 +32269,290 @@
     "title": "PublicationPublishRequest",
     "type": "object"
    },
+   "PythonFlowStepView": {
+    "description": "生成的工作流步骤投影（步骤 + 依赖边 + 变量绑定）。",
+    "properties": {
+     "bound_variables": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Bound Variables",
+      "type": "array"
+     },
+     "dependencies": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Dependencies",
+      "type": "array"
+     },
+     "step_id": {
+      "maxLength": 64,
+      "title": "Step Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "step_id"
+    ],
+    "title": "PythonFlowStepView",
+    "type": "object"
+   },
+   "PythonFlowWorkflowRequest": {
+    "additionalProperties": false,
+    "description": "POST /python/workflow 请求体：整条单元格流另存为工作流（WP5）。",
+    "properties": {
+     "cells": {
+      "items": {
+       "$ref": "#/components/schemas/PythonNotebookCellView"
+      },
+      "maxItems": 200,
+      "minItems": 1,
+      "title": "Cells",
+      "type": "array"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "project_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Project Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "project_id",
+     "cells"
+    ],
+    "title": "PythonFlowWorkflowRequest",
+    "type": "object"
+   },
+   "PythonFlowWorkflowResponse": {
+    "description": "POST /python/workflow 响应：工作流落库结果 + 编辑器接线数据。",
+    "properties": {
+     "fingerprint": {
+      "default": "",
+      "maxLength": 64,
+      "title": "Fingerprint",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 255,
+      "title": "Name",
+      "type": "string"
+     },
+     "project_id": {
+      "maxLength": 64,
+      "title": "Project Id",
+      "type": "string"
+     },
+     "steps": {
+      "items": {
+       "$ref": "#/components/schemas/PythonFlowStepView"
+      },
+      "title": "Steps",
+      "type": "array"
+     },
+     "warnings": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Warnings",
+      "type": "array"
+     },
+     "workflow_id": {
+      "maxLength": 64,
+      "title": "Workflow Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "workflow_id",
+     "project_id",
+     "name"
+    ],
+    "title": "PythonFlowWorkflowResponse",
+    "type": "object"
+   },
+   "PythonNotebookCellView": {
+    "description": "Notebook 单元格草稿（kind ∈ code|note；note = 说明块，不执行）。",
+    "properties": {
+     "code": {
+      "default": "",
+      "maxLength": 262144,
+      "title": "Code",
+      "type": "string"
+     },
+     "kind": {
+      "default": "code",
+      "enum": [
+       "code",
+       "note"
+      ],
+      "maxLength": 8,
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "title": "PythonNotebookCellView",
+    "type": "object"
+   },
+   "PythonNotebookExportRequest": {
+    "additionalProperties": false,
+    "description": "POST /python/notebook/export 请求体（工作台单元格流）。",
+    "properties": {
+     "cells": {
+      "items": {
+       "$ref": "#/components/schemas/PythonNotebookCellView"
+      },
+      "maxItems": 200,
+      "title": "Cells",
+      "type": "array"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     }
+    },
+    "title": "PythonNotebookExportRequest",
+    "type": "object"
+   },
+   "PythonNotebookExportResponse": {
+    "description": "POST /python/notebook/export 响应：合法 nbformat 4.5 文档。",
+    "properties": {
+     "notebook": {
+      "additionalProperties": true,
+      "description": "可写入 .ipynb 的 JSON 文档",
+      "title": "Notebook",
+      "type": "object"
+     }
+    },
+    "required": [
+     "notebook"
+    ],
+    "title": "PythonNotebookExportResponse",
+    "type": "object"
+   },
+   "PythonNotebookImportRequest": {
+    "additionalProperties": false,
+    "description": "POST /python/notebook/import 请求体（nbformat 文档 JSON）。",
+    "properties": {
+     "notebook": {
+      "additionalProperties": true,
+      "description": "合法 .ipynb JSON 文档",
+      "title": "Notebook",
+      "type": "object"
+     }
+    },
+    "required": [
+     "notebook"
+    ],
+    "title": "PythonNotebookImportRequest",
+    "type": "object"
+   },
+   "PythonNotebookImportResponse": {
+    "description": "POST /python/notebook/import 响应：单元格流 + 诚实提示。",
+    "properties": {
+     "cells": {
+      "items": {
+       "$ref": "#/components/schemas/PythonNotebookCellView"
+      },
+      "title": "Cells",
+      "type": "array"
+     },
+     "hints": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Hints",
+      "type": "array"
+     },
+     "ignored_output_cells": {
+      "default": 0,
+      "minimum": 0.0,
+      "title": "Ignored Output Cells",
+      "type": "integer"
+     },
+     "note_cells": {
+      "default": 0,
+      "minimum": 0.0,
+      "title": "Note Cells",
+      "type": "integer"
+     }
+    },
+    "title": "PythonNotebookImportResponse",
+    "type": "object"
+   },
+   "PythonRunAcceptedResponse": {
+    "description": "POST /python/runs?mode=async 响应：排队受理（立即返回，轮询 detail 获知终态）。",
+    "properties": {
+     "created_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "mode": {
+      "default": "async",
+      "maxLength": 8,
+      "title": "Mode",
+      "type": "string"
+     },
+     "queue_position": {
+      "default": 0,
+      "minimum": 0.0,
+      "title": "Queue Position",
+      "type": "integer"
+     },
+     "run_id": {
+      "maxLength": 64,
+      "title": "Run Id",
+      "type": "string"
+     },
+     "session_id": {
+      "maxLength": 255,
+      "title": "Session Id",
+      "type": "string"
+     },
+     "status": {
+      "default": "queued",
+      "maxLength": 16,
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "run_id",
+     "session_id"
+    ],
+    "title": "PythonRunAcceptedResponse",
+    "type": "object"
+   },
    "PythonRunArtifactView": {
     "description": "产物投影（ExportedArtifact 形状；download_url 为带签名短时引用）。",
     "properties": {
@@ -32338,6 +32622,18 @@
       "maxLength": 300,
       "title": "Message",
       "type": "string"
+     },
+     "reason_code": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason Code"
      },
      "run_id": {
       "maxLength": 64,
@@ -32549,6 +32845,26 @@
        "type": "string"
       },
       "title": "Input Refs",
+      "type": "array"
+     },
+     "mode": {
+      "default": "sync",
+      "maxLength": 8,
+      "title": "Mode",
+      "type": "string"
+     },
+     "result_data": {
+      "anyOf": [
+       {},
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Result Data"
+     },
+     "result_images": {
+      "items": {},
+      "title": "Result Images",
       "type": "array"
      },
      "run_id": {
@@ -32801,6 +33117,12 @@
       "title": "Geojson Refs",
       "type": "array"
      },
+     "mode": {
+      "default": "sync",
+      "maxLength": 8,
+      "title": "Mode",
+      "type": "string"
+     },
      "modified_files": {
       "items": {
        "type": "string"
@@ -32850,7 +33172,7 @@
       "type": "array"
      },
      "status": {
-      "description": "running|succeeded|failed|cancelled|timeout",
+      "description": "queued|running|succeeded|failed|cancelled|timeout",
       "maxLength": 16,
       "title": "Status",
       "type": "string"
@@ -32888,6 +33210,66 @@
      "ok"
     ],
     "title": "PythonRunResultResponse",
+    "type": "object"
+   },
+   "PythonRunStateResponse": {
+    "description": "GET /python/runs/{run_id}/state 响应：变量与依赖面板数据面（WP4）。",
+    "properties": {
+     "available": {
+      "default": false,
+      "title": "Available",
+      "type": "boolean"
+     },
+     "declared_imports": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Declared Imports",
+      "type": "array"
+     },
+     "missing_packages": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Missing Packages",
+      "type": "array"
+     },
+     "packages": {
+      "items": {
+       "$ref": "#/components/schemas/PythonStatePackageView"
+      },
+      "title": "Packages",
+      "type": "array"
+     },
+     "run_id": {
+      "maxLength": 64,
+      "title": "Run Id",
+      "type": "string"
+     },
+     "session_id": {
+      "maxLength": 255,
+      "title": "Session Id",
+      "type": "string"
+     },
+     "status": {
+      "maxLength": 16,
+      "title": "Status",
+      "type": "string"
+     },
+     "variables": {
+      "items": {
+       "$ref": "#/components/schemas/PythonStateVariableView"
+      },
+      "title": "Variables",
+      "type": "array"
+     }
+    },
+    "required": [
+     "run_id",
+     "session_id",
+     "status"
+    ],
+    "title": "PythonRunStateResponse",
     "type": "object"
    },
    "PythonStagedInputView": {
@@ -32933,6 +33315,78 @@
      "summary"
     ],
     "title": "PythonStagedInputView",
+    "type": "object"
+   },
+   "PythonStatePackageView": {
+    "description": "运行中成功导入的第三方包（名称 + 版本；version 缺席 = 元数据不可得）。",
+    "properties": {
+     "name": {
+      "maxLength": 128,
+      "title": "Name",
+      "type": "string"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "maxLength": 32,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "PythonStatePackageView",
+    "type": "object"
+   },
+   "PythonStateVariableView": {
+    "description": "运行后变量清单条目（只有名称 / 类型 / 大小摘要 —— 不返回对象本体）。",
+    "properties": {
+     "bytes": {
+      "anyOf": [
+       {
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bytes"
+     },
+     "length": {
+      "anyOf": [
+       {
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Length"
+     },
+     "name": {
+      "maxLength": 128,
+      "title": "Name",
+      "type": "string"
+     },
+     "type": {
+      "default": "",
+      "maxLength": 64,
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "PythonStateVariableView",
     "type": "object"
    },
    "PythonWorkspaceFileView": {
@@ -111057,9 +111511,159 @@
     ]
    }
   },
+  "/api/v1/sessions/{session_id}/python/notebook/export": {
+   "post": {
+    "description": "导出 .ipynb（ADR-0348 WP3）：单元格流 → 合法 nbformat 4.5 文档\n（code 单元 execution_count/outputs 为占位）。",
+    "operationId": "export_python_notebook_api_v1_sessions__session_id__python_notebook_export_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PythonNotebookExportRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PythonNotebookExportResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Export Python Notebook",
+    "tags": [
+     "Python 执行工作台",
+     "Python 执行工作台 (ADR-0345)"
+    ]
+   }
+  },
+  "/api/v1/sessions/{session_id}/python/notebook/import": {
+   "post": {
+    "description": "导入 .ipynb（ADR-0348 WP3）：code 单元 → 单元格，markdown/raw →\n说明块，输出单元忽略并提示；超限 typed 413，形状错误 typed 400。",
+    "operationId": "import_python_notebook_api_v1_sessions__session_id__python_notebook_import_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PythonNotebookImportRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PythonNotebookImportResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Import Python Notebook",
+    "tags": [
+     "Python 执行工作台",
+     "Python 执行工作台 (ADR-0345)"
+    ]
+   }
+  },
   "/api/v1/sessions/{session_id}/python/runs": {
    "get": {
-    "description": "会话级运行历史（新→旧；200 条帽 + truncated 标记；WP6）。",
+    "description": "会话级运行历史（新→旧；200 条帽 + truncated 标记；WP6）。\n\nADR-0348 WP6：``status``（逗号分隔闭词表子集）与 ``since``/``until``\n（created_at 边界）过滤。",
     "operationId": "list_python_runs_api_v1_sessions__session_id__python_runs_get",
     "parameters": [
      {
@@ -111081,6 +111685,57 @@
        "minimum": 1,
        "title": "Limit",
        "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 120,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
+     },
+     {
+      "in": "query",
+      "name": "since",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Since"
+      }
+     },
+     {
+      "in": "query",
+      "name": "until",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Until"
       }
      },
      {
@@ -111134,7 +111789,7 @@
     ]
    },
    "post": {
-    "description": "运行一段 Python 代码 / 工作区脚本（同步等待终态，沙箱上限 120s）。\n\n校验口径与 Agent 工具 ``execute_python`` 一致（code / script_path\n二选一、save_as 仅配 code、尺寸上限）；``input_refs`` 由服务端解析\n（ref / upload id），拒绝越出工作区的路径。产物经\n``collect_and_register_outputs`` 登记（generated_files 血缘 +\nGeoJSON 会话引用 + 下载引用）。",
+    "description": "运行一段 Python 代码 / 工作区脚本。\n\n``mode=sync``（默认）：同步等待终态（沙箱上限 120s）。``mode=async``：\n立即返回 ``run_id``（执行器同会话 FIFO 串行执行；轮询 GET\n``/runs/{run_id}`` 获知终态）。校验口径与 Agent 工具 ``execute_python``\n一致（code / script_path 二选一、save_as 仅配 code、尺寸上限）；\n``input_refs`` 由服务端解析（ref / upload id），拒绝越出工作区的路径。\n产物经 ``collect_and_register_outputs`` 登记。",
     "operationId": "create_python_run_api_v1_sessions__session_id__python_runs_post",
     "parameters": [
      {
@@ -111143,6 +111798,17 @@
       "required": true,
       "schema": {
        "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "mode",
+      "required": false,
+      "schema": {
+       "default": "sync",
+       "pattern": "^(sync|async)$",
+       "title": "Mode",
        "type": "string"
       }
      },
@@ -111178,7 +111844,15 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/PythonRunResultResponse"
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/PythonRunAcceptedResponse"
+          },
+          {
+           "$ref": "#/components/schemas/PythonRunResultResponse"
+          }
+         ],
+         "title": "Response Create Python Run Api V1 Sessions  Session Id  Python Runs Post"
         }
        }
       },
@@ -111283,7 +111957,7 @@
   },
   "/api/v1/sessions/{session_id}/python/runs/{run_id}/cancel": {
    "post": {
-    "description": "取消一次运行（同步模型下尽力而为：running → cancelled；终态 → 409）。",
+    "description": "取消一次运行（ADR-0348 WP2 真中断：向沙箱子进程树发终止信号并回收）。\n\nqueued 行直接收口；在途行经执行器注册表投递取消事件（部分输出保留）；\n不可回收边界 / 跨进程边界以 typed message 披露；终态 → 409。",
     "operationId": "cancel_python_run_api_v1_sessions__session_id__python_runs__run_id__cancel_post",
     "parameters": [
      {
@@ -111423,6 +112097,155 @@
      }
     ],
     "summary": "Get Python Run Outputs",
+    "tags": [
+     "Python 执行工作台",
+     "Python 执行工作台 (ADR-0345)"
+    ]
+   }
+  },
+  "/api/v1/sessions/{session_id}/python/runs/{run_id}/state": {
+   "get": {
+    "description": "运行结束后变量与依赖面板（ADR-0348 WP4）。\n\n只返回名称 / 类型 / 大小摘要与包清单（**不返回对象本体**）；\n``available=False`` = 内省缺席（cancelled/timeout/未收集）。",
+    "operationId": "get_python_run_state_api_v1_sessions__session_id__python_runs__run_id__state_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "title": "Run Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PythonRunStateResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Python Run State",
+    "tags": [
+     "Python 执行工作台",
+     "Python 执行工作台 (ADR-0345)"
+    ]
+   }
+  },
+  "/api/v1/sessions/{session_id}/python/workflow": {
+   "post": {
+    "description": "整条单元格流另存为工作流（ADR-0348 WP5）。\n\n按单元格顺序生成步骤（execute_python / capability\npython_code_execution）；单元格间变量引用 → input_bindings + 依赖边\n（from_session 参数模板化口径）；DAG 校验 + 落 workflows 表。",
+    "operationId": "save_python_flow_workflow_api_v1_sessions__session_id__python_workflow_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PythonFlowWorkflowRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PythonFlowWorkflowResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Save Python Flow Workflow",
     "tags": [
      "Python 执行工作台",
      "Python 执行工作台 (ADR-0345)"

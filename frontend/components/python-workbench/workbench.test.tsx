@@ -17,7 +17,7 @@ import { buildWorkflowStepDraft } from './run-history';
 import type { PythonRunResultResponse, PythonRunDetail } from '@/lib/api/python-exec';
 
 /* ── fetch stub：按 (method, path) 路由，可记录调用与请求体 ── */
-let calls: Array<{ method: string; path: string; body: unknown }> = [];
+let calls: Array<{ method: string; path: string; query: string; body: unknown }> = [];
 let routes: Array<{ method: string; path: string; status: number; body: unknown }> = [];
 
 function stubFetch() {
@@ -25,10 +25,11 @@ function stubFetch() {
     const url = new URL(String(input));
     const method = (init?.method ?? 'GET').toUpperCase();
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-    calls.push({ method, path: url.pathname, body });
+    calls.push({ method, path: url.pathname, query: url.search, body });
     const route = routes.find((r) => r.method === method && url.pathname === r.path);
     if (!route) throw new Error(`no route: ${method} ${url.pathname}`);
-    return new Response(JSON.stringify(route.body), {
+    const routeBody = typeof route.body === 'function' ? (route.body as () => unknown)() : route.body;
+    return new Response(JSON.stringify(routeBody), {
       status: route.status,
       headers: { 'Content-Type': 'application/json' },
     });
@@ -407,3 +408,328 @@ describe('工作台纯函数', () => {
   });
 });
 
+
+/* ══ ADR-0348（工作台 v2）：异步运行 / 取消 / Notebook / 状态面板 / 整条流另存 ══ */
+
+const SID2 = 's-pyexec-v2';
+
+function acceptedFixture(runId = 'run-async-1') {
+  return {
+    run_id: runId,
+    session_id: SID2,
+    status: 'queued' as const,
+    mode: 'async' as const,
+    queue_position: 0,
+    created_at: '2026-12-17T00:00:00',
+  };
+}
+
+function detailFixture(overrides: Partial<PythonRunDetail> = {}): PythonRunDetail {
+  return {
+    run_id: 'run-async-1',
+    session_id: SID2,
+    status: 'succeeded',
+    mode: 'async',
+    script_label: '<inline>',
+    code_sha256: 'b'.repeat(64),
+    code_bytes: 20,
+    input_refs: [],
+    exit_code: 0,
+    duration_ms: 120,
+    stdout_summary: 'async-done\n',
+    stderr_summary: null,
+    stdout_truncated: false,
+    stderr_truncated: false,
+    error_code: null,
+    error_message: null,
+    correction_hint: null,
+    created_at: '2026-12-17T00:00:00',
+    finished_at: '2026-12-17T00:00:01',
+    ...overrides,
+  };
+}
+
+function stateFixture() {
+  return {
+    run_id: 'run-async-1',
+    session_id: SID2,
+    status: 'succeeded',
+    available: true,
+    variables: [
+      { name: 'df', type: 'DataFrame', bytes: 2048, length: 42 },
+    ],
+    packages: [{ name: 'pandas', version: '2.2.1' }],
+    declared_imports: ['pandas'],
+    missing_packages: [] as string[],
+  };
+}
+
+function stubV2Routes(opts: {
+  postBody?: unknown;
+  details?: PythonRunDetail[];
+  outputs?: unknown;
+  state?: unknown;
+  importBody?: unknown;
+  exportBody?: unknown;
+  workflowBody?: unknown;
+  history?: { session_id: string; items: PythonRunDetail[]; truncated: boolean };
+}) {
+  routes = [
+    { method: 'POST', path: `/api/v1/sessions/${SID2}/python/runs`, status: 200, body: opts.postBody ?? acceptedFixture() },
+    { method: 'GET', path: `/api/v1/sessions/${SID2}/python/runs`, status: 200, body: opts.history ?? { session_id: SID2, items: [], truncated: false } },
+    { method: 'GET', path: `/api/v1/sessions/${SID2}/python/runs/run-async-1`, status: 200, body: (opts.details && opts.details.length > 0 ? opts.details.shift() : detailFixture()) },
+    { method: 'GET', path: `/api/v1/sessions/${SID2}/python/runs/run-async-1/outputs`, status: 200, body: opts.outputs ?? { run_id: 'run-async-1', session_id: SID2, status: 'succeeded', artifacts: [], geojson_refs: [], created_files: [], modified_files: [] } },
+    { method: 'GET', path: `/api/v1/sessions/${SID2}/python/runs/run-async-1/state`, status: 200, body: opts.state ?? stateFixture() },
+    { method: 'GET', path: `/api/v1/sessions/${SID2}/python/workspace`, status: 200, body: { session_id: SID2, files: [], total_bytes: 0, truncated: false } },
+    { method: 'POST', path: `/api/v1/sessions/${SID2}/python/notebook/import`, status: 200, body: opts.importBody },
+    { method: 'POST', path: `/api/v1/sessions/${SID2}/python/notebook/export`, status: 200, body: opts.exportBody ?? { notebook: { cells: [], nbformat: 4 } } },
+    { method: 'POST', path: `/api/v1/sessions/${SID2}/python/workflow`, status: 200, body: opts.workflowBody ?? { workflow_id: 'wf-77', project_id: 'proj-1', name: 'Workbench flow', fingerprint: 'f'.repeat(64), steps: [], warnings: [] } },
+  ].filter((r) => r.body !== undefined);
+}
+
+function renderV2(props: Record<string, unknown> = {}) {
+  return render(<PythonWorkbench sessionId={SID2} ownerToken={OWNER_TOKEN} {...props} />);
+}
+
+describe('ADR-0348 异步运行与轮询', () => {
+  it('异步开关开 → POST ?mode=async 受理 → 轮询 detail 到终态 → stdout 渲染', async () => {
+    let polls = 0;
+    stubV2Routes({});
+    const detailRoute = routes.find((r) => r.path.endsWith('/runs/run-async-1'));
+    if (detailRoute) detailRoute.body = () => (++polls === 1 ? detailFixture({ status: 'running' }) : detailFixture());
+    renderV2({ asyncPollBudgetMs: 4000 });
+    fireEvent.click(screen.getByTestId('pyexec-async-toggle'));
+    fireEvent.click(screen.getByTestId('pyexec-cell-run'));
+    await waitFor(() => {
+      const runCall = calls.find((c) => c.method === 'POST' && c.path.endsWith('/python/runs'));
+      expect(runCall).toBeTruthy();
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('pyexec-stdout')).toHaveTextContent('async-done');
+    }, { timeout: 5000 });
+    // 轮询确实发生了（至少 2 次 detail GET）
+    const detailGets = calls.filter((c) => c.method === 'GET' && c.path.endsWith('/runs/run-async-1'));
+    expect(detailGets.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('异步轮询期间取消按钮可用并调用 cancel 端点', async () => {
+    let polls = 0;
+    stubV2Routes({});
+    const detailRoute = routes.find((r) => r.path.endsWith('/runs/run-async-1'));
+    if (detailRoute) detailRoute.body = () => (++polls === 1 ? detailFixture({ status: 'running' }) : detailFixture());
+    routes.push({ method: 'POST', path: `/api/v1/sessions/${SID2}/python/runs/run-async-1/cancel`, status: 200, body: { run_id: 'run-async-1', status: 'cancelled', cancelled: true, message: 'ok' } });
+    renderV2({ asyncPollBudgetMs: 4000 });
+    fireEvent.click(screen.getByTestId('pyexec-async-toggle'));
+    fireEvent.click(screen.getByTestId('pyexec-cell-run'));
+    await waitFor(() => {
+      expect(screen.getByTestId('pyexec-cancel-run')).toBeEnabled();
+    }, { timeout: 3000 });
+    fireEvent.click(screen.getByTestId('pyexec-cancel-run'));
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/runs/run-async-1/cancel'))).toBe(true);
+    });
+  });
+
+  it('异步运行超预算未终态 → runTimeout 错误提示（不崩溃）', async () => {
+    routes = [
+      { method: 'POST', path: `/api/v1/sessions/${SID2}/python/runs`, status: 200, body: acceptedFixture() },
+      { method: 'GET', path: `/api/v1/sessions/${SID2}/python/runs`, status: 200, body: { session_id: SID2, items: [], truncated: false } },
+      { method: 'GET', path: `/api/v1/sessions/${SID2}/python/runs/run-async-1`, status: 200, body: detailFixture({ status: 'running' }) },
+      { method: 'GET', path: `/api/v1/sessions/${SID2}/python/workspace`, status: 200, body: { session_id: SID2, files: [], total_bytes: 0, truncated: false } },
+    ];
+    renderV2({ asyncPollBudgetMs: 60 });
+    fireEvent.click(screen.getByTestId('pyexec-async-toggle'));
+    fireEvent.click(screen.getByTestId('pyexec-cell-run'));
+    // stub fetch 的静态 route 不能动态变 —— 这里直接断言错误提示出现
+    await waitFor(() => {
+      expect(screen.getByTestId('pyexec-error')).toBeInTheDocument();
+    }, { timeout: 8000 });
+  });
+});
+
+describe('ADR-0348 说明块与 Notebook 往返', () => {
+  it('说明块单元格：note 徽标渲染、无运行按钮、「全部运行」跳过', async () => {
+    stubV2Routes({});
+    renderV2();
+    fireEvent.click(screen.getByTestId('pyexec-add-note'));
+    expect(screen.getAllByTestId('pyexec-note-cell')).toHaveLength(1);
+    expect(screen.getByTestId('pyexec-cell-note-badge')).toBeInTheDocument();
+    // note 单元格没有运行按钮
+    const codeRuns = screen.getAllByTestId('pyexec-cell-run');
+    expect(codeRuns).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('pyexec-run-all'));
+    await waitFor(() => {
+      const runCalls = calls.filter((c) => c.method === 'POST' && c.path.endsWith('/python/runs'));
+      expect(runCalls).toHaveLength(1);
+    });
+  });
+
+  it('导入 .ipynb → import 端点调用 → 单元格替换（含说明块）+ 提示', async () => {
+    stubV2Routes({
+      importBody: {
+        cells: [
+          { kind: 'code', code: 'import json\n' },
+          { kind: 'note', code: '# 说明\n' },
+        ],
+        ignored_output_cells: 2,
+        note_cells: 1,
+        hints: ['已忽略 2 个代码单元的历史输出（工作台输出由运行产生）', '1 个非代码单元已转换为说明块'],
+      },
+    });
+    renderV2();
+    fireEvent.change(screen.getByTestId('pyexec-import-input'), {
+      target: { files: [new File(['{"cells": []}'], 'nb.ipynb', { type: 'application/json' })] },
+    });
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/notebook/import'))).toBe(true);
+    });
+    await waitFor(() => {
+      expect(screen.getAllByTestId('pyexec-cell')).toHaveLength(1);
+      expect(screen.getAllByTestId('pyexec-note-cell')).toHaveLength(1);
+      expect(screen.getByTestId('pyexec-hint')).toHaveTextContent('2');
+    });
+  });
+
+  it('导出 .ipynb → export 端点携带当前单元格流（kind/code）', async () => {
+    stubV2Routes({ exportBody: { notebook: { cells: [], nbformat: 4, nbformat_minor: 5 } } });
+    const created = URL.createObjectURL;
+    const revoke = URL.revokeObjectURL;
+    Object.defineProperty(URL, 'createObjectURL', { value: () => 'blob:mock', configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: () => {}, configurable: true });
+    try {
+      renderV2();
+      fireEvent.change(screen.getAllByTestId('pyexec-cell-code')[0], { target: { value: 'x = 1' } });
+      fireEvent.click(screen.getByTestId('pyexec-export-notebook'));
+      await waitFor(() => {
+        const exportCall = calls.find((c) => c.method === 'POST' && c.path.endsWith('/notebook/export'));
+        expect(exportCall).toBeTruthy();
+        expect(exportCall?.body).toMatchObject({
+          cells: [{ kind: 'code', code: 'x = 1' }],
+        });
+      });
+    } finally {
+      Object.defineProperty(URL, 'createObjectURL', { value: created, configurable: true });
+      Object.defineProperty(URL, 'revokeObjectURL', { value: revoke, configurable: true });
+    }
+  });
+
+  it('导入非法 JSON → typed 错误提示（invalidFile）', async () => {
+    stubV2Routes({});
+    renderV2();
+    fireEvent.change(screen.getByTestId('pyexec-import-input'), {
+      target: { files: [new File(['{broken'], 'bad.ipynb', { type: 'application/json' })] },
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('pyexec-error')).toHaveTextContent(T('notebook.invalidFile'));
+    });
+  });
+});
+
+describe('ADR-0348 变量与依赖面板（WP4）', () => {
+  it('运行后 state 面板渲染变量摘要（只有名称/类型/大小，无对象本体）', async () => {
+    stubV2Routes({});
+    renderV2();
+    fireEvent.click(screen.getByTestId('pyexec-cell-run'));
+    await waitFor(() => {
+      expect(screen.getByTestId('pyexec-state-vars')).toBeInTheDocument();
+    }, { timeout: 5000 });
+    const varRow = screen.getByTestId('pyexec-state-var-row');
+    expect(varRow).toHaveTextContent('df');
+    expect(varRow).toHaveTextContent('DataFrame');
+    expect(screen.getByTestId('pyexec-state-deps')).toBeInTheDocument();
+    expect(screen.getByTestId('pyexec-state-dep-row')).toHaveTextContent('pandas');
+  });
+
+  it('缺失包标注「运行环境不支持」', async () => {
+    stubV2Routes({
+      state: { ...stateFixture(), packages: [], missing_packages: ['geopandas'] },
+    });
+    renderV2();
+    fireEvent.click(screen.getByTestId('pyexec-cell-run'));
+    await waitFor(() => {
+      expect(screen.getByTestId('pyexec-dep-missing')).toBeInTheDocument();
+    }, { timeout: 5000 });
+    expect(screen.getByTestId('pyexec-dep-missing')).toHaveTextContent(T('state.depsUnsupported'));
+    expect(screen.getByTestId('pyexec-dep-missing')).toHaveTextContent('geopandas');
+  });
+});
+
+describe('ADR-0348 整条流另存为工作流（WP5）', () => {
+  it('无活动项目 → typed 提示 noProject（不发请求）', async () => {
+    stubV2Routes({});
+    useHudStore.setState({ activeProjectId: null } as never);
+    renderV2();
+    fireEvent.click(screen.getByTestId('pyexec-save-flow'));
+    expect(screen.getByTestId('pyexec-error')).toHaveTextContent(T('workflow.noProject'));
+    expect(calls.some((c) => c.path.endsWith('/python/workflow'))).toBe(false);
+  });
+
+  it('有活动项目 → POST workflow（project_id + cells）→ 编辑器 store 桥触发', async () => {
+    stubV2Routes({ workflowBody: { workflow_id: 'wf-77', project_id: 'proj-1', name: 'flow', fingerprint: 'f'.repeat(64), steps: [{ step_id: 'step_1', dependencies: [], bound_variables: [] }], warnings: [] } });
+    useHudStore.setState({ activeProjectId: 'proj-1', activeLeftTab: 'chat' } as never);
+    renderV2();
+    fireEvent.change(screen.getAllByTestId('pyexec-cell-code')[0], { target: { value: 'a = 1' } });
+    fireEvent.click(screen.getByTestId('pyexec-save-flow'));
+    await waitFor(() => {
+      const wfCall = calls.find((c) => c.method === 'POST' && c.path.endsWith('/python/workflow'));
+      expect(wfCall).toBeTruthy();
+      expect(wfCall?.body).toMatchObject({ project_id: 'proj-1', cells: [{ kind: 'code', code: 'a = 1' }] });
+    });
+    await waitFor(() => {
+      const state = useHudStore.getState();
+      expect(state.activeLeftTab).toBe('project');
+      expect(state.workflowEditorRequest).toMatchObject({ projectId: 'proj-1', workflowId: 'wf-77' });
+    });
+    expect(screen.getByTestId('pyexec-hint')).toBeInTheDocument();
+  });
+});
+
+describe('ADR-0348 运行历史过滤与只读重开（WP6）', () => {
+  it('状态过滤应用后 GET /runs 携带 status 查询参数', async () => {
+    stubV2Routes({});
+    renderV2();
+    fireEvent.change(screen.getByTestId('pyexec-history-status'), { target: { value: 'failed' } });
+    fireEvent.click(screen.getByTestId('pyexec-history-apply'));
+    await waitFor(() => {
+      const filtered = calls.filter(
+        (c) => c.method === 'GET' && c.path.endsWith('/python/runs') && c.query.includes('status=failed'),
+      );
+      expect(filtered.length).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  it('时间过滤应用后 GET /runs 携带 since/until 查询参数', async () => {
+    stubV2Routes({});
+    renderV2();
+    fireEvent.change(screen.getByTestId('pyexec-history-since'), { target: { value: '2026-12-01' } });
+    fireEvent.change(screen.getByTestId('pyexec-history-until'), { target: { value: '2026-12-31' } });
+    fireEvent.click(screen.getByTestId('pyexec-history-apply'));
+    await waitFor(() => {
+      const filtered = calls.filter(
+        (c) => c.method === 'GET' && c.path.endsWith('/python/runs')
+          && c.query.includes('since=2026-12-01') && c.query.includes('until=2026-12-31'),
+      );
+      expect(filtered.length).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  it('只读重开 → outputs 端点调用 → 回放面板渲染产物行', async () => {
+    stubV2Routes({
+      history: { session_id: SID2, items: [detailFixture()], truncated: false },
+      outputs: {
+        run_id: 'run-async-1', session_id: SID2, status: 'succeeded',
+        artifacts: [{ workspace_path: 'out.csv', filename: 'out.csv', ref_id: 'ref:export/out', download_url: '/d', media_type: 'text/csv', bytes: 12, geojson_ref: null }],
+        geojson_refs: [], created_files: [], modified_files: [],
+      },
+    });
+    renderV2();
+    await waitFor(() => {
+      expect(screen.getByTestId('pyexec-history-row')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('pyexec-history-reopen'));
+    await waitFor(() => {
+      expect(screen.getByTestId('pyexec-replay-panel')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('pyexec-replay-artifacts')).toHaveTextContent('out.csv');
+  });
+});
