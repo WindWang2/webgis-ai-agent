@@ -477,6 +477,22 @@ def _reset_chat_engine_singletons():
         _chat_routes.registry = None
         _chat_routes.pi_bridge = None
         _pi_bridge_mod._tool_registry = None
+        # 12-18 波 WP4：工具面 embedding 检索器的进程级缓存与上面各单例同属
+        # 「lifespan 注入、teardown 不回收」的面 —— lifespan 的
+        # run_in_executor 预热线程（app/main.py:464）与 per-test 的 fail-fast
+        # 守卫（_offline_embedding_model）之间存在窗口：线程落在夹具间隙时
+        # 真实 SentenceTransformer 经本地缓存加载并驻留 _embed_state["model"]
+        # （守卫只挡测试体内的新加载，不清理已驻留实例），之后任何文件的
+        # 合成 registry 检索都会拿到真实语义分。与单例同款前后各复位一次。
+        try:
+            from app.services.chat import semantic_retrieval as _sr  # noqa: PLC0415
+
+            _sr._embed_state.update({
+                "index": None, "fingerprint": None, "model": None,
+                "model_failed": False, "model_failed_until": 0.0,
+            })
+        except Exception:  # noqa: BLE001 — 语义缓存缺席不阻断复位
+            pass
 
     _reset_all()
     yield
