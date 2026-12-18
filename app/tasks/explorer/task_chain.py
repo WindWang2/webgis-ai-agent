@@ -10,6 +10,17 @@ def _run_async(coro):
     return run_coro_sync(coro, timeout_s=180.0)
 
 
+def _publish_progress(task, stage: str, progress: int) -> None:
+    """进度投影 fail-soft：eager/in-process 调用常无 result id，backend
+    短暂故障也不应把 explorer 主执行链打成失败/重试。"""
+    try:
+        if not getattr(task.request, "id", None):
+            return
+        task.update_state(state="PROGRESS", meta={"stage": stage, "progress": progress})
+    except Exception as exc:  # noqa: BLE001 — 观测面绝不能阻断执行
+        logger.debug("[Explorer] progress publish skipped stage=%s: %s", stage, exc)
+
+
 def _store_ref(data: dict, task_id: str, prefix: str = "explorer") -> str:
     """存储数据到 session store，返回 ref_id。
 
@@ -47,7 +58,7 @@ def explorer_discover_task(self, task_id: str, query: str, context: dict, sessio
     logger.info(f"[Explorer:{task_id}] Starting discover stage")
 
     def _on_progress(progress: int) -> None:
-        self.update_state(state="PROGRESS", meta={"stage": "discover", "progress": progress})
+        _publish_progress(self, "discover", progress)
 
     try:
         res = _run_async(run_discover_stage(
@@ -68,7 +79,7 @@ def explorer_fetch_task(self, prev_result: dict):
     logger.info(f"[Explorer:{task_id}] Starting fetch stage")
 
     def _on_progress(progress: int) -> None:
-        self.update_state(state="PROGRESS", meta={"stage": "fetch", "progress": progress})
+        _publish_progress(self, "fetch", progress)
 
     res = _run_async(run_fetch_stage(
         task_id,
@@ -90,7 +101,7 @@ def explorer_parse_task(self, prev_result: dict):
     logger.info(f"[Explorer:{task_id}] Starting parse stage")
 
     def _on_progress(progress: int) -> None:
-        self.update_state(state="PROGRESS", meta={"stage": "parse", "progress": progress})
+        _publish_progress(self, "parse", progress)
 
     res = _run_async(run_parse_stage(
         task_id,
@@ -134,7 +145,7 @@ def explorer_geocode_task(self, prev_result: dict):
     logger.info(f"[Explorer:{task_id}] Starting geocode stage")
 
     def _on_progress(progress: int) -> None:
-        self.update_state(state="PROGRESS", meta={"stage": "geocode", "progress": progress})
+        _publish_progress(self, "geocode", progress)
 
     result = _run_async(geocode_stage(
         prev_result["parsed_results"],
@@ -191,7 +202,7 @@ def explorer_validate_task(self, prev_result: dict):
     logger.info(f"[Explorer:{task_id}] Starting validate stage")
 
     def _on_progress(progress: int) -> None:
-        self.update_state(state="PROGRESS", meta={"stage": "validate", "progress": progress})
+        _publish_progress(self, "validate", progress)
 
     res = _run_async(run_validate_stage(
         task_id,
