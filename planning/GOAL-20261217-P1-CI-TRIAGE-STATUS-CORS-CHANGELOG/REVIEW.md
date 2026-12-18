@@ -12,7 +12,7 @@
 4. CHANGELOG 0.1.16：merge 数 6 = 条目数 6，PR 集合 {2456,2460,2457,2458,2459,2461} 按合并顺序；#2461 独立成节；格式与 0.1.15 一致；占位词扫描 0 命中
 5. 台账补账：`git diff -- .goal-loop-ledger.md` 删除行 = 0（纯追加 +18）；5 完结行 PR 号/目录名与 planning 实际目录（5/5）与 `gh pr view`（5/5 MERGED，2026-12-16T03:00–03:43Z）逐一吻合
 6. MASTER_CI_STATUS：run id/提交/读取时间三要素齐全；live 核对两 run（queued）+ contract success 逐字一致；job 表 25 job 与 `gh run view --json jobs` 现值吻合
-7. 派生文件：lock diff = 17 项版本前移全 patch/minor（最大 torch 2.15.0→2.16.0 minor）+ 2 处 via 重挂，注释头零改动；consistency exit 0；`map-behaviors.test.ts` 在 master 存在；RELEASE_READINESS 归一化 --check exit 0；账本 up to date
+7. 派生文件：lock diff = 17 项版本前移全 patch/minor（最大 torch 2.15.0→2.16.0 minor）+ 2 处 via 重挂，注释头零改动；consistency exit 0；`map-behaviors.test.ts` 在 master 存在；RELEASE_READINESS 归一化 --check exit 0；账本 up to date（以上为 review 时点快照；收尾前时间耦合闸再吸收 3 项版本前移，最终累计 19 项版本前移 + 2 处 via 重挂，见 LEDGER 第 25 轮）
 8. 边界：`git status -uall` 全列表逐 pattern 扫描 P2–P6 占用面 → 0 命中
 9. ruff/pyproject：改动面 All checks passed；`scripts/**` T20 豁免覆盖新脚本 print；`datetime.now(UTC)` DTZ 合规
 10. 决策复核：DEC-1（schedule head_branch 恒为默认分支，live 实测）与 DEC-7（python_exec 测试基线即红、归属 P3 占用域）依据均属实，不报缺陷

@@ -19,11 +19,11 @@
 - **WP1 分诊工具**：新增 `scripts/ci_queue_triage.py`（纯函数 `parse_active_runs`/`triage` + 薄 `gh_*` IO 封装；R1=PR 分支最新 PR 已合并/关闭（取编号最大一条）、R2=默认分支运行提交 ≠ origin 头部（schedule 同规，DEC-1）、R3=同工作流同提交重复保留最早；`FULL_SHA_RE` 强制完整 40 位哈希，位数不足拒绝比较并保留（禁止短哈希/前缀比较）；默认只读打印建议清单，`--json` 机器可读（stdout 即契约，`--apply` 进度走 stderr），`--apply` 才取消且只取消清单内运行；退出码 0/1/2 入 docstring 且两个出口一致；gh 行数据异常降级不崩（缺 id 跳过、null 字段按无法判定保留）；`.gitignore` 按仓内惯例加 `!/scripts/ci_queue_triage.py` 豁免）。新增 `tests/test_ci_queue_triage.py` 22 测试（固定 gh JSON 夹具 + monkeypatch，零触网：三规则、头部运行不误判 push@tip/schedule@tip/OPEN PR/无 PR 分支、前缀哈希不误等、短哈希拒绝比较、--apply 只取消清单、CLI 退出码 0/1/2、--json --apply 组合 stdout 纯净、null 行降级）。`docs/quality/README.md` 追加「CI 队列分诊」节（账号级执行器约 1 并发、合并多个 PR 后**先分诊再等结果**）。
 - **WP2 头部落盘**：新增 `docs/quality/MASTER_CI_STATUS.md`——两条头部运行（run 49756620547 / 49809795630）的 run id、提交（b828b3f9）、三次读取时间（16:20Z / 17:06Z / 01:34Z）、各 job 结论表、失败步骤与首批错误行（**均如实标注未完成/queued，无失败步骤**——运行未开始执行）；contract 49756620371 success 作对照；附「队列治理落地记录」（含常规 cancel 未落地 → force-cancel 补刀 4 条卡死 stale run 的实情，清理后只读分诊建议清单为空）。
 - **WP3 CORS**：`app/main.py` 仅 CORS 配置段 `expose_headers` 加 `Retry-After`、`X-RateLimit-Bucket`（一行 + 注释；中间件顺序/`_CORS_ALLOW_CREDENTIALS`/威胁模型注释零改动）；`tests/test_main.py::TestMiddleware` 新增实际 GET 响应断言（CORSMiddleware 只在真实响应回 expose 头）。契约面：`expose_headers` 不进 `app.openapi()`（DEC-8）→ OpenAPI/字段契约快照零漂移即 BREAKING=0，双快照测试 + `refresh_derived_artifacts.py --check` 收口，零手改快照。
-- **WP4 依赖复核**：三项校验结果入 planning/BASELINE.md；`refresh_derived_artifacts.py --check` 基线 3 项漂移按工具打印命令刷新——`gen_frontend_behavior.py`（#2461 加 `frontend/tests/behavioral/map-behaviors.test.ts` 后旧文件是 0 行为空壳，补 2 行为）、RELEASE_READINESS 不动点配方（DEC-5）、`--lock` 重编译（diff 19 对变更行 = 17 项版本前移全部 patch/minor + 2 处 via 重挂，无大版本/无回退，DEC-4）。
+- **WP4 依赖复核**：三项校验结果入 planning/BASELINE.md；`refresh_derived_artifacts.py --check` 基线 3 项漂移按工具打印命令刷新——`gen_frontend_behavior.py`（#2461 加 `frontend/tests/behavioral/map-behaviors.test.ts` 后旧文件是 0 行为空壳，补 2 行为）、RELEASE_READINESS 不动点配方（DEC-5）、`--lock` 两次时间耦合重编译（相对 master 累计 19 项版本前移全部 patch/minor + 2 处 via 重挂，无大版本/无回退，DEC-4）。
 - **WP5 CHANGELOG**：`## [0.1.16] - 2026-12-17` 收录 `314a441fa..origin/master` 全部 6 个合并提交；#2461 按「视觉闭环 V2」单独成条并注明 Case 9/10 未完全达标。
 - **WP6 台账补账**：`.goal-loop-ledger.md` 文末追加「12-15 波 GOAL-20261215-P1…P5 合并未记账」节——5 完结行 + 1 补账核验行（沿 12-13/12-14 先例，核验行不计入任务口径），diff 纯追加。
 - 新增：`scripts/ci_queue_triage.py`、`tests/test_ci_queue_triage.py`、`docs/quality/MASTER_CI_STATUS.md`、`planning/GOAL-20261217-P1-CI-TRIAGE-STATUS-CORS-CHANGELOG/{BASELINE,PLAN,DECISIONS,DEDUP_MATRIX,LEDGER,REVIEW,PR_BODY}.md`
-- 修改：`app/main.py`（一行 + 注释，仅 CORS 段）、`tests/test_main.py`（+1 测试）、`docs/quality/README.md`（+1 节）、`CHANGELOG.md`（+1 节）、`.goal-loop-ledger.md`（纯追加 18 行）、`.gitignore`（+3 行：按仓内惯例给新脚本加 `!/scripts/ci_queue_triage.py` 豁免 + 注释）、`requirements.lock`（派生重编译：17 项版本前移 + 2 处 via 重挂）、`docs/integration/frontend-behavior.json`、`docs/integration/RELEASE_READINESS.json/.md`、`docs/quality/generated-artifacts.json`（均派生刷新）
+- 修改：`app/main.py`（一行 + 注释，仅 CORS 段）、`tests/test_main.py`（+1 测试）、`docs/quality/README.md`（+1 节）、`CHANGELOG.md`（+1 节）、`.goal-loop-ledger.md`（纯追加 18 行）、`.gitignore`（+3 行：按仓内惯例给新脚本加 `!/scripts/ci_queue_triage.py` 豁免 + 注释）、`requirements.lock`（派生重编译：累计 19 项版本前移 + 2 处 via 重挂）、`docs/integration/frontend-behavior.json`、`docs/integration/RELEASE_READINESS.json/.md`、`docs/quality/generated-artifacts.json`（均派生刷新）
 
 ## 分诊建议清单（`python scripts/ci_queue_triage.py` 默认只读实测，2026-12-17T16:4xZ，未带 --apply）
 
@@ -72,7 +72,7 @@
   - `P3-2` → 采纳：`createdAt` 缺失在排序中按最晚处理（`not created_at` 键），时间未知的重复运行保守取消、有据可查的保留
   - `P3-3` → 采纳：脚本 docstring 与 docs/quality/README.md 措辞修正为「头部提交的运行至少保留一条（重复时按 R3 留最早）」
   - `P3-4` → 采纳：补 4 条测试（退出码 2 路径、--apply 部分失败退出码 1、--json --apply 组合、null 行降级），18 → 22 条
-  - `P3-5` → 采纳：DEC-4/BASELINE/PR_BODY 口径改为「17 项版本前移（patch/minor）+ 2 处 via 重挂（共 19 对变更行）」
+  - `P3-5` → 采纳：DEC-4/BASELINE/PR_BODY 口径改为「17 项版本前移（patch/minor）+ 2 处 via 重挂（初次共 19 对变更行）」；收尾前时间耦合闸再吸收 3 项，最终累计「19 项版本前移 + 2 处 via 重挂」（LEDGER 第 25 轮）
   - `P3-6` → 采纳：MASTER_CI_STATUS.md 判读节改为「`--apply` 取消后队列**预期**让位给头部运行（实际让位结果由后续波次重读时如实记录）」
 - 未清偿项：master 基线 ruff DTZ001 @ `tests/unit/python_exec/test_runs_orchestration.py:314`（DEC-7，属并行 P3 波 python_exec 占用域，边界让步不碰，归属 P3 清偿；CI pin ruff 0.16.8 与 venv 0.17.6 双确认基线即红）；头部两条运行在本 PR 创建时仍未完成（队列容量事实，非代码缺陷，落盘于 MASTER_CI_STATUS.md，后续波次重读更新）
 

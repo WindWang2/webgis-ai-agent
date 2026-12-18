@@ -12,7 +12,7 @@
 | `tests/test_main.py` | `TestMiddleware` 追加 1 测试 | 无 | 无 | |
 | `CHANGELOG.md` | 顶部插入 0.1.16 节 | 无 | 无 | 0.1.15 及更早节零改动 |
 | `.goal-loop-ledger.md` | 文末追加补账节 | 无（本波是共享总账唯一所有者） | 无 | diff 纯追加 |
-| `requirements.lock` | `--lock` 重编译（派生文件） | 无 | 无 | 19 项 patch/minor 上移；requirements.txt/requirements-dev.txt 零改动 |
+| `requirements.lock` | `--lock` 重编译（派生文件） | 无 | 无 | 累计 19 项 patch/minor 版本前移 + 2 处 via 重挂；requirements.txt/requirements-dev.txt 零改动 |
 | `docs/integration/frontend-behavior.json`、`RELEASE_READINESS.json/.md`、`docs/quality/generated-artifacts.json` | 派生文件按工具命令刷新 | 无 | 无 | refresh 工具面，非手改 |
 | `planning/GOAL-20261217-P1-CI-TRIAGE-STATUS-CORS-CHANGELOG/*` | 新增明细目录 | 无 | 无 | |
 

@@ -14,7 +14,7 @@
 
 ## DEC-4：lockfile-freshness 漂移用工具 `--lock` 面重编译（吸收 19 个上游 patch/minor 上移）
 
-时间耦合闸（上游 PyPI 发版即红）是设计语义（docs/quality/README.md 明文）；12-15 重编译后 5 天窗口内上游发版属预期漂移。重编译后 diff 共 19 对变更行 = **17 项版本前移（全部 patch/minor**：fastapi 0.168.1→0.168.2、torch 2.15.0→2.16.0、uvicorn 0.57.0→0.58.0 等）**+ 2 处 via 重挂**（nvidia-cublas / nvidia-cusolver 的依赖来源 `# via cuda-toolkit → torch`，非版本移动），无大版本、无反向回退；`check_dependency_consistency.py` 复跑 exit 0。requirements.lock 是派生文件，不在 P2–P6 占用面。
+时间耦合闸（上游 PyPI 发版即红）是设计语义（docs/quality/README.md 明文）；12-15 重编译后 5 天窗口内上游发版属预期漂移。相对 origin/master 的累计 diff 共 **19 项版本前移（全部 patch/minor**：fastapi 0.168.1→0.168.3、torch 2.15.0→2.16.0、uvicorn 0.57.0→0.58.0、filelock 4.6.1→4.6.2、platformdirs 4.15.1→4.16.0 等）**+ 2 处 via 重挂**（nvidia-cublas / nvidia-cusolver 的依赖来源 `# via cuda-toolkit → torch`，非版本移动），无大版本、无反向回退。分两次时间耦合刷新（初次 17 项版本前移，收尾前因上游发版再吸收 3 项）；`check_dependency_consistency.py` 复跑 exit 0。requirements.lock 是派生文件，不在 P2–P6 占用面。
 
 ## DEC-5：RELEASE_READINESS 自引用不动点配方
 
