@@ -76,6 +76,7 @@ import zhViewHistory from '@/messages/zh-CN/viewHistory.json'
 import zhQueryViews from '@/messages/zh-CN/queryViews.json'
 import zhSamplingAccuracy from '@/messages/zh-CN/samplingAccuracy.json'
 import zhAcceptance from '@/messages/zh-CN/acceptance.json'
+import zhEvalEvidence from '@/messages/zh-CN/evalEvidence.json'
 import zhProjectExchange from '@/messages/zh-CN/projectExchange.json'
 import zhBatchRuns from '@/messages/zh-CN/batchRuns.json'
 import zhDataReadiness from '@/messages/zh-CN/dataReadiness.json'
@@ -136,6 +137,7 @@ import enViewHistory from '@/messages/en-US/viewHistory.json'
 import enQueryViews from '@/messages/en-US/queryViews.json'
 import enSamplingAccuracy from '@/messages/en-US/samplingAccuracy.json'
 import enAcceptance from '@/messages/en-US/acceptance.json'
+import enEvalEvidence from '@/messages/en-US/evalEvidence.json'
 import enProjectExchange from '@/messages/en-US/projectExchange.json'
 import enBatchRuns from '@/messages/en-US/batchRuns.json'
 import enDataReadiness from '@/messages/en-US/dataReadiness.json'
@@ -210,6 +212,7 @@ export interface AppMessages {
   queryViews: typeof zhQueryViews
   samplingAccuracy: typeof zhSamplingAccuracy
   acceptance: typeof zhAcceptance
+  evalEvidence: typeof zhEvalEvidence
   projectExchange: typeof zhProjectExchange
   batchRuns: typeof zhBatchRuns
   dataReadiness: typeof zhDataReadiness
@@ -284,6 +287,7 @@ export const messages: Record<AppLocale, AppMessages> = {
     modelBuilder: zhModelBuilder,
     samplingAccuracy: zhSamplingAccuracy,
     acceptance: zhAcceptance,
+    evalEvidence: zhEvalEvidence,
     batchRuns: zhBatchRuns,
     dataReadiness: zhDataReadiness,
     mapComparison: zhMapComparison,
@@ -356,6 +360,7 @@ export const messages: Record<AppLocale, AppMessages> = {
     modelBuilder: enModelBuilder as unknown as AppMessages['modelBuilder'],
     samplingAccuracy: enSamplingAccuracy as unknown as AppMessages['samplingAccuracy'],
     acceptance: enAcceptance as unknown as AppMessages['acceptance'],
+    evalEvidence: enEvalEvidence as unknown as AppMessages['evalEvidence'],
     batchRuns: enBatchRuns as unknown as AppMessages['batchRuns'],
     dataReadiness: enDataReadiness as unknown as AppMessages['dataReadiness'],
     mapComparison: enMapComparison as unknown as AppMessages['mapComparison'],

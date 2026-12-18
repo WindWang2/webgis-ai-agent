@@ -1003,6 +1003,13 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/chat/sessions/{session_id}/review/proposals/{proposal_id}/supersede` | Supersede Review Proposal | ProposalProjectionResponse |
 | `GET` | `/api/v1/chat/sessions/{session_id}/review/export` | Export Review Records | ReviewExportResponse |
 
+### 评估证据
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `GET` | `/api/v1/sessions/{session_id}/eval-evidence` | Get Eval Evidence | EvalEvidenceResponse |
+| `GET` | `/api/v1/sessions/{session_id}/eval-evidence/visual/{product_ref}` | Get Visual Rule Evidence | VisualRuleEvidenceResponse |
+
 ### Agent Workbench
 
 | 方法 | 路径 | 说明 | 响应模型 |
@@ -1995,6 +2002,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：1018（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：1020（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

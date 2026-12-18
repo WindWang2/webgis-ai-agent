@@ -1,0 +1,22 @@
+# LEDGER — P5
+
+- 2026-12-17 setup：创建 worktree/branch；pnpm install exit 0；pip install exit 0；两段只读审计完成；WP1 数据流图落盘。
+- 2026-12-17 WP1：`ruff check app/ tests/ main.py manage.py` 在当前基线复测 exit 1，唯一失败仍为 `tests/unit/python_exec/test_runs_orchestration.py:314` DTZ001；确认是 P3 占用面既有债，不修改该文件。
+- 2026-12-17 WP2：先把 `visual_evaluator.py` 迁移为 package 外壳（公开 import 不变），新增 `rules.py` 五项确定性检查；21 个三态/投影单测通过，既有 `test_visual_judge_selfheal.py` 33 个回归通过，定向 ruff 0。
+- 2026-12-17 WP3：`rule_visual_judge` 接入反馈轴与 verdict 投影（模型评审优先、规则兜底、来源显式）；runtime scoring 改为规则切片 evaluated 才解除 80% cap，heuristic proxies 仅诊断。新增 11 个投影/归一/接线测试通过；runtime_validator 15 通过、feedback 16 通过、fail-closed 6 通过、visual selfheal 33 通过；定向 ruff 0。
+- 2026-12-17 WP4：新增 L5 纯投影与运行时 reader seam；GoalVerification 落 `l5_goal_satisfaction`（facets/missing 有界），PiAgentHarness 可按持久化 ADR-0183 report 判 L5，stale/证据不足 fail-closed。新增 22 个 L5/对账测试通过；finalizer wiring 18 个、goal reconcile 25 个、视觉/L5 回归 117 个、cartographic quality 75 个通过；定向 ruff 0。
+- 2026-12-17 WP5：新增 `GET /api/v1/sessions/{id}/eval-evidence` 与 `/visual/{product_ref}`，response_model + `session:read` scope + owner guard；L1 取 SessionPlan step evidence，L2-L4 取持久化 cartographic review，L5 取 goal_verification/ADR-0183 投影，产品行披露 rule visual 与 80% cap 状态。补 `runtime_eval_scores` 证据转录；11 个 API/守卫/注册测试通过，`tests/test_api_auth_required.py` 与视觉投影回归合并 55 个通过，定向 ruff 0。
+- 2026-12-18 WP6/WP7 前端：实现 `EvalEvidencePanel`、typed eval-evidence client、zh/en catalog 与 ChatTab 最小挂载；看板默认折叠、打开后才发起两个只读请求，session switch 清空旧证据，SVG 五项规则检查键盘可聚焦且不冒充模型评审。定向 eslint 0；组件 vitest 11 个通过、i18n key-completeness 12 个通过、ChatTab 定向回归 12 个通过；j85 Playwright mock 旅程通过并刷新 `docs/assets/adr-0350-eval-evidence-board.png`。
+- 2026-12-18 WP8：新增 ADR-0350、`docs/evaluation-evidence-contract.md` 与 zh/en 用户指南；CONTEXT.md 两处挂账表述改为「revision 匹配的持久化目标报告可裁决 L5 / 规则视觉切片 evaluated 后才解除 80% cap」；UBIQUITOUS_LANGUAGE 增补规则型视觉评审、证据阶梯、评估证据投影，并保留 L5 不继承 L4/success_levels 非生产 review 的约束；`docs/cartographic-closed-loop.md` 同步 heuristic proxies 与 L5 口径。
+- 2026-12-18 独立 review：subagent `bf3868e0` 初审 P0×0 / P1×2 / P2×3 / P3 多项。P1 为 eval-evidence 读侧缺少跨代 fingerprint/revision 校验；P2 为 proxy 披露不足、revision 双侧 None 放行、satisfied 行完整性存疑。
+- 2026-12-18 review 清偿：API 读侧重读当前 MapSpec 并用生产同源 `cartographic_fingerprint` 证明当前代次；L5 强制 `checked_revision` 对 `_cartographic_mutation_revision`；L4 anchor 在 harness/reconcile/API 三处一致；runtime validate 反向扫描只在 fingerprint 匹配时停止；rules 对 malformed label/text rows 与缺 overflow 的 control evidence fail-closed；前端披露 proxy metric，并在无总分证据时显示 cap unknown。P2-3 经 ADR-0183 `_aggregate` 复核有意拒绝（threshold oracle 不可被投影重算），复审确认 rejected-justified。
+- 2026-12-18 review 后定向验证：后端新增五文件子集连续两遍均 84 passed；加入既有 goal reconcile 回归后连续两遍均 109 passed；视觉/cartography 相邻回归 144 passed, 9 skipped；auth 闸 42 passed；前端 panel+i18n 定向 25 passed。
+- 2026-12-18 复审：同一独立 reviewer 确认 P1-1/P1-2/P2-1/P2-2 FIXED、P2-3 rejected-justified、额外硬化 FIXED，未发现新 P0/P1；详情与低严重度残余见 `REVIEW.md`。
+- 2026-12-18 派生刷新：drift/quality 再生成后按 `check_generated_staleness --update → gen_release_readiness（exit 1 预期，NOT-READY）→ --update → --check` 顺序清偿时序假阳性；最终 `python scripts/refresh_derived_artifacts.py --check` exit 0、全部 PASS、零写入；OpenAPI 复核 `BREAKING=0` 且 snapshot identical。
+- 2026-12-18 前端终验：`pnpm run lint` exit 0；`pnpm run typecheck` exit 0；`pnpm run test:ci --maxWorkers=2` exit 0（820 files passed，7634 tests passed + 1 expected fail）；`pnpm run build` exit 0；Playwright j85 `1 passed` 并刷新 `docs/assets/adr-0350-eval-evidence-board.png`。
+- 2026-12-18 边界审计：`rg -n ": any" frontend/components/eval frontend/lib/api/eval-evidence.ts` 0 命中；`git diff --check origin/master` exit 0；registry.ts 仅末尾 1 行；前端依赖/config 零 diff；禁改面命中 0。`messages.ts` 为单一 namespace 的 5 个机械注册行，决策见 D-008。
+- 2026-12-18 ruff Oracle：`ruff check app/ tests/ main.py manage.py` exit 1，唯一失败仍为干净 master 同样存在的 `tests/unit/python_exec/test_runs_orchestration.py:314` DTZ001；按 D-002 不修改 P3 文件、不新增 ratchet 豁免，PR_BODY 如实披露。P5 触达文件定向 ruff 通过，且全量输出无本波新增 lint。
+- 2026-12-18 最终增量复审：text_samples 非 Sequence/全畸形输入也已 fail-closed，新增 threshold-oracle pinning test；同一 reviewer 确认该增量与 ADR-0183 语义一致、无新 P0/P1。
+- 2026-12-18 最终信任边界硬化：eval-evidence 移除 stored L5 projection fallback，原始 ADR-0183 report 缺席恒 NE；reviewer 复核无新 P0/P1。
+- 2026-12-18 最终 malformed layer 硬化：核心 layer rows 畸形时 legend/coverage 均 NE，cap 不解除；reviewer 复核兼容且无新 P0/P1。新增后端子集最终两遍 84 passed，合并 reconcile 两遍 109 passed。
+- 2026-12-18 完结：origin/master 复 fetch 仍为 b828b3f9，rebase 无操作；分支已 push 至 HEAD `b619262e5ac4c0602f2aa89e0a4faffa670260f7`。PR #2466 已创建且保持 OPEN/未合并：https://github.com/WindWang2/webgis-ai-agent/pull/2466 。未等待线上 CI。

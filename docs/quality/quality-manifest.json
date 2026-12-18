@@ -10415,7 +10415,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "96179d70bd932d1b932f6c4f2f427c755a76b51bc43b27481d820726944a8851",
+ "fingerprint": "80cf0217d83a3a1786eccbd4d6b550d0e0ad52c74c112e3405199fe815d25537",
  "gate": {
   "fields": {
    "capabilities": {
@@ -26720,8 +26720,10 @@
     "tests/unit/gis_harness/test_skill_job_prepare_v1.py",
     "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
     "tests/unit/test_cartography_tools_evidence.py",
+    "tests/unit/test_eval_evidence_api.py",
     "tests/unit/test_fail_closed_cartography_review.py",
     "tests/unit/test_g29_runtime_interaction.py",
+    "tests/unit/test_goal_satisfaction_l5.py",
     "tests/unit/test_harness_dispatch_hook.py",
     "tests/unit/test_harness_interaction_v3.py",
     "tests/unit/test_history_store.py",
@@ -26732,7 +26734,8 @@
     "tests/unit/test_planning_v3_scenarios.py",
     "tests/unit/test_postdispatch_lock_safety.py",
     "tests/unit/test_tool_dispatch_service.py",
-    "tests/unit/test_tool_pipeline.py"
+    "tests/unit/test_tool_pipeline.py",
+    "tests/unit/test_visual_rule_projection.py"
    ],
    "tier": 1
   },
@@ -29005,7 +29008,8 @@
     "tests/harness_replay/test_replay_replayer.py",
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
-    "tests/unit/test_fail_closed_cartography_review.py"
+    "tests/unit/test_fail_closed_cartography_review.py",
+    "tests/unit/test_visual_rule_projection.py"
    ],
    "tier": 2
   },

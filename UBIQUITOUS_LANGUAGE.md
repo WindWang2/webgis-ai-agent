@@ -23,7 +23,7 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | Term | Definition | Aliases to avoid |
 | ---- | ---------- | ---------------- |
 | **Validity ladder** | The ordered rungs a MapSpec can prove: `NOT_EVALUATED` → `MUTATION_REJECTED` → `MUTATION_ACCEPTED` → `SEMANTIC_VALID` (ceiling). #694：对齐 `app/lib/runtime/evidence.py` 的实际枚举（旧 SYNTACTIC/SCHEMA/CARTO_SPEC 三级不存在于任何代码）。 | validation stages, levels |
-| **L5** | An explicit unevaluated rung above the ladder with no visual/goal oracle; never inherits L4/cartographic pass. | visual validation, level 5 |
+| **L5** | The goal-satisfaction rung above the ladder: a revision-checked three-state projection of the persisted goal report when present, otherwise the bounded visual fallback; absent or stale evidence is `not_evaluated` and never inherits L4/cartographic pass. | visual validation, automatic L4 inheritance |
 
 ## Evaluation & evidence
 
@@ -37,6 +37,9 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **Fail-closed** | The policy that missing evidence fails safe: `not_evaluated`, `overall_passed: False`, no exemption. | strict mode, deny-by-default |
 | **overall_passed** | The gate flag on the stored review meaning CartographicQuality only; deliberately absent from the inject. | passed, success flag |
 | **EvaluationEvidence** | The harness-collected record (checks, repair attempts, counters) a verdict is rendered from. Carried by the named `ToolCallEvidence` / `CartographicReviewEvidence` dataclasses and their `ToolCallEvidenceDict` / `CartographicCheck` / `CartographicResultEvidence` TypedDict projections (`app/lib/harness/evidence.py`) — #1550 removed the anonymous dict carrier this alias used to name. | evidence dict, harness dump |
+| **Evaluation evidence projection（评估证据）** | The bounded read model of already persisted evaluation facts exposed by the eval-evidence API/board: ladder rows, missing reasons, product cap state, and per-check visual results. It recomputes nothing. | re-evaluation endpoint, raw evidence dump |
+| **Evidence ladder（证据阶梯）** | The five-row L1–L5 view of execution validity, map-state validity, structural validity, cartographic quality, and goal satisfaction, each in `pass` / `fail` / `not_evaluated`. | score ladder, maturity model |
+| **Rule-based visual review（规则型视觉评审）** | The deterministic five-check visual evidence slice sourced as `rule_visual_judge`; it can lift the eval-suite 80% cap only when every check is determinate. It is not a model review and not a pixel-aesthetic oracle. | visual judge, heuristic visual score |
 
 ## Cartographic standards layer (ADR-0200)
 

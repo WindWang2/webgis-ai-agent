@@ -39,9 +39,9 @@
 
 ### D2 — 视觉裁判（P2）：新生产模块，gis_harness 桩不碰
 
-- 任务书 §8 的可改区写 `app/lib/harness/visual_evaluator.py`，而既有桩实际位于
+- 任务书 §8 的可改区写 `app/lib/harness/visual_evaluator/__init__.py`，而既有桩实际位于
   `app/services/gis_harness/`（01/02 线禁改域）。**处置**：桩保持不动；在可改区新建
-  生产实现 `app/lib/harness/visual_evaluator.py`（VisualCritique / VisualJudgeReport /
+  生产实现 `app/lib/harness/visual_evaluator/__init__.py`（VisualCritique / VisualJudgeReport /
   白名单消毒 / 失败即 `not_evaluated`），注入 vocabulary（`"module:callable"`）与 W9
   seam 保持一致（env `CARTO_VISUAL_JUDGE`）。
 - **fail-closed**：judge 未配置 / 注入加载失败 / 无截图 / 截图超限 / VLM 无 key /

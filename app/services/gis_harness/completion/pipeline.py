@@ -1019,6 +1019,12 @@ def map_product_block(
                 reconcile_goal_verification,
             )
 
+            review_cartography = (
+                cartographic_review.get("cartography")
+                if isinstance(cartographic_review, dict)
+                and isinstance(cartographic_review.get("cartography"), dict)
+                else {}
+            )
             verification = reconcile_goal_verification(
                 goal_report=block.get("goal_satisfaction"),
                 observation_health=block.get("observation_health"),
@@ -1026,6 +1032,9 @@ def map_product_block(
                 task_complete=block.get("task_complete"),
                 quality_review_present=cartographic_review is not None,
                 user_hidden_layers=user_hidden_layers,
+                current_revision=checked_revision,
+                source_revision=checked_revision,
+                l4_anchor_passed=review_cartography.get("passed") is True,
             )
             if verification is not None:
                 block["goal_verification"] = verification.to_bounded_dict()

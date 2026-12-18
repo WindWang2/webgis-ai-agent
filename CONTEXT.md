@@ -383,8 +383,12 @@ The distributed per-session lock registry (`app/services/distributed_lock.py`, A
 The evidence-driven **evaluation** harness for the cartographic closed loop. It is
 not Pi's agent host and not the GIS Harness. Name stays this round. MapSpecValidity stops
 at SEMANTIC_VALID (ADR-0060). The production gate is CartographicQuality on the live
-Observed Map (ADR-0063), not the 5-float AND. L5 `goal_satisfaction` stays `not_evaluated`;
-`success_levels` are not persisted on the production review (ADR-0064).
+Observed Map (ADR-0063), not the 5-float AND. L5 `goal_satisfaction` is a fail-closed
+three-state projection of the persisted ADR-0183 goal report when that report belongs to
+the current generation; absent, stale, or insufficient evidence stays `not_evaluated`.
+When no goal report exists, the ADR-0158 visual fallback may still adjudicate only through
+its own evidence. L5 never inherits L4, and `success_levels` are not persisted on the
+production review (ADR-0064/0350).
 _Avoid_: GISHarness as a rename of this module; treating “didn't error” as runtime success;
 COMPILE_VALID / RUNTIME_VALID as MapSpecValidity tiers; headless canvas as the runtime oracle;
 ToolChoice / ErrorRecovery / StepEfficiency 100 as a production pass; L5 inheriting L4 pass.
@@ -402,7 +406,9 @@ Proof that a GIS/map change actually happened: ref resolution, MapSpecValidity,
 tool-call correlation, and actual-runtime review of the Observed Map. Missing evidence is
 `not_evaluated` / 0.0 — never pass, never 100. Fail-closed applies to CartographicQuality
 (ADR-0063), not to telemetry or benchmark float oracles. L1 “tool did not error” is not
-“the map is correct.” L5 has no goal/visual oracle this spec.
+“the map is correct.” L5 consumes the persisted goal-satisfaction report through a
+revision-checked projection; absent or stale evidence remains `not_evaluated` and never
+inherits L4.
 _Avoid_: GISEvidence; collapsing this into Decision Intelligence **Evidence**; treating
 `MUTATION_ACCEPTED` as runtime success; COMPILE_VALID / RUNTIME_VALID as validity tiers;
 map-action ACK or `InteractionStateConvergenceRate=100` as Observed Map proof;
@@ -515,8 +521,10 @@ Per-run artifacts auto-captured: MapSpec revisions, Spatial Meta Profiles, `styl
 `index.html`, PNG, Playwright trace, `report.json`, cost stats. Scored on 5 computable
 dimensions (spatial/data correctness 25%, task completion 20%, browser runtime 15%,
 traceability/safety/reproducibility 10%, tool-call efficiency/cost 10%). The eval-suite
-visual-judge slice (20%) is **deferred** pending `webgis-visual-judge`; reported scores are
-normalized to an 80% max until then. That deferred score is not CartographicQuality.
+visual slice (20%) is occupied by the deterministic **rule-based visual review**: the 80%
+normalization cap lifts only after all five rule checks are determinate for the current
+generation. Heuristic canvas/layout proxies remain diagnostics and cannot lift the cap.
+That eval-suite score is not CartographicQuality.
 _Avoid_: treating this eval-suite score as the production CartographicQuality gate.
 
 ### Spatial Meta Profile

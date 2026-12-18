@@ -631,14 +631,41 @@ def _apply_report(cartography, report: VisualJudgeReport) -> None:
 
 # ── L5 推导（P3） ────────────────────────────────────────────────────────
 
-def derive_goal_satisfaction(cartography) -> GoalSatisfaction:
-    """从可信制图证据推导 L5 ``goal_satisfaction``（fail-closed）。
+def derive_goal_satisfaction(
+    cartography,
+    *,
+    goal_report: Optional[Dict[str, Any]] = None,
+    current_revision: Optional[int] = None,
+    source_revision: Optional[int] = None,
+) -> GoalSatisfaction:
+    """从可信制图/任务证据推导 L5 ``goal_satisfaction``（fail-closed）。
 
-    - 无已评估的视觉结论 ⇒ ``not_evaluated``（携带机器可读原因）；
-    - 有视觉结论但 L4 锚点未过 ⇒ ``not_evaluated``（visual 不得替 L4 背书）；
+    ADR-0350：权威 ADR-0183 goal report 在场时优先投影为 L5（逐需求
+    facets 与缺失项随证据携带）；不在场时保留 ADR-0158 visual-judge
+     fallback。两条路径都不允许绕开 L4 锚点凭空判 PASS。
+
+    - 无已评估的视觉/目标结论 ⇒ ``not_evaluated``（携带机器可读原因）；
+    - 有 PASS 结论但 L4 锚点未过 ⇒ ``not_evaluated``；
     - L4 通过 ∧ 视觉 error 级批评 ⇒ ``fail``（诚实降级证据）；
     - L4 通过 ∧ 无 error 级批评 ⇒ ``pass``。
     """
+    if goal_report is not None:
+        from app.lib.harness.goal_verification.l5 import (
+            project_goal_satisfaction_l5,
+        )
+
+        projected = project_goal_satisfaction_l5(
+            goal_report,
+            current_revision=current_revision,
+            source_revision=source_revision,
+        )
+        if projected.get("status") == "pass" and not cartography.passed:
+            return {
+                **projected,
+                "status": "not_evaluated",
+                "reason": "l4_anchor_not_passed",
+            }
+        return projected
     summaries = [
         item for item in cartography.visual_evidence
         if isinstance(item, dict) and item.get("source") == "visual_judge"
