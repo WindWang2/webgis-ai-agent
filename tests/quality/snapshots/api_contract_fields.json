@@ -2182,6 +2182,30 @@
  "GET /api/v1/reports/{report_id}/download": {
   "__type__": "unknown"
  },
+ "GET /api/v1/sessions/{session_id}/eval-evidence": {
+  "__model__": "EvalEvidenceResponse",
+  "granularity": "string",
+  "levels": "array<EvalEvidenceLevel>",
+  "products": "array<EvalEvidenceProduct>",
+  "schema_version": "string",
+  "session_id": "string",
+  "turn_id": "null|string",
+  "turns": "array<EvalEvidenceTurn>"
+ },
+ "GET /api/v1/sessions/{session_id}/eval-evidence/visual/{product_ref}": {
+  "__model__": "VisualRuleEvidenceResponse",
+  "checks": "array<VisualRuleCheckView>",
+  "missing": "array<string>",
+  "normalization_cap_lifted": "boolean",
+  "product_ref": "string",
+  "reason": "string",
+  "schema_version": "string",
+  "score_20_max": "null|number",
+  "session_id": "string",
+  "source": "string",
+  "status": "string",
+  "visual_slice_evaluated": "boolean"
+ },
  "GET /api/v1/sessions/{session_id}/python/runs": {
   "__model__": "PythonRunHistoryResponse",
   "items": "array<PythonRunDetailResponse>",

@@ -14880,6 +14880,241 @@
     "title": "EstimatesListResponse",
     "type": "object"
    },
+   "EvalEvidenceLevel": {
+    "description": "One rung of the evaluation-evidence ladder.",
+    "properties": {
+     "details": {
+      "additionalProperties": true,
+      "title": "Details",
+      "type": "object"
+     },
+     "evaluated": {
+      "title": "Evaluated",
+      "type": "boolean"
+     },
+     "evidence_refs": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Evidence Refs",
+      "type": "array"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "level": {
+      "title": "Level",
+      "type": "integer"
+     },
+     "missing": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Missing",
+      "type": "array"
+     },
+     "reason": {
+      "default": "",
+      "title": "Reason",
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "pass",
+       "fail",
+       "not_evaluated"
+      ],
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "level",
+     "status",
+     "evaluated"
+    ],
+    "title": "EvalEvidenceLevel",
+    "type": "object"
+   },
+   "EvalEvidenceProduct": {
+    "description": "Current cartographic product evidence summary.",
+    "properties": {
+     "missing": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Missing",
+      "type": "array"
+     },
+     "normalization_cap_lifted": {
+      "default": false,
+      "title": "Normalization Cap Lifted",
+      "type": "boolean"
+     },
+     "product_ref": {
+      "title": "Product Ref",
+      "type": "string"
+     },
+     "status": {
+      "default": "not_evaluated",
+      "title": "Status",
+      "type": "string"
+     },
+     "total_score": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Total Score"
+     },
+     "total_score_max": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Total Score Max"
+     },
+     "visual_slice_evaluated": {
+      "default": false,
+      "title": "Visual Slice Evaluated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "product_ref"
+    ],
+    "title": "EvalEvidenceProduct",
+    "type": "object"
+   },
+   "EvalEvidenceResponse": {
+    "description": "Session evaluation evidence grouped by level, turn, and product.",
+    "properties": {
+     "granularity": {
+      "default": "product",
+      "enum": [
+       "product",
+       "turn"
+      ],
+      "title": "Granularity",
+      "type": "string"
+     },
+     "levels": {
+      "items": {
+       "$ref": "#/components/schemas/EvalEvidenceLevel"
+      },
+      "title": "Levels",
+      "type": "array"
+     },
+     "products": {
+      "items": {
+       "$ref": "#/components/schemas/EvalEvidenceProduct"
+      },
+      "title": "Products",
+      "type": "array"
+     },
+     "schema_version": {
+      "const": "eval_evidence.v1",
+      "default": "eval_evidence.v1",
+      "title": "Schema Version",
+      "type": "string"
+     },
+     "session_id": {
+      "title": "Session Id",
+      "type": "string"
+     },
+     "turn_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Turn Id"
+     },
+     "turns": {
+      "items": {
+       "$ref": "#/components/schemas/EvalEvidenceTurn"
+      },
+      "title": "Turns",
+      "type": "array"
+     }
+    },
+    "required": [
+     "session_id"
+    ],
+    "title": "EvalEvidenceResponse",
+    "type": "object"
+   },
+   "EvalEvidenceTurn": {
+    "description": "Bounded execution-evidence projection for one plan turn.",
+    "properties": {
+     "evidence_refs": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Evidence Refs",
+      "type": "array"
+     },
+     "missing": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Missing",
+      "type": "array"
+     },
+     "status": {
+      "enum": [
+       "pass",
+       "fail",
+       "not_evaluated"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "steps_failed": {
+      "default": 0,
+      "title": "Steps Failed",
+      "type": "integer"
+     },
+     "steps_succeeded": {
+      "default": 0,
+      "title": "Steps Succeeded",
+      "type": "integer"
+     },
+     "steps_total": {
+      "default": 0,
+      "title": "Steps Total",
+      "type": "integer"
+     },
+     "steps_with_evidence": {
+      "default": 0,
+      "title": "Steps With Evidence",
+      "type": "integer"
+     },
+     "turn_id": {
+      "title": "Turn Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "turn_id",
+     "status"
+    ],
+    "title": "EvalEvidenceTurn",
+    "type": "object"
+   },
    "EvaluateRequest": {
     "properties": {
      "crs": {
@@ -48221,6 +48456,131 @@
      "rejected"
     ],
     "title": "VisualRepairRejectResponse",
+    "type": "object"
+   },
+   "VisualRuleCheckView": {
+    "description": "One deterministic visual-rule check result.",
+    "properties": {
+     "check_id": {
+      "title": "Check Id",
+      "type": "string"
+     },
+     "detail": {
+      "default": "",
+      "title": "Detail",
+      "type": "string"
+     },
+     "metric": {
+      "additionalProperties": true,
+      "title": "Metric",
+      "type": "object"
+     },
+     "missing": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Missing",
+      "type": "array"
+     },
+     "status": {
+      "enum": [
+       "pass",
+       "fail",
+       "not_evaluated"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "threshold": {
+      "additionalProperties": true,
+      "title": "Threshold",
+      "type": "object"
+     }
+    },
+    "required": [
+     "check_id",
+     "status"
+    ],
+    "title": "VisualRuleCheckView",
+    "type": "object"
+   },
+   "VisualRuleEvidenceResponse": {
+    "description": "Rule-based visual evaluation for one product generation.",
+    "properties": {
+     "checks": {
+      "items": {
+       "$ref": "#/components/schemas/VisualRuleCheckView"
+      },
+      "title": "Checks",
+      "type": "array"
+     },
+     "missing": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Missing",
+      "type": "array"
+     },
+     "normalization_cap_lifted": {
+      "default": false,
+      "title": "Normalization Cap Lifted",
+      "type": "boolean"
+     },
+     "product_ref": {
+      "title": "Product Ref",
+      "type": "string"
+     },
+     "reason": {
+      "default": "missing_visual_rule_evidence",
+      "title": "Reason",
+      "type": "string"
+     },
+     "schema_version": {
+      "const": "visual_rule_evidence.v1",
+      "default": "visual_rule_evidence.v1",
+      "title": "Schema Version",
+      "type": "string"
+     },
+     "score_20_max": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Score 20 Max"
+     },
+     "session_id": {
+      "title": "Session Id",
+      "type": "string"
+     },
+     "source": {
+      "default": "rule_visual_judge",
+      "title": "Source",
+      "type": "string"
+     },
+     "status": {
+      "default": "not_evaluated",
+      "enum": [
+       "evaluated",
+       "not_evaluated"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "visual_slice_evaluated": {
+      "default": false,
+      "title": "Visual Slice Evaluated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "session_id",
+     "product_ref"
+    ],
+    "title": "VisualRuleEvidenceResponse",
     "type": "object"
    },
    "VisualScreenshotUploadResponse": {
@@ -110543,6 +110903,157 @@
     "tags": [
      "Agent Workbench",
      "Agent Workbench"
+    ]
+   }
+  },
+  "/api/v1/sessions/{session_id}/eval-evidence": {
+   "get": {
+    "description": "Session evaluation evidence ladder plus bounded turn/product summaries.",
+    "operationId": "get_eval_evidence_api_v1_sessions__session_id__eval_evidence_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "turn_id",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 128,
+       "title": "Turn Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EvalEvidenceResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Eval Evidence",
+    "tags": [
+     "评估证据",
+     "Eval Evidence / 评估证据"
+    ]
+   }
+  },
+  "/api/v1/sessions/{session_id}/eval-evidence/visual/{product_ref}": {
+   "get": {
+    "description": "Per-check deterministic visual-rule evidence for the current product.",
+    "operationId": "get_visual_rule_evidence_api_v1_sessions__session_id__eval_evidence_visual__product_ref__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "product_ref",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "title": "Product Ref",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/VisualRuleEvidenceResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Visual Rule Evidence",
+    "tags": [
+     "评估证据",
+     "Eval Evidence / 评估证据"
     ]
    }
   },
