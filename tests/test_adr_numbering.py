@@ -78,6 +78,9 @@ GLOSSARY_SECTION_ADRS = {
     # 年鉴出版与本地制图工作台 / 工作流运行时 v6 治理面）。
     "Yearbook & Local Cartography Workbench": "0340",
     "Workflow Runtime v6": "0341",
+    # 8a9ade987（#2458）新增 section 进位（标题已按 docs/adr/0346 标题核验：
+    # 色带编辑器 + 审批会签/委派）。12-12 波同款白名单进位。
+    "Ramp Editor & Approval Countersign": "0346",
 }
 
 #: 存量豁免（冻结于 2026-12-04，实测 305 篇中 108 篇首行无标准标题）。
