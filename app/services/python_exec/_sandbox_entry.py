@@ -171,6 +171,93 @@ def _to_json_safe(value: object, *, depth: int = 0) -> object:
     return str(value)
 
 
+def _sizeof_summary(value: object) -> dict[str, object]:
+    """Size summary WITHOUT invoking user code (exact builtins only)."""
+    summary: dict[str, object] = {"bytes": None}
+    # sys.getsizeof 会调用用户 __sizeof__；只对精确内置类型调用。
+    if type(value) in (list, tuple, set, frozenset, dict, str, bytes):
+        try:
+            summary["bytes"] = int(sys.getsizeof(value))
+        except Exception:  # noqa: BLE001 — 内省逐条容错
+            summary["bytes"] = None
+        try:
+            summary["length"] = len(value)
+        except Exception:  # noqa: BLE001
+            summary["length"] = None
+    return summary
+
+
+def _collect_run_state(
+    module_globals: dict[str, object],
+    modules_before: set[str],
+) -> dict[str, object]:
+    """Post-exec introspection for the workbench state panel (ADR-0348 WP4).
+
+    只提取名称 / 类型名 / 大小摘要 —— 绝不调用用户对象上的任何方法
+    （repr/str/len 自定义实现会执行任意代码）。逐条 try/except 吞错，
+    保证 meta 写入总能发生；上限 200 变量 / 100 包。
+    """
+    variables: list[dict[str, object]] = []
+    for name, value in module_globals.items():
+        if len(variables) >= 200:
+            break
+        # 用户可写 globals()[非字符串]=...；只接受精确 str，避免子类
+        # startswith/__str__ 等 hook。
+        if type(name) is not str or name.startswith("__"):
+            continue
+        if type(value) is type(sys) or value is sys:
+            continue
+        try:
+            type_name = type.__getattribute__(type(value), "__name__")
+            if type(type_name) is not str:
+                type_name = ""
+            entry: dict[str, object] = {
+                "name": name[:128],
+                "type": type_name[:64],
+            }
+            entry.update(_sizeof_summary(value))
+            variables.append(entry)
+        except Exception:  # noqa: BLE001 — 单条失败不拖垮整个 state
+            continue
+
+    packages: list[dict[str, object]] = []
+    try:
+        stdlib = getattr(sys, "stdlib_module_names", frozenset())
+        if (
+            type(stdlib) not in (frozenset, set, tuple, list)
+            or not all(type(item) is str for item in stdlib)
+        ):
+            stdlib = frozenset()
+        else:
+            stdlib = frozenset(stdlib)
+        imported_now = (
+            {m for m in sys.modules.keys() if type(m) is str} - modules_before
+            if type(sys.modules) is dict else set()
+        )
+        top_level: list[str] = []
+        seen: set[str] = set()
+        for mod in sorted(imported_now):
+            top = mod.split(".", 1)[0]
+            if top in seen or top in stdlib or top.startswith("_"):
+                continue
+            seen.add(top)
+            top_level.append(top)
+        for top in top_level:
+            if len(packages) >= 100:
+                break
+            entry_pkg: dict[str, object] = {"name": top[:128], "version": None}
+            try:
+                from importlib import metadata
+
+                entry_pkg["version"] = str(metadata.version(top))[:32]
+            except Exception:  # noqa: BLE001 — 命名空间包/无 dist 元数据：留空
+                entry_pkg["version"] = None
+            packages.append(entry_pkg)
+    except Exception:  # noqa: BLE001 — 包差集失败不影响变量清单
+        pass
+    return {"variables": variables, "packages": packages}
+
+
 def _extract_result(
     module_globals: dict[str, object],
     workspace_root: Path,
@@ -234,6 +321,9 @@ def main(argv: list[str]) -> int:
     max_result_json_bytes = int(spec.get("max_result_json_bytes") or 32768)
     posix_rlimit_as_bytes = int(spec.get("posix_rlimit_as_bytes") or 0)
     timeout_s = int(spec.get("timeout_s") or 30)
+    #: ADR-0348 WP4：opt-in 运行后内省（变量清单 + 第三方包差集）。
+    collect_state = bool(spec.get("collect_state"))
+    modules_before: set[str] = set(sys.modules.keys()) if collect_state else set()
 
     if mode == "inline":
         try:
@@ -318,6 +408,16 @@ def main(argv: list[str]) -> int:
             "result_data": result_data,
             "result_truncated": result_truncated,
         }
+        if collect_state:
+            # 内省失败不拖垮 meta 写入（result_data 随 payload 一起丢会伤及既有面）。
+            try:
+                meta_payload["state"] = _collect_run_state(module_globals, modules_before)
+            except Exception as exc:  # noqa: BLE001 — state 是增值面
+                meta_payload["state"] = {
+                    "variables": [],
+                    "packages": [],
+                    "error": type(exc).__name__,
+                }
         try:
             meta_handle.seek(0)
             meta_handle.truncate()

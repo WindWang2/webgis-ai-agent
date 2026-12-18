@@ -113,6 +113,9 @@
     ],
     "zcode/p4-ramp-editor-approval-countersign-20261215-314a441f": [
       "0122"
+    ],
+    "zcode/p3-python-workbench-v2-20261217-b828b3f9": [
+      "0123"
     ]
   },
   "legacy_merged": {
@@ -242,6 +245,11 @@
       "branch": "zcode/p4-ramp-editor-approval-countersign-20261215-314a441f",
       "revision": "0122_ramp_editor_approval_countersign",
       "down_revision": "0121_python_exec_runs"
+    },
+    "0123": {
+      "branch": "zcode/p3-python-workbench-v2-20261217-b828b3f9",
+      "revision": "0123_python_workbench_v2",
+      "down_revision": "0122_ramp_editor_approval_countersign"
     }
   }
 }
