@@ -380,6 +380,17 @@ def _walk_param_descriptions(
             })
         _walk_param_descriptions(name, path, items, depth + 1,
                                  limit, tier, schema_size_chars, out)
+    # 组合关键字分支（anyOf/oneOf/allOf）内的嵌套对象同样入护栏：分支内
+    # 的字段仍是该参数的内层描述，沿用同一路径前缀（分支间路径重合可接
+    # 受 —— 护栏只关心「哪工具哪字段的说明多长」）。
+    for combinator in ("anyOf", "oneOf", "allOf"):
+        branches = spec.get(combinator)
+        if not isinstance(branches, list):
+            continue
+        for branch in branches[:8]:
+            if isinstance(branch, dict):
+                _walk_param_descriptions(name, base_path, branch, depth + 1,
+                                         limit, tier, schema_size_chars, out)
 
 
 def param_description_inventory(registry: Any) -> List[Dict[str, Any]]:
