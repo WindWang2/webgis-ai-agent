@@ -919,7 +919,7 @@ export default function webgisToolsExtension(pi) {
         return {
           content: [{
             type: "text",
-            text: `do not wrap native tool ${toolName} inside webgis_execute; call ${toolName} itself as the tool-call name with its own arguments (webgis_execute cannot invoke it)`,
+            text: `do not wrap registered tool ${toolName} inside webgis_execute. If ${toolName} is already in your active tool list, call it directly by name with its own arguments. If it is absent from the active list, first activate it with tool_search {"query":"${toolName}"}; after it is loaded, call ${toolName} directly. webgis_execute cannot invoke registered tools.`,
           }],
           details: { error: "native_wrap_rejected", toolName },
           isError: true,

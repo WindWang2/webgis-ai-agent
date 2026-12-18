@@ -108,6 +108,23 @@ async def test_report_domain_query_truthful(registry):
     )
 
 
+@pytest.mark.asyncio
+async def test_list_available_tools_discloses_pi_schema_activation_boundary(registry):
+    """后端目录可见 ≠ Pi 本轮 schema 已激活。发现结果必须给出可执行
+    恢复路径（tool_search 后再直调），否则模型会把已注册工具错误包进
+    webgis_execute 或塞进 codemode。"""
+    result = await registry.dispatch(
+        "list_available_tools", {"domain": "dataset"}, session_id="contract"
+    )
+    activation = result.get("pi_activation")
+    assert isinstance(activation, dict), "list_available_tools must disclose the Pi activation boundary"
+    assert activation.get("catalog_visibility") == "backend_catalog_only"
+    how = str(activation.get("how_to_activate") or "")
+    assert "tool_search" in how
+    assert "directly" in how or "直调" in how
+    assert "webgis_execute" in how
+
+
 def test_extension_example_names_exist(registry):
     """The Pi extension's webgis_execute toolName description examples must be
     real registry tool names (or legacy aliases the dispatch normalizes). The
