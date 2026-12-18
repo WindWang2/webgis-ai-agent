@@ -78,8 +78,19 @@ pytest tests/test_ci_queue_triage.py -q       # 分诊规则回归（固定夹�
 完整 40 位哈希（短哈希拒绝比较并保留）。头部提交的运行至少保留一条（重复
 时按 R3 留最早）；头部验证结论落盘见 `MASTER_CI_STATUS.md`。
 
+**自动化工作流（12-18，`.github/workflows/ci-queue-triage.yml`）**：分诊已接入
+三种触发面，权限与确认分级——push 到 master 自动跑且只应用 R1 并 `--apply`
+（已合并/已关闭 PR 分支的遗留运行，无部署风险）；手动 `workflow_dispatch`
+规则可选（`rules` 输入），取消必须显式输入 `APPLY` 确认（同 production.yml
+的 rollback_confirm 模式）；定时（每日 03:23 UTC）只读，job 无 `actions:write`
+结构上不可取消，建议清单写入作业摘要。工具侧同步加固：gh 读接口有界重试
+（指数退避 ≤5 次，12-18 夜 4 次分诊 3 次 TLS 中止的根因）、`--apply` 取消后
+落地复核 + force-cancel 自动回退（见下坑）、R2/R3 命中且含进行中作业的运行
+守卫保留（在途部署保护，R1 不守卫）。规则子集用 `--rules R1,R2,R3`。
+
 **已知运维坑（12-17 实测）**：`gh run cancel` 对「残留 queued job 卡死」的 run
-可能被 API 接受但不落地（run 仍 queued，updatedAt 变化）——用 force-cancel 补刀：
+可能被 API 接受但不落地（run 仍 queued，updatedAt 变化）——`--apply` 现已自动
+回退 force-cancel；手工补刀用：
 
 ```bash
 gh api -X POST repos/<owner>/<repo>/actions/runs/<run_id>/force-cancel
