@@ -134,7 +134,13 @@ def test_timeout_falls_back_with_disclosure():
 
 
 def test_gate_off_zero_calls_and_baseline_decision(monkeypatch):
-    monkeypatch.delenv("PI_DECISION_ASSIST", raising=False)
+    """强制关闭（``PI_DECISION_ASSIST=0``）：工厂不建传输、零触达、零行为差。
+
+    ADR-0353 WP5 起未设 = 缺省启用（见
+    ``test_default_on_wires_transport_and_no_provider_without_classifier``）；
+    本测试钉住强制关闭开关的关闭语义。
+    """
+    monkeypatch.setenv("PI_DECISION_ASSIST", "0")
     monkeypatch.delenv("PI_DECISION_CLASSIFIER", raising=False)
     assert build_host_transport() is None            # 工厂不建传输
 
@@ -155,6 +161,31 @@ def test_gate_off_zero_calls_and_baseline_decision(monkeypatch):
     assert new_intent.task == intent.task
     assert getattr(new_intent, "hint_applied", None) == getattr(
         intent, "hint_applied", None)                # 零行为差
+
+
+def test_default_on_wires_transport_and_no_provider_without_classifier(monkeypatch):
+    """ADR-0353 WP5：未设 = 缺省启用 —— 工厂装配传输；classifier 未配置时
+    DecisionAssist 层 ``no_provider`` 诚实回落（不触网、零成本）。"""
+    monkeypatch.delenv("PI_DECISION_ASSIST", raising=False)
+    monkeypatch.delenv("PI_DECISION_CLASSIFIER", raising=False)
+    monkeypatch.delenv("PI_DECISION_ASSIST_TRANSPORT", raising=False)
+    reset_decision_assist()
+    try:
+        assert build_host_transport() is not None    # 缺省装配传输
+        assist = get_decision_assist()
+        assert assist.enabled is True
+        assert assist._transport is not None
+
+        # classifier 未配置（model_ref 空）→ no_provider，传输层零调用
+        intent = _resolve(TIE_QUERY)
+        new_intent, meta = _run(assist_map_request_intent(TIE_QUERY, intent))
+        entry = meta["assists"][0]
+        assert meta["enabled"] is True
+        assert entry["status"] == pd.STATUS_REJECTED
+        assert entry["decision_assist_unavailable"] == pd.REASON_NO_PROVIDER
+        assert new_intent.task == intent.task        # 确定性结果原样
+    finally:
+        reset_decision_assist()
 
 
 # ── ④ 输出不合规 → 回落 + 披露 ────────────────────────────────────
