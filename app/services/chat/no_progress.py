@@ -293,6 +293,18 @@ class GisProgressTracker:
         if map_changed:
             self._workflow_stale_streak = 0
 
+        if is_read_only:
+            # 只读工具本来就不应改变地图/工作流；状态检查、目录轮询、
+            # catalog 读取不构成「试图改图但地图没变」。它们仍参与形态级
+            # repeated_read/exact_repeat 判定，并同步最新 epoch 基线（外部
+            # chrome/异步导出造成的状态变化应被后续 mutation 正确对比），
+            # 但不推进 unchanged_map/workflow 硬停连击。
+            if map_epoch:
+                self._last_map_epoch = map_epoch
+            if workflow_epoch:
+                self._last_workflow_epoch = workflow_epoch
+            return reasons
+
         if map_epoch:
             if self._last_map_epoch is None:
                 # 首次观测：基线调用计入停滞窗口（窗口内地图始终未变；

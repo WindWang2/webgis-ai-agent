@@ -101,6 +101,24 @@ def test_interleaved_reads_and_mutations_do_not_trip_the_hard_stop():
     _gis_no_progress_streaks.clear()
 
 
+def test_successful_read_only_calls_do_not_create_map_or_workflow_stale_hints():
+    """只读调用本来就不可能改变 MapSpec/SessionPlan；用「地图没变」
+    惩罚状态检查/导出轮询是分类错误。真重复读取仍由 repeated_read
+    形态码治理，而不是伪装成 mutation 无进展。"""
+    t = GisProgressTracker(map_stale_threshold=4, workflow_stale_threshold=6)
+    seen = []
+    for i in range(8):
+        seen.append(t.record_call(
+            "list_generated_files", {"status": "ready", "i": i}, "ok",
+            state_epoch=1, map_epoch="m0", workflow_epoch="w0",
+            is_read_only=True,
+        ))
+    assert not any(
+        reason.startswith(("unchanged_map", "unchanged_workflow"))
+        for reasons in seen for reason in reasons
+    )
+
+
 def test_static_calls_keep_the_original_thresholds():
     """两维从头到尾都不动 = 真打转：阈值与上报次数不变（H03 保护不变）。"""
     t = GisProgressTracker(map_stale_threshold=4, workflow_stale_threshold=6)
