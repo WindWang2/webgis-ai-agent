@@ -40,3 +40,8 @@
 - 参数压缩逐项对照已按 before inventory 校正：`spawn_subagent.role` 742→160、`webgis_thematic_style_preview/apply.plan` 442→208、`webgis_map_intent.task_hint` 427→92、query-view `definition` 416→239；终态 top-5 239/239/237/236/234。
 - 前序摘要 “Unresolved regression risk” 已回溯：WP1 压缩导致 spawn role 名从工具说明消失；终态 `test_spawn_tool_description_documents_role_budgets` 定向 1 passed，风险关闭。
 - 唯一 Oracle 偏差：全目标 ruff 仍因干净 master 既有 `tests/unit/python_exec/test_runs_orchestration.py:314` DTZ001 exit 1；按 D9 不越界、不新增 ratchet 豁免，PR_BODY 如实披露。
+
+## 2026-12-18 完结行
+- PR 已创建未合并：https://github.com/WindWang2/webgis-ai-agent/pull/2464 （OPEN / MERGEABLE / base master / 4 commits at creation）。
+- 最终边界：`git diff --check origin/master...HEAD` exit 0；禁改面命中 0；`tests/quality/test_structural_perf_gates.py` diff 0；vendor/build script diff 0；pin v1.8.0、floor v1.5.1 未变；矩阵 hunk 仅 C20 行与 §4.14；ADR-0351 `Status: 已实现`。
+- worktree 保留（含已构建 vendor；`git status` 的 `? vendor/pi` 为 vendor 构建产物 untracked 标记，非 gitlink diff）。
