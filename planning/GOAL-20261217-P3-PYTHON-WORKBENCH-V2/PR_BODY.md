@@ -45,7 +45,7 @@
 - `pytest tests/unit/python_exec/test_runs_async.py tests/unit/python_exec/test_runs_interrupt.py tests/unit/python_exec/test_notebook_roundtrip.py tests/unit/python_exec/test_run_state.py tests/unit/python_exec/test_to_workflow.py tests/unit/python_exec/test_runs_guard_limits.py tests/unit/python_exec/test_runs_sandbox_e2e.py::test_cancel_interrupts_real_process_and_keeps_partial_output tests/unit/python_exec/test_runs_sandbox_e2e.py::test_state_introspection_never_calls_user_len tests/test_api_auth_required.py -q --no-cov` → **104 passed**（62 新增 + 42 auth）。
 - `pytest tests/unit/python_exec --no-cov -q` → **114 passed**（62 新增 + 52 既有）。
 - `pytest tests/unit/test_python_exec_sandbox.py tests/unit/test_python_tools_contract.py tests/unit/test_python_exec_adversarial.py -q --no-cov` → **33 passed**（既有 Python 工具/沙箱零新增失败）。
-- 真沙箱取消：`cancelled` + `stdout_summary` 含取消前 `tick-`；端到端耗时 **<6s**（`CANCEL_REAP_WAIT_S=6.0` 上限内）。
+- 真沙箱取消：`cancelled` + `stdout_summary` 含取消前 `tick-`；端到端耗时 **158.1ms**（`CANCEL_REAP_WAIT_S=6.0` 上限内；真实沙箱工作线程 setsid 后代也被回收）。
 - Notebook 往返：导入→导出→再导入代码序列一致；超限 typed `NOTEBOOK_TOO_LARGE` / `NOTEBOOK_TOO_MANY_CELLS`。
 - 整条流样例：cell1 `df = load()`、cell2 `out = df.head()` → step2 `dependencies=["step_1"]`、`input_roles={"df":"step_1.output"}`（运行期 input_bindings={}）。
 - `alembic heads` → **0123_python_workbench_v2 (head)**；`alembic upgrade head`（临时 SQLite）→ **114 个迁移全过**；`alloc_migration.py --check` → **114 个通过**。本机无 PostGIS 服务端 / docker / sudo 权限，PostGIS 专属 drift 门禁由 CI Migration Gate 执行。

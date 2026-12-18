@@ -203,6 +203,7 @@ async def test_cancel_interrupts_real_process_and_keeps_partial_output(
     cancel = await client.post(RUNS.format(sid) + "/" + run_id + "/cancel",
                                headers=owned_headers)
     elapsed = time.monotonic() - t0
+    print(f"CANCEL_ELAPSED_MS={elapsed * 1000:.1f}")
     # 贴耗时：中断上限（kill 2s + drain 2s + 端点轮询窗口）内落 cancelled。
     assert elapsed < executor.CANCEL_REAP_WAIT_S, f"cancel took {elapsed:.2f}s"
     assert cancel.status_code == 200, cancel.text
