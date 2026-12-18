@@ -18,6 +18,7 @@ import hashlib
 import json
 import logging
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, MutableMapping, Optional, Tuple, Union
@@ -33,6 +34,12 @@ JsonDoc = Union[MutableMapping[str, Any], list]
 
 #: 进程内缓存：key → (fetched_at, data)。
 _MEM: Dict[str, Tuple[float, JsonDoc]] = {}
+
+# ── 命中/未命中统计（ADR-0352 WP5：公开数据源面板的缓存统计披露）──────────
+# 读写都走事件循环线程（cached_get_json 的内存面不跨线程），锁只保护
+# 统计快照的读取一致性；与 _MEM 的既有单线程假设同级别。
+_STATS_LOCK = threading.Lock()
+_STATS = {"hits": 0, "misses": 0}
 
 
 def cache_dir() -> Optional[Path]:
@@ -95,16 +102,23 @@ async def cached_get_json(
 
     返回解析后的 JSON（对象或数组）；接口失败返回 ``{"error": ...}``（不缓存）。
     ``json_content_type=None`` 接受以 text/plain 等类型返回 JSON 的端点。
+    命中（内存或磁盘）/未命中各计入统计（``cache_stats`` 投露给健康面板）。
     """
     key = cache_key(provider, url)
     now = time.time()
     hit = _MEM.get(key)
     if hit is not None and now - hit[0] < ttl_s:
+        with _STATS_LOCK:
+            _STATS["hits"] += 1
         return hit[1]
     disk = await asyncio.to_thread(_read_disk, key, ttl_s)
     if disk is not None:
         _MEM[key] = (now, disk)
+        with _STATS_LOCK:
+            _STATS["hits"] += 1
         return disk
+    with _STATS_LOCK:
+        _STATS["misses"] += 1
     result = await tracked_provider_get(
         provider, url, params or {}, method=method, data=data, timeout=timeout,
         json_content_type=json_content_type,
@@ -118,6 +132,35 @@ async def cached_get_json(
     return {"error": f"{provider} returned non-JSON payload", "error_type": type(result).__name__}
 
 
+def cache_stats() -> Dict[str, Any]:
+    """缓存统计投影（公开数据源健康面板消费，ADR-0352 WP5）。
+
+    - ``hits`` / ``misses``：进程启动以来内存或磁盘命中、回源未命中次数；
+    - ``hit_rate``：hits/(hits+misses)；尚无请求时为 ``None``（=未知，绝不 0 冒充）；
+    - ``entries``：进程内缓存条目数（含已过期未逐出者 —— 如实反映内存占用；
+      落盘缓存目录不在此投影内，跨进程盘点成本不对称，诚实声明进程内范围）；
+    - ``oldest_entry_age_s``：最旧条目的年龄（秒）；无条目 → ``None``。
+    """
+    now = time.time()
+    with _STATS_LOCK:
+        hits, misses = _STATS["hits"], _STATS["misses"]
+    total = hits + misses
+    entries = len(_MEM)
+    oldest: Optional[float] = None
+    if entries:
+        oldest = max(0.0, now - min(fetched_at for fetched_at, _ in _MEM.values()))
+    return {
+        "hits": hits,
+        "misses": misses,
+        "hit_rate": (hits / total) if total > 0 else None,
+        "entries": entries,
+        "oldest_entry_age_s": oldest,
+    }
+
+
 def clear_memory_cache() -> None:
-    """测试/诊断用：清空进程内缓存。"""
+    """测试/诊断用：清空进程内缓存与命中统计（计数器一并归零，保证隔离）。"""
     _MEM.clear()
+    with _STATS_LOCK:
+        _STATS["hits"] = 0
+        _STATS["misses"] = 0

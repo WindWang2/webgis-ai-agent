@@ -379,6 +379,8 @@ class S3StorageSeam(GeospatialDataSourceAdapter):
             },
             total_count=1,
             returned_count=1,
+            # ADR-0352 WP2：对象存储元数据 seam 无 feature 行数概念 → 显式未知。
+            total_matching=None,
             result_mode="descriptor",
             is_demo=is_demo,
             metadata=metadata,

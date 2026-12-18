@@ -19,7 +19,7 @@
 | stac | catalog/search | item 元数据 | 三帽 | typed | fabric 入口 | 同上 |
 | geoparquet | 文件元数据 | 读取 | 字节帽 | typed | fabric 入口 | bench_geocompute_v3 |
 | flatgeobuf | 文件元数据 | 读取 | 三帽 | typed | fabric 入口 | — |
-| pmtiles | 元数据 only | 瓦片 | bounded gzip | typed | raster 面 | pmtiles 测试 |
+| pmtiles | 元数据 only + **metadata 段读取（ADR-0352：spec §5 JSON，gzip/none/brotli 可解；zstd/坏流 → partial 披露）** | 瓦片 | bounded gzip | typed | raster 面 | pmtiles 测试 |
 | s3 / minio | 对象 seam | 元数据 only | — | typed | — | — |
 | geopackage (gpkg) | 声明根内文件 | 读取 | 大小帽 | typed（缺文件=unavailable） | fabric 入口 | test_ads_local_adapters |
 | local_file | 声明根内文件 | 读取 | 大小帽 | typed（缺文件≠空结果） | fabric 入口 | 同上 |
@@ -42,6 +42,24 @@
 - URL 经 `DataFabricSecurity.validate_url`；HTTP 会话经 `make_safe_session`；
 - 重定向到内网拒；有限下载（三重帽 + 源级 `max_bytes_per_request`）；
 - 本地文件仅声明根内（路径穿越拒）。
+
+## Cursor 分页不变量与公开数据源观测面（ADR-0352）
+
+- **cursor 分页不变量**：cursor 分页查询（`page_kind="cursor"` / 携带
+  cursor）的应答满足 `has_more=True ⇒ next_cursor 非空`，由 manager 两条
+  查询漏斗统一强制（`query/cursor_contract.py`）；适配器不能产游标 →
+  诚实降级 `has_more=False, truncated=True,
+  truncation_reason="cursor_unavailable"`。**offset 分页不受影响**（
+  `has_more=True ∧ next_cursor=None` 是合法 offset 语义）。
+  游标能力清单（2026-12-19 实测）：postgis（keyset）、ogc_api/stac
+  （links.next）三源可产游标；其余查询适配器为 offset/无分页/元数据应答。
+- **total_matching 语义**（ADR-0343 词表的 schema 落地）：`None`=未知
+  （唯一未知表示）、`0`=可证零；全部 QueryResult 构造点显式赋值（AST
+  守卫强制）。
+- **公开数据源观测面**：`GET /api/v1/public-source-status`（auth-enforcing，
+  只读零副作用）投影 provider 健康事实（最近成功/失败、连续失败、退避）
+  与公开 API 会话缓存统计（命中率/条目数/最旧条目年龄）；无请求时命中率
+  为 `null`（未知），绝不 0 冒充。
 
 ## 环境边界披露
 

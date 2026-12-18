@@ -489,6 +489,8 @@ class WMSWMTSAdapter(GeospatialDataSourceAdapter):
             dataset_id=dataset_id,
             features=[],
             total_count=0,
+            # ADR-0352 WP2：栅格元数据应答无 vector 行数概念 → 显式未知。
+            total_matching=None,
             schema_info={"geometry_type": "Raster", "layer": dataset_id},
             metadata=metadata,
         )
