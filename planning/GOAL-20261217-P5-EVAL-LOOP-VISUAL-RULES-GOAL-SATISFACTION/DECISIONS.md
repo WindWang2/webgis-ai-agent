@@ -21,3 +21,11 @@ ADR-0183 五态到 harness L5 三态：
 ### D-002 复核结果（2026-12-17）
 
 ruff 0.17.6 原样命令 exit 1，唯一失败为上述 python_exec DTZ001。该失败不由本波引入；按边界不修改 P3 文件，也不新增 ratchet 豁免。最终 PR 将披露该 Oracle 缺口，并以本波触达文件的单文件 ruff 结果证明零新增 lint。
+
+## D-004 视觉证据消费优先级
+
+同一 generation 中若模型视觉评审已 evaluated，继续保持模型评审为视觉轴主证据（ADR-0158 零漂移）；若模型缺席/未评估而规则切片 evaluated，则规则证据兜底计入视觉轴。两者都未评估时保留最新 not_evaluated 原因。该优先级只决定反馈轴投影，不改变 ADR-0183 中 visual/assisted 不得单独背书 fulfilled 的等级语义。
+
+## D-005 80% cap 解除口径
+
+`compute_eval_scores` 的 heuristic canvas/layout proxies 不再是 20 分视觉切片的计分权威，只保留 diagnostic。只有五项 rule checks 全部 determinate（pass/fail）时：`visual_slice_evaluated=true`、`normalization_cap_lifted=true`、20 分按通过比例计入；任一证据缺失则总分仍按 80 分上限归一，视觉分为 0 且原因/missing 明确。

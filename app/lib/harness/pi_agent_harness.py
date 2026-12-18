@@ -912,6 +912,39 @@ class PiAgentHarness:
                 candidate = state_for_feedback.get("mapspec")
                 if isinstance(candidate, dict):
                     mapspec_for_feedback = candidate
+        # ADR-0350: deterministic rule visual review. It consumes only the
+        # current-generation MapSpec plus the fingerprint-matching headless
+        # runtime report; absent/mismatched evidence records an honest
+        # not_evaluated slice rather than a pass.
+        from app.lib.harness.visual_evaluator.rules import (
+            attach_rule_visual_evaluation,
+        )
+
+        rule_runtime_report = None
+        for call in reversed(self.tool_calls):
+            if (
+                call.get("session_id") != self.session_id
+                or call.get("name") != "webgis_runtime_validate"
+            ):
+                continue
+            runtime_entry = results_by_id.get(str(call.get("tool_call_id") or "")) or {}
+            runtime_result = runtime_entry.get("result")
+            if (
+                isinstance(runtime_result, dict)
+                and runtime_result.get("mapspec_fingerprint") == cartography.mapspec_fingerprint
+                and isinstance(runtime_result.get("report"), dict)
+            ):
+                rule_runtime_report = runtime_result.get("report")
+            break
+        attach_rule_visual_evaluation(
+            cartography,
+            {
+                "mapspec": mapspec_for_feedback,
+                "runtime_report": rule_runtime_report,
+                "mapspec_fingerprint": cartography.mapspec_fingerprint or "",
+            },
+        )
+
         attach_unified_feedback(
             cartography,
             mapspec_for_feedback,

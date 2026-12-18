@@ -48,6 +48,8 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 RULE_VISUAL_SOURCE = "rule_visual_judge"
+MODEL_VISUAL_SOURCE = "visual_judge"
+VISUAL_REVIEW_SOURCES = (MODEL_VISUAL_SOURCE, RULE_VISUAL_SOURCE)
 RULE_VISUAL_MODE = "record_only"
 TEXT_CONTRAST_WCAG_THRESHOLD = 4.5
 CANVAS_LUMINANCE_STDDEV_THRESHOLD = 8.0
@@ -162,6 +164,30 @@ class RuleVisualEvaluation:
             "score_20_max": self.score_20_max,
             "missing": list(self.missing)[:8],
         }
+
+
+def select_visual_review_summary(visual_evidence: Any) -> Optional[Dict[str, Any]]:
+    """Select the deterministic review summary consumed by projections.
+
+    Evaluated model judgement keeps priority when present (zero-drift for the
+    ADR-0158 path); evaluated rule evidence is the deterministic fallback.
+    If neither evaluated, the latest bounded not_evaluated row supplies the
+    honest reason. Rows from unknown sources are ignored.
+    """
+    rows = [
+        item for item in (visual_evidence or [])
+        if isinstance(item, dict) and item.get("source") in VISUAL_REVIEW_SOURCES
+    ]
+    if not rows:
+        return None
+    for source in VISUAL_REVIEW_SOURCES:
+        evaluated = [
+            item for item in rows
+            if item.get("source") == source and item.get("status") == "evaluated"
+        ]
+        if evaluated:
+            return evaluated[-1]
+    return rows[-1]
 
 
 def _component_rows(mapspec: Optional[Mapping[str, Any]]) -> Tuple[List[Dict[str, Any]], bool]:
@@ -326,17 +352,44 @@ def _normalised_bbox(value: Any) -> Optional[Tuple[float, float, float, float]]:
     return None
 
 
-def _label_rows(product: Mapping[str, Any], report: Mapping[str, Any]) -> List[Dict[str, Any]]:
-    labels = product.get("labels")
-    if labels is None:
-        labels = report.get("labels")
-    return _rows(labels)
-
-
 def _check_labels(product: Mapping[str, Any], report: Optional[Mapping[str, Any]]) -> VisualRuleCheck:
     report = report if isinstance(report, Mapping) else {}
-    labels = _label_rows(product, report)
-    if labels:
+    labels_present = False
+    raw_labels: Any = None
+    if "labels" in product:
+        labels_present = True
+        raw_labels = product.get("labels")
+    elif "labels" in report:
+        labels_present = True
+        raw_labels = report.get("labels")
+
+    if labels_present:
+        if not isinstance(raw_labels, Sequence) or isinstance(raw_labels, (str, bytes, bytearray)):
+            return VisualRuleCheck(
+                CHECK_LABELS_WITHIN_FRAME, _NOT_EVALUATED,
+                detail="Label evidence is present but malformed.",
+                missing=("valid_label_bboxes",),
+            )
+        labels = _rows(raw_labels)
+        if raw_labels and not labels:
+            return VisualRuleCheck(
+                CHECK_LABELS_WITHIN_FRAME, _NOT_EVALUATED,
+                detail="Label evidence rows are malformed.",
+                missing=("valid_label_bboxes",),
+            )
+        if not labels:
+            return VisualRuleCheck(
+                CHECK_LABELS_WITHIN_FRAME, _PASS,
+                metric={
+                    "label_count": 0,
+                    "out_of_frame_count": 0,
+                    "invalid_bbox_count": 0,
+                    "overflow_control_count": 0,
+                    "metric_kind": "normalized_label_bbox",
+                },
+                threshold={"frame": [0.0, 0.0, 1.0, 1.0], "max_out_of_frame_count": 0},
+                detail="No labels are present; no label crosses the frame.",
+            )
         invalid = 0
         outside = 0
         for row in labels:
@@ -623,6 +676,9 @@ __all__ = [
     "CHECK_TEXT_CONTRAST",
     "RULE_VISUAL_SOURCE",
     "RuleVisualEvaluation",
+    "MODEL_VISUAL_SOURCE",
+    "VISUAL_REVIEW_SOURCES",
+    "select_visual_review_summary",
     "TEXT_CONTRAST_WCAG_THRESHOLD",
     "VISUAL_SLICE_SCORE_MAX",
     "VisualRuleCheck",

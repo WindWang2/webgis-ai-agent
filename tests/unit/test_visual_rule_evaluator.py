@@ -258,3 +258,12 @@ def test_attach_rule_visual_evaluation_appends_summary_and_check_rows():
     assert "RULE_VISUAL_LEGEND_PRESENCE" in rules
     assert "RULE_VISUAL_TEXT_CONTRAST" in rules
     assert all(row["evidence_class"] == "deterministic" for row in cartography.checks)
+
+
+def test_labels_within_frame_passes_vacuously_for_explicit_empty_label_list():
+    product = _product(labels=[])
+    evaluation = evaluate_visual_rules(product)
+    check = _check(evaluation, "labels_within_frame")
+    assert check.status == "pass"
+    assert check.metric["label_count"] == 0
+    assert check.metric["metric_kind"] == "normalized_label_bbox"
