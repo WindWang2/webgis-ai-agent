@@ -264,3 +264,89 @@ async def test_harness_evaluate_attaches_rule_visual_evidence_and_projects_axis(
     }
     assert result["cartography"]["feedback"]["axes"]["visual"]["source"] == "rule_visual_judge"
     assert result["cartography"]["feedback"]["axes"]["visual"]["status"] == "pass"
+
+
+async def _eval_score_harness(session_id, *, report=None, eval_scores=None):
+    from app.lib.cartography.quality_loop import cartographic_fingerprint
+    from app.lib.harness.pi_agent_harness import PiAgentHarness
+
+    mapspec = _score_mapspec()
+    mapspec["sources"] = {
+        "s1": {
+            "type": "geojson",
+            "inlineData": {"type": "FeatureCollection", "features": []},
+            "profile": {
+                "featureCount": 1,
+                "geometryTypes": ["Point"],
+                "bbox": [100.0, 20.0, 101.0, 21.0],
+                "crs": "EPSG:4326",
+                "crs_status": "explicit",
+                "fields": {},
+            },
+        }
+    }
+    mapspec["layers"][1]["source"] = "s1"
+    fingerprint = cartographic_fingerprint(mapspec)
+
+    async def reader(sid):
+        return {
+            "session_id": sid,
+            "mapspec": mapspec,
+            "map_state": {
+                "_cartographic_observation": {
+                    "source": "frontend_runtime",
+                    "session_id": sid,
+                    "sequence": 2,
+                    "mapspec_fingerprint": fingerprint,
+                    "style_loaded": True,
+                    "reconcile_error": None,
+                    "layers": [{"id": "l1", "visible": True, "style_converged": True}],
+                }
+            },
+        }
+
+    harness = PiAgentHarness(session_id=session_id, cartography_state_reader=reader)
+    harness.record_tool_call("mut", "webgis_layer_upsert", {"layer": {"id": "l1"}})
+    harness.record_tool_result("mut", "webgis_layer_upsert", {
+        "status": "ok", "mapspec_fingerprint": fingerprint,
+        "runtime_observation_seq": 1, "is_compiled": True,
+    })
+    if report is not None or eval_scores is not None:
+        harness.record_tool_call("rv", "webgis_runtime_validate", {})
+        harness.record_tool_result("rv", "webgis_runtime_validate", {
+            "status": "ok", "mapspec_fingerprint": fingerprint,
+            "eval_scores": eval_scores or {},
+            "report": report or {},
+        })
+    return harness
+
+
+@pytest.mark.asyncio
+async def test_cartography_evidence_persists_runtime_eval_score_cap_status():
+    report = _score_report(
+        legend={"present": True},
+        visualOrder=[{"layerId": "l1"}],
+        labels=[{"text": "学校", "x": 1, "y": 1, "width": 20, "height": 10,
+                 "color": "#111111", "backgroundColor": "#ffffff"}],
+    )
+    harness = await _eval_score_harness(
+        "s-rule-eval-scores",
+        report=report,
+        eval_scores={
+            "total_score": 92.0,
+            "total_score_max": 100.0,
+            "visual_slice_evaluated": True,
+            "normalization_cap_lifted": True,
+        },
+    )
+    result = await harness.evaluate_with_evidence()
+    scores = result["cartography"]["runtime_eval_scores"]
+    assert scores["normalization_cap_lifted"] is True
+    assert scores["total_score_max"] == 100.0
+
+
+@pytest.mark.asyncio
+async def test_cartography_runtime_eval_scores_absent_without_current_report():
+    harness = await _eval_score_harness("s-rule-eval-scores-missing")
+    result = await harness.evaluate_with_evidence()
+    assert result["cartography"]["runtime_eval_scores"] == {}

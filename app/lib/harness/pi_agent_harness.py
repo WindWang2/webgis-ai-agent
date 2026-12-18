@@ -927,6 +927,7 @@ class PiAgentHarness:
         )
 
         rule_runtime_report = None
+        runtime_eval_scores: Dict[str, object] = {}
         for call in reversed(self.tool_calls):
             if (
                 call.get("session_id") != self.session_id
@@ -938,10 +939,13 @@ class PiAgentHarness:
             if (
                 isinstance(runtime_result, dict)
                 and runtime_result.get("mapspec_fingerprint") == cartography.mapspec_fingerprint
-                and isinstance(runtime_result.get("report"), dict)
             ):
-                rule_runtime_report = runtime_result.get("report")
+                if isinstance(runtime_result.get("eval_scores"), dict):
+                    runtime_eval_scores = dict(runtime_result.get("eval_scores") or {})
+                if isinstance(runtime_result.get("report"), dict):
+                    rule_runtime_report = runtime_result.get("report")
             break
+        cartography.runtime_eval_scores = runtime_eval_scores
         attach_rule_visual_evaluation(
             cartography,
             {

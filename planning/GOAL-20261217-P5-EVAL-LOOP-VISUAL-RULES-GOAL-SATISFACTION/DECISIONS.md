@@ -33,3 +33,7 @@ ruff 0.17.6 原样命令 exit 1，唯一失败为上述 python_exec DTZ001。该
 ## D-006 L5 运行时裁决接入口径
 
 ADR-0183 的 `evaluate_goal_satisfaction` 仍是唯一评估 oracle；本波不重算需求。新增纯投影 `project_goal_satisfaction_l5` 把持久化 report 的 5 态 verdict 映射到 harness L5 三态：satisfied→pass（要求逐需求 evidence_ids 在证且 L4 锚点通过），partial/blocked/failed→fail，not_evaluated/证据不足/来源代次不匹配→not_evaluated，并携带逐需求 facets 与 missing items。`map_product_block` 的 GoalVerification 同步披露该 L5 投影；PiAgentHarness 只通过构造器注入的只读 reader 消费持久化 report，reader 失败或缺席时保留 ADR-0158 visual fallback。
+
+## D-007 评估证据 API 投影边界
+
+两个端点均为 `session:read` 且叠加 `require_owned_session`；`allow_anonymous_owner=True` 只为保留匿名 owner-token 会话模型，所有权仍由后者强制。API 不重算 oracle：`eval-evidence` 只读 SessionPlan steps 的回合执行证据、`_cartographic_review` 的 L2-L4 事实与 `map_product` 的 L5 投影；`visual/{product_ref}` 只读当前指纹匹配产品上的 `rule_visual_judge` 逐项证据。`turn_id` 查询只把 L1 解释为回合级；L2-L5 没有逐回合快照时显式 `not_evaluated`（`turn_scoped_*_evidence`），不把当前产品事实误标为旧回合证据。
