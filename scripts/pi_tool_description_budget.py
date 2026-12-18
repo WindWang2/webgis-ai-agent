@@ -130,6 +130,7 @@ def main() -> int:
 
     catalog = fresh_catalog()
     rc = 0
+    guardrail_doc: dict | None = None
     if args.check:
         rc, lines = _guardrail_check(catalog)
         if args.json:
@@ -138,24 +139,33 @@ def main() -> int:
                 param_description_guardrail_violations,
             )
 
-            print(json.dumps({
+            guardrail_doc = {
                 "ok": rc == 0,
                 "violations": description_guardrail_violations(
                     catalog.registry),
                 "param_violations": param_description_guardrail_violations(
                     catalog.registry),
-            }, ensure_ascii=False, indent=2))
+            }
         else:
             if lines:
                 print("\n".join(lines))
             print("description guardrail: "
                   + ("FAIL" if rc else "OK (tier1<=512, tier2<=640; param<=240/200/160 chars)"))
         if not args.report:
+            if args.json and guardrail_doc is not None:
+                print(json.dumps(guardrail_doc, ensure_ascii=False, indent=2))
             return rc
     if args.report:
         report = _build_report(catalog)
         if args.json:
-            print(json.dumps(report, ensure_ascii=False, indent=2))
+            # 机器可读输出恒为**单个** JSON 文档（ADR-0353 WP6②）：check+report
+            # 同时启用（显式或默认无 flag）时合并为 {ok, violations,
+            # param_violations, report}，不再先后打印两段 JSON。
+            if guardrail_doc is not None:
+                print(json.dumps({**guardrail_doc, "report": report},
+                                 ensure_ascii=False, indent=2))
+            else:
+                print(json.dumps(report, ensure_ascii=False, indent=2))
         else:
             for key, case in report["cases"].items():
                 t2, dyn = case["tier2"], case["dynamic"]

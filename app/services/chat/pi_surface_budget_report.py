@@ -307,14 +307,91 @@ def param_description_limit(param_count: int) -> int:
     return PARAM_DESCRIPTION_LIMIT_HIGH_ARITY
 
 
+#: 嵌套内层字段的递归深度上限（防病理自引用 schema；正常投影面 ≤3 层）。
+_PARAM_NESTED_WALK_MAX_DEPTH = 6
+
+
+def _walk_param_descriptions(
+    name: str,
+    base_path: str,
+    spec: Any,
+    depth: int,
+    limit: int,
+    tier: int,
+    schema_size_chars: int,
+    out: List[Dict[str, Any]],
+) -> None:
+    """递归收集嵌套对象/数组内层字段说明（ADR-0353 WP6①）。
+
+    路径用点号/``[]`` 后缀（``bbox.crs``、``steps[].args.name``）；内层
+    字段沿用其工具的参数个数分级上限（嵌套描述不该比同工具顶层参数长）。
+    深度超限按防御性截断（不再深入），不抛错。
+    """
+    if depth > _PARAM_NESTED_WALK_MAX_DEPTH or not isinstance(spec, dict):
+        return
+    properties = spec.get("properties")
+    if isinstance(properties, dict):
+        for key, sub in properties.items():
+            if not isinstance(sub, dict):
+                continue
+            path = f"{base_path}.{key}" if base_path else str(key)
+            description = str(sub.get("description") or "")
+            if description:
+                out.append({
+                    "name": name,
+                    "param": path,
+                    "tier": tier,
+                    "description_chars": len(description),
+                    "param_count": 0,
+                    "limit_chars": limit,
+                    "schema_size_chars": schema_size_chars,
+                })
+            _walk_param_descriptions(name, path, sub, depth + 1,
+                                     limit, tier, schema_size_chars, out)
+    additional = spec.get("additionalProperties")
+    if isinstance(additional, dict):
+        path = f"{base_path}.<additional>"
+        description = str(additional.get("description") or "")
+        if description:
+            out.append({
+                "name": name,
+                "param": path,
+                "tier": tier,
+                "description_chars": len(description),
+                "param_count": 0,
+                "limit_chars": limit,
+                "schema_size_chars": schema_size_chars,
+            })
+        _walk_param_descriptions(name, path, additional, depth + 1,
+                                 limit, tier, schema_size_chars, out)
+    items = spec.get("items")
+    if isinstance(items, dict):
+        path = f"{base_path}[]"
+        description = str(items.get("description") or "")
+        if description:
+            out.append({
+                "name": name,
+                "param": path,
+                "tier": tier,
+                "description_chars": len(description),
+                "param_count": 0,
+                "limit_chars": limit,
+                "schema_size_chars": schema_size_chars,
+            })
+        _walk_param_descriptions(name, path, items, depth + 1,
+                                 limit, tier, schema_size_chars, out)
+
+
 def param_description_inventory(registry: Any) -> List[Dict[str, Any]]:
     """注册面逐参数说明清单（tool / param / 字符数 / 参数数 / 上限）。
 
-    口径与工具说明护栏一致：只看 LLM-facing schema 顶层参数（哪个工具的
-    哪个参数），字符数 = Python 字符数；空说明不入清单。手写
-    ``parameters=``、pydantic ``Field(description=...)`` 与
-    ``param_descriptions=`` 三条注册通道最终都落在同一 schema 面，
-    因此无需分通道测量。
+    口径与工具说明护栏一致：LLM-facing schema 顶层参数 + **嵌套对象的
+    内层字段描述**（ADR-0353 WP6① 把 ADR-0351 的顶层口径扩展到嵌套层；
+    路径 ``param.inner`` / ``param[].inner``，内层沿用其工具的分级上限，
+    ``param_count`` 仅顶层行携带、嵌套行记 0 表示沿用工具级上限）。字符数
+    = Python 字符数；空说明不入清单。手写 ``parameters=``、pydantic
+    ``Field(description=...)`` 与 ``param_descriptions=`` 三条注册通道
+    最终都落在同一 schema 面，因此无需分通道测量。
     """
     out: List[Dict[str, Any]] = []
     meta = registry.all_metadata()
@@ -330,21 +407,25 @@ def param_description_inventory(registry: Any) -> List[Dict[str, Any]]:
         param_count = len(properties)
         size = registry.schema_size(name)
         limit = param_description_limit(param_count)
+        tier = int(meta.get(name, {}).get("tier", 1))
+        size_chars = int(size) if size is not None else 0
         for param, spec in properties.items():
             if not isinstance(spec, dict):
                 continue
             description = str(spec.get("description") or "")
-            if not description:
-                continue
-            out.append({
-                "name": name,
-                "param": str(param),
-                "tier": int(meta.get(name, {}).get("tier", 1)),
-                "description_chars": len(description),
-                "param_count": param_count,
-                "limit_chars": limit,
-                "schema_size_chars": int(size) if size is not None else 0,
-            })
+            if description:
+                out.append({
+                    "name": name,
+                    "param": str(param),
+                    "tier": tier,
+                    "description_chars": len(description),
+                    "param_count": param_count,
+                    "limit_chars": limit,
+                    "schema_size_chars": size_chars,
+                })
+            # 无自身描述但有嵌套子字段的参数同样要递归（steps/tags 类分支）。
+            _walk_param_descriptions(name, str(param), spec, 1,
+                                     limit, tier, size_chars, out)
     return out
 
 
