@@ -191,6 +191,10 @@ def test_legacy_outcome_cause_mapping():
     assert cause_from_legacy_outcome(_ev("FAILED", "turn_timeout")) == "timeout"
     assert cause_from_legacy_outcome(_ev("FAILED", "max_rounds")) == "timeout"
     assert cause_from_legacy_outcome(_ev("FAILED", "empty_result")) == "model_error"
+    assert cause_from_host_signals(
+        cancelled=False, timed_out=False, send_failed=False,
+        process_died=False, empty_completion=True,
+    ) == "model_error"
     assert cause_from_legacy_outcome(_ev("FAILED", "no_progress")) == "tool_error"
     assert cause_from_legacy_outcome(_ev("FAILED", "chat_stream_exception")) == "send_error"
     assert cause_from_legacy_outcome(_ev("FAILED", "KeyError")) == "unclassified_error"
