@@ -396,11 +396,22 @@ def radar_echo_legend(table: Dict[int, str]) -> Optional[dict]:
 
 
 async def _fetch_png(url: str) -> Optional[bytes]:
-    """经共享 aiohttp 客户端拉取 PNG 瓦片（provider 健康追踪：熔断/限流）。"""
+    """经共享 aiohttp 客户端拉取 PNG 瓦片（provider 健康追踪：熔断/限流）。
+
+    WP4 出站收口：瓦片 URL 的 host 取自 RainViewer 元数据应答（服务端可控），
+    抓取前过 SSRF 预检门（与 worldbank boundaries 同口径）——拒绝即计入
+    provider 失败并返回 None，不发起请求。
+    """
     from aiohttp import ClientTimeout
 
     from app.core.network import get_shared_client, get_ssl_context
+    from app.services.data_fabric.security import DataFabricSecurity, DataFabricSecurityError
 
+    try:
+        DataFabricSecurity.validate_url(url, allow_private=False)
+    except DataFabricSecurityError as exc:
+        await health_tracker.record_error("rainviewer", exc)
+        return None
     if not await health_tracker.record_attempt("rainviewer"):
         return None
     try:

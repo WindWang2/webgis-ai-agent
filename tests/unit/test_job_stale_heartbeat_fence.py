@@ -33,7 +33,7 @@ def _where(stmt) -> str:
 
 
 def test_transition_where_includes_stale_heartbeat_clause_only_when_set():
-    cutoff = datetime(2024, 5, 6, 7, 8, 9)
+    cutoff = datetime(2024, 5, 6, 7, 8, 9)  # noqa: DTZ001 — naive 即被测语义（SQL 字面量断言）
     clause_sql = _where(select(1).where(DurableJobStore._stale_heartbeat_clause(cutoff)))
     stale_sql = _where(select(1).where(DurableJobStore._stale_predicate(cutoff)))
     assert clause_sql in stale_sql
