@@ -83,7 +83,7 @@ completion pipeline
 - `pnpm exec playwright test e2e/journeys/j85-eval-evidence-board.journey.ts --project=journeys --workers=1` → **1 passed**；看板截图：`docs/assets/adr-0350-eval-evidence-board.png`。
 - `rg -n ": any" frontend/components/eval frontend/lib/api/eval-evidence.ts` → 0 命中。
 - `frontend/e2e/helpers/registry.ts` diff 为末尾 1 行；`frontend/package.json`、`pnpm-lock.yaml`、`eslint.config.mjs`、`playwright.config.ts` 零 diff。`messages.ts` 为单一新 namespace 的 5 个机械注册行（zh import、en import、type entry、zh registration、en registration），决策见 D-008。
-- `git diff --check origin/master` → exit 0。
+- `git diff --check origin/master...HEAD` → exit 0。
 
 ### ruff Oracle（如实披露的唯一未过项）
 
