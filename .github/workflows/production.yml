@@ -95,13 +95,33 @@ jobs:
           cache-from: type=gha,scope=docker-smoke
           cache-to: type=gha,mode=max,scope=docker-smoke
 
-  compose-config:
-    name: Validate Compose Configuration
+  # WP2 2026-12-18（单并发执行器适配）：8 个轻量只读闸此前各自重复一次检出
+  # 与安装（run 49574512258 实测 29 job 合计 177 分钟、墙钟 37.6h）。按
+  # 「依赖安装面」合并为 3 个 job，闸门判定逻辑逐字不变、release-gate 语义
+  # 不变（见各合并组内的 continue-on-error 护栏与 release-gate needs 注释）：
+  #   A. config-gates = compose-config + deploy-config（零安装组，共享检出）
+  #   B. lint（key 保留）= lint + security + dependency-audit（工具链组，
+  #      dependency-audit 三步全部 continue-on-error 维持 non-blocking）
+  #   C. perf-budget-gate（key 保留）= gis-manifest-gate + perf-budget-gate
+  #      + db-migrations（项目依赖组，共享一次全量安装 + PostGIS service；
+  #      gis 两步 continue-on-error 维持其原 non-blocking 身份）
+  # 六个后端分片、前端测试、契约门、制图闭环、真实服务冒烟保持独立。
+  # 分支保护 required-check 名单需同步：消失的上下文名（Validate Compose
+  # Configuration、Deploy Transport Config Gate、Security Scan、GIS Manifest
+  # Strict Gate、DB Migration Gate (PostGIS)、Dependency CVE Audit
+  # (non-blocking)）移出名单，新增 "Config Gates (Compose + Transport)"
+  # （"Code Quality Check" 与 "Performance Budget Gate" 上下文名不变）。
+  config-gates:
+    name: Config Gates (Compose + Transport)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # 原 compose-config(5) + deploy-config(20) 串行上界合并；典型实跑 ~3 分钟。
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
       - name: Validate dev stack and optional source mounts
+        # （原 compose-config）零依赖安装：纯 `docker compose config` 语法校验。
         env:
           DB_PASSWORD: compose-validation-only
           REDIS_PASSWORD: compose-validation-only
@@ -110,11 +130,39 @@ jobs:
           docker compose -f docker-compose.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.dev.yml config --quiet
 
-  # ============ Stage 1: 代码质量检查 ============
+      - name: Validate Redis production entrypoint
+        # （原 deploy-config）真 Redis 解析 + 认证检查：文本断言曾把第二个裸
+        # conf 参数误认成 include。release-blocking（见 release-gate needs）。
+        run: sh deploy/smoke-redis-entrypoint.sh 'redis:7-alpine@sha256:520775a41a63e77e06c73e35d2fd9cc15921a609516818796b4ecbb813078bc7'
+
+      - name: Validate nginx config syntax (nginx -t)
+        # E-F-1/E-F-7：SSE location 正则、keepalive map、超时配置都必须语法合法。
+        # nginx -t 在加载配置时会校验被引用的文件存在（ssl 证书/key）并解析 upstream
+        # 主机名，所以：挂一次性自签证书到 /etc/nginx/ssl；用 --add-host 让 compose
+        # service 名 `api` 可解析（nginx -t 只解析不连接，指向 127.0.0.1 即可）。
+        run: |
+          mkdir -p .nginx-ssl
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 \
+            -keyout .nginx-ssl/server.key -out .nginx-ssl/server.crt \
+            -subj "/CN=localhost" 2>/dev/null
+          docker run --rm \
+            --add-host api:127.0.0.1 \
+            -v "$PWD/deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
+            -v "$PWD/.nginx-ssl:/etc/nginx/ssl:ro" \
+            nginx:alpine nginx -t
+
+  # ============ Stage 1: 代码质量检查 + 安全扫描 + 依赖审计（合并组 B）============
+  # WP2 2026-12-18：lint（key 保留，runtime-validator / nightly-matrix /
+  # order-randomization 的 needs 无需改动）并入原 security 与 dependency-audit
+  # 两个 job：共享检出 / pnpm / Node / Python setup 与 frontend pnpm install。
+  # 阻塞面 = lint 全部步骤 + bandit（失败即 job 红 → release-gate 失败）；
+  # 依赖审计三步 continue-on-error（non-blocking，语义同原独立 job）。
   lint:
     name: Code Quality Check
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 原 lint(20) + security(20) + dependency-audit(20) 串行上界合并；
+    # 共享安装后典型实跑 ~6 分钟。
+    timeout-minutes: 45
     steps:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -231,61 +279,78 @@ jobs:
         working-directory: ./frontend
         run: pnpm exec eslint . --max-warnings 0
 
-  # ============ Stage 1.5: GIS 基线门禁快车道 ============
-  # 在 6 shard 全量矩阵之前，用最小面先验证四件基线事实（任一红即快速失败，
-  # 不占用 110 分钟预算）：
-  #   1) capability↔tool 绑定 conformance（不设 GIS_MANIFEST_STRICT ——
-  #      tests/ 已零逃生摘除，strict 门按默认真跑；runtime 降级开关仍保留，
-  #      属产品行为边界，不在本 gate 的摘除面）；
-  #   2) 提交版 execution-catalog manifest 零 fatal（conformance.fatal 字段）；
-  #   3) requirements 与 lock 钉版一致性（纯标准库，见 contract 车道同款）；
-  #   4) xfail 台账棘轮（strict/reason 齐备、只减不增）。
-  # 安装与 contract 车道同款（-c requirements.lock 约束 dev-req）：conformance
-  # 测试经 app.models import 链需要 sqlalchemy 等全量依赖（pydantic+pyyaml+
-  # requests 三件套跑不了 pytest 面，干净 venv 实测 ModuleNotFoundError）。
-  gis-manifest-gate:
-    name: GIS Manifest Strict Gate
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-
-      - name: Install deps
-        # 与 test-backend 车道同款安装（lock 约束 + httpx/coverage 补齐）。
-        run: pip install -c requirements.lock -r requirements-dev.txt httpx coverage==7.17.1
-
-      - name: Conformance tests (no strict escape) + ledger ratchets
-        env:
-          JWT_SECRET_KEY: ci-test-secret-key-32-chars-ok
-          ENV: development
-          LLM_API_KEY: test-key-not-real
-          ADS_FORCE_OFFLINE: '1'
+      # ── WP2 2026-12-18：原 security job 并入（release-blocking 不变）──
+      - name: Run Bandit Security Scan
+        # 之前用 axel-op/github-action-bandit@v1，但该 action 仓库已被删除/重命名
+        # (Unable to resolve action ... repository not found)。直接 pip install
+        # bandit 跑，等效。
+        # -ll = MEDIUM severity 及以上；-ii = MEDIUM confidence 及以上。
+        # exit code 0 = 无 MEDIUM+ 告警；CI 不被 LOW 噪声阻断。
+        #
+        # 审计 REL-02：bandit 是 release-blocking security gate，必须真正阻断 ——
+        # 本 job 处于 build→deploy 依赖链上，不能 || true。依赖 CVE 扫描
+        # (pip-audit / npm audit) 见下方两步，明确标注为 informational /
+        # 非 release-blocking，而不是在 blocking 步骤内用 || true 把失败伪装
+        # 成成功。
         run: |
-          pytest tests/unit/gis/test_capability_binding_conformance.py \
-            tests/test_xfail_ledger.py tests/test_dependency_consistency.py \
-            -q --no-cov
-          python scripts/xfail_ledger.py --check
-          python scripts/check_dependency_consistency.py
+          pip install bandit==1.9.4
+          bandit -r app/ -ll -ii
 
-      - name: Manifest zero-fatal assertion
+      # ── WP2 2026-12-18：原 dependency-audit job 并入（non-blocking 语义
+      #    靠三步全部 continue-on-error 维持：本 job 在 release-gate.needs，
+      #    但这三步任何一步失败都不改变 job 结论，与原「独立 job 不进
+      #    release DAG」等价）──
+      - name: Dependency Audit (Backend)
+        # 审计 requirements.lock 的钉定版本（= 镜像实际安装面），比扫
+        # requirements.txt 的开放范围信号更真实。本步非 release-blocking。
+        # TEST-10（#1657）：审计工具必须 pin —— pip-audit 的漏洞库格式/判定
+        # 随上游版本静默变化，未 pin 时红/绿无法归因。版本为 CI
+        # 当天（2026-10-18）实测锁定。
+        continue-on-error: true
         run: |
-          python - <<'PY'
-          import json
-          path = "docs/catalog/execution-catalog/execution-catalog.manifest.json"
-          with open(path, encoding="utf-8") as f:
-              manifest = json.load(f)
-          fatal = manifest["conformance"]["fatal"]
-          assert fatal == 0, (
-              f"execution-catalog manifest has {fatal} fatal issue(s); "
-              "regenerate via `python -m app.lib.gis.execution_catalog_docs`"
-          )
-          print("manifest fatal=0 ok (warning=%s)" % manifest["conformance"]["warning"])
-          PY
+          pip install pip-audit==2.10.1
+          pip-audit -r requirements.lock --desc --progress-spinner off
+
+      - name: Lockfile Freshness (Backend)
+        # audit ISSUE-033：requirements.lock 必须与 requirements.txt 同步 ——
+        # 重新编译到临时文件并 diff；钉定面漂移即非零退出。#1734：漂移曾因
+        # 放行被静默吞掉，信号必须可见：红即重跑
+        # `uv pip compile requirements.txt -o requirements.lock`。
+        # 原 job 靠「不在 release-gate.needs」实现非阻塞（#1734 特意移除了
+        # 本步的 continue-on-error 以让漂移响亮失败）；并入 blocking 的 lint
+        # 后改用步骤级 continue-on-error 恢复同一语义：漂移响亮标红本步，
+        # 但不阻断发布链。
+        # #1734 实测坑：uv 对**已存在**的 -o 目标会复用其中的旧钉版（minimal
+        # churn），原样重跑同命令 exit 0 但本步仍红 —— 必须删掉旧 lock 或加
+        # --upgrade（--upgrade 才等价于本步对不存在的 /tmp 目标的从零解析）。
+        # TEST-10（#1657）：uv 必须 pin —— 解析器版本变化会改变选版结果，
+        # diff 的红/绿会随 uv 升级漂移而无法归因。版本为 CI 当天
+        # （2026-10-18）实测锁定。
+        #
+        # 2026-11-04：清偿 #1754 暂缓的刷新，按当前声明窗口重编译（含
+        # python-dateutil<3 兼容上界，见当时提交说明）。freshness 仍从不存在的
+        # 临时目标重新解析，任何后续漂移照常失败。
+        continue-on-error: true
+        run: |
+          pip install uv==0.13.1
+          uv pip compile requirements.txt -o /tmp/requirements.lock.fresh
+          diff -I '^#' -q requirements.lock /tmp/requirements.lock.fresh
+
+      - name: Dependency Audit (Frontend)
+        # pnpm audit 消费 pnpm-lock.yaml 输出真实 CVE 结果（npm audit 在此
+        # 目录 ENOLOCK，门禁曾静默空转）。本步非 release-blocking。
+        # pnpm 二进制由本 job 顶部 action-setup 提供（原独立 job 的重复
+        # setup 由此省去）。
+        continue-on-error: true
+        working-directory: ./frontend
+        run: pnpm audit --audit-level=moderate
+
+  # ============ Stage 1.5: GIS 基线门禁（已并入 perf-budget-gate）============
+  # WP2 2026-12-18：原独立 job（GIS Manifest Strict Gate）整体并入下方
+  # perf-budget-gate 合并 job（共享全量安装），步骤逐字保留并加
+  # continue-on-error —— 其「不在 release-gate.needs（非阻塞信号闸）」的
+  # 原语义不变。快车道动机（单并发执行器上 job 级 fail-fast 已无并行收益）
+  # 见 perf-budget-gate 处注释。
 
   # ============ Stage 2: 单元测试 ============
   # 2026-10-23：单 job 全量跑已在 110 分钟预算上撞墙（零测试失败，纯跑不完；
@@ -519,73 +584,16 @@ jobs:
           files: ./coverage.xml
           fail_ci_if_error: false
 
-  # ============ Stage 2a: 迁移链对真实 PostGIS 的执行门 (#476) ============
+  # ============ Stage 2a: 迁移链对真实 PostGIS 的执行门（#476，已并入
+  # perf-budget-gate）============
   # 之前所有测试从全新 create_all 起步 —— 迁移链从未在真实 Postgres 上执行过
   # （含 PostGIS 专属的 0011），模型↔迁移漂移完全不可见（如 0016 修复的
   # knowledge_documents.org_id/creator_id）。deploy 路径（entrypoint /
   # k8s initContainer）现在会真正执行 alembic upgrade head，此 lane 在 PR
   # 阶段验证同一件事：链能在 PostGIS 上跑通，且产出与 Base.metadata 一致。
-  db-migrations:
-    name: DB Migration Gate (PostGIS)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    services:
-      postgres:
-        image: postgis/postgis:15-3.4
-        env:
-          POSTGRES_USER: test_user
-          POSTGRES_PASSWORD: test_pass
-          POSTGRES_DB: test_db
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: 'pip'
-
-      - name: Install Dependencies
-        # requirements.txt 自带 alembic + sqlalchemy + psycopg2-binary；
-        # dev 依赖只需要 pytest（drift check 用）。
-        run: pip install -c requirements.lock -r requirements.txt pytest pytest-cov
-
-      - name: Bootstrap fresh PostGIS through production entrypoint
-        # PostGIS 自带 extension 表：必须通过真实入口探测，再跑完整迁移链。
-        # 只运行 alembic 会漏掉将扩展表误判成 legacy 的启动拒绝。
-        env:
-          DATABASE_URL: postgresql://test_user:test_pass@localhost:5432/test_db
-          ADOPT_LEGACY_SCHEMA: 'false'
-          SKIP_DB_MIGRATIONS: 'false'
-          DB_MIGRATION_RETRIES: '1'
-        run: sh deploy/docker-entrypoint.sh true
-
-      - name: Run Alembic Upgrade Head against PostGIS
-        env:
-          DATABASE_URL: postgresql://test_user:test_pass@localhost:5432/test_db
-        run: alembic upgrade head
-
-      - name: Migration Number Allocation Check (V9 P6)
-        # 多线并发防撞号（0034×4 / 0035×3 两轮现场）：revision id 全局唯一、
-        # 前缀不得跨段位、单头强校验。规则见 docs/dev/migration-protocol.md，
-        # 登记簿 migrations/.alloc.json。
-        run: python scripts/alloc_migration.py --check
-
-      - name: Model vs Migration Drift Check
-        # 迁移建出的 schema 必须覆盖模型声明的表/列/索引 —— 漂移即失败
-        # （这正是 #476 的根因：模型加列而迁移链不跟，生产库静默缺列）。
-        env:
-          MIGRATION_DRIFT_DB_URL: postgresql://test_user:test_pass@localhost:5432/test_db
-          JWT_SECRET_KEY: ci-test-secret-key-32-chars-ok
-        run: pytest tests/test_deploy_migration_wiring.py::test_migrated_schema_matches_models --no-cov -q
+  # WP2 2026-12-18：原独立 job（DB Migration Gate (PostGIS)）整体并入下方
+  # perf-budget-gate 合并 job（PostGIS service container 随迁），步骤逐字
+  # 保留、release-blocking 身份不变（perf-budget-gate 在 release-gate.needs）。
 
   # ============ Stage 2a-2: 真实服务 smoke lane (#477, #531) ============
   # test-backend 配了 postgis + redis service container，但套件实际跑
@@ -725,14 +733,40 @@ jobs:
           JWT_SECRET_KEY: ci-contract-lane-secret
         run: pytest tests/unit/api_contract/test_schemathesis.py -q
 
-  # ============ Stage 2a-4: 性能预算门（TEST-01：纳入发布 DAG）============
-  # 审计 TEST-01：quality-e2e.yml 的 perf-budgets lane（run_budget.py 四条
-  # 预算线）不在 release→deploy DAG 上。此 job 复刻其命令（--self-test
-  # 自证 + 20 迭代预算门）。
+  # ============ Stage 2a-4: 项目依赖组合并 job（WP2 2026-12-18）============
+  # 合并组 C（key 保留 perf-budget-gate 以稳住 release-gate 契约测试与
+  # required-check 上下文名），包含三个原独立轻量闸，共享一次检出 + 一次
+  # 全量 Python 安装 + 一个 PostGIS service container：
+  #   1) GIS Manifest Strict Gate（原 gis-manifest-gate）：非阻塞信号闸，
+  #      两步全部 continue-on-error —— 失败标红本步但不拖垮本 job，
+  #      与原「不在 release-gate.needs」语义等价；
+  #   2) Performance Budget Gate（TEST-01：纳入发布 DAG）：阻塞，命令逐字
+  #      复刻 quality-e2e.yml 的 perf-budgets lane（--self-test 自证 +
+  #      20 迭代预算门）；
+  #   3) DB Migration Gate (PostGIS)（#476）：阻塞，PostGIS service 上执行
+  #      完整迁移链 + alloc 检查 + 模型↔迁移 drift check。
+  # 阻塞判定不变：任一阻塞步骤失败 → 本 job 红 → release-gate 跳过 →
+  # build/deploy 不启动。单并发执行器上 job 数 -2、全量安装 -2 次、检出 -2 次。
   perf-budget-gate:
     name: Performance Budget Gate
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 原 gis(20) + perf(20) + db(30) 各自上界合并；共享安装后典型实跑
+    # ~10 分钟（run 49574512258 三闸合计 8.8 分钟）。
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgis/postgis:15-3.4
+        env:
+          POSTGRES_USER: test_user
+          POSTGRES_PASSWORD: test_pass
+          POSTGRES_DB: test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -743,9 +777,49 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: 'pip'
 
-      - name: Install backend deps + zarr (cube window line)
-        run: pip install -c requirements.lock -r requirements-dev.txt httpx psycopg2-binary zarr
+      - name: Install backend deps (shared across the three gates)
+        # 三闸安装面的并集：requirements-dev.txt（含 requirements.txt 全量 +
+        # pytest/pytest-cov）+ httpx + coverage（gis conformance）+
+        # psycopg2-binary/zarr（perf 预算线）。
+        run: pip install -c requirements.lock -r requirements-dev.txt httpx coverage==7.17.1 psycopg2-binary zarr
 
+      # ── 1) GIS Manifest Strict Gate（原 gis-manifest-gate，非阻塞）──
+      - name: Conformance tests (no strict escape) + ledger ratchets
+        # 在 6 shard 全量矩阵之前验证四件基线事实（capability↔tool 绑定
+        # conformance；manifest 零 fatal；requirements↔lock 一致性；xfail
+        # 台账棘轮）。conformance 测试经 app.models import 链需要 sqlalchemy
+        # 等全量依赖 —— 本合并 job 的共享安装天然满足。continue-on-error
+        # 维持原非阻塞身份（不进 release DAG），失败仍以注解形式可见。
+        continue-on-error: true
+        env:
+          JWT_SECRET_KEY: ci-test-secret-key-32-chars-ok
+          ENV: development
+          LLM_API_KEY: test-key-not-real
+          ADS_FORCE_OFFLINE: '1'
+        run: |
+          pytest tests/unit/gis/test_capability_binding_conformance.py \
+            tests/test_xfail_ledger.py tests/test_dependency_consistency.py \
+            -q --no-cov
+          python scripts/xfail_ledger.py --check
+          python scripts/check_dependency_consistency.py
+
+      - name: Manifest zero-fatal assertion
+        continue-on-error: true
+        run: |
+          python - <<'PY'
+          import json
+          path = "docs/catalog/execution-catalog/execution-catalog.manifest.json"
+          with open(path, encoding="utf-8") as f:
+              manifest = json.load(f)
+          fatal = manifest["conformance"]["fatal"]
+          assert fatal == 0, (
+              f"execution-catalog manifest has {fatal} fatal issue(s); "
+              "regenerate via `python -m app.lib.gis.execution_catalog_docs`"
+          )
+          print("manifest fatal=0 ok (warning=%s)" % manifest["conformance"]["warning"])
+          PY
+
+      # ── 2) Performance Budget Gate（阻塞）──
       - name: Gate self-proof (synthetic breach must go red)
         run: python scripts/perf/run_budget.py --self-test
 
@@ -766,6 +840,36 @@ jobs:
           name: perf-budget-report
           path: perf-report.json
           retention-days: 14
+
+      # ── 3) DB Migration Gate (PostGIS)（阻塞，#476）──
+      - name: Bootstrap fresh PostGIS through production entrypoint
+        # PostGIS 自带 extension 表：必须通过真实入口探测，再跑完整迁移链。
+        # 只运行 alembic 会漏掉将扩展表误判成 legacy 的启动拒绝。
+        env:
+          DATABASE_URL: postgresql://test_user:test_pass@localhost:5432/test_db
+          ADOPT_LEGACY_SCHEMA: 'false'
+          SKIP_DB_MIGRATIONS: 'false'
+          DB_MIGRATION_RETRIES: '1'
+        run: sh deploy/docker-entrypoint.sh true
+
+      - name: Run Alembic Upgrade Head against PostGIS
+        env:
+          DATABASE_URL: postgresql://test_user:test_pass@localhost:5432/test_db
+        run: alembic upgrade head
+
+      - name: Migration Number Allocation Check (V9 P6)
+        # 多线并发防撞号（0034×4 / 0035×3 两轮现场）：revision id 全局唯一、
+        # 前缀不得跨段位、单头强校验。规则见 docs/dev/migration-protocol.md，
+        # 登记簿 migrations/.alloc.json。
+        run: python scripts/alloc_migration.py --check
+
+      - name: Model vs Migration Drift Check
+        # 迁移建出的 schema 必须覆盖模型声明的表/列/索引 —— 漂移即失败
+        # （这正是 #476 的根因：模型加列而迁移链不跟，生产库静默缺列）。
+        env:
+          MIGRATION_DRIFT_DB_URL: postgresql://test_user:test_pass@localhost:5432/test_db
+          JWT_SECRET_KEY: ci-test-secret-key-32-chars-ok
+        run: pytest tests/test_deploy_migration_wiring.py::test_migrated_schema_matches_models --no-cov -q
 
   test-perf:
     name: Performance Regression Gate
@@ -1168,142 +1272,12 @@ jobs:
           flags: frontend
           fail_ci_if_error: false
 
-  # ============ Stage 2b: 部署传输配置门控 ============
-  # transport goal E-F-9：之前 CI 没有校验 nginx 配置语法。一个坏掉的 SSE
-  # location 正则、keepalive map 或超时指令可以 invisibly 合入 master。这个
-  # job 在 PR 阶段把 nginx 语法回归前移到快速反馈环。（API base 的 ?? 语义由
-  # frontend/lib/api/config.test.ts 在 test-frontend job 覆盖。）
-  deploy-config:
-    name: Deploy Transport Config Gate
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Validate Redis production entrypoint
-        # 真 Redis 解析 + 认证检查：文本断言曾把第二个裸 conf 参数误认成 include。
-        run: sh deploy/smoke-redis-entrypoint.sh 'redis:7-alpine@sha256:520775a41a63e77e06c73e35d2fd9cc15921a609516818796b4ecbb813078bc7'
-
-      - name: Validate nginx config syntax (nginx -t)
-        # E-F-1/E-F-7：SSE location 正则、keepalive map、超时配置都必须语法合法。
-        # nginx -t 在加载配置时会校验被引用的文件存在（ssl 证书/key）并解析 upstream
-        # 主机名，所以：挂一次性自签证书到 /etc/nginx/ssl；用 --add-host 让 compose
-        # service 名 `api` 可解析（nginx -t 只解析不连接，指向 127.0.0.1 即可）。
-        run: |
-          mkdir -p .nginx-ssl
-          openssl req -x509 -nodes -newkey rsa:2048 -days 1 \
-            -keyout .nginx-ssl/server.key -out .nginx-ssl/server.crt \
-            -subj "/CN=localhost" 2>/dev/null
-          docker run --rm \
-            --add-host api:127.0.0.1 \
-            -v "$PWD/deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
-            -v "$PWD/.nginx-ssl:/etc/nginx/ssl:ro" \
-            nginx:alpine nginx -t
-
-  # ============ Stage 3: 安全扫描 ============
-  security:
-    name: Security Scan
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-
-      - name: Run Bandit Security Scan
-        # 之前用 axel-op/github-action-bandit@v1，但该 action 仓库已被删除/重命名
-        # (Unable to resolve action ... repository not found)。直接 pip install
-        # bandit 跑，等效。
-        # -ll = MEDIUM severity 及以上；-ii = MEDIUM confidence 及以上。
-        # exit code 0 = 无 MEDIUM+ 告警；CI 不被 LOW 噪声阻断。
-        #
-        # 审计 REL-02：bandit 是 release-blocking security gate，必须真正阻断 ——
-        # 此 job 处于 build→deploy 依赖链上，不能 || true。依赖 CVE 扫描
-        # (pip-audit / npm audit) 现已拆到独立 dependency-audit job（见下），
-        # 该 job 诚实标注为 informational / 非 release-blocking，而不是在
-        # blocking 的 security job 内用 || true 把失败伪装成成功。
-        run: |
-          pip install bandit==1.9.4
-          bandit -r app/ -ll -ii
-
-  # ============ Stage 3b: 依赖 CVE 扫描（informational，非 release-blocking）============
-  # 审计 REL-02：此前 pip-audit / npm audit 用 `|| true` 兜底在 blocking 的
-  # security job 内，使"required job 失败被伪装成成功"。已知 starlette / ecdsa
-  # 等传递依赖 CVE 需 FastAPI / PyJWT 上游升级，无法在任意 PR 内即时修复，
-  # 故无法作为 blocking gate。将其拆为独立 job 并明确标注非阻塞：信号可见、
-  # 诚实，且不再污染 blocking 的 security gate。major-version 依赖升级 PR
-  # 仍需通过下方完整的 blocking 链（backend/frontend/perf/cartography/build）。
-  dependency-audit:
-    name: Dependency CVE Audit (non-blocking)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-
-      - name: Install pnpm
-        # pnpm 是唯一包管理器（仓库只维护 frontend/pnpm-lock.yaml）——
-        # 前端审计必须用 pnpm audit；npm audit 在无 package-lock.json 时
-        # 直接 ENOLOCK 空转（audit ISSUE-062）。
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 10
-
-      - name: Dependency Audit (Backend)
-        # 审计 requirements.lock 的钉定版本（= 镜像实际安装面），比扫
-        # requirements.txt 的开放范围信号更真实。本 job 非 release-blocking。
-        # TEST-10（#1657）：审计工具必须 pin —— pip-audit 的漏洞库格式/判定
-        # 随上游版本静默变化，未 pin 时本 job 的红/绿无法归因。版本为 CI
-        # 当天（2026-10-18）实测锁定。
-        continue-on-error: true
-        run: |
-          pip install pip-audit==2.10.1
-          pip-audit -r requirements.lock --desc --progress-spinner off
-
-      - name: Lockfile Freshness (Backend)
-        # audit ISSUE-033：requirements.lock 必须与 requirements.txt 同步 ——
-        # 重新编译到临时文件并 diff；钉定面漂移即非零退出。#1734：此前
-        # continue-on-error 把漂移静默放行（实测 lock 陈旧：pypdf 6.20.1 vs
-        # 重编译 6.21.0 等），门禁形同虚设 —— 去掉放行后漂移在此步响亮失败。
-        # job 整体仍非 release-blocking（不在 release-gate.needs；CVE 类失败
-        # 同理无法在任意 PR 内修复），但信号必须可见：红即重跑
-        # `uv pip compile requirements.txt -o requirements.lock`。
-        # #1734 实测坑：uv 对**已存在**的 -o 目标会复用其中的旧钉版（minimal
-        # churn，origin/master e78c4d64 的「只变 pypdf」即此行为），原样重跑
-        # 同命令 exit 0 但本步仍红 —— 必须删掉旧 lock 或加 --upgrade
-        # （--upgrade 才等价于本步对不存在的 /tmp 目标的从零解析）。
-        # TEST-10（#1657）：uv 必须 pin —— 解析器版本变化会改变选版结果，
-        # diff 的红/绿会随 uv 升级漂移而无法归因。版本为 CI 当天
-        # （2026-10-18）实测锁定。
-        #
-        # 2026-11-04：清偿 #1754 暂缓的刷新，按当前声明窗口重编译。
-        # 唯一新增兼容上界是 python-dateutil<3：pandas 2.3.3 无法处理
-        # dateutil 3/4 的 tzfile（pandas upstream #71459，真实 DST 回归见
-        # tests/test_dependency_runtime_compatibility.py）。不钉回旧版来藏漂移。
-        # 同文件还验证本地微型 BERT 的真实加载/编码/FAISS 路径，避免
-        # Hugging Face 2.x / Transformers / Torch 升级仅靠 mock 验证。
-        # freshness 仍从不存在的临时目标重新解析，任何后续漂移照常失败。
-        run: |
-          pip install uv==0.13.1
-          uv pip compile requirements.txt -o /tmp/requirements.lock.fresh
-          diff -I '^#' -q requirements.lock /tmp/requirements.lock.fresh
-
-      - name: Dependency Audit (Frontend)
-        # pnpm audit 消费 pnpm-lock.yaml 输出真实 CVE 结果（npm audit 在此
-        # 目录 ENOLOCK，门禁曾静默空转）。本 job 非 release-blocking。
-        continue-on-error: true
-        working-directory: ./frontend
-        run: pnpm audit --audit-level=moderate
+  # ============ Stage 2b/3/3b: 传输配置门 / 安全扫描 / 依赖 CVE 扫描
+  # （已并入上方 config-gates 与 lint，WP2 2026-12-18）============
+  # transport goal E-F-9（nginx 语法门）随 deploy-config 并入 config-gates；
+  # bandit（release-blocking）与依赖 CVE 扫描（informational，非
+  # release-blocking，三步全部 continue-on-error）随下方 lint 合并 job 保留，
+  # 语义与拆分时（审计 REL-02）完全一致。
 
   # ============ Stage 3c: Release Gate 聚合（显式 release DAG）============
   # 审计 REL-01：此前 build 直接 needs [lint, test-backend, test-frontend, security]，
@@ -1317,16 +1291,21 @@ jobs:
     name: Release Gate
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # #400: deploy-config（nginx -t SSE/keepalive 语法门）必须进入发布 DAG ——
-    # 否则坏的 location 正则可以带着绿色 release-gate 上生产。
-    # #476: db-migrations（PostGIS 上执行迁移链 + drift check）同理 ——
-    # 迁移跑不通 / 模型与迁移漂移的 PR 不能进入 build→deploy。
+    # #400: nginx -t SSE/keepalive 语法门必须进入发布 DAG —— 否则坏的
+    # location 正则可以带着绿色 release-gate 上生产。（WP2 后位于 config-gates。）
+    # #476: PostGIS 上执行迁移链 + drift check 同理 —— 迁移跑不通 / 模型与
+    # 迁移漂移的 PR 不能进入 build→deploy。（WP2 后位于 perf-budget-gate。）
     # #477: real-services-smoke（真实 PostGIS/Redis/celery 投递 smoke）同理
     # —— prod-backend 回归不能带着绿色 gate 上生产。
     # TEST-01：contract-gate（API 契约 / OpenAPI 快照 / api-docs drift /
     # schemathesis）与 perf-budget-gate（quality-e2e 的预算线）此前不在任何
     # 发布 DAG 上 —— master push 可在契约/预算红的情况下直达 deploy。
-    needs: [lint, compose-config, test-backend-gate, test-frontend, security, test-perf, cartography-smoke, deploy-config, db-migrations, real-services-smoke, contract-gate, perf-budget-gate]
+    # WP2 2026-12-18（needs 12→9，语义等价）：compose-config 与 deploy-config
+    # 由 config-gates 覆盖；security 由 lint 覆盖（bandit 步骤 blocking）；
+    # db-migrations 由 perf-budget-gate 覆盖（迁移步骤 blocking）。
+    # gis-manifest-gate 与 dependency-audit 原本就不在 needs（非阻塞），
+    # 合并后靠步骤级 continue-on-error 维持同一非阻塞语义。
+    needs: [lint, config-gates, test-backend-gate, test-frontend, test-perf, cartography-smoke, real-services-smoke, contract-gate, perf-budget-gate]
     steps:
       - name: Release gate passed
         run: echo "All release-blocking checks (quality, backend, frontend, security, perf, cartography, contract, perf-budget) passed."
