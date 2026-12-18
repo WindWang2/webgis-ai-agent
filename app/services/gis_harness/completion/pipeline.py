@@ -128,6 +128,14 @@ def _validate_all(inputs: dict[str, object], chapter: dict[str, object]) -> List
         )
     )
     findings.extend(validate_layout(mapspec))
+    # ADR-0349 WP3：声明比例圆但主结果层落成 fill（可修复一次）。
+    try:
+        from app.services.gis_harness.expression_constraint import validate_expression_constraint
+
+        findings.extend(validate_expression_constraint(
+            chapter, mapspec, inputs.get("expression_declaration")))
+    except Exception:  # noqa: BLE001 — 表达约束是增值披露，绝不阻断终验
+        observe_optional_failure(__name__)
     findings.extend(
         validate_semantics(
             chapter,

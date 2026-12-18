@@ -27,7 +27,7 @@
     "tools": 689
    },
    "findings_by_code": {},
-   "fingerprint": "3ba02cef3898d58589d251feb3695c837214a82202387ae3ae324bb2ce11f639",
+   "fingerprint": "96179d70bd932d1b932f6c4f2f427c755a76b51bc43b27481d820726944a8851",
    "gate": {
     "pass": true,
     "total": 689

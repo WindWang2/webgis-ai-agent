@@ -10415,7 +10415,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "3ba02cef3898d58589d251feb3695c837214a82202387ae3ae324bb2ce11f639",
+ "fingerprint": "96179d70bd932d1b932f6c4f2f427c755a76b51bc43b27481d820726944a8851",
  "gate": {
   "fields": {
    "capabilities": {
@@ -13031,6 +13031,7 @@
     "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
     "tests/unit/test_pi_extension_playbook.py",
     "tests/unit/test_pi_turn_closing.py",
+    "tests/unit/test_pi_turn_closing_facts.py",
     "tests/unit/test_pi_turn_closing_window.py"
    ],
    "tier": 2
@@ -13302,6 +13303,7 @@
     "tests/cartography/test_golden_g6_user_wins.py",
     "tests/cartography/test_mutation_transactions.py",
     "tests/integration/modelops/test_v3_layer_delivery.py",
+    "tests/integration/visual_scenarios/test_visual_scenarios.py",
     "tests/perf/test_runtime_v2_perf_contracts.py",
     "tests/test_layer_manager_phase2.py",
     "tests/test_prompt_tool_name_integrity_438.py",
@@ -13321,6 +13323,7 @@
     "tests/unit/test_pi_surface_budget.py",
     "tests/unit/test_pi_surface_metrics.py",
     "tests/unit/test_pi_turn_closing.py",
+    "tests/unit/test_pi_turn_closing_facts.py",
     "tests/unit/test_pi_turn_closing_window.py",
     "tests/unit/test_runtime_v2_mutation_batch.py"
    ],
@@ -27154,6 +27157,7 @@
     "tests/cartography/test_h02_product_pipeline_gaps.py",
     "tests/governor/test_estimation.py",
     "tests/integration/test_pi_stub_llm_journeys.py",
+    "tests/integration/visual_scenarios/test_visual_scenarios.py",
     "tests/test_harness_kernel_e2e_scenarios.py",
     "tests/test_pi_session_plan_host.py",
     "tests/test_tool_argument_aliases.py",
@@ -27183,6 +27187,7 @@
     "tests/unit/test_pi_extension_hardening.py",
     "tests/unit/test_pi_surface_abi_route.py",
     "tests/unit/test_pi_turn_closing.py",
+    "tests/unit/test_pi_turn_closing_facts.py",
     "tests/unit/test_pi_turn_closing_window.py",
     "tests/unit/test_product_city_switch.py",
     "tests/unit/test_registry_cursor_named_refs.py",
@@ -30242,10 +30247,13 @@
     "视野"
    ],
    "tests": [
+    "tests/integration/visual_scenarios/test_visual_scenarios.py",
     "tests/test_map_view_tools.py",
     "tests/unit/gis/test_platform_capabilities.py",
+    "tests/unit/gis_harness/test_map_product_viewport_hint.py",
     "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
-    "tests/unit/test_map_command_manifest.py"
+    "tests/unit/test_map_command_manifest.py",
+    "tests/unit/test_pi_turn_closing_facts.py"
    ],
    "tier": 1
   },

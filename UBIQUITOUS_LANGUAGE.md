@@ -372,3 +372,11 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **色带模板 (Ramp template)** | 「色带 + 分级方法 + 断点」一组一模板（`cartography_ramp_templates`，ADR-0346 WP3）：palette 是目录名字引用或自定义 `#rrggbb` 列表（互斥）；保存前经同源校验 + 图例可构建性裁决（不存半非法模板）；归属 = 本人创建 / 同 owner_token。 | 配色方案（palette 是模板的一个字段非同义词）、符号资产（那是 G40 点符号面） |
 | **审批会签 (Approval countersign)** | N 个不同评审者批准才可进入 approved / 允许发布（ADR-0346 WP6）：active 会签配置（`(domain, target_id)` 部分唯一索引——cancelled 行留账不占位）是唯一事实源；approve = 记账式（每评审者一行，重复批准 typed 409），达阈值才翻转状态；人数不足发布 typed 409（进度 n/N 披露）；单审批语义零变化（无配置 = 既有四动作）。 | 联合签发（无文档签名语义）、多数投票（是「恰 N 个」不是过半） |
 | **评审委派 (Review delegation)** | reviewer 把本评审周期的批准权**转移**给同项目另一 reviewer 授权成员（或 owner）（ADR-0346 WP7）：理由必填、活跃委派唯一、原评审者自批 409（批准权已转移）；被委派者批准计入会签（delegated_by 委派链入账）；撤回 = active→withdrawn 行态翻转（行不删，审计只增不减）。 | 代理投票（无权重语义）、转发（非通知语义）、跨组织评审（边界外——资格锚定同 project） |
+
+## Visual loop closing（ADR-0349）
+
+| 术语 | 定义 | 不混淆 |
+|---|---|---|
+| **自动取景（auto framing）** | 宿主随产品结果下发 `zoom_to_bbox`，由前端地图命令桥执行并回报 ACK；只移动相机，不改 desired view。 | 模型取景建议 `viewport_hint`；用户手动取景 |
+| **收尾豁免（closing exemption）** | 收尾窗口打开后，对产品已组装后的最后一次 `webgis_map_product` 落层调用放行，每回合至多一次（可配）。 | 不是关闭收尾窗口；不覆盖落层以外调用 |
+| **表达修复（expression repair）** | 声明比例圆却落成 fill 时，宿主在有界终验中执行一次 fill→circle 与数值半径修复。 | 不改写用户明确指定的填色/热力表达 |
