@@ -14,7 +14,7 @@ class PiToolRequest(BaseModel):
     """Request from Pi extension to execute a GIS tool."""
     toolCallId: str
     name: str
-    arguments: dict[str, Any] = {}
+    arguments: dict[str, object] = {}
     sessionId: Optional[str] = None
     turnToken: Optional[str] = None
     # Set only by the authenticated HTTP adapter after token verification.
@@ -30,7 +30,7 @@ class PiToolRequest(BaseModel):
 class PiToolResponse(BaseModel):
     """Response from tool execution back to Pi extension."""
     toolCallId: str
-    content: list[dict[str, Any]]
+    content: list[dict[str, object]]
     details: Any = None
     isError: bool = False
 
