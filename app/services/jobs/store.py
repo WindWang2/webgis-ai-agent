@@ -397,6 +397,7 @@ class DurableJobStore:
         extra: Optional[dict[str, Any]] = None,
         require_worker_id: Optional[str] = None,
         require_attempt: Optional[int] = None,
+        require_heartbeat_before: datetime | None = None,
     ):
         allowed = list(expected) if expected is not None else list(sources_for(target))
         values: dict[str, Any] = {"status": target.value, "updated_at": _utcnow()}
@@ -412,6 +413,12 @@ class DurableJobStore:
             predicates.append(AnalysisTask.worker_id == require_worker_id)
         if require_attempt is not None:
             predicates.append(AnalysisTask.attempt == int(require_attempt))
+        # 与 _stale_predicate 的心跳子句相同。sweep 的 SELECT 与 UPDATE 之间
+        # heartbeat_sync 把 heartbeat_at 刷到 cutoff 之后时，这里必须不匹配。
+        if require_heartbeat_before is not None:
+            predicates.append(
+                DurableJobStore._stale_heartbeat_clause(require_heartbeat_before)
+            )
         return (
             update(AnalysisTask)
             .where(and_(*predicates))
@@ -427,6 +434,7 @@ class DurableJobStore:
         expected: Iterable[JobStatus] | None = None,
         require_worker_id: Optional[str] = None,
         require_attempt: Optional[int] = None,
+        require_heartbeat_before: datetime | None = None,
         **fields: Any,
     ) -> bool:
         """原子迁移。成功返回 True；状态已被别人改走返回 False（不抛错）。"""
@@ -440,6 +448,7 @@ class DurableJobStore:
             extra=fields,
             require_worker_id=require_worker_id,
             require_attempt=require_attempt,
+            require_heartbeat_before=require_heartbeat_before,
         )
         result = await db.execute(stmt)
         changed = bool(result.rowcount)
@@ -456,6 +465,7 @@ class DurableJobStore:
         expected: Iterable[JobStatus] | None = None,
         require_worker_id: Optional[str] = None,
         require_attempt: Optional[int] = None,
+        require_heartbeat_before: datetime | None = None,
         **fields: Any,
     ) -> bool:
         numeric = DurableJobStore._job_id_int(job_id)
@@ -468,6 +478,7 @@ class DurableJobStore:
             extra=fields,
             require_worker_id=require_worker_id,
             require_attempt=require_attempt,
+            require_heartbeat_before=require_heartbeat_before,
         )
         result = db.execute(stmt)
         return bool(result.rowcount)
@@ -765,6 +776,7 @@ class DurableJobStore:
         message: Optional[str] = None,
         worker_id: Optional[str] = None,
         attempt: Optional[int] = None,
+        require_heartbeat_before: datetime | None = None,
     ) -> bool:
         """worker 确认取消已生效 → cancelled 终态。"""
         return await DurableJobStore.transition(
@@ -773,6 +785,7 @@ class DurableJobStore:
             JobStatus.cancelled,
             require_worker_id=worker_id,
             require_attempt=attempt,
+            require_heartbeat_before=require_heartbeat_before,
             progress_message=(message or "cancelled")[:255],
             **DurableJobStore._terminal_fields(_utcnow()),
         )
@@ -785,6 +798,7 @@ class DurableJobStore:
         message: Optional[str] = None,
         worker_id: Optional[str] = None,
         attempt: Optional[int] = None,
+        require_heartbeat_before: datetime | None = None,
     ) -> bool:
         return DurableJobStore.transition_sync(
             db,
@@ -792,6 +806,7 @@ class DurableJobStore:
             JobStatus.cancelled,
             require_worker_id=worker_id,
             require_attempt=attempt,
+            require_heartbeat_before=require_heartbeat_before,
             progress_message=(message or "cancelled")[:255],
             **DurableJobStore._terminal_fields(_utcnow()),
         )
@@ -923,14 +938,19 @@ class DurableJobStore:
     # ── stale 清扫（worker crash 恢复，规范 §25） ──────────────────
 
     @staticmethod
+    def _stale_heartbeat_clause(cutoff: datetime):
+        # 心跳超时，或从未心跳但启动已久。sweep 的 UPDATE 必须复用这段，不能另写。
+        return or_(
+            AnalysisTask.heartbeat_at < cutoff,
+            and_(AnalysisTask.heartbeat_at.is_(None), AnalysisTask.started_at < cutoff),
+        )
+
+    @staticmethod
     def _stale_predicate(cutoff: datetime):
         # running/cancelling 且（心跳超时 或 从未心跳但启动已久）
         return and_(
             AnalysisTask.status.in_([JobStatus.running.value, JobStatus.cancelling.value]),
-            or_(
-                AnalysisTask.heartbeat_at < cutoff,
-                and_(AnalysisTask.heartbeat_at.is_(None), AnalysisTask.started_at < cutoff),
-            ),
+            DurableJobStore._stale_heartbeat_clause(cutoff),
         )
 
     #: pending/queued 的「从未被取走」判定阈值。远大于正常入队延迟，
@@ -1006,9 +1026,15 @@ class DurableJobStore:
 
     @staticmethod
     async def find_stale(
-        db: AsyncSession, *, stale_after_s: int = DEFAULT_STALE_AFTER_S, limit: int = 100
+        db: AsyncSession,
+        *,
+        stale_after_s: int = DEFAULT_STALE_AFTER_S,
+        limit: int = 100,
+        cutoff: datetime | None = None,
     ) -> list[AnalysisTask]:
-        cutoff = _utcnow() - timedelta(seconds=stale_after_s)
+        # cutoff 由 sweep_stale 传入，保证 SELECT 与随后的条件更新用同一阈值。
+        if cutoff is None:
+            cutoff = _utcnow() - timedelta(seconds=stale_after_s)
         stmt = select(AnalysisTask).where(DurableJobStore._stale_predicate(cutoff)).limit(limit)
         return list((await db.execute(stmt)).scalars().all())
 
@@ -1020,8 +1046,14 @@ class DurableJobStore:
 
         stale 是终态但可 retry（新 attempt），所以「worker 挂了」不会让用户永远看到
         running，也不会丢掉重跑的可能。
+
+        SELECT 与 UPDATE 共用同一个 cutoff 的心跳谓词。中间若有 heartbeat_sync
+        （status 仍是 running），条件更新匹配 0 行，不会把活 job 标成 stale。
         """
-        stale_jobs = await DurableJobStore.find_stale(db, stale_after_s=stale_after_s, limit=limit)
+        cutoff = _utcnow() - timedelta(seconds=stale_after_s)
+        stale_jobs = await DurableJobStore.find_stale(
+            db, stale_after_s=stale_after_s, limit=limit, cutoff=cutoff,
+        )
         swept = 0
         for job in stale_jobs:
             current = coerce_status(job.status)
@@ -1031,7 +1063,10 @@ class DurableJobStore:
                 # （若这里也写 stale，job 会变成「可重试」，等于给被取消的任务开了
                 # 一条重跑后门，违反规范 §17。）
                 ok = await DurableJobStore.confirm_cancelled(
-                    db, job.id, message="cancelled (worker heartbeat lost)"
+                    db,
+                    job.id,
+                    message="cancelled (worker heartbeat lost)",
+                    require_heartbeat_before=cutoff,
                 )
                 target = JobStatus.cancelled
             else:
@@ -1039,6 +1074,7 @@ class DurableJobStore:
                     db,
                     job.id,
                     JobStatus.stale,
+                    require_heartbeat_before=cutoff,
                     progress_message="worker heartbeat lost",
                     error_trace="job marked stale: worker heartbeat lost",
                     **DurableJobStore._terminal_fields(_utcnow()),

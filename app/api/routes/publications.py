@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional, Set
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth import get_current_user_optional, get_owner_token
+from app.core.auth import actor_ids, get_current_user_optional, get_owner_token
 from app.core.database import get_async_db
 from app.lib.geojson_serializer import serialize_geojson
 from app.models.api_response import ApiResponse
@@ -115,6 +115,12 @@ def _publication_view(publication: MapPublication, *, include_snapshot: bool = F
     return view
 
 
+def _creator_id(user: Optional[dict]) -> Optional[str]:
+    """登录用户 id。``anonymous`` / ``anon`` 哨兵收敛为 None，不当共享作者。"""
+    creator_id, _org_id = actor_ids(user if isinstance(user, dict) else None)
+    return creator_id
+
+
 # ── 作者面 ───────────────────────────────────────────────────────────
 
 
@@ -151,7 +157,7 @@ async def create_publication_draft(
             db,
             session_id=body.session_id,
             owner_token=owner_token,
-            creator_id=user.get("user_id"),
+            creator_id=_creator_id(user),
             org_id=user.get("org_id"),
             meta_params={
                 "title": body.title,
@@ -182,7 +188,7 @@ async def publish_publication(
     """发布（显式 confirm；durable job 物化 + CAS published）。"""
     try:
         publication = await require_owned_publication(
-            db, publication_id, creator_id=user.get("user_id"), owner_token=owner_token
+            db, publication_id, creator_id=_creator_id(user), owner_token=owner_token
         )
         if not body.confirm:
             raise PublicationRequestError(
@@ -243,7 +249,7 @@ async def create_share_link(
     """签发可撤销只读链接（显式动作；对外可见副作用）。"""
     try:
         publication = await require_owned_publication(
-            db, publication_id, creator_id=user.get("user_id"), owner_token=owner_token
+            db, publication_id, creator_id=_creator_id(user), owner_token=owner_token
         )
         code = await mint_link(db, publication, ttl_days=body.ttl_days)
     except PublicationRequestError as exc:
@@ -266,7 +272,7 @@ async def delete_share_link(
 ) -> Response:
     try:
         publication = await require_owned_publication(
-            db, publication_id, creator_id=user.get("user_id"), owner_token=owner_token
+            db, publication_id, creator_id=_creator_id(user), owner_token=owner_token
         )
         await revoke_link(db, publication)
     except PublicationRequestError as exc:
@@ -283,7 +289,7 @@ async def revoke_publication_route(
 ) -> Response:
     try:
         publication = await require_owned_publication(
-            db, publication_id, creator_id=user.get("user_id"), owner_token=owner_token
+            db, publication_id, creator_id=_creator_id(user), owner_token=owner_token
         )
         moved = await revoke_publication(db, publication)
     except PublicationRequestError as exc:
@@ -300,7 +306,7 @@ async def get_publication_route(
 ) -> Response:
     try:
         publication = await require_owned_publication(
-            db, publication_id, creator_id=user.get("user_id"), owner_token=owner_token
+            db, publication_id, creator_id=_creator_id(user), owner_token=owner_token
         )
         versions = await pub_store.list_product_versions(db, publication.product_id)
     except PublicationRequestError as exc:

@@ -57,6 +57,21 @@ def _resolve_under_data_dir(file_path: str) -> Path:
     return target
 
 
+def _is_platform_admin(user: Optional[dict]) -> bool:
+    """Blanket DATA_DIR read: role=admin and no org scope.
+
+    ``org_id`` missing or ``""`` is a platform admin. A set org id is not.
+    """
+    if not user:
+        return False
+    if user.get("org_id") not in (None, ""):
+        return False
+    return (
+        user.get("user_id") not in (None, "", "anonymous")
+        and user.get("role") == "admin"
+    )
+
+
 @router.get("/static/{file_path:path}", tags=["静态文件"])
 async def serve_static(
     file_path: str,
@@ -110,6 +125,10 @@ async def serve_static(
             or row[1] != "admin"
         ):
             is_admin = False
+    # 组织管理员没有 DATA_DIR 全树读。放在 DB role 复核之后，降级仍先被拒绝，
+    # 不会因为 org 范围判断跳过 ver/role 复查。
+    if is_admin:
+        is_admin = _is_platform_admin(user)
     is_signed = bool(sig and exp) and verify_signature(file_path, exp, sig)
 
     if not (is_public or is_admin or is_signed):

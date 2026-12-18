@@ -16,6 +16,13 @@ import traceback
 from typing import Optional
 
 
+def _finite_limit(current_hard: int, cap: int, *, infinity: int) -> int:
+    """Cap both rlimit sides. A finite existing hard limit below ``cap`` wins."""
+    if current_hard != infinity and current_hard < cap:
+        return current_hard
+    return cap
+
+
 def _apply_posix_rlimits(timeout_s: int, rlimit_as_bytes: int) -> list[str]:
     warnings: list[str] = []
     if os.name == "nt":
@@ -25,31 +32,178 @@ def _apply_posix_rlimits(timeout_s: int, rlimit_as_bytes: int) -> list[str]:
     except ImportError:
         return warnings
 
+    infinity = resource.RLIM_INFINITY
     cpu_soft = max(1, int(timeout_s) + 2)
     try:
         _, cpu_hard = resource.getrlimit(resource.RLIMIT_CPU)
-        new_hard = cpu_hard if cpu_hard == resource.RLIM_INFINITY else min(cpu_hard, cpu_soft + 2)
-        new_soft = cpu_soft if new_hard == resource.RLIM_INFINITY else min(cpu_soft, new_hard)
-        resource.setrlimit(resource.RLIMIT_CPU, (new_soft, new_hard))
+        # Hard cap stays finite so user code cannot raise the soft limit again.
+        if cpu_hard != infinity and cpu_hard < cpu_soft + 2:
+            new_cpu = cpu_hard
+            resource.setrlimit(resource.RLIMIT_CPU, (new_cpu, new_cpu))
+        else:
+            resource.setrlimit(resource.RLIMIT_CPU, (cpu_soft, cpu_soft + 2))
     except (OSError, ValueError) as exc:
         warnings.append(f"RLIMIT_CPU: {exc}")
 
     if rlimit_as_bytes > 0:
         try:
             _, as_hard = resource.getrlimit(resource.RLIMIT_AS)
-            target_as = rlimit_as_bytes if as_hard == resource.RLIM_INFINITY else min(rlimit_as_bytes, as_hard)
-            resource.setrlimit(resource.RLIMIT_AS, (target_as, as_hard))
+            target_as = _finite_limit(as_hard, rlimit_as_bytes, infinity=infinity)
+            resource.setrlimit(resource.RLIMIT_AS, (target_as, target_as))
         except (OSError, ValueError) as exc:
             warnings.append(f"RLIMIT_AS: {exc}")
 
     fsize_limit = 128 * 1024 * 1024
     try:
         _, fs_hard = resource.getrlimit(resource.RLIMIT_FSIZE)
-        target_fs = fsize_limit if fs_hard == resource.RLIM_INFINITY else min(fsize_limit, fs_hard)
-        resource.setrlimit(resource.RLIMIT_FSIZE, (target_fs, fs_hard))
+        target_fs = _finite_limit(fs_hard, fsize_limit, infinity=infinity)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (target_fs, target_fs))
     except (OSError, ValueError) as exc:
         warnings.append(f"RLIMIT_FSIZE: {exc}")
     return warnings
+
+
+def _normalize_allow_root(path: object) -> Optional[str]:
+    if path is None:
+        return None
+    try:
+        text = os.fspath(path)  # type: ignore[arg-type]
+    except TypeError:
+        return None
+    if isinstance(text, bytes):
+        text = os.fsdecode(text)
+    if not isinstance(text, str) or not text:
+        return None
+    try:
+        resolved = os.path.normcase(os.path.realpath(text))
+    except (OSError, ValueError):
+        return None
+    if resolved in {"", os.sep}:
+        return None
+    return resolved
+
+
+def _is_within(path: str, root: str) -> bool:
+    if path == root:
+        return True
+    prefix = root if root.endswith(os.sep) else root + os.sep
+    return path.startswith(prefix)
+
+
+def _interpreter_read_roots() -> list[str]:
+    """Prefix trees the interpreter itself reads. Not the repo."""
+    candidates: list[object] = [sys.prefix, sys.base_prefix]
+    try:
+        import zoneinfo
+
+        # Zoneinfo data lives outside sys.prefix on this Linux build.
+        candidates.extend(getattr(zoneinfo, "TZPATH", ()))
+    except (ImportError, AttributeError):
+        pass
+    roots: list[str] = []
+    for candidate in candidates:
+        root = _normalize_allow_root(candidate)
+        if root and root not in roots:
+            roots.append(root)
+    return roots
+
+
+_WRITE_MODE_MARKERS = ("w", "a", "x", "+")
+_WRITE_FLAG_MASK = (
+    os.O_WRONLY
+    | os.O_RDWR
+    | os.O_APPEND
+    | os.O_CREAT
+    | os.O_TRUNC
+    | getattr(os, "O_TEMPORARY", 0)
+    | getattr(os, "O_SHORT_LIVED", 0)
+)
+
+
+def _open_requests_write(mode: object, flags: object) -> bool:
+    if isinstance(mode, bytes):
+        mode = mode.decode("ascii", "ignore")
+    if isinstance(mode, str) and any(mark in mode for mark in _WRITE_MODE_MARKERS):
+        return True
+    if isinstance(flags, int) and flags & _WRITE_FLAG_MASK:
+        return True
+    return False
+
+
+def _audit_path_text(value: object) -> str:
+    if isinstance(value, bytes):
+        return os.fsdecode(value)
+    if isinstance(value, os.PathLike):
+        raw = os.fspath(value)
+        if isinstance(raw, bytes):
+            return os.fsdecode(raw)
+        if isinstance(raw, str):
+            return raw
+    if isinstance(value, str):
+        return value
+    raise PermissionError("sandbox denied open")
+
+
+def _install_sandbox_audit_hook(
+    *,
+    workspace_root: Path,
+    run_tmp_dir: Path,
+    repo_root: Path,
+    allow_network: bool,
+) -> None:
+    """Deny filesystem escapes and socket connects for the user exec only.
+
+    Installed after the entrypoint has read its spec, so this process can
+    still open that file. Hooks cannot be removed by user code.
+    """
+    workspace = _normalize_allow_root(workspace_root)
+    run_tmp = _normalize_allow_root(run_tmp_dir)
+    repo = _normalize_allow_root(repo_root)
+    if not workspace or not run_tmp:
+        raise PermissionError("sandbox paths are not available")
+    write_roots = [workspace, run_tmp]
+    read_roots = [workspace, run_tmp, *_interpreter_read_roots()]
+    devnull = os.path.normcase(os.path.realpath(os.devnull))
+
+    def _audit(event: str, args: tuple[object, ...]) -> None:
+        if event == "socket.connect":
+            if not allow_network:
+                raise PermissionError("sandbox denied network connect")
+            return
+        if event != "open" or not args:
+            return
+        raw_path = args[0]
+        # fdopen does not name a new path. String paths still go through realpath.
+        if type(raw_path) is int:
+            return
+        mode = args[1] if len(args) > 1 else None
+        flags = args[2] if len(args) > 2 else None
+        try:
+            resolved = os.path.normcase(os.path.realpath(_audit_path_text(raw_path)))
+        except PermissionError:
+            raise
+        except (OSError, TypeError, ValueError):
+            raise PermissionError("sandbox denied open") from None
+        if resolved == devnull:
+            return
+        writing = _open_requests_write(mode, flags)
+        in_write_root = any(_is_within(resolved, root) for root in write_roots)
+        if writing:
+            if in_write_root:
+                return
+            raise PermissionError("sandbox denied open")
+        # Interpreter prefixes (venv under the repo, stdlib, zoneinfo) stay
+        # readable. A prefix that *is* the repo root is not an allow root.
+        interpreter_roots = [
+            root for root in read_roots
+            if root not in {workspace, run_tmp}
+            and not (repo and (root == repo or _is_within(repo, root)))
+        ]
+        if in_write_root or any(_is_within(resolved, root) for root in interpreter_roots):
+            return
+        raise PermissionError("sandbox denied open")
+
+    sys.addaudithook(_audit)
 
 
 def _sanitize_sys_path(workspace_root: Path, repo_root: Path, run_tmp_dir: Path) -> None:
@@ -359,8 +513,15 @@ def main(argv: list[str]) -> int:
             "__package__": None,
             "__builtins__": __builtins__,
         }
+        # After spec/script reads and rlimits. User code cannot widen either.
+        _install_sandbox_audit_hook(
+            workspace_root=workspace_root,
+            run_tmp_dir=run_tmp_dir,
+            repo_root=repo_root,
+            allow_network=spec.get("allow_network") is True,
+        )
         compiled = compile(source, display_filename, "exec")
-        exec(compiled, module_globals)  # nosec B102 — 沙箱入口在 runner.py 启动的隔离子进程内执行用户代码（-I -B、环境白名单、目标脚本限定在工作区内、POSIX rlimit / Win32 Job Object）；exec 即本功能本体，不在请求处理进程内
+        exec(compiled, module_globals)  # nosec B102 — 沙箱入口在 runner.py 启动的隔离子进程内执行用户代码（-I -B、环境白名单、目标脚本限定在工作区内、POSIX rlimit / Win32 Job Object、open/connect 审计钩子）；exec 即本功能本体，不在请求处理进程内
     except SystemExit as exc:
         if exc.code is None:
             exit_code = 0

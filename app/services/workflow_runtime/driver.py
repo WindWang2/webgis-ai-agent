@@ -583,20 +583,66 @@ class Driver:
                 "[WorkflowRuntime] run lease lost at dispatch, yielding "
                 "node=%s/%s", instance_id, node_id)
             return
-        # V6 执行期租约续期（真实竞态修复）：单次执行可能超过节点租约
-        # TTL —— 在飞期间独立续约任务（ttl/3 周期），终态即停。否则长
-        # 执行会被恢复面误判孤儿 → 双重执行。
+        # 续约与节点赛跑。心跳失败（失权或 OperationalError）时续约任务
+        # 正常返回 —— 必须取消本节点任务，否则执行体继续跑并可能写成
+        # SUCCEEDED（与接管方双重执行）。节点先结束则只停续约。
+        # 取消的是本节点任务，不是共享 run cancel token（那会打断兄弟）。
+        # claim 体在工具 await 上收到 CancelledError 后必须原样冒泡，
+        # 不得落成 SUCCEEDED。
         renewal = asyncio.create_task(self._renew_node_lease(
             instance_id, node_id, run_token))
+        node_task = asyncio.create_task(self._run_node_claimed(
+            instance_id, dag, node, node_id, states, node_params,
+            session_id, run_token, cancel_token, input_refs, port_idents,
+            input_rows=_max_input_rows(port_descs)))
         try:
-            await self._run_node_claimed(
-                instance_id, dag, node, node_id, states, node_params,
-                session_id, run_token, cancel_token, input_refs, port_idents,
-                input_rows=_max_input_rows(port_descs))
+            await asyncio.wait(
+                {node_task, renewal},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if (renewal.done() and not renewal.cancelled()
+                    and not node_task.done()):
+                renew_exc = renewal.exception()
+                if renew_exc is None:
+                    logger.warning(
+                        "[WorkflowRuntime] node lease heartbeat lost, "
+                        "yielding node=%s/%s", instance_id, node_id)
+                node_task.cancel()
+                await asyncio.wait({node_task})
+                if renew_exc is not None:
+                    raise renew_exc
+                if node_task.cancelled():
+                    return
+                node_exc = node_task.exception()
+                if node_exc is not None:
+                    raise node_exc
+                return
         finally:
-            renewal.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await renewal
+            me = asyncio.current_task()
+            if (me is not None and me.cancelling()
+                    and not node_task.done()):
+                node_task.cancel()
+            if renewal.done() and not node_task.done():
+                # 续约已结束（含外部取消）就不能留一个没有心跳的 claim。
+                node_task.cancel()
+            if not renewal.done():
+                renewal.cancel()
+            pending = {t for t in (node_task, renewal) if not t.done()}
+            if pending:
+                await asyncio.wait(pending)
+        renew_exc = None
+        if renewal.done() and not renewal.cancelled():
+            renew_exc = renewal.exception()
+        if node_task.cancelled():
+            # 取消不是成功。续约自身炸了才上抛；否则让出本节点。
+            if renew_exc is not None:
+                raise renew_exc
+            return
+        node_exc = node_task.exception()
+        if node_exc is not None:
+            raise node_exc
+        if renew_exc is not None:
+            raise renew_exc
 
     async def _renew_node_lease(
         self, instance_id: str, node_id: str, run_token: str,

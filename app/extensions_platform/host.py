@@ -194,6 +194,8 @@ class ExtensionHost:
     def __init__(self, tool_registry: Any, policy: HostPolicy) -> None:
         self._tool_registry = tool_registry
         self._policy = policy
+        names = getattr(tool_registry, "tool_names", None)
+        self._core_tool_names = frozenset(names()) if callable(names) else frozenset()
         self._records: dict[str, ExtensionRecord] = {}
         # V2：按扩展 id 的 broker 审计环（bounded；CLI/status 消费）。
         self._broker_audit: dict[str, Any] = {}
@@ -889,6 +891,7 @@ class ExtensionHost:
             tool_registry=self._tool_registry,
             ledger=ledger,
             secrets=self._secrets_for(extension_id),
+            core_tool_names=self._core_tool_names,
         )
         context._module_dir = record.path
         try:

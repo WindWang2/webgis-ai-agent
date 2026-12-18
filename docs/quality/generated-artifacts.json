@@ -45,7 +45,7 @@
    "content_fingerprint": "ac962f3a27bb10e39ca8f5a86fc64067927e5ebee392cf42296c5f6d8113aef1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "ef06969f036171b206c9f7946ba9f2e392202f740a577e051c2ae0c72be996dc",
+   "input_fingerprint": "ec569e25758fea5c4883015fe9238a97d54e49923090cb8cd15cdb7b0e112a0c",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -153,7 +153,7 @@
    "content_fingerprint": "95739298ee4fde358d134f3b4241ad2303a32c35021ad0ab32efd3a21e3d47c1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "ef06969f036171b206c9f7946ba9f2e392202f740a577e051c2ae0c72be996dc",
+   "input_fingerprint": "ec569e25758fea5c4883015fe9238a97d54e49923090cb8cd15cdb7b0e112a0c",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
