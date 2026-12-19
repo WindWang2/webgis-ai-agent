@@ -2772,7 +2772,9 @@
    "random_seed_policy": "unseeded",
    "runtime_status": "native",
    "scientific_status": "EXPERIMENTAL",
-   "tests": [],
+   "tests": [
+    "tests/unit/gis/test_g02_science_oracles.py"
+   ],
    "uncertainty_outputs": []
   },
   {
@@ -2893,7 +2895,9 @@
    "random_seed_policy": "unseeded",
    "runtime_status": "native",
    "scientific_status": "EXPERIMENTAL",
-   "tests": [],
+   "tests": [
+    "tests/unit/gis/test_g02_science_oracles.py"
+   ],
    "uncertainty_outputs": []
   },
   {
@@ -10465,7 +10469,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "a69526adb6b8f8ad48ff986304da8b603d6c1bfaaa336d0a383c65937e852a47",
+ "fingerprint": "47065f23a6671f57daa6b94eb3fbcec2d3277bb86ca5009b13d44e7ef7b35d0c",
  "gate": {
   "fields": {
    "capabilities": {
@@ -15366,6 +15370,7 @@
     "hexbin"
    ],
    "tests": [
+    "tests/unit/gis/test_gis_lib_registries.py",
     "tests/unit/test_biodiversity_tools.py"
    ],
    "tier": 2
