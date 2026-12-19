@@ -314,7 +314,7 @@ def main(argv: list[str] | None = None) -> int:
                     "warnings": [
                         {"number": v.pr.number, "base": v.pr.base_ref, "detail": v.detail}
                         for v in verdicts
-                        if v.status == WARNING
+                        if v.status in (WARNING, RESTORED)
                     ],
                 },
                 ensure_ascii=False,
