@@ -1402,6 +1402,12 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 |---|---|---|---|
 | `POST` | `/api/v1/dataset-readiness/preflight` | Dataset Readiness Preflight | object |
 
+### 公开数据源健康
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `GET` | `/api/v1/public-source-status` | Get Public Source Status | object |
+
 ### 数据生命周期 V9
 
 | 方法 | 路径 | 说明 | 响应模型 |
@@ -2002,6 +2008,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：1020（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：1021（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

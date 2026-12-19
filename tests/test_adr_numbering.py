@@ -78,9 +78,15 @@ GLOSSARY_SECTION_ADRS = {
     # 年鉴出版与本地制图工作台 / 工作流运行时 v6 治理面）。
     "Yearbook & Local Cartography Workbench": "0340",
     "Workflow Runtime v6": "0341",
-    # 8a9ade987（#2458）新增 section 进位（标题已按 docs/adr/0346 标题核验：
-    # 色带编辑器 + 审批会签/委派）。12-12 波同款白名单进位。
+    # 8a9ade987（#2458）新增 section 进位；2026-12-19 P5 实测合并波次漏更
+    # 后补入（标题已按 docs/adr/0346 核验：色带编辑器 + 审批会签/委派）。
+    # 注记：0345/0348 双号 section 与 0349 全角括号 section 不匹配本测试的
+    # 标题正则（`\(ADR-\d{4}\)` ASCII 单号），不在捕获集内 —— 属正则边界
+    # 而非漂移，不在本表进位。
     "Ramp Editor & Approval Countersign": "0346",
+    # P5 新增 section（ADR-0352：cursor 分页不变量/截断披露/公开数据源
+    # 健康/部分元数据）；标题已按 docs/adr/0352 核验。
+    "Data access pagination & source health": "0352",
 }
 
 #: 存量豁免（冻结于 2026-12-04，实测 305 篇中 108 篇首行无标准标题）。

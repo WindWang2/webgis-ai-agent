@@ -189,6 +189,10 @@ class GenericDataSourceAdapter(GeospatialDataSourceAdapter):
             dataset_id=dataset_id,
             features=sliced_features,
             total_count=len(features),
+            # ADR-0352 WP2：demo 内存样本可数 → 显式赋过滤后精确计数
+            #（与 total_count 同源），绝不回落 schema 默认值。
+            total_matching=len(features),
+            returned_count=len(sliced_features),
             schema_info={"fields": desc.fields, "geometry_type": desc.geometry_type},
             metadata={
                 "query_spec": query_spec.model_dump(),

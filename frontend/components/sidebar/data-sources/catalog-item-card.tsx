@@ -4,6 +4,7 @@ import { Download, Eye, Info, Table2 } from 'lucide-react';
 import type { CatalogItem } from '@/lib/api/data-fabric';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { useT } from '@/lib/i18n/useT';
+import { TileMetadataDisclosure } from './tile-metadata-disclosure';
 
 export interface CatalogItemCardProps {
   item: CatalogItem;
@@ -19,7 +20,8 @@ export interface CatalogItemCardProps {
 /**
  * 空间目录单条卡片：标题/描述 + 几何类型徽标 + 可用性徽标（V2：sync 后
  * 数据集消失 → availability='unavailable'，元数据保留）+ 契约/预览/数据集/
- * 加载至地图操作。
+ * 加载至地图操作。瓦片数据集（feature_type='tile'，如 PMTiles）附元数据
+ * 披露区（范围/缩放级/图层与字段数/归属说明，ADR-0352 WP4）。
  */
 export function CatalogItemCard({
   item,
@@ -32,6 +34,7 @@ export function CatalogItemCard({
 const t = useT();
   // 列表 summary 载荷未携带 availability 时视为可用（向后兼容）。
   const unavailable = (item.availability ?? 'available') === 'unavailable';
+  const isTileDataset = item.feature_type === 'tile' || item.geometry_type === 'TilePyramid';
   return (
     /* 与 layers-tab 行同款交互配方：hover 底色 + 左侧 accent 指示条位
        （border-l-2 border-l-transparent）；垂直内边距收一步更密。 */
@@ -44,6 +47,7 @@ const t = useT();
           <p className="mt-0.5 line-clamp-1 text-caption text-ink-muted">
             {item.description || item.name}
           </p>
+          {isTileDataset && <TileMetadataDisclosure item={item} />}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {unavailable && <StatusBadge status="stale" label={t('sidebar.ds.filterRetired')} />}

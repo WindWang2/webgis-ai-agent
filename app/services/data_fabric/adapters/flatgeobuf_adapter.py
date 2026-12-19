@@ -481,6 +481,8 @@ class FlatGeobufAdapter(GeospatialDataSourceAdapter):
                 features=[],
                 data=descriptor.model_dump(),
                 total_count=0,
+            # ADR-0352 WP2：DESCRIPTOR 应答零数据行 → 显式未知（None）。
+                total_matching=None,
                 returned_count=0,
                 payload_type="descriptor",
                 result_mode="descriptor",
@@ -756,6 +758,8 @@ class FlatGeobufAdapter(GeospatialDataSourceAdapter):
             features=[],
             data=rows,
             total_count=len(rows),
+            # ADR-0352 WP2：聚合行数 ≠ 匹配行数 → 匹配总数显式未知（None）。
+            total_matching=None,
             returned_count=len(rows),
             payload_type="aggregation",
             result_mode="statistics",
@@ -868,6 +872,8 @@ class FlatGeobufAdapter(GeospatialDataSourceAdapter):
                 features=[],
                 data=agg_rows,
                 total_count=len(agg_rows),
+            # ADR-0352 WP2：聚合行数 ≠ 匹配行数 → 匹配总数显式未知（None）。
+                total_matching=None,
                 returned_count=len(agg_rows),
                 payload_type="aggregation",
                 result_mode="statistics",
@@ -889,6 +895,7 @@ class FlatGeobufAdapter(GeospatialDataSourceAdapter):
                 features=[],
                 data=descriptor.model_dump(),
                 total_count=0,
+                total_matching=None,
                 returned_count=0,
                 payload_type="descriptor",
                 result_mode="descriptor",

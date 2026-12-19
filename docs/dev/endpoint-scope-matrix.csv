@@ -766,6 +766,7 @@ DELETE,/api/v1/projects/{project_id}/workspace/snapshots/{snapshot_id},projects:
 GET,/api/v1/projects/{project_id}/workspace/snapshots/{snapshot_id},projects:read,N,Y
 POST,/api/v1/projects/{project_id}/workspace/snapshots/{snapshot_id}/clone,projects:write,N,Y
 POST,/api/v1/projects/{project_id}/workspace/snapshots/{snapshot_id}/restore,projects:write,N,Y
+GET,/api/v1/public-source-status,gis:read,N,Y
 POST,/api/v1/publications,gis:write,N,Y
 POST,/api/v1/publications/preview,gis:read,N,Y
 GET,/api/v1/publications/sessions/{session_id},gis:read,N,Y

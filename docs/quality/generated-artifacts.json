@@ -45,7 +45,7 @@
    "content_fingerprint": "ac962f3a27bb10e39ca8f5a86fc64067927e5ebee392cf42296c5f6d8113aef1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "692b8756488ef3931072ad173da1e33f9c3d4c2414cde93174699c614237ba4b",
+   "input_fingerprint": "ff12645ca39b7e449f6b3ec6e76f9e3a85c5ab06e7412e3d81083020dfff4958",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -53,10 +53,10 @@
    "scope": "global"
   },
   "docs/quality/QUALITY_MANIFEST.md": {
-   "content_fingerprint": "56b01f84664fcc839fb41ebd88dd12d520685a4da2125ffab941c3b0ad4ba8c7",
+   "content_fingerprint": "18a98a3be5fe0adb1dfe3168492b0d71ac60062156c42e0f032fb04f9b7e8c25",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "6628f59405e8c28d8764b66124f36479ac70d92d3828661d7dd014142493d54e",
+   "input_fingerprint": "c0a72f3afd69debe9fb17a6881869400d0ff12b7acfbc058532acdd1c0116a57",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -71,7 +71,7 @@
    "content_fingerprint": "8e7c3aab3b4dffbaa71f7afa48bb3e772f43ad7c9c117a0ec25e969141b9931d",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "f2132099416865e7639db57b4e43ca66cd8c247b9d74a293beca83b51ae84917",
+   "input_fingerprint": "ca879a652987cf8ee1630c42f5e367a7a9d17f3cdcd2f96fe57c5374242f5641",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",
@@ -153,7 +153,7 @@
    "content_fingerprint": "95739298ee4fde358d134f3b4241ad2303a32c35021ad0ab32efd3a21e3d47c1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "692b8756488ef3931072ad173da1e33f9c3d4c2414cde93174699c614237ba4b",
+   "input_fingerprint": "ff12645ca39b7e449f6b3ec6e76f9e3a85c5ab06e7412e3d81083020dfff4958",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -161,10 +161,10 @@
    "scope": "global"
   },
   "docs/quality/quality-manifest.json": {
-   "content_fingerprint": "e479aff37f538b3d894373b341731c5b47e3eac7d63bdec4299dc7c558393399",
+   "content_fingerprint": "a21ab0afaca8ca2e230e092f174afc3353050511c349c163afba1f79d74e8f97",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "6628f59405e8c28d8764b66124f36479ac70d92d3828661d7dd014142493d54e",
+   "input_fingerprint": "c0a72f3afd69debe9fb17a6881869400d0ff12b7acfbc058532acdd1c0116a57",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -176,10 +176,10 @@
    "scope": "global"
   },
   "docs/quality/quality-report.json": {
-   "content_fingerprint": "8b5338870f85aa650cd777d2cf2121b826d4c949737560cd882d539562d42087",
+   "content_fingerprint": "8125943b778ef7ec8a19ca83f902846f698488134ea5d0aa4775e79b63a08c00",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "f2132099416865e7639db57b4e43ca66cd8c247b9d74a293beca83b51ae84917",
+   "input_fingerprint": "ca879a652987cf8ee1630c42f5e367a7a9d17f3cdcd2f96fe57c5374242f5641",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",

@@ -535,8 +535,10 @@ which structurally traverses Feature / Geometry / Collection elements. Empty sou
 for BBOX (rather than `[0,0,0,0]`), suppressing `suggestedView` to prevent Null Island (`[0,0]`) view
 injection. **Auto-injected**: the *first* dissectable layer auto-writes `view.center`/`view.zoom` on
 its first upsert (only when the view has not been explicitly set); the Agent can override via
-`webgis_view_set`. Prevents blind-guessing viewport and breaks. PMTiles metadata is deferred to
-the "后续 Adapter" queue.
+`webgis_view_set`. Prevents blind-guessing viewport and breaks. PMTiles metadata is no longer
+deferred: the adapter reads the v3 metadata section (spec §5 JSON, internal-compression aware)
+into the dataset descriptor — extent/zooms/vector layers + fields/attribution, with honest
+partial-metadata disclosure when the codec or payload is unreadable (ADR-0352).
 
 ### Checkpoint
 A self-contained snapshot of a MapSpec plus the materialized payload of every `ref_id` it

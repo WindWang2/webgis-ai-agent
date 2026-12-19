@@ -135,7 +135,11 @@ class QueryResult(BaseModel):
     data: Any = None
     ref_id: Optional[str] = None
     total_count: Optional[int] = 0
-    total_matching: Optional[int] = 0
+    # ADR-0352 WP2（ADR-0343 §1 词表的 schema 落地）：默认值治理 —— 缺省
+    # 语义是「未知」（None），绝不 0 占位；``0`` 只表示可证零命中。所有
+    # 适配器路径必须显式赋值（构造点守卫测试强制），默认值仅为向后兼容
+    # 的诚实未知，不再是「未赋值 = 0 命中」的谎报通道。
+    total_matching: Optional[int] = None
     returned_count: int = 0
     truncated: bool = False
     is_pushed_down: bool = True
@@ -146,6 +150,9 @@ class QueryResult(BaseModel):
     # ── V2 (ADR-0094) additive fields ─────────────────────────────────────
     next_cursor: Optional[str] = None
     has_more: bool = False
+    # ADR-0352 WP1：cursor 分页截断披露原因码（如 cursor_unavailable）——
+    # 「本端点不可继续翻页且数据未取全」时的机器可读原因；正常续页/末页为 None。
+    truncation_reason: Optional[str] = None
     result_mode: Optional[str] = None       # descriptor|statistics|sample|features|materialize|vector_tile
     is_demo: bool = False
     # 分组聚合的组窗口完整性：``True`` = 源侧已证明取到全部组；
@@ -172,6 +179,10 @@ class CatalogFeaturesPageResponse(BaseModel):
     fingerprint: Optional[str] = None
     total_matching: Optional[int] = None
     truncated: bool = False
+    # ADR-0352 WP1：cursor 分页截断披露原因码。不变量「has_more=True ⇒
+    # next_cursor 非空」由 manager 层强制；适配器不能产游标 → has_more=False
+    # + truncated=True + truncation_reason="cursor_unavailable"（诚实降级）。
+    truncation_reason: Optional[str] = None
 
 
 class DataFabricHealth(BaseModel):

@@ -41,6 +41,16 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **Evidence ladder（证据阶梯）** | The five-row L1–L5 view of execution validity, map-state validity, structural validity, cartographic quality, and goal satisfaction, each in `pass` / `fail` / `not_evaluated`. | score ladder, maturity model |
 | **Rule-based visual review（规则型视觉评审）** | The deterministic five-check visual evidence slice sourced as `rule_visual_judge`; it can lift the eval-suite 80% cap only when every check is determinate. It is not a model review and not a pixel-aesthetic oracle. | visual judge, heuristic visual score |
 
+
+## Data access pagination & source health (ADR-0352)
+
+| Term | Definition | Aliases to avoid |
+| ---- | ---------- | ---------------- |
+| **截断披露（truncation disclosure）** | The cursor-endpoint-level honest disclosure when an adapter reports continuation but cannot produce a cursor: `has_more=False, truncated=True, truncation_reason` — the client learns data remains but this endpoint cannot page further. Distinct from the adapter-level `truncated == has_more` rule (ADR-0343). | silent truncation, has_more downgrade, cursor missing |
+| **cursor_unavailable** | The first machine-readable `truncation_reason` code: the source cannot emit keyset/link cursors on a cursor-paged query; the endpoint downgrades instead of fabricating a cursor. | no cursor, keyset unsupported |
+| **公开数据源健康（public source health）** | The read-only observation of map-API provider facts (consecutive failures, backoff/circuit state, last success/failure timestamps) projected by `GET /public-source-status`; observation only — never a probe, cache clear, or backoff reset. | provider status dashboard, health probe |
+| **部分元数据（partial metadata）** | The honest PMTiles descriptor state when the metadata section is unreadable (`metadata_status="partial"` + `metadata_missing[]` + `metadata_note` reason code, e.g. zstd codec unavailable); missing fields are disclosed, never fabricated. | degraded metadata, metadata fallback |
+
 ## Cartographic standards layer (ADR-0200)
 
 | Term | Definition | Aliases to avoid |

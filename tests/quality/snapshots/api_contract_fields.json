@@ -937,7 +937,8 @@
   "returned_count": "integer",
   "success": "boolean",
   "total_matching": "integer|null",
-  "truncated": "boolean"
+  "truncated": "boolean",
+  "truncation_reason": "null|string"
  },
  "GET /api/v1/data-fabric/catalog/{item_id}/features/stream": {
   "__type__": "unknown"

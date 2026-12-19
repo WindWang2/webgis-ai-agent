@@ -16,6 +16,7 @@ from app.services.data_fabric.security import DataFabricSecurity
 from app.services.data_fabric.spatial_catalog import spatial_catalog_service
 from app.services.data_fabric.fingerprint import dataset_fingerprint_service
 from app.services.data_fabric.materialization_service import materialization_service
+from app.services.data_fabric.query.cursor_contract import apply_cursor_page_invariant
 from app.services.data_fabric.health import data_fabric_health_check
 from app.services.data_fabric.connection_manager import connection_manager
 from app.services.data_fabric.registry import resolve_adapter_spec
@@ -545,6 +546,13 @@ def register_data_fabric_tools(registry: ToolRegistry):
                     "dataset_id": dataset_id,
                     "features": [],
                 }
+            if cursor:
+                # ADR-0352 WP1（P1-1 review 清偿）：工具面 cursor 分页查询与
+                # manager 两条 REST 漏斗同口径 —— 强制「has_more=True ⇒
+                # next_cursor 非空」；不能产游标的适配器诚实降级披露，绝不把
+                # 「还有后续数据」谎报成可继续翻页。offset 查询（无 cursor）
+                # 不套不变量（合法 offset 语义）。
+                query_result = apply_cursor_page_invariant(query_result, spec)
             # R4-minor3：features 本就要被 stub 替换 —— 不序列化（省一次
             # 深拷贝 + 一次 bbox 全扫描；10k 特征时省百 ms 级）。
             features = query_result.features or []

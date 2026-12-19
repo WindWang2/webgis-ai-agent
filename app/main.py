@@ -1435,6 +1435,10 @@ app.include_router(data_quality_routes.router, prefix="/api/v1", tags=["数据�
 from app.api.routes import dataset_readiness as dataset_readiness_routes  # noqa: E402
 
 app.include_router(dataset_readiness_routes.router, prefix="/api/v1", tags=["数据就绪"])
+# ADR-0352 WP5：公开数据源健康与缓存统计只读观测面（#2462 状态的前端证据）。
+from app.api.routes import public_source_status as public_source_status_routes  # noqa: E402
+
+app.include_router(public_source_status_routes.router, prefix="/api/v1", tags=["公开数据源健康"])
 app.include_router(data_lifecycle_routes.router, prefix="/api/v1", tags=["数据生命周期 V9"])
 app.include_router(template_versions_routes.router, prefix="/api/v1", tags=["地图制图模板 V9（版本化）"])
 app.include_router(composition_template_assets_routes.router, prefix="/api/v1", tags=["组合模板资产（G04）"])

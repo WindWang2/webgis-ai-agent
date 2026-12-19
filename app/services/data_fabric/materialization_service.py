@@ -1323,7 +1323,9 @@ class MaterializationService:
             logger.error("[MaterializationService] paginated query failed for '%s': %s", dataset_id, exc)
             await self._cleanup_pagination(session_id, checkpoint_ref, page_refs, checkpoint_key, pagination_run_id)
             if aggregate is None:
-                aggregate = QueryResult(dataset_id=dataset_id, features=[], metadata={})
+                # ADR-0352 WP2：失败占位聚合显式未知（绝不默认 0 占位）。
+                aggregate = QueryResult(dataset_id=dataset_id, features=[],
+                                        total_matching=None, metadata={})
             return self._failure(
                 dataset_id, layer_title, len(aggregate.features),
                 aggregate.total_count, None, aggregate, exc,
@@ -1332,7 +1334,9 @@ class MaterializationService:
             logger.exception("[MaterializationService] paginated materialization failed for '%s'", dataset_id)
             await self._cleanup_pagination(session_id, checkpoint_ref, page_refs, checkpoint_key, pagination_run_id)
             if aggregate is None:
-                aggregate = QueryResult(dataset_id=dataset_id, features=[], metadata={})
+                # ADR-0352 WP2：失败占位聚合显式未知（绝不默认 0 占位）。
+                aggregate = QueryResult(dataset_id=dataset_id, features=[],
+                                        total_matching=None, metadata={})
             return self._failure(
                 dataset_id, layer_title, len(aggregate.features),
                 aggregate.total_count, None, aggregate,

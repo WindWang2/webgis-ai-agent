@@ -10471,7 +10471,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "b026731a975488e909003e110b0a2e4538232234f5847229529519bff8452b7a",
+ "fingerprint": "4c0274952cce1f7e87641738aacf0e93a6e940277d74ae3c0bdd415fe239c472",
  "gate": {
   "fields": {
    "capabilities": {
@@ -18895,6 +18895,7 @@
     "tests/unit/gis/test_action_adversarial.py",
     "tests/unit/gis/test_action_legacy_adapter.py",
     "tests/unit/gis/test_platform_capabilities.py",
+    "tests/unit/test_data_fabric_cursor_invariant.py",
     "tests/unit/test_data_fabric_tools.py",
     "tests/unit/test_data_fabric_tools_v2.py",
     "tests/unit/test_pi_event_mapper.py",
