@@ -989,3 +989,44 @@ async def test_merge_report_itemizes_duplicate_lineage_edge(
     records = await _load_records(ROOT, session_data_manager)
     assert records["ref:heatmap-dup-child"].inputs == [
         "ref:geojson-dup-base", "ref:geojson-dup-base"]
+
+
+@pytest.mark.asyncio
+async def test_merge_count_and_bookkeeping_survive_lineage_diagnostic_failure(
+        db_factory, fake_store, monkeypatch):
+    """ADR-0355 WP4：产物登记保存成功后诊断抛错，服务报告、totals 与
+    merge-index 的计数都保持真实；诊断失败只以原因码披露。"""
+    import app.services.artifact_registry as ar
+
+    await _seed_root(db_factory)
+    fork_sid = await _make_fork(db_factory, fake_store,
+                                turn_id="turn-merge-artifact-diag-1")
+    await _register_artifact(
+        fork_sid, "ref:geojson-diagnostic-count", producer_tool="tool_a")
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("diagnostic projection corrupted")
+
+    monkeypatch.setattr(ar, "_diagnose_lineage_failures", _boom)
+
+    from app.services.chat.session_fork import (
+        _load_merge_index,
+        merge_fork_sessions,
+    )
+
+    async with db_factory() as db:
+        result = await merge_fork_sessions(
+            db, session_id=ROOT, source_session_ids=[fork_sid],
+            user_id=USER, owner_token=None,
+        )
+    report = result["sources"][0]
+    assert report["artifacts_merged"] == 1
+    assert result["totals"]["artifacts"] == 1
+    assert report["artifacts_lineage_diagnostics"] == {
+        "available": False,
+        "reason_code": "artifact_merge_diagnostic_failed",
+    }
+    assert report["artifacts_failure_counts"][
+        "artifact_merge_diagnostic_failed"] == 1
+    merge_state = await _load_merge_index(ROOT)
+    assert merge_state[0]["last_artifacts_merged"] == 1
