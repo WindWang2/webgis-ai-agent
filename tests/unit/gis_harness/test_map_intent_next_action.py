@@ -188,9 +188,11 @@ async def test_list_available_tools_puts_next_action_before_the_listing(monkeypa
     monkeypatch.setattr(sp, "load_session_plan", lambda sid, store=None: _coro(plan))
     fn = registry._tools["list_available_tools"]
     out = await fn("probe", "sess-1")
-    # D09（8af8ff3e7）在 listing 前新增 on_demand_activation 披露；契约只要求
-    # next_action 仍先于 tools listing，不再钉死前三个键的精确集合。
+    # D09（8af8ff3e7）在 listing 前新增 pi_activation 披露；完整 envelope 顺序
+    # 契约同步为 domain/count/pi_activation/next_action，且 next_action 仍先于
+    # tools listing（保留并加强原排序断言）。
     keys = list(out)
+    assert keys[:4] == ["domain", "count", "pi_activation", "next_action"]
     assert keys.index("next_action") < keys.index("tools")
     assert out["next_action"]["tool"] == "query_local_poi"
     assert [t["name"] for t in out["tools"]] == ["probe_query"]
