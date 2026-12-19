@@ -241,7 +241,9 @@ class TestAlgorithmRegistry:
             "proximity_buffer": ["buffer_analysis"],
             "service_area": ["isochrone_analysis", "service_area_simple"],
             "raster_source": ["fetch_dem"],
-            "grid_binning": ["h3_binning", "fishnet_grid"],
+            # 46e44a786（#2462 Open-4）在 h3 与 fishnet 之间新增
+            # hexbin_extrusion provider；legacy 两项相对顺序不变。
+            "grid_binning": ["h3_binning", "hexbin_extrusion", "fishnet_grid"],
             "analytical_density": ["kde_contours", "heatmap_data", "spatial_aggregate"],
         }
         actual = get_algorithm_registry().capability_tool_map()
