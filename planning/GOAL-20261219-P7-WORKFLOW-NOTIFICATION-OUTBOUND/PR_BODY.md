@@ -27,7 +27,7 @@
 
 ## 验证命令与输出摘要（Test Evidence）
 
-- `.venv/bin/pytest tests/unit/workflow_runtime/test_v6_notification_outbound.py tests/unit/workflow_runtime/test_v6_notification_subscription_routes.py -q --no-cov` → **91 passed**（67+19+匿名矩阵5；新增用例分布：订阅规则与守卫 20+/签名与握手 15/投递与重试与幂等 22/出站策略校验 8/渠道边界 9/路由矩阵 19——累计 ≥44 远超）
+- `.venv/bin/pytest tests/unit/workflow_runtime/test_v6_notification_outbound.py tests/unit/workflow_runtime/test_v6_notification_subscription_routes.py -q --no-cov` → **98 passed**（67+19+匿名矩阵5+完整性8；新增用例分布：订阅规则与守卫 20+/签名与握手 15/投递与重试与幂等 22/出站策略校验 8/渠道边界 9/路由矩阵 19——累计 ≥44 远超）
 - `.venv/bin/pytest tests/unit/workflow_runtime/test_v6_notifications.py -q --no-cov` → 9 passed（既有面零回归）
 - `.venv/bin/pytest tests/test_api_auth_required.py -q` → **42 passed，PUBLIC_MUTATING_ALLOWLIST 零新增**
 - 关键 Oracle 连续两遍一致：联合回归 137/137 后再单跑 86/86；匿名 401 矩阵 5/5（真实 get_current_user 依赖行使）
@@ -51,6 +51,21 @@
   - `P2 redeliver 不校验订阅存在` → FK CASCADE 下不可达，reviewer 自注非缺陷，不处理
 - Review 干净面：签名 crypto/SSRF 每跳/七端点守卫/fanout 事务纪律/attempt 计数/迁移模型对齐/词表一致/前端键盘可达——逐项确认无失真
 - 未清偿项：无 P0/P1 残留
+
+## 数据完整性复审（用户驱动第二轮，PR 期内清偿）
+
+独立 review 之后的第二轮深扫（动机：append-only 审计与状态机完整性）——四项 P1 级缺陷全部严格 TDD 清偿（红先行 8 红→8 绿，三笔原子提交）：
+
+| 缺陷 | 机制 | 清偿 |
+|------|------|------|
+| F1 审计抹除+spec 违反 | 初版 redeliver 原地重置：唯一索引 `(sub,notification)` 使「记录新增一条」永不可能，且 attempt/reason/error 清零毁证；j92 mock 假绿掩盖真实后端违反 | **append-only 账本**：`chain_seq` 列+复合锚 `(sub,notification,chain_seq)`+`superseded` 终态；fanout 恒 chain 0（幂等锚不受损），重投加行前行历史原样保留 |
+| F2 链干扰 | 初版「旧链败者 skipped」分析证伪：失败路径行归 retrying 而认领门恰含 retrying——旧链 countdown 任务照样认领，两链交错发货退避全毁 | 链即行、行终态即链死——supersede 后旧链迟到任务结构性 skipped（测试钉扎零发送） |
+| F3 在途双发窗+卡死无恢复 | 初版 redeliver 无条件重置连 delivering 在途行都覆盖→countdown 0 并行双发；崩溃卡死行永困 | 新鲜在途 typed `DELIVERY_IN_FLIGHT` 拒投；超龄 120s（staleness 进 WHERE 竞态安全）视为崩溃卡死——重投成唯一恢复路径 |
+| F4 SQLite FK 沉睡 | 无 pragma 的 SQLite 静默不强制外键——CASCADE 从未真测（实验：残留 1 vs pragma ON 残留 0） | pragma 引擎级联实证测试在案；附带显形仓内沉睡约束：pragma 一开全表 FK 皆醒，测试数据 organizations 行须先行 |
+
+- 迁移 0124 未合并故原地修正（未部署无下游）：复合锚拒同 chain 收异 chain、CHECK 收 superseded 拒 bogus、全链升级 exit 0 实证
+- 验证增量：后端 **98/98**（含 8 个完整性新例）连续两遍；路由/auth 矩阵 42/42；面板 14/14（含 append-only 与按钮可见性两新例）；typecheck/eslint/ruff 全净；j92 复跑通过（9.1s）
+- ADR-0356 条目 11 重写+条目 13 证伪修正+完整性补记章；用户指南/词表对齐
 
 ## 风险与回滚（Compatibility & Rollback）
 
