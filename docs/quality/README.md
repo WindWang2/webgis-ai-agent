@@ -107,9 +107,10 @@ journey E2E 三档车道的本地运行口径（lane 定义见
 ```bash
 cd frontend
 # 冒烟档（mock，无后端，PR 快门）：
-E2E_MODE=mock CI=1 pnpm exec playwright test --project=journeys --grep @smoke
-# full 档（mock，nightly 主套件；j61 双画布压力旅程按 ADR-0333 隔离单跑）：
-E2E_MODE=mock CI=1 pnpm exec playwright test --project=journeys --grep-invert "journey-61" --workers=2
+E2E_MODE=mock CI=1 pnpm exec playwright test --project=journeys --grep @smoke --workers=1
+# full 档（mock，nightly 主套件；j61 双画布压力旅程按 ADR-0333 隔离单跑）。
+# 本地取证/验收固定单 worker；CI 主套件为 runner 时长用 --workers=2。
+E2E_MODE=mock CI=1 pnpm exec playwright test --project=journeys --grep-invert "journey-61" --workers=1
 E2E_MODE=mock CI=1 pnpm exec playwright test e2e/journeys/j61-map-comparison.journey.ts --project=journeys --workers=1
 pnpm run test:a11y
 # real 档（真实后端栈，nightly）：先起依赖栈再跑，见下方前置依赖。
@@ -138,6 +139,18 @@ E2E_MODE=real REQUIRE_BROWSER=1 pnpm exec playwright test --project=journeys
   同 UI 路径通过只作为辅助证据，不得替代 real 结论。
 - real 车道本地未跑（如开发机无 docker）时，PR 必须如实披露 `not_run`
   并给出上述替代证据链，不得以 mock 通过冒充 real 通过。
+
+### 当前已知未运行项与边界（2026-12-18 口径）
+
+- **real**：本机/执行机无 docker 时是 `not_run`，证据链为 `docker info`
+  失败、workflow `journey-real-gate` 输出 `available=false`、作业摘要写明
+  「Journeys real — not_run」与原因；workflow 不需要为无 docker 机器改动。
+- **j86**：注册为 `smoke: false` 的按需定向视觉冒烟，不属于 PR 冒烟快门；
+  它不出现在 smoke 计数里不是跳过缺陷。
+- **full**：主套件与 j61 隔离单跑是两段互补命令；本地验收固定单 worker，
+  CI 主套件为控制时长可用 `--workers=2`，但 retries=0 与失败判定口径不变。
+- **跨功能锚点**：j87/j88/j89 是 mock 档 `@smoke` 全链路旅程，分别覆盖
+  对话到发布、代码到制图、调度到通知；它们不替代 real 车道结论。
 
 ## 原则
 
