@@ -1,3 +1,84 @@
+# SHARD RED LIST — 2026-12-19 重写（基线 `fe917e044` + 本波 diff；最终六分片实测）
+
+> **取数**：最终代码态按 CI 分片清单执行 `python scripts/backend_test_shards.py --shard N` + `pytest -n 2 --dist loadfile --no-cov --timeout=180 --timeout-method=thread -m "not perf and not cartography and not real_services" -q -rfE`，`PYTHONFAULTHANDLER=1`，单分片 60 分钟帽。分片 1 连续两遍（崩溃口径，显式 `PYTEST_GC_FREEZE=1` opt-in 缓解），分片 2–6 各一遍（默认 GC 配置）；分片 4 在 scenario_candidates 测试契约修正后补跑。原始日志/junitxml：`/tmp/p2-20261218/final3-{a,b,c}/` 与 `/tmp/p2-20261218/final4-postfix/`。
+>
+> **归属方法**：失败集按 junitxml 逐案提取；每个失败项在当前头部单文件定向复跑，必要时用纯净 `fe917e044` 对照。**无归属失败项 = 0**：其余项逐项归属本波修复 / P1 派生物 / P3 #2469 文件 / P5 数据访问契约 / P6 Pi-chat 与角色注册面 / 12-17 夜间并波。
+
+## 一、六分片总账（最终代码态）
+
+| 分片 | 结果 | 失败数 | 归属 |
+|---|---|---|---|
+| 1A | **2 failed / 6570 passed / 24 skipped（30:34）**；崩溃特征 0 | 2 | P6 Pi-chat：`test_pi_sse_idempotency` ×2（纯 master 同红） |
+| 1B | **2 failed / 6570 passed / 24 skipped（30:17）**；崩溃特征 0 | 2 | 同 A：P6 Pi-chat `test_pi_sse_idempotency` ×2 |
+| 2 | **1 failed / 8099 passed / 28 skipped（32:29）**；崩溃 0 | 1 | P3 #2469：`test_chaos_v3::test_worker_loss_sweeps_and_allows_retry`（jobs/store cutoff 契约） |
+| 3 | **2 failed / 6027 passed / 27 skipped / 5 xfailed（23:14）**；崩溃 0 | 2 | P1/并波 debt_ratchet；P5 capability binding ratchet（20>17） |
+| 4（修正后补跑） | **4 failed / 6106 passed / 36 skipped（40:38）**；崩溃 0 | 4 | P1 派生物×2 + P1 认证表 + P6 Pi parity |
+| 5 | **4 failed / 6153 passed / 52 skipped / 1 xfailed（22:39）**；崩溃 0 | 4 | P1 determinism 认证表；P6 工具说明护栏×2 + review timeout |
+| 6 | **3 failed / 5531 passed / 35 skipped（30:52）**；崩溃 0 | 3 | P6 Pi-chat：turn state machine + nested no-progress ×2 |
+| **合计（7 遍）** | **45056 passed / 18 failed / 226 skipped / 6 xfailed** | **18（去重 16）** | **无归属 = 0** |
+
+## 二、逐项归属（最终失败并集）
+
+| # | 分片 | 失败项 | 归属 | 证据 / 处置 |
+|---|---|---|---|---|
+| 1 | 4 | `test_list_candidates_stable_order_and_get_missing` | **本波修复**（测试契约同步） | 产品按 `(created_at, candidate_id)` 稳定序；旧断言只按 candidate_id，分片负载下误红。修正后 `-n 2` 文件 13 passed，分片 4 补跑见总账 |
+| 2 | 1/6 | `test_pi_sse_idempotency` ×2、`test_pi_stream_nonstream_parity`、`test_pi_turn_state_machine`、`test_pi_bridge_nested_no_progress` ×2、`test_review_settle_timeout_bridge[True]` | P6 / 12-17 夜间并波（Pi-chat 产品面） | 当前头与纯净 `fe917e044` 定向同红；缺 `task_complete` / hard-stop / timeout 语义，非本波红灯清单路径，不越界修 |
+| 3 | 2 | `test_chaos_v3::test_worker_loss_sweeps_and_allows_retry` | P3（#2469 `app/services/jobs/store.py`） | 单文件同红：`_hyper_stale_find()` 不接受 `cutoff`；文件属 #2469 禁触面 |
+| 4 | 3 | `test_debt_ratchet::test_checked_in_baseline_passes` | P1 / 12-17 夜间并波 | 纯净 master 即红：dict_str_any 9641>9526(+115)、except_silent 359>354(+5)、per-file unannotated（series_production 2>0、jobs/store 8>7、python_exec/runs 1>0）、god_modules 2 文件；总量 unannotated 已由本波收敛至 1870 基线，逐文件来源见 §四 |
+| 5 | 3 | `test_capability_binding_governance::test_misdeclaration_ratchet_not_growing` | P5（数据访问契约） | b828→current 集合差新增 3 行均为 `dataset_materialization` 的 materialize_dataset / materialize_remote_raster_asset / read_coverage_subset；17→20，不抬 ratchet |
+| 6 | 3/4/5 | `test_foundation_v2_infra` ×2、`test_cancellation_resource_certification`、`test_determinism_certification` | P1 / 并波派生物 | 纯净 `fe917e044` 同红；ALGORITHM_CATALOG / BENCHMARK_MANIFEST / certification 表输入漂移，归 P1 再生 |
+| 7 | 5 | `test_tool_description_guardrail` ×2 | P6（specialist 角色注册面） | 单文件绿、分片红；`ensure_subagent_roles_registered()` 把 spawn description 632→762 >640；真实生产形态超护栏，不能靠 fixture 隐藏 |
+
+## 三、WP3 worker 崩溃结论（根因未定，缓解已落地）
+
+- **12-17 转储**：`Current thread: Garbage-collecting`，Python 栈为 `_registry` fixture → `init_tools` → `register` → pydantic `model_json_schema`。
+- **本波基线轮第二遍转储**：同为 `Garbage-collecting`，但中断帧是纯 pytest 调用栈（无 pydantic/registry 帧），崩溃落点漂移到 `test_stats_breaks`。→ 注册期只是巧合落点；真实现场是**循环 GC pass 内进程级段错误**。
+- **已排除假设**：registry 无 `__del__`/weakref/atexit 钩子，「析构回调触发注册」不可达；不是单个测试断言失败；不是 xdist 调度超时；不是本波 ramp/env/golden 改动引入（纯 master 历史已有同族崩溃）。
+- **放大因子**：每 worker 收集后保留大体量 app/tests 对象图，gen2 反复遍历 C 扩展 `tp_traverse`；具体损坏对象 / C 扩展未定位（缺原生 backtrace/core）。
+- **缓解**：`tests/conftest.py::pytest_collection_finish` 在 xdist worker 且显式 `PYTEST_GC_FREEZE=1` 时 `gc.collect(); gc.freeze()`，把 import 期对象图移入永久代，缩小循环 GC 遍历面；**默认关闭**，不关闭 GC、不改断言或产品语义。GC 敏感测试 opt-in `-n 2`：pi_bridge_leak 4 passed、gc_process_recovery 7 passed、warmup 7 passed。
+- **验收口径**：最终分片 1 A/B 两遍崩溃扫描均 **0**（各 2 failed / 6570 passed / 24 skipped，失败集一致为 P6 Pi SSE ×2）。
+- **取证方法**（若仍复现）：`PYTHONMALLOC=debug` 重跑分片 1（抓分配栈）、`gc.callbacks` 记录 generation/耗时/触发帧、`ulimit -c unlimited` + core + gdb、`py-spy dump` / valgrind 离线复跑。
+
+## 四、Debt Ratchet 归属表（纯净 master 即红，基线只减不增）
+
+| 规则 | 当前 / 基线 | 主要来源 |
+|---|---|---|
+| dict_str_any | 9641 / 9526 (+115) | b828 实测 9561→当前 9641 为 +80；另 +35 为 12-17 P2 创造的余量被并波消耗。当前计数：decision_log_index 27、expression_constraint 22、eval_evidence 15、visual_evaluator/rules 10、goal_verification/l5 9、python_exec/to_workflow 8、visual_evaluator/__init__ 7、python_exec/notebook 5、tool_catalog 4 等 |
+| except_silent | 359 / 354 (+5) | decision_log_index +3、pi_native_surface +1（P6）；python_exec/_sandbox_entry +2、runner +1（P3） |
+| unannotated_defs | **1870 / 1870（总量回基线）** | 本波迁移 visual_evaluator 基线路径并收敛 4 个纯注解；剩余 per-file series_production 2>0、jobs/store 8>7、python_exec/runs 1>0 属 P3 禁触面 |
+| god_modules | agent_pi_bridge 5164→5228；pi_agent_harness 2212→2305 | Pi/chat 并波面（P6） |
+
+本波对 app/ 的改动经 measure 复核 `dict_str_any` 零净增；`scripts/debt_ratchet_baseline.json` 仅 visual_evaluator 文件迁移路径等值迁移（8→8），无上限上调。禁触文件（#2469/#2470、Pi 相关）不能代改，故 check 仍红按所有权披露。
+
+## 五、本波修复与跨波清偿
+
+| 项 | 终态 |
+|---|---|
+| ①② mutation_parity golden ×2 | 本波重钉（契约依据 18cbfdd5c） |
+| ③ subagent role budget | #2464 跨波清偿确认 |
+| ④ env.py 模型登记 | 本波补 2 行 import |
+| ⑤ fork merge ts 排序 | #2464 跨波清偿确认 |
+| ⑥ PreviewResponse 短名 | 本波改名 + 三快照/API 文档刷新 |
+| ⑦ ADR section 矩阵 | 本波补 0346 |
+| ⑧⑨ chaos pi abort 标记 | 本波断言同步显式契约 |
+| ⑩/#11/#12 派生物 | 本波 manifest→report→staleness 链再生 |
+| 14–16 rerank ×3 | 本波根因定位（预热线程×守卫 TOCTOU）+ 双夹具免疫 |
+| 17/18 geov8/geov6chaos | 最终分片实测见总账 |
+| 新披露 API docs / env / map intent / O12 / grid order / quality report | 本波修复 |
+| 新披露 scenario_candidates 顺序断言 | 本波同步 `(created_at, candidate_id)` 契约；`-n 2` 13 passed |
+| review P1/P2 | 共享 registry 缓存隔离、预热竞态从源头关闭、缓存持锁复位、GC freeze opt-in、map intent 精确四键、debt 路径迁移+4 注解收敛 |
+
+## 六、纪律与证据
+
+- 最终六分片原始日志/junitxml：`/tmp/p2-20261218/final3-{a,b,c}/`；分片 4 修正后补跑：`/tmp/p2-20261218/final4-postfix/`。
+- 基线轮（修复前）：`/tmp/p2-20261218/shards/`；24 失败并集的分诊日志：`/tmp/p2-20261218/triage-{a,b}/`。
+- 决策与根因：`planning/GOAL-20261218-P2-SHARD-REDLIST-RESIDUALS-ZERO/{BASELINE,DECISIONS,LEDGER}.md`。
+- 构建节流：最终全量仅六分片（分片 1 两遍）；其余验证全部单文件/定向。并行度 ≤2。
+
+---
+
+## 历史存档：2026-12-18 版（原文保留；其数字不进入上方结论）
+
 # SHARD RED LIST — 2026-12-18 重写（基线 `b828b3f90` + 本波 diff；本地六分片实测）
 
 > **取数**：`origin/master b828b3f90` + 本波未提交 diff；按 CI 分片清单执行 `python scripts/backend_test_shards.py --shard N` + `pytest -n 2 --dist loadfile --no-cov --timeout=180 --timeout-method=thread -m "not perf and not cartography and not real_services"`，串行一遍，`PYTHONFAULTHANDLER=1`。每片 501/502 模块；分片 3/4 帽 60min，其余 40min，截断后以 60min 补跑。应用重启中断不计有效读数，恢复日志与 junitxml 在 `/tmp/p2-20261217/shards-resume/`。
