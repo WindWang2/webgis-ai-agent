@@ -127,3 +127,30 @@ describe('specToNarratorView（取帧语义）', () => {
     expect(view.cameras['arc-recommendation']?.pitch).toBe(20);
   });
 });
+
+describe('specToNarratorView 章节配图穿透（Open-10）', () => {
+  it('chapter image/image_alt 穿透到 NarratorChapter.imageUrl/imageAlt', () => {
+    const spec = {
+      metadata: { title: 't' },
+      chapters: [{
+        id: 'ch-1', title: '斗兽场', narrative: 'n', arc_role: 'introduction',
+        image: 'https://upload.wikimedia.org/x.jpg',
+        image_alt: '斗兽场外观',
+      }],
+      camera_keyframes: [],
+    } as unknown as StoryMapSpecDto;
+    const view = specToNarratorView(spec);
+    expect(view.chapters[0]?.imageUrl).toBe('https://upload.wikimedia.org/x.jpg');
+    expect(view.chapters[0]?.imageAlt).toBe('斗兽场外观');
+  });
+
+  it('缺省 image 时 imageUrl 为 undefined（纯文本卡）', () => {
+    const spec = {
+      metadata: { title: 't' },
+      chapters: [{ id: 'ch-1', title: 'a', narrative: 'n', arc_role: 'introduction' }],
+      camera_keyframes: [],
+    } as unknown as StoryMapSpecDto;
+    const view = specToNarratorView(spec);
+    expect(view.chapters[0]?.imageUrl).toBeUndefined();
+  });
+});

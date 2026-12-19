@@ -174,6 +174,10 @@ class StoryChapter(_StoryModel):
     visible_layer_ids: List[str] = Field(
         default_factory=list, max_length=32)
     duration_hint_s: Optional[float] = Field(None, ge=0.0)
+    # v1.2（Open-10）：章节配图（http(s) 真实图片 URL；缺省 = 纯文本卡）。
+    # additive-only：v1.0/v1.1 文档 round-trip 不变。浏览器直取，后端不代理。
+    image: Optional[str] = Field(None, max_length=2048)
+    image_alt: Optional[str] = Field(None, max_length=512)
 
     @model_validator(mode="after")
     def _default_duration(self) -> "StoryChapter":

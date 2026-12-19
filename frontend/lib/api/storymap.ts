@@ -20,6 +20,10 @@ export interface StoryChapterDto {
   duration_hint_s?: number;
   /** G3D05 v1.1：本章聚焦图层白名单（空 = 不改变可见性）。 */
   visible_layer_ids?: string[];
+  /** Open-10：章节配图 URL（http(s) 真实图片；缺省 = 纯文本卡）。 */
+  image?: string;
+  /** 配图替代文本（缺省回退章节标题）。 */
+  image_alt?: string;
 }
 
 export interface CameraKeyframeDto {
@@ -236,6 +240,8 @@ export function specToNarratorView(spec: StoryMapSpecDto): StorySpecView {
     durationHintS: c.duration_hint_s,
     scene: chapterScenes[c.id] ?? null,
     visibleLayerIds: c.visible_layer_ids ?? [],
+    imageUrl: c.image,
+    imageAlt: c.image_alt,
   }));
   const widgets: DashboardWidget[] = (spec.linked_widgets ?? []).map((w) => ({
     id: w.id,
