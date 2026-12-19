@@ -65,3 +65,4 @@
 | 58 | 最终修改子集（20 个显式文件 + `tests/unit/series_production/` 目录，含 geocompute）连续两遍 | **380 passed / 1 skipped ×2**（123.01s / 121.49s） | WP7 最终代码态两遍一致 | 最终闸门复核 + 提交 |
 | 59 | 最终态质量五闸 / 结构门 / debt / Ruff / 边界复核 | 五闸 **24 passed**；结构门 **7 passed / 1 skipped**；debt 仍为纯净 master 已有 9641>9526、359>354 与 P3/P6 余债；修改文件 Ruff 全通过、全仓仅 #2469 禁触文件 1 个 DTZ001；禁触文件重叠 **0** | 无本波新增棘轮/鉴权/所有权放宽 | 提交 + push/PR |
 | 60 | 最终提交 `b0f1883e7` 后尝试 push / PR | `git fetch` 与 `git push -u origin` 均 TLS `unexpected eof`；SSH 22/443 均 `Connection closed` | 本地分支已提交且工作树干净；**PR 未创建（外部网络阻断）**，未合并、未等待 CI | 网络恢复后 push 并用 `PR_BODY.md` 创建 PR |
+| 61 | 网络恢复后收尾：切至可用 Clash 节点，fetch 确认 `origin/master` 仍为 `fe917e044`，push + 创建 PR | push 成功；PR **#2477 OPEN**（base `master`，非 draft）；工作树干净 | 本地验证口径无需 rebase；未合并、未等待线上 CI | 结束 |
