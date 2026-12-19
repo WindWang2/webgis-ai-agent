@@ -230,3 +230,45 @@ def test_verify_detects_stale_index_entry_count(log_path):
             "s1", 2, "tool_b", "2026-12-17T01:00:01+00:00"),
             ensure_ascii=False) + "\n")
     assert verify_decision_log_index(log_path, rebuild=False)
+
+
+# ── ADR-0353 WP6④：消除「检查→查询」之间的追加时间窗 ────────────────
+
+
+def test_append_during_query_no_longer_returns_stale_hit(log_path, monkeypatch):
+    """源日志在「freshness 检查之后、查询返回之前」被追加时，命中路径
+    必须落到重建（当场扫描含新条目），而不是返回落后投影。修复前该窗口
+    的查询以 ``index_used=True, rebuilt=False`` 静默返回旧数据。"""
+    import app.services.chat.decision_log_index as idx_mod
+
+    rows = [_row("s1", 1, "tool_a", "2026-12-17T01:00:00+00:00")]
+    _write_log(log_path, rows)
+    assert rebuild_decision_log_index(log_path)["sessions"]["s1"]
+
+    real_query = idx_mod._query_session_entries
+    appended = _row("s1", 2, "tool_b", "2026-12-17T01:00:05+00:00")
+
+    def _query_with_concurrent_append(index_path, session_id):
+        result = real_query(index_path, session_id)
+        # 模拟「查询返回前一瞬」源日志被追加（append-only 语义）
+        with log_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(appended, ensure_ascii=False) + "\n")
+        return result
+
+    monkeypatch.setattr(idx_mod, "_query_session_entries",
+                        _query_with_concurrent_append)
+    entries, scan_ok, meta = indexed_session_entries("s1", log_path=log_path)
+    assert scan_ok is True
+    # 复核失配 → 重建路径：新条目必须在场，且 meta 披露 rebuilt=True
+    assert meta["rebuilt"] is True
+    assert [e["tool_chosen"] for e in entries] == ["tool_a", "tool_b"]
+
+
+def test_no_append_during_query_keeps_index_hit(log_path, monkeypatch):
+    """无并发追加时命中路径行为不变（index_used=True, rebuilt=False）。"""
+    rows = [_row("s1", 1, "tool_a", "2026-12-17T01:00:00+00:00")]
+    _write_log(log_path, rows)
+    assert rebuild_decision_log_index(log_path)["sessions"]["s1"]
+    entries, scan_ok, meta = indexed_session_entries("s1", log_path=log_path)
+    assert scan_ok is True and meta["index_used"] is True and meta["rebuilt"] is False
+    assert [e["tool_chosen"] for e in entries] == ["tool_a"]

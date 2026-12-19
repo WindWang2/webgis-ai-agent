@@ -78,8 +78,19 @@ pytest tests/test_ci_queue_triage.py -q       # 分诊规则回归（固定夹�
 完整 40 位哈希（短哈希拒绝比较并保留）。头部提交的运行至少保留一条（重复
 时按 R3 留最早）；头部验证结论落盘见 `MASTER_CI_STATUS.md`。
 
+**自动化工作流（12-18，`.github/workflows/ci-queue-triage.yml`）**：分诊已接入
+三种触发面，权限与确认分级——push 到 master 自动跑且只应用 R1 并 `--apply`
+（已合并/已关闭 PR 分支的遗留运行，无部署风险）；手动 `workflow_dispatch`
+规则可选（`rules` 输入），取消必须显式输入 `APPLY` 确认（同 production.yml
+的 rollback_confirm 模式）；定时（每日 03:23 UTC）只读，job 无 `actions:write`
+结构上不可取消，建议清单写入作业摘要。工具侧同步加固：gh 读接口有界重试
+（指数退避 ≤5 次，12-18 夜 4 次分诊 3 次 TLS 中止的根因）、`--apply` 取消后
+落地复核 + force-cancel 自动回退（见下坑）、R2/R3 命中且含进行中作业的运行
+守卫保留（在途部署保护，R1 不守卫）。规则子集用 `--rules R1,R2,R3`。
+
 **已知运维坑（12-17 实测）**：`gh run cancel` 对「残留 queued job 卡死」的 run
-可能被 API 接受但不落地（run 仍 queued，updatedAt 变化）——用 force-cancel 补刀：
+可能被 API 接受但不落地（run 仍 queued，updatedAt 变化）——`--apply` 现已自动
+回退 force-cancel；手工补刀用：
 
 ```bash
 gh api -X POST repos/<owner>/<repo>/actions/runs/<run_id>/force-cancel
@@ -96,9 +107,10 @@ journey E2E 三档车道的本地运行口径（lane 定义见
 ```bash
 cd frontend
 # 冒烟档（mock，无后端，PR 快门）：
-E2E_MODE=mock CI=1 pnpm exec playwright test --project=journeys --grep @smoke
-# full 档（mock，nightly 主套件；j61 双画布压力旅程按 ADR-0333 隔离单跑）：
-E2E_MODE=mock CI=1 pnpm exec playwright test --project=journeys --grep-invert "journey-61" --workers=2
+E2E_MODE=mock CI=1 pnpm exec playwright test --project=journeys --grep @smoke --workers=1
+# full 档（mock，nightly 主套件；j61 双画布压力旅程按 ADR-0333 隔离单跑）。
+# 本地取证/验收固定单 worker；CI 主套件为 runner 时长用 --workers=2。
+E2E_MODE=mock CI=1 pnpm exec playwright test --project=journeys --grep-invert "journey-61" --workers=1
 E2E_MODE=mock CI=1 pnpm exec playwright test e2e/journeys/j61-map-comparison.journey.ts --project=journeys --workers=1
 pnpm run test:a11y
 # real 档（真实后端栈，nightly）：先起依赖栈再跑，见下方前置依赖。
@@ -127,6 +139,18 @@ E2E_MODE=real REQUIRE_BROWSER=1 pnpm exec playwright test --project=journeys
   同 UI 路径通过只作为辅助证据，不得替代 real 结论。
 - real 车道本地未跑（如开发机无 docker）时，PR 必须如实披露 `not_run`
   并给出上述替代证据链，不得以 mock 通过冒充 real 通过。
+
+### 当前已知未运行项与边界（2026-12-18 口径）
+
+- **real**：本机/执行机无 docker 时是 `not_run`，证据链为 `docker info`
+  失败、workflow `journey-real-gate` 输出 `available=false`、作业摘要写明
+  「Journeys real — not_run」与原因；workflow 不需要为无 docker 机器改动。
+- **j86**：注册为 `smoke: false` 的按需定向视觉冒烟，不属于 PR 冒烟快门；
+  它不出现在 smoke 计数里不是跳过缺陷。
+- **full**：主套件与 j61 隔离单跑是两段互补命令；本地验收固定单 worker，
+  CI 主套件为控制时长可用 `--workers=2`，但 retries=0 与失败判定口径不变。
+- **跨功能锚点**：j87/j88/j89 是 mock 档 `@smoke` 全链路旅程，分别覆盖
+  对话到发布、代码到制图、调度到通知；它们不替代 real 车道结论。
 
 ## 原则
 

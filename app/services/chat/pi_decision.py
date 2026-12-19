@@ -13,7 +13,10 @@ vendor ``ctx.modelRegistry.classify()``（**扩展侧**调用，不经 codemode�
   到既有确定性结果（调用方语义不变）。
 - 决策永不扩大数据访问、不伪造地理实体、不批准权限/destructive；
   clarification 域只允许在策略已触发时影响默认项排序，不能凭空制造澄清。
-- 默认关闭（``PI_DECISION_ASSIST`` 未设即 disabled）；关闭时零网络、零行为差。
+- 缺省启用（ADR-0353 WP5 离线对照达标后翻转；``PI_DECISION_ASSIST=0``/
+  ``false``/``off`` 强制关闭，``=1`` 显式启用，未识别取值保守按关闭）。
+  关闭时零网络、零行为差；缺省启用但 ``PI_DECISION_CLASSIFIER`` 未配置时
+  仍 ``no_provider`` 诚实回落（不触网、零成本）。
 """
 from __future__ import annotations
 
@@ -77,9 +80,21 @@ _TASK_KEYS = ("task_type", "subject_type", "scope_name", "audience",
 
 
 def decision_assist_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
-    """feature gate：``PI_DECISION_ASSIST=1`` 才启用（默认关闭）。"""
+    """feature gate（ADR-0353 WP5 起缺省启用）。
+
+    ``PI_DECISION_ASSIST`` 未设/空 → 启用；``0/false/off``（大小写不敏感）
+    → 强制关闭；``1/true/on`` → 显式启用；其他取值保守按关闭（不猜）。
+    关闭 = 传输不装配、零网络、行为与未接线一致。
+    """
     env = os.environ if environ is None else environ
-    return str(env.get(DECISION_ASSIST_ENV, "")).strip() == "1"
+    raw = str(env.get(DECISION_ASSIST_ENV, "")).strip().lower()
+    if raw == "":
+        return True
+    if raw in ("0", "false", "off"):
+        return False
+    if raw in ("1", "true", "on"):
+        return True
+    return False
 
 
 def _clip(text: Any, limit: int = MAX_FIELD_CHARS) -> str:

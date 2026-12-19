@@ -48,10 +48,17 @@ def _request(domain=pd.DOMAIN_TASK_IDENTIFICATION, **kw):
 
 # ── feature gate ────────────────────────────────────────────────────
 
-def test_disabled_by_default_and_env_gate():
-    assert pd.decision_assist_enabled({}) is False
+def test_enabled_by_default_with_force_off_switch():
+    """ADR-0353 WP5 起缺省启用：未设 = 启用；``=0/false/off`` 强制关闭；
+    ``=1`` 显式启用；未识别取值保守按关闭（不猜）。"""
+    assert pd.decision_assist_enabled({}) is True
+    assert pd.decision_assist_enabled({pd.DECISION_ASSIST_ENV: ""}) is True
     assert pd.decision_assist_enabled({pd.DECISION_ASSIST_ENV: "0"}) is False
+    assert pd.decision_assist_enabled({pd.DECISION_ASSIST_ENV: "false"}) is False
+    assert pd.decision_assist_enabled({pd.DECISION_ASSIST_ENV: "OFF"}) is False
     assert pd.decision_assist_enabled({pd.DECISION_ASSIST_ENV: "1"}) is True
+    assert pd.decision_assist_enabled({pd.DECISION_ASSIST_ENV: "true"}) is True
+    assert pd.decision_assist_enabled({pd.DECISION_ASSIST_ENV: "maybe"}) is False
 
 
 def test_assist_disabled_short_circuits_without_transport_call():

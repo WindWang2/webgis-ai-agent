@@ -371,7 +371,15 @@ def _indexed_entries(
     log_path: Optional[Path],
     fork_merge_source: Optional[str] = None,
 ) -> tuple[list[dict[str, Any]], bool, dict[str, Any]]:
-    """索引读取共享路径；``fork_merge_source`` 限定合并来源投影。"""
+    """索引读取共享路径；``fork_merge_source`` 限定合并来源投影。
+
+    ADR-0353 WP6④：命中路径在查询完成后用**同一 meta 快照**复核源日志
+    ``(size, mtime_ns)`` —— 消除「检查已过、查询期间源被追加 → 命中返回
+    落后投影」的检查→查询窗（append-only 语义下追加必然改变两者）。复核
+    通过到返回之间仍存在无锁读固有的残余窗（复核→返回），append-only 下
+    由下一次读取自愈。复核失配或索引损坏都落到重建路径（物化 dict 来自
+    当场扫描，无窗）。
+    """
     path = _resolve_log_path(log_path)
     index_path = decision_log_index_path(path)
     meta_out: dict[str, Any] = {
@@ -381,18 +389,20 @@ def _indexed_entries(
     }
     meta = _read_meta(index_path)
     if meta is not None and _meta_is_fresh(meta, path):
+        entries = None
         try:
             if fork_merge_source is None:
                 entries = _query_session_entries(index_path, session_id)
             else:
                 entries = _query_fork_merge_entries(
                     index_path, session_id, fork_merge_source)
+        except (OSError, sqlite3.Error, ValueError):
+            # 索引文件损坏按可重建缓存处理，落到重建路径。
+            entries = None
+        if entries is not None and _meta_is_fresh(meta, path):
             meta_out["index_used"] = True
             meta_out["source_exists"] = meta.get("exists") == "1"
             return [dict(e) for e in entries if isinstance(e, dict)], True, meta_out
-        except (OSError, sqlite3.Error, ValueError):
-            # 索引文件损坏按可重建缓存处理，落到重建路径。
-            pass
     try:
         index = rebuild_decision_log_index(path)
     except OSError as exc:

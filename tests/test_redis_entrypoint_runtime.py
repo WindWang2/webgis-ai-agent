@@ -76,9 +76,11 @@ def test_entrypoint_passes_runtime_config_as_explicit_include(tmp_path, helper):
 def test_real_redis_smoke_is_release_blocking_and_matches_production_image():
     workflow = yaml.safe_load((ROOT / ".github/workflows/production.yml").read_text())
     jobs = workflow["jobs"]
-    assert "deploy-config" in jobs["release-gate"]["needs"]
+    # WP2 2026-12-18：原 deploy-config job 并入 config-gates 合并 job，
+    # release-blocking 契约（经 config-gates 进入 release DAG）不变。
+    assert "config-gates" in jobs["release-gate"]["needs"]
     step = next(
-        s for s in jobs["deploy-config"]["steps"]
+        s for s in jobs["config-gates"]["steps"]
         if s.get("name") == "Validate Redis production entrypoint"
     )
     assert not step.get("continue-on-error")
