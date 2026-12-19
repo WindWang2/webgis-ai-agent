@@ -35,7 +35,7 @@ def _require_user(user: dict) -> tuple[Optional[str], object, Optional[str]]:
     return user_id, org_id, role
 
 
-def _owned_series_job_stmt(job_id: int, owner_id: Optional[str]):
+def _owned_series_job_stmt(job_id: int, owner_id: Optional[str]) -> object:
     """SELECT one job constrained by the durable-job ownership predicate.
 
     This route has no owner-token dependency; ``owner_id`` alone is the
@@ -54,7 +54,7 @@ def _owned_series_job_stmt(job_id: int, owner_id: Optional[str]):
     )
 
 
-def _series_job_for_owner(record, owner_id: Optional[str]):
+def _series_job_for_owner(record: object, owner_id: Optional[str]) -> Optional[object]:
     """Return ``record`` when its creator is ``owner_id``, else None.
 
     Same creator arm as ``_ownership_predicate`` (normalized id). A

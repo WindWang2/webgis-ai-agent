@@ -565,7 +565,7 @@
     "app/lib/harness/replay/replayer.py": 4,
     "app/lib/harness/replay/scenarios.py": 1,
     "app/lib/harness/replay/triage.py": 1,
-    "app/lib/harness/visual_evaluator.py": 8,
+    "app/lib/harness/visual_evaluator/__init__.py": 8,
     "app/lib/harness/visual_judge/critic_engine.py": 2,
     "app/lib/harness/visual_judge/fake_vlm.py": 1,
     "app/lib/harness/visual_judge/golden_images.py": 12,

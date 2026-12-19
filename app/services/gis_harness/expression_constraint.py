@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 from app.services.gis_harness.completion.contracts import (
     F_EXPRESSION_PROPORTIONAL_MISMATCH,
@@ -53,7 +53,7 @@ def _target_spec(spec: Dict[str, Any], chapter: Dict[str, Any]) -> Dict[str, Any
     return {"layers": [layer], "sources": {source_id: sources.get(source_id)}}
 
 
-def _numeric_entries(spec: Dict[str, Any], descriptors: Optional[Dict[str, Any]]):
+def _numeric_entries(spec: Dict[str, Any], descriptors: Optional[Dict[str, Any]]) -> Iterator[tuple[str, Dict[str, object]]]:
     sources = spec.get("sources") if isinstance(spec.get("sources"), dict) else {}
     descriptors = descriptors if isinstance(descriptors, dict) else {}
     for source in sources.values():
