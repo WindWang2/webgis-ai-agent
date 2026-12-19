@@ -84,3 +84,11 @@
 - workflow_id 过滤的载荷依赖（仅 sla 载荷带 workflow_id——预算/模板
   载荷无此键）登记为文档级披露，workflow 维度订阅对无键事件不匹配
   属 spec 语义
+
+
+## 完结行（closeout）
+
+- build exit 0；lint/typecheck exit 0；test:ci 7680/2（两失败均基线既有归属：ztmp 临时探针已删+P3 面 map-action-handler 零关联实证）
+- 后端新增用例终态：91（outbound 67 + routes 19 + 匿名 401 矩阵 5）；联合回归连续两遍；j92 连续两遍（3.5s/6.8s）；ruff 零命中
+- 独立 review P1×4 全清偿（原子认领/入队序/硬防），P0×0 残留零
+- merge-base==origin/master（d8cd41025 未前移，无需 rebase）；9 提交线性

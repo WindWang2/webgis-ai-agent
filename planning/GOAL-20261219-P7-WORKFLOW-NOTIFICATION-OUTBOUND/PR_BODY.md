@@ -27,14 +27,14 @@
 
 ## 验证命令与输出摘要（Test Evidence）
 
-- `.venv/bin/pytest tests/unit/workflow_runtime/test_v6_notification_outbound.py tests/unit/workflow_runtime/test_v6_notification_subscription_routes.py -q --no-cov` → **86 passed**（新增用例分布：订阅规则与守卫 20+/签名与握手 15/投递与重试与幂等 22/出站策略校验 8/渠道边界 9/路由矩阵 19——累计 ≥44 远超）
+- `.venv/bin/pytest tests/unit/workflow_runtime/test_v6_notification_outbound.py tests/unit/workflow_runtime/test_v6_notification_subscription_routes.py -q --no-cov` → **91 passed**（67+19+匿名矩阵5；新增用例分布：订阅规则与守卫 20+/签名与握手 15/投递与重试与幂等 22/出站策略校验 8/渠道边界 9/路由矩阵 19——累计 ≥44 远超）
 - `.venv/bin/pytest tests/unit/workflow_runtime/test_v6_notifications.py -q --no-cov` → 9 passed（既有面零回归）
 - `.venv/bin/pytest tests/test_api_auth_required.py -q` → **42 passed，PUBLIC_MUTATING_ALLOWLIST 零新增**
-- 关键 Oracle 连续两遍一致：86+19+9+42 联合回归 137/137 后再单跑 86/86
+- 关键 Oracle 连续两遍一致：联合回归 137/137 后再单跑 86/86；匿名 401 矩阵 5/5（真实 get_current_user 依赖行使）
 - 迁移实证：`alembic heads` 恰 1=0124；`alloc_migration.py --check` 115 迁移 OK；SQLite 在线 `alembic upgrade head` 0001→0124 全链有序 exit 0，模型↔迁移零漂移抽查通过，Boolean 源 `sa.true()`（**如实披露：本机无 docker/PostGIS server，PostGIS 实证依赖 CI 迁移门 release-blocking lane**；离线 `--sql` 对仓内幂等式迁移无效——0115 模板同样空输出，工具局限非迁移缺陷）
 - `ruff check app/ tests/ main.py manage.py` → All checks passed
 - 前端：`pnpm run typecheck` exit 0；`pnpm run lint` exit 0（--max-warnings 0）；`pnpm run test:ci --maxWorkers=2` → **7680 passed / 2 failed**——两失败均基线既有非本波：①`ztmp-cap.journey.ts` 未注册=本会话临时截图探针残留（已删除，非提交内容）②`map-action-handler.test.tsx` export_map ack 形状——P3 占用面，本波 diff 与其依赖链零关联（`git diff --name-only` 零触碰+import 图零引用实证）
-- `pnpm run build` → 见收尾更新（本文件随终验刷新）
+- `pnpm run build` → **exit 0**（一次性额度实测）
 - Playwright j92 → **1 passed**（连续两遍，3.5s/3.3s）；registry.ts numstat 恰 1/0
 - zh-CN/en-US workflowSchedule 键集一致 180/180；`rg -n ": any"` 对本波新增前端文件 0 命中
 - `git diff --name-only origin/master...HEAD` 不含 `frontend/package.json`/`pnpm-lock.yaml`/`app/core/network.py`/`app/services/data_fabric/security.py`/P1-P6 占用文件（逐项机检）；`git diff --check` 干净
