@@ -50,9 +50,12 @@ DELIVERY_DELIVERING = "delivering"
 DELIVERY_SUCCESS = "success"
 DELIVERY_RETRYING = "retrying"
 DELIVERY_FAILED = "failed"
+#: 被手动重投取代的终态（append-only 账本：旧链行不可改写历史，
+#: 取代即终态——认领门天然排除，旧链迟到任务 skipped）。
+DELIVERY_SUPERSEDED = "superseded"
 DELIVERY_STATUSES = (
     DELIVERY_PENDING, DELIVERY_DELIVERING, DELIVERY_SUCCESS,
-    DELIVERY_RETRYING, DELIVERY_FAILED,
+    DELIVERY_RETRYING, DELIVERY_FAILED, DELIVERY_SUPERSEDED,
 )
 
 #: 严重程度词表（静态 per-type 推导，见 notification_delivery.SEVERITY_BY_TYPE
@@ -71,6 +74,8 @@ REASON_URL_REJECTED = "url_rejected"
 REASON_RESPONSE_INVALID = "response_invalid"
 REASON_ROW_MISSING = "row_missing"
 REASON_DISABLED = "disabled"
+#: 被手动重投新链取代（ledger 清晰性——superseded 不是投递失败）。
+REASON_SUPERSEDED = "superseded"
 
 
 class WorkflowNotificationSubscription(Base):
@@ -128,6 +133,9 @@ class WorkflowNotificationDelivery(Base):
     notification_id = Column(String(255), nullable=False)
     #: 反规范化项目域（订阅删除后投递账仍可按项目列账）。
     project_id = Column(String(255), nullable=False)
+    #: 链序（append-only 账本）：fanout 恒 0——(sub,notification,0) 唯一即
+    #: 幂等锚；手动重投加行 chain_seq 递增，前行历史原样保留。
+    chain_seq = Column(Integer, nullable=False, default=0)
     attempt_count = Column(Integer, nullable=False, default=0)
     status = Column(String(16), nullable=False, default=DELIVERY_PENDING)
     last_reason_code = Column(String(32), nullable=True)
@@ -142,12 +150,12 @@ class WorkflowNotificationDelivery(Base):
     __table_args__ = (
         Index(
             "uq_wfnotifdel_sub_notification",
-            "subscription_id", "notification_id", unique=True,
+            "subscription_id", "notification_id", "chain_seq", unique=True,
         ),
         Index("idx_wfnotifdel_status_next", "status", "next_attempt_at"),
         Index("idx_wfnotifdel_project", "project_id", "created_at"),
         CheckConstraint(
-            "status IN ('pending', 'delivering', 'success', 'retrying', 'failed')",
+            "status IN ('pending', 'delivering', 'success', 'retrying', 'failed', 'superseded')",
             name="ck_wfnotifdel_status",
         ),
     )

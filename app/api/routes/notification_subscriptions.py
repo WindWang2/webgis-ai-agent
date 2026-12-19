@@ -77,6 +77,7 @@ class DeliveryView(BaseModel):
     id: str
     subscription_id: str
     notification_id: str
+    chain_seq: int = 0
     status: str
     attempt_count: int = 0
     last_reason_code: Optional[str] = None
@@ -146,6 +147,7 @@ def _delivery_view(row) -> Dict[str, Any]:
         "id": row.id,
         "subscription_id": row.subscription_id,
         "notification_id": row.notification_id,
+        "chain_seq": int(getattr(row, "chain_seq", 0) or 0),
         "status": row.status,
         "attempt_count": int(row.attempt_count or 0),
         "last_reason_code": row.last_reason_code,
@@ -310,7 +312,7 @@ def redeliver_notification_delivery(
     db: Session = Depends(get_db),
     user: Dict[str, object] = Depends(get_current_user),
 ) -> RedeliverResponse:
-    """手动重投（写面守卫）：状态归 pending、计数归零、立即入队。"""
+    """手动重投（写面守卫，append-only）：新链行落账（chain_seq+1）、commit 后入队、前行历史保留。"""
     user_id, org_id = _ids(user)
     try:
         row = ND.redeliver_delivery(

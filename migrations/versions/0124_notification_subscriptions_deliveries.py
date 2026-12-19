@@ -10,10 +10,13 @@ Two additive tables for the workflow notification outbound channel:
   rules (workflow/event-type/severity/channel matrix); secret stored as
   SHA-256 digest only (plaintext returned once at creation — same
   discipline as inbound hooks, 0115); handshake gate states.
-- ``workflow_notification_deliveries`` — delivery ledger whose unique
-  ``(subscription_id, notification_id)`` constraint IS the idempotency
-  anchor (same event is delivered to the same subscription at most once);
-  retry state machine driven by the celery countdown chain.
+- ``workflow_notification_deliveries`` — append-only delivery ledger whose
+  unique ``(subscription_id, notification_id, chain_seq)`` constraint IS
+  the idempotency anchor: fanout always writes ``chain_seq=0`` (same event
+  is auto-delivered to the same subscription at most once) while manual
+  redelivery appends a new chain row, preserving prior-chain audit;
+  ``superseded`` is the terminal state for rows replaced by a redelivery
+  chain. Retry state machine driven by the celery countdown chain.
 
 Pure ``op.create_table`` DDL (0110/0115 idempotent template): safe on
 every dialect, no ALTER TABLE, no dialect branch. ``_table_exists``
@@ -82,6 +85,7 @@ def upgrade() -> None:
             ),
             sa.Column("notification_id", sa.String(255), nullable=False),
             sa.Column("project_id", sa.String(255), nullable=False),
+            sa.Column("chain_seq", sa.Integer(), nullable=False, server_default="0"),
             sa.Column("attempt_count", sa.Integer(), nullable=False, server_default="0"),
             sa.Column("status", sa.String(16), nullable=False, server_default="pending"),
             sa.Column("last_reason_code", sa.String(32), nullable=True),
@@ -92,13 +96,13 @@ def upgrade() -> None:
             sa.Column("created_at", sa.DateTime(), nullable=True),
             sa.Column("updated_at", sa.DateTime(), nullable=True),
             sa.CheckConstraint(
-                "status IN ('pending', 'delivering', 'success', 'retrying', 'failed')",
+                "status IN ('pending', 'delivering', 'success', 'retrying', 'failed', 'superseded')",
                 name="ck_wfnotifdel_status",
             ),
         )
         op.create_index(
             "uq_wfnotifdel_sub_notification", "workflow_notification_deliveries",
-            ["subscription_id", "notification_id"], unique=True,
+            ["subscription_id", "notification_id", "chain_seq"], unique=True,
         )
         op.create_index(
             "idx_wfnotifdel_status_next", "workflow_notification_deliveries",

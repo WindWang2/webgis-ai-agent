@@ -37,6 +37,7 @@ from app.models.workflow_notification_outbound import (
     DELIVERY_FAILED,
     DELIVERY_PENDING,
     DELIVERY_RETRYING,
+    DELIVERY_SUPERSEDED,
     DELIVERY_SUCCESS,
     HANDSHAKE_FAILED,
     HANDSHAKE_VERIFIED,
@@ -45,6 +46,7 @@ from app.models.workflow_notification_outbound import (
     REASON_HTTP_ERROR,
     REASON_OK,
     REASON_ROW_MISSING,
+    REASON_SUPERSEDED,
     REASON_TIMEOUT,
     SEVERITIES,
     SEVERITY_CRITICAL,
@@ -57,6 +59,13 @@ from app.models.workflow_notification_outbound import (
 from app.models.workflow_notifications import NOTIFICATION_TYPES
 
 logger = logging.getLogger(__name__)
+
+#: 词表透出（测试与路由同一事实源）。
+from app.models.workflow_notification_outbound import DELIVERY_STATUSES  # noqa: E402,F401
+
+#: 在途卡死阈值（秒）：delivering 行 updated_at 超此龄视为 worker 崩溃
+#: 断链——手动重投唯一恢复路径；新鲜在途行拒投（DELIVERY_IN_FLIGHT）。
+STUCK_DELIVERING_S = 120
 
 #: 每项目订阅条数上限（防失控配置面；分页 clamp 同款纪律）。
 MAX_SUBSCRIPTIONS_PER_PROJECT = 20
@@ -573,6 +582,7 @@ def fanout_notification(
             subscription_id=sub.id,
             notification_id=notification.id,
             project_id=notification.project_id,
+            chain_seq=0,  # 幂等锚：自动扇出恒 0 链——重复扇出唯一冲突旁路
             attempt_count=0,
             status=DELIVERY_PENDING,
             created_at=_utcnow(),
@@ -778,33 +788,84 @@ def redeliver_delivery(
     org_id: Optional[int],
     enqueue: Optional[Callable[[str, float], None]] = None,
 ) -> WorkflowNotificationDelivery:
-    """手动重投（归属校验）：状态归 pending、attempt 归零（新链语义——
-    ADR-0356 登记的取舍）、立即入队（countdown 0）。"""
+    """手动重投（归属校验，append-only 账本语义）：
+
+    - 以被点击行定位 (subscription, notification) 对，取最大 chain_seq
+      为当前链——前行历史**绝不改写**（audited 铁律）；
+    - 当前链行新鲜在途（delivering ∧ updated_at 未超卡死阈值）→ typed
+      ``DELIVERY_IN_FLIGHT`` 拒投（防与在途发送并行双发）；
+    - 当前链行非终态（pending/retrying，或超龄 delivering=崩溃卡死）
+      → 原子取代为 superseded 终态（其 countdown 链任务迟到即 skipped——
+      认领门天然排除终态，链隔离不靠默契）；
+    - 新行 chain_seq+1/pending/attempt 0 落账，commit 后 countdown=0
+      入队（review P1-2 纪律）；返回**新行**（账本新增一条——spec 验收）。"""
     _write_guard(db, project_id, user_id, org_id)
     row = db.get(WorkflowNotificationDelivery, delivery_id)
     if row is None or row.project_id != project_id:
         raise DeliveryError("DELIVERY_NOT_FOUND", "投递记录不存在")
-    row.status = DELIVERY_PENDING
-    row.attempt_count = 0
-    row.last_reason_code = None
-    row.last_error = None
-    row.next_attempt_at = None
-    row.updated_at = _utcnow()
+    from sqlalchemy import update as sql_update
+
+    pair_rows = list(db.query(WorkflowNotificationDelivery).filter(
+        WorkflowNotificationDelivery.subscription_id == row.subscription_id,
+        WorkflowNotificationDelivery.notification_id == row.notification_id,
+    ).order_by(WorkflowNotificationDelivery.chain_seq).all())
+    latest = pair_rows[-1]
+    now = _utcnow()
+    latest_age = (now - latest.updated_at).total_seconds() if latest.updated_at else float("inf")
+    if latest.status == "delivering" and latest_age < STUCK_DELIVERING_S:
+        raise DeliveryError(
+            "DELIVERY_IN_FLIGHT", "投递正在进行中，稍后再试或等其结束")
+    # 原子取代：非终态行（pending/retrying 恒可；delivering 仅超龄=崩溃
+    # 卡死——staleness 进 WHERE 即竞态安全：活 worker 会在完成时刷新
+    # updated_at，0 行命中即不取代）。终态行（success/failed/superseded）
+    # 不受影响——历史原样保留。
+    if latest.status in (DELIVERY_PENDING, DELIVERY_RETRYING):
+        db.execute(
+            sql_update(WorkflowNotificationDelivery)
+            .where(WorkflowNotificationDelivery.id == latest.id)
+            .where(WorkflowNotificationDelivery.status.in_(
+                (DELIVERY_PENDING, DELIVERY_RETRYING)))
+            .values(status=DELIVERY_SUPERSEDED,
+                    last_reason_code=REASON_SUPERSEDED,
+                    next_attempt_at=None,
+                    updated_at=now)
+            .execution_options(synchronize_session="fetch"))
+    elif latest.status == "delivering":
+        from datetime import timedelta
+        stale_before = now - timedelta(seconds=STUCK_DELIVERING_S)
+        db.execute(
+            sql_update(WorkflowNotificationDelivery)
+            .where(WorkflowNotificationDelivery.id == latest.id)
+            .where(WorkflowNotificationDelivery.status == "delivering")
+            .where(WorkflowNotificationDelivery.updated_at < stale_before)
+            .values(status=DELIVERY_SUPERSEDED,
+                    last_reason_code=REASON_SUPERSEDED,
+                    next_attempt_at=None,
+                    updated_at=now)
+            .execution_options(synchronize_session="fetch"))
+    new_row = WorkflowNotificationDelivery(
+        id=f"wfnd_{uuid.uuid4().hex[:20]}",
+        subscription_id=latest.subscription_id,
+        notification_id=latest.notification_id,
+        project_id=latest.project_id,
+        chain_seq=latest.chain_seq + 1,
+        attempt_count=0,
+        status=DELIVERY_PENDING,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(new_row)
     db.flush()
-    delivery_id = row.id  # commit 前取定——commit 后对象 expired，
-    # 访问 row.id 会触发 refresh 查询重启事务（语义噪声+无谓往返）。
+    new_id = new_row.id  # commit 前取定（expired 访问陷阱，P1-2 同款纪律）
     db.commit()
-    # 入队必须在 commit 之后（独立 review P1-2 清偿）：否则快 worker 在
-    # 提交前执行——读到旧终态 skipped 永久空转（行 pending 永无后续任务）。
-    # 入队失败的残余态=pending 行无任务——可由再次手动重投兜底（账实一致）。
     enq = enqueue or _enqueue_celery
     try:
-        enq(delivery_id, 0)
+        enq(new_id, 0)
     except Exception:  # noqa: BLE001
         logger.warning(
-            "[wf-notif-deliver] redeliver enqueue failed delivery=%s", row.id,
+            "[wf-notif-deliver] redeliver enqueue failed delivery=%s", new_id,
             exc_info=True)
-    return row
+    return new_row
 
 
 # ── Celery 任务体（worker 执行面）──────────────────────────────────────

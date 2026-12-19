@@ -276,8 +276,16 @@ def test_manual_redeliver_enqueues(env):
     resp = env.client.post(
         f"/api/v1/projects/p1/notification-deliveries/{did}/redeliver")
     assert resp.status_code == 200, resp.text
+    # append-only：入队与响应均为新行（非被点击行）；账本新增一条
+    body = resp.json()
     assert len(env.enqueue_log) == 1
-    assert env.enqueue_log[0][0] == did
+    new_id = env.enqueue_log[0][0]
+    assert new_id != did
+    assert body["delivery"]["id"] == new_id
+    assert body["delivery"]["chain_seq"] == 1
+    after = env.client.get(
+        f"/api/v1/projects/p1/notification-subscriptions/{sub_id}/deliveries").json()["items"]
+    assert len(after) == len(deliveries) + 1
 
 
 def test_redeliver_stranger_rejected(env):

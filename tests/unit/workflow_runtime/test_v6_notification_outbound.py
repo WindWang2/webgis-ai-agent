@@ -616,7 +616,10 @@ def test_deliver_disabled_subscription_after_fanout(db):
     assert sent == []
 
 
-def test_manual_redeliver_resets_and_enqueues(db):
+def test_manual_redeliver_appends_new_row_preserving_audit(db):
+    """完整性 F1（append-only 账本）：手动重投新增一行而非原地重置——
+    前行失败证据（reason/error/attempt_count）原样保留，新行 chain_seq+1、
+    pending、attempt 归零、立即入队（countdown 0）；spec 验收「记录新增一条」。"""
     sub = _verified_sub(db)
     note = _notify(db)
     ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
@@ -627,18 +630,35 @@ def test_manual_redeliver_resets_and_enqueues(db):
         ND.deliver_one(db, d.id, http_post=post_fail, enqueue=lambda *a, **k: None)
         db.flush()
     assert d.status == "failed"
-    # 手动重投：状态归 pending、计数归零、立即入队（countdown 0）
+    original_id = d.id
+    original_attempts = d.attempt_count
+    assert original_attempts == ND.MAX_ATTEMPTS
     ENQUEUE_LOG.clear()
-    ND.redeliver_delivery(
+    new_row = ND.redeliver_delivery(
         db, project_id=PROJ, delivery_id=d.id,
         user_id="owner", org_id=ORG_A)
     db.flush()
-    assert d.status == "pending"
-    assert d.attempt_count == 0
-    assert [c for (_d, c) in ENQUEUE_LOG] == [0]
-    # 重投后可成功
+    # 新行：不同 id、chain_seq+1、pending、计数归零、立即入队
+    assert new_row.id != original_id
+    assert new_row.chain_seq == 1
+    assert new_row.status == "pending"
+    assert new_row.attempt_count == 0
+    assert [(did, c) for (did, c) in ENQUEUE_LOG] == [(new_row.id, 0)]
+    # 前行审计证据原样保留（failed 终态行不被改写——append-only 铁律）
+    db.expire_all()
+    old = db.get(ND.WorkflowNotificationDelivery, original_id)
+    assert old.status == "failed"
+    assert old.attempt_count == original_attempts
+    assert old.last_reason_code == "http_error"
+    assert old.last_error is not None
+    # 账本两行在列（spec：记录新增一条）
+    rows = ND.list_deliveries(
+        db, project_id=PROJ, subscription_id=sub.id,
+        user_id="owner", org_id=ORG_A)
+    assert len(rows) == 2
+    # 新链可成功投递
     outcome = ND.deliver_one(
-        db, d.id, http_post=lambda *a, **k: (200, "ok"), enqueue=lambda *a, **k: None)
+        db, new_row.id, http_post=lambda *a, **k: (200, "ok"), enqueue=lambda *a, **k: None)
     assert outcome["result"] == "success"
 
 
@@ -940,3 +960,183 @@ def test_review_p13_fanout_conflict_race_keeps_producer_commit_clean(db, monkeyp
     assert not any(
         r.subscription_id == racer_sub and r.id != "wfnd_racer" for r in rows
     ), "竞态未真实触发——冲突路径形同虚设"
+
+
+# ── 数据完整性专组（F1-F4 清偿锁定）─────────────────────────────────
+
+
+def _settle_failed(db, sub, note):
+    """辅助：fanout + 打满失败至 failed 终态，返回行。"""
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    d = _one_delivery(db, sub, note)
+    for _ in range(ND.MAX_ATTEMPTS):
+        ND.deliver_one(db, d.id, http_post=lambda *a, **k: (500, "err"),
+                       enqueue=lambda *a, **k: None)
+        db.flush()
+    return d
+
+
+def test_integrity_redeliver_supersedes_retrying_row_chain_isolated(db):
+    """F2 链干扰清偿：retrying 行（旧链 countdown 任务在飞）被重投时原子
+    取代为 superseded 终态——旧链任务迟到触发必 skipped（认领门不含
+    superseded），绝不与新链交错发货。"""
+    sub = _verified_sub(db)
+    note = _notify(db)
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    d = _one_delivery(db, sub, note)
+    # 首发失败 → retrying（旧链任务在飞）
+    out = ND.deliver_one(db, d.id, http_post=lambda *a, **k: (500, "err"),
+                         enqueue=lambda *a, **k: None)
+    assert out["result"] == "retry"
+    db.flush()
+    assert d.status == "retrying"
+    # 手动重投 → 旧行 superseded + 新行 chain_seq=1
+    new_row = ND.redeliver_delivery(
+        db, project_id=PROJ, delivery_id=d.id,
+        user_id="owner", org_id=ORG_A, enqueue=lambda *a, **k: None)
+    db.flush()
+    db.expire_all()
+    old = db.get(ND.WorkflowNotificationDelivery, d.id)
+    assert old.status == "superseded", f"retrying 行未被取代：{old.status}"
+    assert old.last_reason_code == "superseded"
+    assert new_row.chain_seq == 1
+    # 旧链 countdown 任务迟到——deliver_one 打旧行必 skipped 且零发送
+    sent = []
+    def post_spy(url, *, body, secret_digest, timeout_s, extra_headers=None):
+        sent.append(url)
+        return 200, "ok"
+    out2 = ND.deliver_one(db, d.id, http_post=post_spy, enqueue=lambda *a, **k: None)
+    assert out2["result"] == "skipped"
+    assert sent == [], "旧链竟在 superseded 行上发货——链干扰未清偿"
+
+
+def test_integrity_redeliver_refuses_fresh_inflight(db):
+    """F3 在途拒投：delivering 行 updated_at 新鲜（在途发送真在进行）——
+    重投 typed 拒收 DELIVERY_IN_FLIGHT，不产生新行、不改写旧行。"""
+    sub = _verified_sub(db)
+    note = _notify(db)
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    d = _one_delivery(db, sub, note)
+    # 模拟在途：手工置 delivering（updated_at=now，新鲜）
+    d.status = "delivering"
+    d.attempt_count = 1
+    d.updated_at = ND._utcnow()
+    db.flush()
+    before_count = db.query(ND.WorkflowNotificationDelivery).count()
+    with pytest.raises(ND.DeliveryError) as ei:
+        ND.redeliver_delivery(
+            db, project_id=PROJ, delivery_id=d.id,
+            user_id="owner", org_id=ORG_A, enqueue=lambda *a, **k: None)
+    assert ei.value.code == "DELIVERY_IN_FLIGHT", f"在途未拒：{ei.value.code}"
+    assert db.query(ND.WorkflowNotificationDelivery).count() == before_count
+
+
+def test_integrity_redeliver_recovers_stuck_delivering(db):
+    """F3 卡死恢复：delivering 行 updated_at 超过卡死阈值（worker 崩溃
+    断链）——重投允许，旧行 superseded，新链接替。这是崩溃卡死行的
+    唯一恢复路径（认领门本就排除 delivering）。"""
+    from datetime import timedelta
+    sub = _verified_sub(db)
+    note = _notify(db)
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    d = _one_delivery(db, sub, note)
+    d.status = "delivering"
+    d.attempt_count = 1
+    d.updated_at = ND._utcnow() - timedelta(seconds=ND.STUCK_DELIVERING_S + 60)
+    db.flush()
+    new_row = ND.redeliver_delivery(
+        db, project_id=PROJ, delivery_id=d.id,
+        user_id="owner", org_id=ORG_A, enqueue=lambda *a, **k: None)
+    db.flush()
+    db.expire_all()
+    old = db.get(ND.WorkflowNotificationDelivery, d.id)
+    assert old.status == "superseded"
+    assert new_row.chain_seq == 1
+    assert new_row.status == "pending"
+
+
+def test_integrity_redeliver_twice_chain_seq_monotonic(db):
+    """复合锚实证：连续两次重投产生 chain_seq 0/1/2 三行共存——
+    唯一索引 (subscription,notification,chain_seq) 允许链增长而
+    fanout 幂等锚（chain 0）不受损。"""
+    sub = _verified_sub(db)
+    note = _notify(db)
+    d = _settle_failed(db, sub, note)
+    r1 = ND.redeliver_delivery(
+        db, project_id=PROJ, delivery_id=d.id,
+        user_id="owner", org_id=ORG_A, enqueue=lambda *a, **k: None)
+    # 打失败新链再重投
+    for _ in range(ND.MAX_ATTEMPTS):
+        ND.deliver_one(db, r1.id, http_post=lambda *a, **k: (500, "err"),
+                       enqueue=lambda *a, **k: None)
+        db.flush()
+    r2 = ND.redeliver_delivery(
+        db, project_id=PROJ, delivery_id=r1.id,
+        user_id="owner", org_id=ORG_A, enqueue=lambda *a, **k: None)
+    assert (r1.chain_seq, r2.chain_seq) == (1, 2)
+    rows = ND.list_deliveries(
+        db, project_id=PROJ, subscription_id=sub.id,
+        user_id="owner", org_id=ORG_A, limit=100)
+    seqs = sorted(r.chain_seq for r in rows)
+    assert seqs == [0, 1, 2]
+
+
+def test_integrity_fanout_anchor_chain_zero_intact(db):
+    """幂等锚未受损：record_notification 内部扇出已落 chain 0 行，
+    显式重复扇出零新增（预查+唯一冲突双保险），且行确为 chain_seq=0。"""
+    _verified_sub(db)
+    note = _notify(db)  # 内部扇出已发生（端到端语义）
+    assert db.query(ND.WorkflowNotificationDelivery).count() == 1
+    n1 = ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    n2 = ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    assert (n1, n2) == (0, 0)
+    rows = db.query(ND.WorkflowNotificationDelivery).all()
+    assert len(rows) == 1
+    assert rows[0].chain_seq == 0
+
+
+def test_integrity_cascade_enforced_with_pragma():
+    """F4 级联实证：FK 强制（pragma ON，Postgres 行为镜像）下删除订阅——
+    投递行真随灭。无 pragma 的 SQLite 静默不强制（本测试引擎显式开）。"""
+    from sqlalchemy import event as sa_event
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False},
+        poolclass=StaticPool)
+
+    @sa_event.listens_for(engine, "connect")
+    def _fk_on(dbapi_conn, _rec):
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA foreign_keys=ON")
+        cur.close()
+
+    Base.metadata.create_all(engine)
+    sess = sessionmaker(bind=engine)()
+    from app.models.db_model import Organization
+    # pragma 一开全表 FK 皆强制——测试数据必须先有尊严（users/projects
+    # 均引用 organizations；此前全仓 SQLite 测试从未强制，此约束沉睡）。
+    sess.add(Organization(id=ORG_A, name="org-int", slug="org-int"))
+    sess.flush()
+    sess.add_all([
+        User(id="owner", username="owner", email="n@x.io", org_id=ORG_A,
+             role="admin", is_active=True),
+        Project(id=PROJ, org_id=ORG_A, owner_id="owner", name="outbound"),
+    ])
+    sess.commit()
+    sub = _verified_sub(sess)
+    note = _notify(sess)
+    ND.fanout_notification(sess, note, enqueue=lambda *a, **k: None)
+    assert sess.query(ND.WorkflowNotificationDelivery).count() == 1
+    ND.delete_subscription(
+        sess, project_id=PROJ, subscription_id=sub.id,
+        user_id="owner", org_id=ORG_A)
+    sess.commit()
+    assert sess.query(ND.WorkflowNotificationDelivery).count() == 0, \
+        "pragma 强制下投递行未随订阅灭——CASCADE 契约破裂"
+    sess.close()
+    engine.dispose()
+
+
+def test_integrity_superseded_in_status_vocabulary():
+    """superseded 终态入词表（CHECK 约束与服务层同一事实源）。"""
+    assert "superseded" in ND.DELIVERY_STATUSES
+    assert ND.DELIVERY_SUPERSEDED == "superseded"
