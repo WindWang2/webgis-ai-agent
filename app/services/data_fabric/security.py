@@ -35,6 +35,11 @@ from app.core.ssrf_http import (
     _is_metadata_ip,
     make_ssrf_safe_resolver,  # noqa: F401 -- re-export
     ssrf_safe_tcp_connector,
+    _public_source_fake_ip_allowed,
+    _host_in_public_data,
+    _public_data_hosts,
+    _FAKE_IP_NETWORKS,
+    _PUBLIC_DATA_HOSTS_BUILTIN,
 )
 
 try:
@@ -63,85 +68,7 @@ BLOCKED_HOSTNAMES = {
 # list lives in the kernel (app/core/ssrf_http.py, #1694 SEC-11) and is
 # re-exported above.
 
-# ── 公开数据源的 fake-ip 代理豁免（QA / 开发环境）──────────────────────────
-# 背景：本环境经 fake-ip 透明代理（Clash / V2Ray 的 198.18.0.0/16 保留段）出网时，
-# 公开数据源域名会被 DNS 解析到 fake-ip，触发 ``_is_blocked_ip`` 里
-# ``not ip.is_global`` 的 SSRF 私网误伤（198.18.0.0/15 是 RFC 2544 benchmarking
-# 保留段，Python 的 ipaddress 标为非 global）。这些目标是**声明的公开数据源**
-# （免 Key、公开、可信的外部服务），不是内部资源；fake-ip 是代理的正常工作方式。
-#
-# 豁免范围被刻意收窄到「白名单主机 + fake-ip 段」两个条件同时成立：
-#   - 白名单公开域名解析到 198.18.0.0/16 → 放行（fake-ip 代理）；
-#   - 白名单域名解析到真正的私网（RFC1918 / loopback / link-local / ULA …）→ 仍拦截
-#     （防止白名单被滥用来指向内网）；
-#   - 非白名单主机解析到 fake-ip → 仍拦截（不扩大攻击面）。
-# 云元数据主机（is_metadata_hostname）不受此豁免影响，永远拦截。
-# 部署方可用环境变量 DATA_FABRIC_PUBLIC_HOSTS（逗号分隔，支持 *.suffix 通配）
-# 追加自己的公开数据源主机。
-_FAKE_IP_NETWORKS = (
-    ipaddress.ip_network("198.18.0.0/16"),  # Clash / V2Ray fake-ip pool（IPv4）
-    ipaddress.ip_network("2001:2::/48"),    # fake-ip 代理配套 IPv6 保留段（RFC 5180）
-)
-
-#: 公认的公开地理 / 统计 / 气象数据 API（免 Key、公开、全球开发者常用）。
-_PUBLIC_DATA_HOSTS_BUILTIN = frozenset({
-    "earthquake.usgs.gov",           # USGS 地震目录（GeoJSON）
-    "api.gbif.org",                  # GBIF 生物多样性观测
-    "api.worldbank.org",             # 世界银行指标
-    "api.open-meteo.com",            # Open-Meteo 实时气象
-    "api.rainviewer.com",            # RainViewer 雷达瓦片元数据
-    "tilecache.rainviewer.com",      # RainViewer 雷达回波瓦片
-    "www.rainviewer.com",            # RainViewer 官方 dBZ→颜色表
-    "router.project-osrm.org",       # OSRM 真实路网路由
-    "nominatim.openstreetmap.org",   # OSM Nominatim 地理编码
-    "overpass-api.de",               # OSM Overpass（主）
-    "overpass.kumi.systems",         # OSM Overpass（镜像）
-    "overpass.private.coffee",       # OSM Overpass（镜像）
-    "raw.githubusercontent.com",      # 公开数据 / 矢量边界 CDN
-    "unpkg.com",                     # 公开数据集 CDN（Natural Earth 等）
-    "cdn.jsdelivr.net",              # 公开数据集 CDN
-    "api.citybik.es",                # CityBikes 实时共享单车站点遥测
-    "eonet.gsfc.nasa.gov",           # NASA EONET 全球自然灾害事件
-    "api.wheretheiss.at",            # ISS 实时遥测/轨道位置
-    "en.wikipedia.org",              # Wikipedia GeoSearch/REST 摘要（百科公开知识）
-    "api.opentopodata.org",          # OpenTopoData 高程采样（SRTM 等公开 DEM）
-    "s3.amazonaws.com",              # AWS Open Data（elevation-tiles-prod Terrarium DEM 等）
-})
-
-
-def _public_data_hosts() -> frozenset:
-    """内置公开数据源主机 ∪ ``DATA_FABRIC_PUBLIC_HOSTS`` 环境扩展（含 ``*.suffix``）。"""
-    import os
-
-    extra = os.getenv("DATA_FABRIC_PUBLIC_HOSTS", "")
-    hosts = set(_PUBLIC_DATA_HOSTS_BUILTIN)
-    for token in extra.split(","):
-        token = token.strip().lower().strip(".")
-        if token:
-            hosts.add(token)
-    return frozenset(hosts)
-
-
-def _host_in_public_data(hostname_lower: str) -> bool:
-    for host in _public_data_hosts():
-        if host.startswith("*."):
-            if hostname_lower.endswith(host[1:]):
-                return True
-        elif hostname_lower == host:
-            return True
-    return False
-
-
-def _public_source_fake_ip_allowed(hostname_lower: str, ip_str: str) -> bool:
-    """白名单公开数据源 + fake-ip 段 → True（代理正常行为，豁免私网误伤）。"""
-    if not _host_in_public_data(hostname_lower):
-        return False
-    try:
-        addr = ipaddress.ip_address(ip_str)
-    except ValueError:
-        return False
-    return any(addr in net for net in _FAKE_IP_NETWORKS)
-
+# fake-ip 豁免原件已按 kernel 纪律下沉至 app.core.ssrf_http（本文件再导出保持 import face）。
 
 # System directories a geospatial local-file adapter must never read from, even
 # when an internal caller supplies such a path (defense in depth — the public
