@@ -176,7 +176,13 @@ def register_public_fetch_tools(registry: ToolRegistry) -> None:
         tier=2,
         domains=["dataset"],
         cost="light",
-        side_effect="artifact_creation",
+        # Open-6 r5-r9 流产流行病学主根因（修复）：本工具误标 artifact_creation
+        # ∈ 进展追踪 mutation 集——只读取数每发一次推进 no-progress 硬停连击，
+        # 长链路分析（取数→处理→上图，图在最后几步才变）被结构性错杀。
+        # 词表先例：fetch_dem 同款「远程取数+工作区物化」即 cacheable_read；
+        # artifact_creation 专属导出/报告类用户可见产物。data_mutations 如实
+        # 保留 artifact_write（物化事实），进展分类归读。
+        side_effect="cacheable_read",
         data_mutations=["artifact_write"],
         network=True,
         deterministic=False,

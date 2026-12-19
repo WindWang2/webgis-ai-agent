@@ -153,3 +153,22 @@ def test_register_public_fetch_tools_exposes_fetch_external_json():
 
 def test_payload_cap_constant_is_bounded():
     assert 1024 * 1024 <= MAX_PAYLOAD_BYTES <= 64 * 1024 * 1024
+
+def test_fetch_external_json_side_effect_is_cacheable_read():
+    """Open-6 r5/r6/r8/r9 流产流行病学主根因：fetch_external_json 误标
+    artifact_creation ∈ 进展追踪 mutation 集——只读取数每发一次就推进
+    no-progress 硬停连击（r9 实证 fetch×8 连击 unchanged_map:6 斩首）。
+    词表纪律先例：fetch_dem 同款「远程取数+工作区物化」即 cacheable_read；
+    artifact_creation 专属导出/报告类（PDF/brief）用户可见产物。
+    """
+    from app.tools.public_fetch_tools import register_public_fetch_tools
+    from app.tools.registry import ToolRegistry
+
+    reg = ToolRegistry()
+    register_public_fetch_tools(reg)
+    desc = reg.descriptor("fetch_external_json")
+    se = getattr(desc, "side_effect", None)
+    if hasattr(se, "value"):
+        se = se.value
+    assert se == "cacheable_read", f"side_effect={se!r} 应为 cacheable_read"
+
