@@ -14,6 +14,7 @@ _TOOL_MODULES = [
     ("app.tools.osrm_routing", "register_osrm_tools"),
     ("app.tools.trip_planning", "register_trip_tools"),
     ("app.tools.weather_tools", "register_weather_tools"),
+    ("app.tools.public_fetch_tools", "register_public_fetch_tools"),
     ("app.tools.biodiversity_tools", "register_biodiversity_tools"),
     ("app.tools.worldbank_tools", "register_worldbank_tools"),
     ("app.tools.spatial", "register_spatial_tools"),
