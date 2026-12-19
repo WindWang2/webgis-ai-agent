@@ -112,8 +112,18 @@ async def test_shared_client_fake_ip_exemption_is_precise(monkeypatch, host, ip)
 
 
 def test_fake_ip_networks_are_not_global_ranges():
-    """豁免段必须是 fake-ip 保留段本身——防止把豁免扩成『任意非 global 放行』。"""
-    assert {str(n) for n in _FAKE_IP_NETWORKS} == {"198.18.0.0/16", "2001:2::/48"}
+    """豁免段必须是 fake-ip 保留段本身——防止把豁免扩成『任意非 global 放行』。
+
+    R6 收口（2026-12-19）：198.18.0.0/15（RFC 2544 全段，含 198.19.0.0/16，
+    部署口径）+ 2001:2::/48（RFC 5180）+ fdfe:dcba:9876::/64（mihomo
+    fake-ip-range6 文档示例 / tun inet6 默认，上游实测）。其余私网段
+    （RFC1918 / 回环 / 链路本地 / 一般 ULA fd00::/8）永不入列。
+    """
+    assert {str(n) for n in _FAKE_IP_NETWORKS} == {
+        "198.18.0.0/15",
+        "2001:2::/48",
+        "fdfe:dcba:9876::/64",
+    }
 
 
 # ── create_client_session：既有钉扎语义不回退 + 豁免面一致 ───────────────────

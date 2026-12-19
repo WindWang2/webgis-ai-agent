@@ -15,6 +15,7 @@ import 引入了 core→services（data_fabric.security）回潮边，本模块�
 from __future__ import annotations
 
 import ipaddress
+import logging
 import socket
 from typing import Any
 
@@ -112,8 +113,18 @@ def _is_metadata_ip(ip_str: str) -> bool:
 # SafeResolver 此前没有豁免——``get_shared_client`` 挂钉扎后公开 API 工具
 # 在 fake-ip 代理部署下会全量误伤。单一实现收敛到 kernel，services 层再导出。
 _FAKE_IP_NETWORKS = (
-    ipaddress.ip_network("198.18.0.0/16"),  # Clash / V2Ray fake-ip pool（IPv4）
-    ipaddress.ip_network("2001:2::/48"),    # fake-ip 代理配套 IPv6 保留段（RFC 5180）
+    # RFC 2544 benchmarking 保留段 198.18.0.0/15 全段（= 198.18.0.0/16 +
+    # 198.19.0.0/16）。R6 收口（2026-12-19）：旧值只覆盖前一半 /16，部署实况
+    # （docs/data-v3/audit/00-audit-index.md、app/core/config.py 构造期豁免、
+    # tests/test_config_routes.py 夹具）与本机 VPN fake-IP DNS 的口径是 /15，
+    # 198.19.x 的差集会让白名单公开源在真实代理下 fail-closed。
+    ipaddress.ip_network("198.18.0.0/15"),
+    ipaddress.ip_network("2001:2::/48"),      # fake-ip 代理配套 IPv6 保留段（RFC 5180）
+    # mihomo（Clash.Meta）fake-ip-range6：上游 config/config.go 无默认值，
+    # 文档示例与 tun inet6 默认均为 fdfe:dcba:9876::1/64（2026-12-19 上游
+    # 实测核对）。该段属 mihomo 专用保留（ULA fd00::/8 内），其余 ULA
+    # （如 fd00::/8 其他子段）不在豁免之列。
+    ipaddress.ip_network("fdfe:dcba:9876::/64"),
 )
 
 #: 公认的公开地理 / 统计 / 气象数据 API（免 Key、公开、全球开发者常用）。
@@ -170,6 +181,88 @@ def _public_source_fake_ip_allowed(hostname_lower: str, ip_str: str) -> bool:
     return any(addr in net for net in _FAKE_IP_NETWORKS)
 
 
+# ── 受信私网目标的配置出口（R5 收口，2026-12-19）──────────────────────────
+# 背景：共享 client / create_client_session / requests mixin 全部连接期钉扎
+# 后，自托管私网端点（NOMINATIM_URL / OVERPASS_API_URL 指向 RFC1918 等）从
+# 「可用」变为连接期拒绝。fail-closed 方向保持不放宽 —— 本出口给部署方一条
+# **显式**、**逐目标**、**带审计**的信任通道：
+#
+#   NETWORK_EGRESS_TRUSTED_PRIVATE_TARGETS=nominatim.internal.example,10.0.0.0/8
+#
+#   - 逗号分隔；每项为主机名（精确匹配，不展开子域）或 CIDR 网段；
+#   - 默认为空 → 语义与现状逐字节一致（全部私网/回环/链路本地拒绝）；
+#   - 只有主机名或 IP 落在白名单内的目标才放行连接，每次放行写审计日志
+#     （稳定码 ``trusted-private-egress``，WARNING 大声留痕不阻断）；
+#   - 云元数据地址（IMDS）绝对否决：任何白名单条目都放不过
+#     ``_is_metadata_ip`` —— 与 fake-ip 豁免同款底线；
+#   - 与 NETWORK_EGRESS_ALLOW_PRIVATE 的分工：后者是 allowlist 模式的
+#     URL/host 级闸（egress policy），本出口是 SSRF 连接期地址级闸的例外
+#     （连接期钉扎在 unrestricted 模式同样生效，host 闸管不到它）。
+#
+# 与 fake-ip 豁免的正交关系：fake-ip 豁免面向「白名单公开数据源 + fake-ip
+# 保留段」（代理假地址），本出口面向「部署方声明的真实私网目标」；两者
+# 互不放宽对方的条件。
+TRUSTED_PRIVATE_LOG_CODE = "trusted-private-egress"
+
+_audit_logger = logging.getLogger(__name__)
+
+
+def _trusted_private_targets() -> tuple[frozenset[str], tuple[Any, ...]]:
+    """解析受信私网目标配置（主机名集合 + CIDR 网段元组）。
+
+    每次 DNS 应答重读 env（与 ``_public_data_hosts`` 同款；缓存是既有
+    P2 跟进项，不为本出口单开）。不可解析的 token 归入主机名集合（永不
+    命中合法 IP 匹配，静默失效 fail-closed）。
+    """
+    import os
+
+    raw = os.getenv("NETWORK_EGRESS_TRUSTED_PRIVATE_TARGETS", "")
+    hostnames: set[str] = set()
+    networks: list[Any] = []
+    for token in raw.split(","):
+        token = token.strip()
+        if not token:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(token, strict=False))
+        except ValueError:
+            hostnames.add(token.lower().strip("."))
+    return frozenset(hostnames), tuple(networks)
+
+
+def _trusted_private_match(hostname_lower: str, ip_str: str) -> str | None:
+    """命中受信白名单 → 返回命中的配置项（写审计用）；否则 None。
+
+    元数据地址在此绝对否决：即使部署方把 169.254.0.0/16 列进白名单，
+    IMDS 也放不过。不可解析的 IP 一律不匹配。
+    """
+    try:
+        addr = ipaddress.ip_address(ip_str.split("%", 1)[0])
+    except ValueError:
+        return None
+    if _is_metadata_ip(ip_str):
+        return None
+    hostnames, networks = _trusted_private_targets()
+    if hostname_lower in hostnames:
+        return f"host:{hostname_lower}"
+    for net in networks:
+        if addr in net:
+            return f"net:{net}"
+    return None
+
+
+def _audit_trusted_private_allow(hostname: str, ip_str: str, entry: str, gate: str) -> None:
+    """白名单命中的每次放行写一条审计（大声留痕不阻断，app/main.py audit 同款纪律）。"""
+    _audit_logger.warning(
+        "[%s] trusted private target allowed: host=%s ip=%s entry=%s gate=%s",
+        TRUSTED_PRIVATE_LOG_CODE,
+        hostname,
+        ip_str,
+        entry,
+        gate,
+    )
+
+
 def make_ssrf_safe_resolver(*, allow_private: bool = False, fake_ip_exempt: bool = False) -> Any:
     """aiohttp resolver that rejects blocked/metadata DNS answers at connect time.
 
@@ -196,6 +289,13 @@ def make_ssrf_safe_resolver(*, allow_private: bool = False, fake_ip_exempt: bool
                 if not blocked(ip_str):
                     return False
                 if fake_ip_exempt and _public_source_fake_ip_allowed(host.lower(), ip_str):
+                    return False
+                # 受信私网目标（R5 配置出口）：命中白名单 → 放行 + 审计。
+                # 元数据否决在 _trusted_private_match 内部，allow_private
+                # 模式下 blocked 只拦元数据、match 恒 None，语义不变。
+                entry = _trusted_private_match(host.lower(), ip_str)
+                if entry is not None:
+                    _audit_trusted_private_allow(host.lower(), ip_str, entry, "aiohttp_resolver")
                     return False
                 return True
 

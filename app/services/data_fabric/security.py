@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 from typing import Dict, Any, Optional
 
 import requests.adapters
+import httpx
 
 # #2392 F-DATA-04/05：元数据主机名判定与 IPv4 嵌入展开的单一实现位于
 # ``app.core.egress``（顶层仅标准库，无 import 环）；egress allowlist 门与
@@ -33,11 +34,14 @@ from app.core.ssrf_http import (
     DataFabricSecurityError,
     _FAKE_IP_NETWORKS,  # noqa: F401 -- re-export（fake-ip 豁免原件已平移 kernel）
     _PUBLIC_DATA_HOSTS_BUILTIN,  # noqa: F401 -- re-export
+    TRUSTED_PRIVATE_LOG_CODE,  # noqa: F401 -- re-export（受信私网目标出口，R5 收口）
+    _audit_trusted_private_allow,
     _host_in_public_data,  # noqa: F401 -- re-export
     _is_blocked_ip,
     _is_metadata_ip,
     _public_data_hosts,  # noqa: F401 -- re-export
     _public_source_fake_ip_allowed,  # noqa: F401 -- re-export
+    _trusted_private_match,
     make_ssrf_safe_resolver,  # noqa: F401 -- re-export
     ssrf_safe_tcp_connector,
 )
@@ -199,9 +203,18 @@ class DataFabricSecurity:
             # → warn+allow 语义不变；解析到私网 IP 的主机名一律拒绝。
             literal_ip = DataFabricSecurity._try_parse_ip(hostname)
             if literal_ip is not None and not allow_private:
-                if _is_blocked_ip(literal_ip):
+                if _is_blocked_ip(literal_ip) and _trusted_private_match(
+                    hostname_lower, literal_ip
+                ) is None:
                     raise DataFabricSecurityError(
                         f"SSRF Protection: Access to private IP '{hostname}' is blocked"
+                    )
+                if _is_blocked_ip(literal_ip):
+                    _audit_trusted_private_allow(
+                        hostname_lower,
+                        literal_ip,
+                        _trusted_private_match(hostname_lower, literal_ip) or "",
+                        "validate_url_literal",
                     )
             elif not allow_private:
                 resolved = DataFabricSecurity._resolve_all(hostname)
@@ -211,9 +224,18 @@ class DataFabricSecurity:
                         f"private-IP gate will still apply if it later resolves."
                     )
                 for ip_str in resolved:
-                    if _is_blocked_ip(ip_str):
+                    if _is_blocked_ip(ip_str) and _trusted_private_match(
+                        hostname_lower, ip_str
+                    ) is None:
                         raise DataFabricSecurityError(
                             f"SSRF Protection: hostname '{hostname}' resolves to blocked IP '{ip_str}'"
+                        )
+                    if _is_blocked_ip(ip_str):
+                        _audit_trusted_private_allow(
+                            hostname_lower,
+                            ip_str,
+                            _trusted_private_match(hostname_lower, ip_str) or "",
+                            "validate_url_resolve",
                         )
             return url
 
@@ -231,9 +253,18 @@ class DataFabricSecurity:
             # and IPv4-mapped addresses — getaddrinfo covers all families.
             literal = DataFabricSecurity._try_parse_ip(hostname)
             if literal is not None:
-                if _is_blocked_ip(literal):
+                if _is_blocked_ip(literal) and _trusted_private_match(
+                    hostname_lower, literal
+                ) is None:
                     raise DataFabricSecurityError(
                         f"SSRF Protection: Access to private IP '{hostname}' is blocked"
+                    )
+                if _is_blocked_ip(literal):
+                    _audit_trusted_private_allow(
+                        hostname_lower,
+                        literal,
+                        _trusted_private_match(hostname_lower, literal) or "",
+                        "validate_url_literal",
                     )
             else:
                 resolved = DataFabricSecurity._resolve_all(hostname)
@@ -244,8 +275,15 @@ class DataFabricSecurity:
                 for ip_str in resolved:
                     if _is_blocked_ip(ip_str):
                         # 公开数据源的 fake-ip 代理豁免（见 _PUBLIC_DATA_HOSTS 块注释）：
-                        # 白名单主机 + 198.18.0.0/16 fake-ip 段 → 放行；真私网仍拦截。
+                        # 白名单主机 + fake-ip 段 → 放行；真私网仍拦截。
                         if _public_source_fake_ip_allowed(hostname_lower, ip_str):
+                            continue
+                        # 受信私网目标（R5 配置出口）：命中白名单 → 放行 + 审计。
+                        entry = _trusted_private_match(hostname_lower, ip_str)
+                        if entry is not None:
+                            _audit_trusted_private_allow(
+                                hostname_lower, ip_str, entry, "validate_url_resolve"
+                            )
                             continue
                         raise DataFabricSecurityError(
                             f"SSRF Protection: hostname '{hostname}' resolves to "
@@ -255,12 +293,16 @@ class DataFabricSecurity:
         return url
 
     @staticmethod
-    def validated_hostaddrs(host: str, allow_private: bool = False) -> list[str]:
+    def validated_hostaddrs(host: str, allow_private: bool = False, fake_ip_exempt: bool = False) -> list[str]:
         """Return the IPs from one lookup that passed the same gate as ``validate_url``.
 
         PostGIS must pass these as libpq ``hostaddr`` and keep the original
         hostname in ``host``. A second lookup would reopen the DNS-rebinding
         window this pre-flight check cannot close by itself.
+
+        ``fake_ip_exempt=True``（R1 收口，2026-12-19）：公开数据源 fake-ip 代理
+        豁免与 ``validate_url`` 同口径 —— 白名单主机解析到 fake-ip 段放行
+        （钉扎目标即 fake-ip 地址本身，透明代理按假地址拦截转发）。
         """
         if not host or not isinstance(host, str):
             raise DataFabricSecurityError("SSRF Protection: missing database host")
@@ -301,7 +343,9 @@ class DataFabricSecurity:
                 deduped.append(ip_str)
         if not allow_private:
             for ip_str in deduped:
-                if _is_blocked_ip(ip_str):
+                if _is_blocked_ip(ip_str) and not (
+                    fake_ip_exempt and _public_source_fake_ip_allowed(bare.lower(), ip_str)
+                ):
                     raise DataFabricSecurityError(
                         f"SSRF Protection: hostname '{bare}' resolves to "
                         f"blocked private IP '{ip_str}'"
@@ -470,7 +514,15 @@ class _SafeConnectionMixin:
                 return False
             # 公开数据源的 fake-ip 代理豁免（与 validate_url 同口径）：
             # 白名单主机 + fake-ip 段 → 放行；真私网仍拦截。
-            return not _public_source_fake_ip_allowed(original_host.lower(), ip_str)
+            if _public_source_fake_ip_allowed(original_host.lower(), ip_str):
+                return False
+            # 受信私网目标（R5 配置出口，与 aiohttp 侧 SafeResolver 同口径）：
+            # 命中 NETWORK_EGRESS_TRUSTED_PRIVATE_TARGETS → 放行 + 审计。
+            entry = _trusted_private_match(original_host.lower(), ip_str)
+            if entry is not None:
+                _audit_trusted_private_allow(original_host.lower(), ip_str, entry, "requests_mixin")
+                return False
+            return True
 
         if not infos or any(_blocked_here(info[4][0].split("%", 1)[0]) for info in infos):
             raise DataFabricSecurityError(f"SSRF Protection: blocked DNS result for '{original_host}'")
@@ -569,6 +621,83 @@ class SSRFSafeHTTPAdapter(requests.adapters.HTTPAdapter):
             DataFabricSecurity.validate_url(url, allow_private=self._allow_private)
 
         return super().send(request, **kwargs)
+
+
+class SSRFSafeSyncTransport(httpx.HTTPTransport):
+    """``httpx`` 同步传输层的连接期钉扎（残余 R1 收口，2026-12-19）。
+
+    ``_SafeConnectionMixin`` 的 httpx 对应物。httpx/httpcore 1.x 没有 aiohttp
+    式 resolver 注入点（DNS 在 httpcore 连接内部 ``socket.getaddrinfo``），
+    本传输层在每次请求发出前用 ``validated_hostaddrs``（同一道 SSRF 门，
+    ``fake_ip_exempt`` 同口径）解析并校验**一次**，把请求 target 改写为已
+    校验的数值 IP —— httpcore 连接期不再自行解析，预检后重绑定窗口关闭：
+
+    - TLS 身份经 httpcore ``sni_hostname`` 扩展保留原主机名（SNI + 证书
+      校验都看主机名，httpcore 1.0 sync/connection.py 原生支持）；
+    - Host 头在 ``httpx.Request`` 构造期生成，改写 url 不会再生 —— 原主机名
+      天然保留；``Response.url`` 委托 ``request.url``，finally 恢复后
+      调用方看到的仍是原始 URL；
+    - 多地址逐个尝试：连接失败降级下一个已校验地址（与 requests 侧 mixin
+      同语义）；全部失败抛最后一个 ``httpx.ConnectError/ConnectTimeout``。
+    """
+
+    def __init__(self, *, allow_private: bool = False, fake_ip_exempt: bool = True, **kwargs: Any) -> None:
+        self._allow_private = allow_private
+        self._fake_ip_exempt = fake_ip_exempt
+        super().__init__(**kwargs)
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        original_url = request.url
+        original_host = original_url.host
+        if not original_host:
+            return super().handle_request(request)
+        vetted = DataFabricSecurity.validated_hostaddrs(
+            original_host,
+            allow_private=self._allow_private,
+            fake_ip_exempt=self._fake_ip_exempt,
+        )
+        if DataFabricSecurity._try_parse_ip(original_host) is not None:
+            # 字面量 IP：URL 已是数值地址（无 DNS 可重绑），门在上面已过。
+            return super().handle_request(request)
+        last_error: Exception | None = None
+        for ip in vetted:
+            # TLS 身份保留原主机名；sni_hostname 每次尝试重设（幂等）。
+            request.extensions = {**request.extensions, "sni_hostname": original_host}
+            request.url = original_url.copy_with(host=ip)
+            try:
+                return super().handle_request(request)
+            except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+                last_error = exc
+            finally:
+                request.url = original_url
+        assert last_error is not None  # vetted 非空（validated_hostaddrs 保证）
+        raise last_error
+
+
+def safe_httpx_get(
+    url: str,
+    *,
+    params: Optional[Mapping[str, Any]] = None,
+    timeout: Any = 15.0,
+    headers: Optional[Mapping[str, str]] = None,
+    allow_private: bool = False,
+    **kwargs: Any,
+) -> Any:
+    """validate_url 预检 + 解析后固定地址的同步 httpx GET（残余 R1 收口）。
+
+    语义与异步栈同口径：``validate_url``（egress / 主机名 / 私网预检）→
+    ``validated_hostaddrs`` 唯一权威解析（含 fake-ip 豁免）→ 连接期以已
+    校验地址建连（``SSRFSafeSyncTransport``）。两次解析都在同一道门内，
+    第二次（连接期）不可能绕过校验 —— 伪 DNS 两次给出不同答案时，
+    连接目标始终是已校验清单，私网答案直接拒绝。
+
+    与 aiohttp 栈同款：不出环境代理（直连）—— 代理侧 DNS 无法由应用校验
+    （``SSRFSafeHTTPAdapter`` 对 proxy 的拒绝同语义）。
+    """
+    DataFabricSecurity.validate_url(url, allow_private=allow_private)
+    transport = SSRFSafeSyncTransport(allow_private=allow_private, fake_ip_exempt=True)
+    with httpx.Client(transport=transport) as client:
+        return client.get(url, params=params, timeout=timeout, headers=headers, **kwargs)
 
 
 def make_safe_session(allow_private: bool = False,
