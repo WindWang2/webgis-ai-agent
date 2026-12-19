@@ -16,4 +16,4 @@
 | 12 | 收尾门：`pnpm run typecheck`、`pnpm run lint`、`ruff check app/ tests/ main.py manage.py` 各 1 次 | 退出码 0 / 0 / 0（All checks passed!） | 通过 | 独立 review + PR |
 | 13 | 相邻面回归：test_label_overrides / test_index_page / test_grid_atlas_batch / test_executor（inject_page_header 消费面） | 34 passed（285.86s） | 通过 | 等 review + 压测 |
 | 14 | 独立对抗 review 返回：ACCEPT（P0×0/P1×0/P2×2/P3×3）；清偿 P2-2（顺序断言）+ P3-1（+remaining）；P2-1 记录为已知限制；REVIEW.md 落盘 | 10 passed / 15 passed / 等价性 0 差异 / perf 第四遍 14 passed（40 null 估值 202 vs 真值 240） | 通过 | 泄漏压测收尾 + 提交 PR |
-| 15 | 泄漏压测（后台）：test_job_runtime_perf ×8 + 此前全量 lane ×6，仅首复现 1 次，其余全净 | 竞态定性维持 DECISIONS D3（aiosqlite 0.22.1 close() 收尾 µs 竞态） | 通过（定性） | 提交 PR |
+| 15 | 泄漏压测（后台）：test_job_runtime_perf ×8 + 此前全量 lane ×6，仅首复现 1 次，其余全净 | 8/8 run 全过（9 passed ×8），probe/RT 全 0；竞态定性维持 DECISIONS D3（aiosqlite 0.22.1 close() 收尾 µs 竞态） | 通过（定性） | PR 已建（#2480），目标完结 |
