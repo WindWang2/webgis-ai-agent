@@ -11,6 +11,12 @@ from typing import Annotated, Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+#: 自由结构 JSON 对象载荷（metadata/bindings/outputs/manifest 等字段）。
+#: #1550 接缝具名化（debt ratchet dict_str_any）：字段注解统一写
+#: ``JsonPayload``；运行时与 ``JsonPayload`` 是同一个对象，pydantic
+#: 校验/序列化行为不变。
+JsonPayload = Dict[str, Any]
+
 
 # ── G37 会话模型视图 ──────────────────────────────────────────────────────
 
@@ -60,13 +66,13 @@ class SessionModelViewResponse(BaseModel):
 
     session_id: str
     catalog_generation: str = ""
-    catalog: List[Dict[str, Any]] = Field(default_factory=list)
+    catalog: List[JsonPayload] = Field(default_factory=list)
     preference: SessionModelPreference
-    target: Dict[str, Any] = Field(default_factory=dict)
+    target: JsonPayload = Field(default_factory=dict)
     last_turn: Optional[SessionModelLastTurn] = None
     pending_next_turn: bool = False
     thinking_controllable: bool = False
-    budget: Dict[str, Any] = Field(default_factory=dict)
+    budget: JsonPayload = Field(default_factory=dict)
 
 
 class SessionModelPutResponse(BaseModel):
@@ -106,7 +112,7 @@ class SessionUsageTurn(BaseModel):
     cost_total_micro_usd: Optional[int] = None
     cost_source: Optional[str] = None
     complete: Optional[bool] = None
-    records: Dict[str, Any] = Field(default_factory=dict)
+    records: JsonPayload = Field(default_factory=dict)
     created_at: Optional[str] = None
 
 
@@ -122,10 +128,10 @@ class SessionUsageResponse(BaseModel):
     cost_total_micro_usd: Optional[int] = None
     cost_source: str = "unknown"
     recent_turns: List[SessionUsageTurn] = Field(default_factory=list)
-    coverage: Dict[str, Any] = Field(default_factory=dict)
+    coverage: JsonPayload = Field(default_factory=dict)
     # WP3/B6（GOAL-20261127-01）：预算块（cap=生效上限；None=无预算控制；
     # used/remaining 仅在 cap 有界时出现）—— 与 budget_admission 同一权威。
-    budget: Dict[str, Any] = Field(default_factory=dict)
+    budget: JsonPayload = Field(default_factory=dict)
 
 
 class SessionRuntimeResponse(BaseModel):
@@ -146,21 +152,21 @@ class SessionRuntimeResponse(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     session_id: str
-    turns: List[Dict[str, Any]] = Field(default_factory=list)
-    totals: Dict[str, Any] = Field(default_factory=dict)
-    budget: Dict[str, Any] = Field(default_factory=dict)
-    provider_health: Dict[str, Any] = Field(default_factory=dict)
-    vendor_session_stats: Dict[str, Any] = Field(default_factory=dict)
-    vendor_diagnostics: Dict[str, Any] = Field(default_factory=dict)
+    turns: List[JsonPayload] = Field(default_factory=list)
+    totals: JsonPayload = Field(default_factory=dict)
+    budget: JsonPayload = Field(default_factory=dict)
+    provider_health: JsonPayload = Field(default_factory=dict)
+    vendor_session_stats: JsonPayload = Field(default_factory=dict)
+    vendor_diagnostics: JsonPayload = Field(default_factory=dict)
     #: GOAL-20261129-01 WP3：续作位置（检查点四态投影）+ token 可见性
     #: （estimated plan_budget 分列 actual vendor contextUsage）。
     #: 检查点缺席/存储不可用 → available=false + reason（不伪造）。
-    continuation: Dict[str, Any] = Field(default_factory=dict)
+    continuation: JsonPayload = Field(default_factory=dict)
     #: GOAL-20261130-01 WP5：能力代际状态（**用户级有界投影** —— 只两个闭词
     #: 表状态词 ``surface_state``/``config_state``，不含指纹、worker 计数、
     #: 路径；admin 细节在 /metrics/digest 的 pi_capability_epoch 段）。
     #: 桥缺席 → available=false + reason（不伪造）。
-    capability_epoch: Dict[str, Any] = Field(default_factory=dict)
+    capability_epoch: JsonPayload = Field(default_factory=dict)
 
 
 class PiObservabilityResponse(BaseModel):
@@ -184,16 +190,16 @@ class PiObservabilityResponse(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     session_id: str
-    provider_health: Dict[str, Any] = Field(default_factory=dict)
-    strict_fallback: Dict[str, Any] = Field(default_factory=dict)
-    provider_switch: Dict[str, Any] = Field(default_factory=dict)
-    usage_summary: Dict[str, Any] = Field(default_factory=dict)
-    cache_hit_rate: Dict[str, Any] = Field(default_factory=dict)
-    continuation_checkpoint: Dict[str, Any] = Field(default_factory=dict)
+    provider_health: JsonPayload = Field(default_factory=dict)
+    strict_fallback: JsonPayload = Field(default_factory=dict)
+    provider_switch: JsonPayload = Field(default_factory=dict)
+    usage_summary: JsonPayload = Field(default_factory=dict)
+    cache_hit_rate: JsonPayload = Field(default_factory=dict)
+    continuation_checkpoint: JsonPayload = Field(default_factory=dict)
     #: ADR-0347 WP3：工具面预算（两道 schema 预算的占用/余量/被挤出名单，
     #: canonical 单域代表查询 —— 代码树治理面，非会话事实；registry 缺席
     #: → available=false typed 降级）。
-    tool_budget: Dict[str, Any] = Field(default_factory=dict)
+    tool_budget: JsonPayload = Field(default_factory=dict)
 
 
 # ── G43 上下文资料视图 ────────────────────────────────────────────────────
@@ -204,7 +210,7 @@ class ContextSourcesResponse(BaseModel):
 
     session_id: str
     project_id: str = ""
-    sources: List[Dict[str, Any]] = Field(default_factory=list)
+    sources: List[JsonPayload] = Field(default_factory=list)
     counts: Dict[str, int] = Field(default_factory=dict)
 
 
@@ -254,8 +260,8 @@ class ContextPreviewResponse(BaseModel):
     disclaimer: str = ""
     policy: Optional[SourcePolicyView] = None
     blocks: List[ContextPreviewBlock] = Field(default_factory=list)
-    sources: List[Dict[str, Any]] = Field(default_factory=list)
-    estimate: Dict[str, Any] = Field(default_factory=dict)
+    sources: List[JsonPayload] = Field(default_factory=list)
+    estimate: JsonPayload = Field(default_factory=dict)
     not_previewed: List[str] = Field(default_factory=list)
 
 
@@ -263,7 +269,7 @@ class ContextReceiptsResponse(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     session_id: str
-    receipts: List[Dict[str, Any]] = Field(default_factory=list)
+    receipts: List[JsonPayload] = Field(default_factory=list)
     coverage_note: str = ""
 
 
@@ -286,7 +292,7 @@ class ContextReceiptResponse(BaseModel):
     user_message_id: Optional[str] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
-    payload: Dict[str, Any] = Field(default_factory=dict)
+    payload: JsonPayload = Field(default_factory=dict)
 
 
 # ── ADR-0337 WP4：portable session 导出 / 导入契约 ──────────────────────────
@@ -302,9 +308,9 @@ class PortableSessionExportResponse(BaseModel):
     exported_at: str = ""
     source_session_id: str = ""
     bundle_fingerprint: str = ""
-    continuation_checkpoint: Optional[Dict[str, Any]] = None
-    usage_summary: Dict[str, Any] = Field(default_factory=dict)
-    decision_log_summary: Dict[str, Any] = Field(default_factory=dict)
+    continuation_checkpoint: Optional[JsonPayload] = None
+    usage_summary: JsonPayload = Field(default_factory=dict)
+    decision_log_summary: JsonPayload = Field(default_factory=dict)
 
 
 class PortableSessionImportRequest(BaseModel):
@@ -312,7 +318,7 @@ class PortableSessionImportRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    bundle: Dict[str, Any] = Field(..., description="export_session 产出的 portable bundle")
+    bundle: JsonPayload = Field(..., description="export_session 产出的 portable bundle")
     conflict_policy: str = Field(
         default="rename", description="skip | rename | overwrite",
     )
@@ -359,10 +365,10 @@ class SessionForkResponse(BaseModel):
     turn_id: str = ""
     #: restore typed 四态（resumed / requires_replan / absent / blocked）
     #: —— 与 restore_continuation 同词表（检查点继承 + revalidate 结果）。
-    continuation: Dict[str, Any] = Field(default_factory=dict)
+    continuation: JsonPayload = Field(default_factory=dict)
     #: 用量起点：inherited=False / cost_not_inherited=True +
     #: source_at_fork（分叉时刻 source 用量，informational）。
-    usage_baseline: Dict[str, Any] = Field(default_factory=dict)
+    usage_baseline: JsonPayload = Field(default_factory=dict)
 
 
 class SessionForkCompareResponse(BaseModel):
@@ -378,7 +384,7 @@ class SessionForkCompareResponse(BaseModel):
     session_id: str = ""
     other_session_id: str = ""
     family_root: str = ""
-    sessions: Dict[str, Any] = Field(default_factory=dict)
+    sessions: JsonPayload = Field(default_factory=dict)
     decision_delta: Optional[int] = None
     cost_delta_micro_usd: Optional[int] = None
 
@@ -414,5 +420,5 @@ class SessionForkMergeResponse(BaseModel):
     merged: bool = False
     session_id: str = ""
     family_root: str = ""
-    sources: List[Dict[str, Any]] = Field(default_factory=list)
-    totals: Dict[str, Any] = Field(default_factory=dict)
+    sources: List[JsonPayload] = Field(default_factory=list)
+    totals: JsonPayload = Field(default_factory=dict)

@@ -19,6 +19,11 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional, cast
 
+#: 已认证用户 principal dict（get_current_user 系列返回、路由参数消费的形态）。
+#: #1550 接缝具名化（debt ratchet dict_str_any）：路由参数注解统一写
+#: ``CurrentUser``；运行时与 ``dict[str, Any]`` 是同一个对象。
+CurrentUser = dict[str, Any]
+
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import jwt

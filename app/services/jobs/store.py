@@ -27,7 +27,7 @@ import socket
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional, Sequence
 
-from sqlalchemy import Select, and_, or_, select, update
+from sqlalchemy import ColumnElement, Select, and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
@@ -938,7 +938,7 @@ class DurableJobStore:
     # ── stale 清扫（worker crash 恢复，规范 §25） ──────────────────
 
     @staticmethod
-    def _stale_heartbeat_clause(cutoff: datetime):
+    def _stale_heartbeat_clause(cutoff: datetime) -> ColumnElement[bool]:
         # 心跳超时，或从未心跳但启动已久。sweep 的 UPDATE 必须复用这段，不能另写。
         return or_(
             AnalysisTask.heartbeat_at < cutoff,

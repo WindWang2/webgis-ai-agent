@@ -182,7 +182,7 @@ async def _finalize_row(
     return bool(result.rowcount)
 
 
-def _session_factory():
+def _session_factory() -> AsyncSession:
     """异步会话工厂（执行器协程用；测试经 ``database.AsyncSessionLocal`` 注入）。"""
     from app.core import database
 

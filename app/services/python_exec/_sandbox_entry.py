@@ -8,12 +8,15 @@ from __future__ import annotations
 from datetime import date, datetime, time
 from decimal import Decimal
 import json
+import logging
 import math
 import os
 from pathlib import Path
 import sys
 import traceback
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 
 def _finite_limit(current_hard: int, cap: int, *, infinity: int) -> int:
@@ -92,14 +95,18 @@ def _is_within(path: str, root: str) -> bool:
 
 def _interpreter_read_roots() -> list[str]:
     """Prefix trees the interpreter itself reads. Not the repo."""
-    candidates: list[object] = [sys.prefix, sys.base_prefix]
+    tz_paths: tuple[str, ...] = ()
     try:
         import zoneinfo
 
-        # Zoneinfo data lives outside sys.prefix on this Linux build.
-        candidates.extend(getattr(zoneinfo, "TZPATH", ()))
+        # ``or ()`` 防 TZPATH 为 None 的病态环境（正常 stdlib 恒为 tuple；
+        # 旧行为此处会 extend(None) TypeError 崩沙箱引导，属方向性加固）。
+        tz_paths = getattr(zoneinfo, "TZPATH", ()) or ()
     except (ImportError, AttributeError):
-        pass
+        tz_paths = ()
+    candidates: list[object] = [sys.prefix, sys.base_prefix]
+    # Zoneinfo data lives outside sys.prefix on this Linux build.
+    candidates.extend(tz_paths)
     roots: list[str] = []
     for candidate in candidates:
         root = _normalize_allow_root(candidate)
@@ -407,8 +414,8 @@ def _collect_run_state(
             except Exception:  # noqa: BLE001 — 命名空间包/无 dist 元数据：留空
                 entry_pkg["version"] = None
             packages.append(entry_pkg)
-    except Exception:  # noqa: BLE001 — 包差集失败不影响变量清单
-        pass
+    except Exception as pkg_exc:  # noqa: BLE001 — 包差集失败不影响变量清单
+        logger.debug("sandbox package diff skipped: %s", pkg_exc)
     return {"variables": variables, "packages": packages}
 
 

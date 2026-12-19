@@ -9,6 +9,12 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+#: 自由结构 JSON 对象载荷（metadata/bindings/outputs/manifest 等字段）。
+#: #1550 接缝具名化（debt ratchet dict_str_any）：字段注解统一写
+#: ``JsonPayload``；运行时与 ``JsonPayload`` 是同一个对象，pydantic
+#: 校验/序列化行为不变。
+JsonPayload = Dict[str, Any]
+
 from app.services.feature_proposals.contracts import (
     MAX_COMMENTS_PER_PROPOSAL,
     MAX_DECISIONS_PER_PROPOSAL,
@@ -46,8 +52,8 @@ class ProposalResolution(BaseModel):
     conflict_id: str
     action: Literal["keep_current", "take_proposed", "use_new_value"]
     # use_new_value 时必填；字段裁决是 {field: value}，几何裁决是 GeoJSON geometry。
-    new_fields: Optional[Dict[str, Any]] = None
-    new_geometry: Optional[Dict[str, Any]] = None
+    new_fields: Optional[JsonPayload] = None
+    new_geometry: Optional[JsonPayload] = None
     decided_by: Optional[str] = None
     decided_at: Optional[float] = None
 
@@ -65,7 +71,7 @@ class ProposalDecision(BaseModel):
     approved_digest: Optional[str] = None
     approved_revision: Optional[int] = None
     note: Optional[str] = Field(default=None, max_length=500)
-    detail: Optional[Dict[str, Any]] = None
+    detail: Optional[JsonPayload] = None
 
 
 class ProposalComment(BaseModel):
@@ -91,8 +97,8 @@ class MergeOutcome(BaseModel):
     idempotency_key: str
     approval_digest: str
     base_revision_at_merge: int
-    receipt: Optional[Dict[str, Any]] = None   # G14 EditReceipt 快照（成功时）
-    error: Optional[Dict[str, Any]] = None     # typed 错误（失败时）
+    receipt: Optional[JsonPayload] = None   # G14 EditReceipt 快照（成功时）
+    error: Optional[JsonPayload] = None     # typed 错误（失败时）
     recovery_state: Optional[Literal["replayable", "recovery_required"]] = None
 
 
@@ -112,7 +118,7 @@ class FeatureProposalRecord(BaseModel):
     revision: int = Field(default=1, ge=1)   # 提案内容修订（CAS）
     status: str
     # ── 候选内容（revision N 的真相；内容变更 = revision+1 + 新 digest）──
-    ops: List[Dict[str, Any]] = Field(min_length=1, max_length=MAX_OPS_PER_PROPOSAL)
+    ops: List[JsonPayload] = Field(min_length=1, max_length=MAX_OPS_PER_PROPOSAL)
     # plan 级目标（merge 父集 / 共享目标）：创建/更新时归一化到 wfid 空间后
     # 持久（R1-P1-5 —— feature_ids 此前被接受但静默丢弃，merge 提案不可创建）。
     feature_ids: Optional[List[str]] = Field(default=None, max_length=200)
@@ -148,25 +154,25 @@ class ProposalOpModel(BaseModel):
         "move_shared_vertex", "insert_shared_vertex", "delete_shared_vertex",
         "reshape_shared_edge", "connect_endpoint",
     ]
-    fields: Optional[Dict[str, Any]] = None
+    fields: Optional[JsonPayload] = None
     fixes: Optional[List[str]] = None
     dx_m: Optional[float] = None
     dy_m: Optional[float] = None
     ref_id: Optional[str] = None            # snap_to_ref
     tolerance_m: Optional[float] = None
-    features: Optional[List[Dict[str, Any]]] = None
-    geometry: Optional[Dict[str, Any]] = None
+    features: Optional[List[JsonPayload]] = None
+    geometry: Optional[JsonPayload] = None
     wfid: Optional[str] = None
-    line: Optional[Dict[str, Any]] = None
-    field_policy: Optional[Dict[str, Any]] = None
+    line: Optional[JsonPayload] = None
+    field_policy: Optional[JsonPayload] = None
     wfids: Optional[List[str]] = Field(default=None, min_length=1, max_length=200)
     # ── 共享拓扑编辑参数（goal-gis-topology-authoring / ADR-0304；与
     # EditOpModel 同形状 —— 提案通道恒需 owner 审批，语义不变） ──
     at: Optional[Any] = None
     to: Optional[Any] = None
-    edge: Optional[Dict[str, Any]] = None
+    edge: Optional[JsonPayload] = None
     path: Optional[List[List[float]]] = None
-    endpoint: Optional[Dict[str, Any]] = None
+    endpoint: Optional[JsonPayload] = None
     level_field: Optional[str] = Field(default=None, min_length=1, max_length=64)
     snap_to_edge: Optional[bool] = None
 
@@ -240,10 +246,10 @@ class FeatureProposalSummaryResponse(BaseModel):
     status: str
     revision: int
     candidate_digest: str
-    base: Dict[str, Any] = Field(default_factory=dict)
+    base: JsonPayload = Field(default_factory=dict)
     ops_count: int = 0
     op_kinds: List[str] = Field(default_factory=list)
-    merge: Optional[Dict[str, Any]] = None
+    merge: Optional[JsonPayload] = None
     has_approval: bool = False
     resolutions_count: int = 0
     created_at: float
@@ -257,7 +263,7 @@ class FeatureProposalEnvelopeResponse(BaseModel):
 
     proposal: FeatureProposalSummaryResponse
     applied: Optional[int] = None
-    rebased_to: Optional[Dict[str, Any]] = None
+    rebased_to: Optional[JsonPayload] = None
     recovered_to: Optional[str] = None
 
 
@@ -281,20 +287,20 @@ class FeatureProposalDetailResponse(BaseModel):
     status: str
     revision: int
     candidate_digest: str
-    base: Dict[str, Any] = Field(default_factory=dict)
+    base: JsonPayload = Field(default_factory=dict)
     ops_count: int = 0
     op_kinds: List[str] = Field(default_factory=list)
-    merge: Optional[Dict[str, Any]] = None
+    merge: Optional[JsonPayload] = None
     has_approval: bool = False
     resolutions_count: int = 0
     created_at: float
     updated_at: float
-    ops: List[Dict[str, Any]] = Field(default_factory=list)
+    ops: List[JsonPayload] = Field(default_factory=list)
     op_seed: Optional[str] = None
-    resolutions: List[Dict[str, Any]] = Field(default_factory=list)
-    decisions: List[Dict[str, Any]] = Field(default_factory=list)
-    comments: List[Dict[str, Any]] = Field(default_factory=list)
-    approval: Optional[Dict[str, Any]] = None
+    resolutions: List[JsonPayload] = Field(default_factory=list)
+    decisions: List[JsonPayload] = Field(default_factory=list)
+    comments: List[JsonPayload] = Field(default_factory=list)
+    approval: Optional[JsonPayload] = None
     withdrawn_at: Optional[float] = None
 
 
@@ -303,23 +309,23 @@ class FeatureProposalDiffResponse(BaseModel):
 
     proposal_id: str
     revision: int
-    base: Dict[str, Any] = Field(default_factory=dict)
-    current: Dict[str, Any] = Field(default_factory=dict)
-    candidate_deltas: List[Dict[str, Any]] = Field(default_factory=list)
+    base: JsonPayload = Field(default_factory=dict)
+    current: JsonPayload = Field(default_factory=dict)
+    candidate_deltas: List[JsonPayload] = Field(default_factory=list)
     candidate_delta_count: int = 0
     page: int = 1
     page_size: int = 20
-    conflict_report: Optional[Dict[str, Any]] = None
-    lineage: List[Dict[str, Any]] = Field(default_factory=list)
+    conflict_report: Optional[JsonPayload] = None
+    lineage: List[JsonPayload] = Field(default_factory=list)
 
 
 class FeatureProposalConflictsResponse(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     verdict: Optional[str] = None
-    conflicts: List[Dict[str, Any]] = Field(default_factory=list)
-    unresolved_conflicts: List[Dict[str, Any]] = Field(default_factory=list)
-    satisfied: List[Dict[str, Any]] = Field(default_factory=list)
+    conflicts: List[JsonPayload] = Field(default_factory=list)
+    unresolved_conflicts: List[JsonPayload] = Field(default_factory=list)
+    satisfied: List[JsonPayload] = Field(default_factory=list)
     independent_current_changes: Optional[Any] = None
     identity: Optional[Any] = None
     current_changed: Optional[Any] = None
@@ -331,7 +337,7 @@ class FeatureProposalMergeResponse(BaseModel):
     status: str
     proposal_id: str
     already_merged: Optional[bool] = None
-    receipt: Optional[Dict[str, Any]] = None
+    receipt: Optional[JsonPayload] = None
 
 
 class FeatureProposalRecoveryViewResponse(BaseModel):
@@ -339,9 +345,9 @@ class FeatureProposalRecoveryViewResponse(BaseModel):
 
     proposal_id: str
     verdict: str
-    receipt: Optional[Dict[str, Any]] = None
-    merge: Optional[Dict[str, Any]] = None
-    base: Dict[str, Any] = Field(default_factory=dict)
+    receipt: Optional[JsonPayload] = None
+    merge: Optional[JsonPayload] = None
+    base: JsonPayload = Field(default_factory=dict)
     candidate_digest: str
     ops_summary: List[str] = Field(default_factory=list)
     missing_evidence: List[str] = Field(default_factory=list)
@@ -351,7 +357,7 @@ class FeatureProposalRecoveryViewResponse(BaseModel):
 class FeatureProposalCommentsResponse(BaseModel):
     model_config = ConfigDict(extra="allow")
 
-    comments: List[Dict[str, Any]] = Field(default_factory=list)
+    comments: List[JsonPayload] = Field(default_factory=list)
 
 
 class FeatureProposalAuditResponse(BaseModel):
@@ -362,12 +368,12 @@ class FeatureProposalAuditResponse(BaseModel):
     proposal_id: str
     ref_id: str
     title: str
-    author: Dict[str, Any] = Field(default_factory=dict)
+    author: JsonPayload = Field(default_factory=dict)
     status: str
     revision: int
     candidate_digest: str
-    base: Dict[str, Any] = Field(default_factory=dict)
-    decisions: List[Dict[str, Any]] = Field(default_factory=list)
-    resolutions: List[Dict[str, Any]] = Field(default_factory=list)
-    merge: Optional[Dict[str, Any]] = None
+    base: JsonPayload = Field(default_factory=dict)
+    decisions: List[JsonPayload] = Field(default_factory=list)
+    resolutions: List[JsonPayload] = Field(default_factory=list)
+    merge: Optional[JsonPayload] = None
     exported_at: str
