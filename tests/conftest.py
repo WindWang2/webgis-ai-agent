@@ -1,3 +1,4 @@
+import gc
 import os
 
 # 测试套件环境基线（#663-B）：把 .env.example 全部键 setdefault 预占与
@@ -178,6 +179,10 @@ _ENV_BASELINE = {
         # 测试钉 PI_AUTOSTART=false：避免每个 TestClient lifespan 拉起 Node。
         # 关后 /chat fail-closed，不是 ChatEngine 回退开关。
         "PI_AUTOSTART": "false",
+        # ADR-0349 回合收尾窗口（与 .env.example / Settings 默认等价）。
+        "PI_TURN_CLOSING_WINDOW": "1",
+        "PI_TURN_CLOSING_WINDOW_SOFT": "0.85",
+        "PI_TURN_CLOSING_WINDOW_EXEMPT_MAX": "1",
         # GIS Extension Platform（ADR-0243）——与 Settings 默认等价的
         # 安全值（默认全关；空白名单/黑名单/授权表；空目录）。
         "EXTENSIONS_ENABLED": "false",
@@ -407,6 +412,24 @@ def pytest_collection_modifyitems(config, items):
         # lane 照跑，误伤会让本地与 CI 行为分叉）。
         if item.get_closest_marker("perf") is not None:
             item.add_marker(skip_marker)
+
+
+def pytest_collection_finish(session):
+    """xdist worker 收集完成后冻结 import 期对象图（12-18 波 WP3）。
+
+    分片进程已两度在 **GC pass 内段错误**：12-17 shard-1 转储与 2026-12-19
+    本波 shard-1 第二遍转储均为 ``Current thread: Garbage-collecting``；
+    后者中断帧是纯 pytest 调用栈（无 pydantic/registry 帧），前者注册期帧
+    只是巧合落点 —— 真实现场是循环 GC 遍历到损坏对象时进程级段错误，落点
+    随负载漂移。每个 worker 收集完已导入全部 app/tests 模块，后续 gen2
+    回收反复遍历这数十万长期对象；``gc.freeze()`` 将其移入永久代（仍可正常
+    引用/修改/弱引用，仅不再参与循环 GC 遍历/回收），测试新建对象仍由
+    gen0/gen1 正常回收。此处只缩小 C 扩展 ``tp_traverse`` 的遍历面，不
+    关闭 GC、不改断言、不改产品语义；根因未定及取证口径见红灯清单。
+    """
+    if os.environ.get("PYTEST_XDIST_WORKER"):
+        gc.collect()
+        gc.freeze()
 
 
 @pytest.fixture(autouse=True)
