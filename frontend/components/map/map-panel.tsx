@@ -230,6 +230,7 @@ import {
 } from "@/lib/layers/filter-evidence"
 import { useCartographicObservation } from "@/lib/hooks/use-cartographic-observation"
 import { HoverTooltipOverlay } from "./hover-tooltip-overlay"
+import { ProfileCursorOverlay } from "./profile-cursor-overlay"
 import { useFeatureSelection } from "@/lib/hooks/use-feature-selection"
 // F13（ADR-0261 D4）：可见层 pin 生命周期随地图在场激活 —— 模块级
 // HUD store 订阅（与 tab 显隐无关），会话切换自动 sweep 旧会话 pin。
@@ -2248,6 +2249,9 @@ export function MapPanel({
           layersMapRef={layersMapRef}
           visible={!poiPanel && !selectedFeature && !scene3dPick}
         />
+        {/* 剖面 hover 联动光标（qa-openapi-b2 / Open-6）：孤立订阅 store，
+            60fps 悬停只重渲染本 Marker —— 与 HoverTooltipOverlay 同纪律。 */}
+        <ProfileCursorOverlay />
       </Map>
         )}
         {/* 指令处理器留在主图之外：对比左窗格绑定历史来源时主图被卸载，队列

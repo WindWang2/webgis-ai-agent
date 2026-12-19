@@ -182,6 +182,10 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
         # review G6：抽稀不丢末端点（线路终点是剖面语义的一部分）
         if _chart_stride > 1 and prof["points"][-1] not in _chart_slice:
             _chart_slice = _chart_slice + [prof["points"][-1]]
+        # qa-openapi-b2（Open-6）：地理 CRS 下逐点穿透 lon/lat —— 前端剖面
+        # hover→地图光标联动的唯一坐标载体（ref 工件通道 {chart} 直返不剥键）。
+        # 投影 CRS 诚实缺席：crs_agnostic 工具绝不把投影坐标冒充经纬度错位。
+        _geo_xy = classify_crs(crs) == "geographic"
         _chart_points = [
             {
                 "name": (
@@ -190,6 +194,7 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
                     else f"{p['distance_m']:.0f}m"
                 ),
                 "value": p["z_m"],
+                **({"lon": p["x"], "lat": p["y"]} if _geo_xy else {}),
             }
             for p in _chart_slice
             if p["z_m"] is not None

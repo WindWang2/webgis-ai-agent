@@ -107,6 +107,12 @@ interface RenderProps {
   highlightedCategories?: string[];
   /** Workspace V2（Goal D3）：类别点击（chart→map 方向；bar/pie 支持）。 */
   onSelectCategory?: ((name: string) => void) | null;
+  /**
+   * qa-openapi-b2（Open-6）：line 图 hover 逐点回调 —— 悬停索引翻译回
+   * chart.data 点位本身（点位可携带 lon/lat 穿透字段），移出/越界 → null。
+   * 仅 line 接线（连续里程序列的联动语义）；离散类别图已有 onSelectCategory。
+   */
+  onHoverPoint?: ((point: ChartDataPoint | null) => void) | null;
 }
 
 /** 多序列 → recharts tidy 行（name 列 + 每序列一列）。 */
@@ -230,13 +236,27 @@ function RenderMultiBarChart({ chart, height, onSelectCategory }: RenderProps) {
   )
 }
 
-function RenderLineChart({ chart, height }: RenderProps) {
+/** recharts hover 状态 → 容错提取 activeTooltipIndex 对应的 data 点位。 */
+function extractHoveredPoint(chart: ChartData, state: unknown): ChartDataPoint | null {
+  const s = state as { activeTooltipIndex?: unknown } | undefined;
+  const idx = typeof s?.activeTooltipIndex === 'number' ? s.activeTooltipIndex : null;
+  if (idx == null || idx < 0 || idx >= chart.data.length) return null;
+  return chart.data[idx] ?? null;
+}
+
+function RenderLineChart({ chart, height, onHoverPoint }: RenderProps) {
   // 类别高亮/选择不适用于连续序列图（见 ChartCore 注释）。
   // #807: 自订阅主题 —— 同上。
   const theme = useHudStore((s) => s.theme);
+  const hoverHandlers = onHoverPoint
+    ? {
+        onMouseMove: (state: unknown) => onHoverPoint(extractHoveredPoint(chart, state)),
+        onMouseLeave: () => onHoverPoint(null),
+      }
+    : {};
   return (
     <ResponsiveContainer width="100%" height={height}>
-      <LineChart data={chart.data} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
+      <LineChart data={chart.data} margin={{ top: 5, right: 20, bottom: 5, left: 0 }} {...hoverHandlers}>
         <CartesianGrid strokeDasharray="3 3" stroke="rgba(6,182,212,0.15)" />
         <XAxis dataKey="name" tick={tickStyle(theme)} />
         <YAxis tick={tickStyle(theme)} label={chart.y_label ? { value: chart.y_label, angle: -90, position: "insideLeft", ...tickStyle(theme) } : undefined} />
@@ -602,6 +622,8 @@ interface ChartCoreProps {
   highlightedCategories?: string[];
   /** Workspace V2（Goal D）：类别点击回调（chart→map）；仅 bar/pie 支持。 */
   onSelectCategory?: ((name: string) => void) | null;
+  /** qa-openapi-b2（Open-6）：line 图 hover 逐点回调（见 RenderProps 注）。 */
+  onHoverPoint?: ((point: ChartDataPoint | null) => void) | null;
 }
 
 /** 图表可访问名称：类型 + 标题（#2158 —— 柱线图此前对读屏完全匿名）。 */
@@ -627,7 +649,7 @@ function chartFigureSummary(t: ReturnType<typeof useT>, chart: ChartData): strin
 }
 
 /** 共用图表渲染核（无外层卡片/标题 —— 由调用方按自己的 chrome 组合）。 */
-export function ChartCore({ chart, height = 200, highlightedCategories, onSelectCategory }: ChartCoreProps) {
+export function ChartCore({ chart, height = 200, highlightedCategories, onSelectCategory, onHoverPoint }: ChartCoreProps) {
   const t = useT('chat');
   const Renderer = CHART_RENDERERS[chart.type]
   if (!Renderer) return null
@@ -651,6 +673,7 @@ export function ChartCore({ chart, height = 200, highlightedCategories, onSelect
         height={height}
         highlightedCategories={highlightedCategories}
         onSelectCategory={categorySelect}
+        onHoverPoint={chart.type === 'line' ? onHoverPoint : null}
       />
       <figcaption className="sr-only">{chartFigureSummary(t, chart)}</figcaption>
     </figure>
