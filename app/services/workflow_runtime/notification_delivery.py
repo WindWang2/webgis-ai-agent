@@ -1,0 +1,900 @@
+"""工作流通知出站投递服务（ADR-0356）。
+
+三块语义（严格分层）：
+
+1. **订阅规则**（WP1）：项目级 CRUD + 归属守卫 + 每项目条数上限 +
+   词表校验 + 握手门控（``enabled ∧ handshake_state=verified`` 才生效）。
+   密钥明文仅在创建时返回一次，库中只存 SHA-256 摘要（入站 hook 同款
+   「摘要即密钥」模型——接收方持明文推导同一密钥验签）。
+2. **签名与握手**（WP2）：镜像入站 webhooks.py 的 ``t=,v1=`` 头格式与
+   ``ts.body`` 消息——生态内同一份签名食谱，接收方可用同一套校验逻辑。
+   出站请求只消费既有出站策略（egress + SSRF validate_url +
+   make_safe_session），本模块不放宽任何限制。
+3. **投递与重试**（WP3）：fanout 同事务落 delivery 行（唯一约束 =
+   幂等锚），celery countdown 链驱动尝试；指数退避、次数上限、手动
+   重投。无新增调度器（仓内本无 beat——schedule tick 亦系外部触发）。
+
+可测性纪律：``url_validator`` / ``handshake_performer`` / ``http_post``
+为注入点（生产默认走真出站；测试注入桩——出站用例全部本地桩，不访问
+外网）。
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac as hmac_mod
+import json
+import logging
+import secrets as secrets_mod
+import uuid
+from datetime import datetime, timezone as dt_timezone
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from sqlalchemy.orm import Session
+
+from app.models.workflow_notification_outbound import (
+    CHANNEL_EMAIL_DIGEST,
+    CHANNEL_WEBHOOK,
+    DELIVERY_FAILED,
+    DELIVERY_PENDING,
+    DELIVERY_RETRYING,
+    DELIVERY_SUPERSEDED,
+    DELIVERY_SUCCESS,
+    HANDSHAKE_FAILED,
+    HANDSHAKE_VERIFIED,
+    REASON_CONNECTION_ERROR,
+    REASON_DISABLED,
+    REASON_HTTP_ERROR,
+    REASON_OK,
+    REASON_ROW_MISSING,
+    REASON_SUPERSEDED,
+    REASON_TIMEOUT,
+    SEVERITIES,
+    SEVERITY_CRITICAL,
+    SEVERITY_INFO,
+    SEVERITY_WARNING,
+    SUBSCRIPTION_CHANNELS,
+    WorkflowNotificationDelivery,
+    WorkflowNotificationSubscription,
+)
+from app.models.workflow_notifications import NOTIFICATION_TYPES
+
+logger = logging.getLogger(__name__)
+
+#: 词表透出（测试与路由同一事实源）。
+from app.models.workflow_notification_outbound import DELIVERY_STATUSES  # noqa: E402,F401
+
+#: 在途卡死阈值（秒）：delivering 行 updated_at 超此龄视为 worker 崩溃
+#: 断链——手动重投唯一恢复路径；新鲜在途行拒投（DELIVERY_IN_FLIGHT）。
+STUCK_DELIVERING_S = 120
+
+#: 每项目订阅条数上限（防失控配置面；分页 clamp 同款纪律）。
+MAX_SUBSCRIPTIONS_PER_PROJECT = 20
+
+#: 出站投递超时/限额常量（连接/读取分离；握手响应体上限——只取 challenge）。
+CONNECT_TIMEOUT_S = 5.0
+READ_TIMEOUT_S = 10.0
+HANDSHAKE_TIMEOUT_S = 5.0
+MAX_RESPONSE_BYTES = 16 * 1024
+
+#: 重试策略：指数退避 base 30s ×4，上限 5 次尝试（含首发）。
+MAX_ATTEMPTS = 5
+BACKOFF_BASE_S = 30
+BACKOFF_MULTIPLIER = 4
+
+#: 首发 countdown（吸收 fanout 事务的提交窗口）；行缺席自愈重试界。
+FIRST_ATTEMPT_COUNTDOWN_S = 5
+ROW_MISSING_MAX_RETRY_S = 60
+
+#: 严重程度静态推导（通知表本无 severity 列——出站面不改其语义，
+#: 集中映射即词表真值；新类型缺省 info 并在此登记）。
+SEVERITY_BY_TYPE = {
+    "sla_breached": SEVERITY_CRITICAL,
+    "budget_threshold_exceeded": SEVERITY_WARNING,
+    "sla_recovered": SEVERITY_INFO,
+    "template_version_available": SEVERITY_INFO,
+}
+
+
+class DeliveryError(Exception):
+    """typed 出站错误（路由映射：NOT_FOUND 族→404，其余→422）。"""
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code = code
+        self.detail = detail
+
+
+def _utcnow() -> datetime:
+    return datetime.now(dt_timezone.utc).replace(tzinfo=None)
+
+
+# ── 签名原语（WP2；镜像入站 webhooks.py 食谱）────────────────────────
+
+
+def generate_secret() -> str:
+    """明文密钥（仅创建时返回一次；库中只存摘要）。"""
+    return f"whsec_{secrets_mod.token_hex(16)}"
+
+
+def secret_digest_of(secret: str) -> str:
+    """sha256 摘要——同时是存储形态与 HMAC 密钥（digest as key）。"""
+    return hashlib.sha256(secret.encode("utf-8")).hexdigest()
+
+
+def compute_signature(secret_digest: str, timestamp: int, body: str) -> str:
+    """HMAC-SHA256(secret_digest, "{ts}.{body}") hex——与入站验签镜像。"""
+    key = bytes.fromhex(secret_digest)
+    msg = f"{timestamp}.{body}".encode("utf-8")
+    return hmac_mod.new(key, msg, hashlib.sha256).hexdigest()
+
+
+def verify_signature_reference(
+    secret: str,
+    timestamp: int,
+    body: str,
+    signature: str,
+    *,
+    tolerance_s: int = 300,
+    now: Optional[int] = None,
+) -> bool:
+    """接收方参照验签（文档/测试双侧共用）：明文→摘要即钥→常量时间比较
+    + 时间窗（过期的请求视为无效）。"""
+    now_i = int(now if now is not None else datetime.now(dt_timezone.utc).timestamp())
+    if abs(now_i - int(timestamp)) > tolerance_s:
+        return False
+    expected = compute_signature(secret_digest_of(secret), timestamp, body)
+    return hmac_mod.compare_digest(expected, signature)
+
+
+def build_signature_header(timestamp: int, signature: str) -> str:
+    """``t=,v1=`` 头格式（入站同格式——接收方一套解析器两用）。"""
+    return f"t={timestamp},v1={signature}"
+
+
+def parse_signature_header(header: str) -> Tuple[Optional[int], Optional[str]]:
+    """解析 ``t=,v1=`` 头（接收方参照实现）。"""
+    ts: Optional[int] = None
+    sig: Optional[str] = None
+    for part in (header or "").split(","):
+        if "=" not in part:
+            continue
+        key, value = part.strip().split("=", 1)
+        if key == "t":
+            try:
+                ts = int(value)
+            except ValueError:
+                ts = None
+        elif key == "v1":
+            sig = value
+    return ts, sig
+
+
+# ── 出站执行面（WP2；只消费既有出站策略，不放宽任何限制）──────────────
+
+
+def validate_url_shape(url: str) -> str:
+    """形状校验（恒执行，不经注入点）：绝对 http/https 地址。"""
+    if not isinstance(url, str) or not url.startswith(("https://", "http://")):
+        raise DeliveryError("TARGET_URL_INVALID", "目标地址必须是 https/http 绝对地址")
+    return url
+
+
+def validate_target_url(url: str) -> str:
+    """生产网络策略链（注入点）：egress 策略 + SSRF 私网/元数据拒绝。"""
+    validate_url_shape(url)
+    try:
+        from app.core.egress import assert_egress_allowed
+
+        assert_egress_allowed(url, dependency_id="workflow-notification-webhook")
+    except Exception as exc:  # egress 拒绝（allowlist 模式）→ typed 拒收
+        raise DeliveryError("TARGET_URL_REJECTED", f"出站策略拒绝：{exc}") from exc
+    try:
+        from app.services.data_fabric.security import DataFabricSecurity
+
+        DataFabricSecurity.validate_url(url, allow_private=False)
+    except Exception as exc:
+        raise DeliveryError("TARGET_URL_REJECTED", f"SSRF 校验拒绝：{exc}") from exc
+    return url
+
+
+def http_post_signed(
+    url: str,
+    *,
+    body: str,
+    secret_digest: str,
+    timeout_s: float,
+    max_bytes: int = MAX_RESPONSE_BYTES,
+    extra_headers: Optional[Dict[str, str]] = None,
+) -> Tuple[int, str]:
+    """带签名 POST（生产实现）：make_safe_session 每跳 redirect 过
+    SSRF+egress 门；响应体逐块上限。返回 (status, 截断响应文本)。
+
+    异常语义（调用方映射原因码）：timeout/connection 走 requests 原生
+    异常族，由调用方 catch 分类。"""
+
+    from app.services.data_fabric.security import make_safe_session
+
+    ts = int(datetime.now(dt_timezone.utc).timestamp())
+    sig = compute_signature(secret_digest, ts, body)
+    headers = {
+        "Content-Type": "application/json",
+        "X-WebGIS-Signature": build_signature_header(ts, sig),
+        **(extra_headers or {}),
+    }
+    session = make_safe_session(allow_private=False)
+    try:
+        resp = session.post(
+            url, data=body.encode("utf-8"), headers=headers,
+            timeout=(CONNECT_TIMEOUT_S, timeout_s), stream=True,
+        )
+        chunks: List[bytes] = []
+        total = 0
+        for chunk in resp.iter_content(chunk_size=4096):
+            total += len(chunk)
+            if total > max_bytes:
+                break
+            chunks.append(chunk)
+        resp.close()
+        text = b"".join(chunks).decode("utf-8", errors="replace")[:512]
+        return resp.status_code, text
+    finally:
+        session.close()
+
+
+#: 握手挑战载荷类型标识（接收方据此区分握手与事件投递）。
+HANDSHAKE_PAYLOAD_TYPE = "workflow_notification_handshake"
+
+
+def perform_handshake(
+    url: str,
+    secret_digest: str,
+    *,
+    http_post: Optional[Callable[..., Tuple[int, str]]] = None,
+) -> Tuple[bool, Dict[str, Any]]:
+    """带挑战握手：POST {"type","challenge"}——2xx 且回显 challenge 才过。"""
+    challenge = secrets_mod.token_hex(8)
+    body = json.dumps(
+        {"type": HANDSHAKE_PAYLOAD_TYPE, "challenge": challenge},
+        separators=(",", ":"))
+    post = http_post or http_post_signed
+    try:
+        status, text = post(
+            url, body=body, secret_digest=secret_digest,
+            timeout_s=HANDSHAKE_TIMEOUT_S,
+        )
+    except Exception as exc:  # noqa: BLE001 — 握手失败即未通过，不炸创建面
+        return False, {"error": str(exc)[:200]}
+    if not (200 <= status < 300):
+        return False, {"status": status, "error": text[:200]}
+    try:
+        echoed = json.loads(text).get("challenge") if text else None
+    except (ValueError, AttributeError):
+        echoed = None
+    if echoed != challenge:
+        return False, {"status": status, "error": "challenge mismatch"}
+    return True, {"status": status, "echo": True}
+
+
+# ── 订阅规则 CRUD（WP1）───────────────────────────────────────────────
+
+
+def _write_guard(db: Session, project_id: str, user_id: Optional[str], org_id: Optional[int]) -> None:
+    from app.services.project_service import ProjectService
+
+    if not ProjectService.get_project_for_write(db, project_id, user_id, org_id):
+        raise DeliveryError("PROJECT_NOT_WRITABLE", "Project not found or not writable")
+
+
+def _read_guard(db: Session, project_id: str, user_id: Optional[str], org_id: Optional[int]) -> None:
+    from app.services.project_service import ProjectService
+
+    if not ProjectService.get_project_with_auth(db, project_id, user_id, org_id):
+        raise DeliveryError("PROJECT_NOT_WRITABLE", "Project not found")
+
+
+def _validate_vocabulary(
+    event_types: Optional[List[str]],
+    severities: Optional[List[str]],
+) -> None:
+    for t in event_types or []:
+        if t not in NOTIFICATION_TYPES:
+            raise DeliveryError(
+                "EVENT_TYPE_INVALID",
+                f"event_types 词表外：{t}（合法：{', '.join(NOTIFICATION_TYPES)}）")
+    for s in severities or []:
+        if s not in SEVERITIES:
+            raise DeliveryError(
+                "SEVERITY_INVALID",
+                f"severities 词表外：{s}（合法：{', '.join(SEVERITIES)}）")
+
+
+def _validate_channel(channel: str) -> None:
+    if channel not in SUBSCRIPTION_CHANNELS:
+        raise DeliveryError(
+            "CHANNEL_INVALID",
+            f"channel 词表外：{channel}（合法：{', '.join(SUBSCRIPTION_CHANNELS)}）")
+    if channel == CHANNEL_EMAIL_DIGEST:
+        # WP4 取舍：仓内无邮件发送基建——渠道登记为未实现，如实拒收。
+        raise DeliveryError(
+            "CHANNEL_NOT_IMPLEMENTED",
+            "email_digest 渠道未实现（仓库无邮件发送配置与实现）——ADR-0356 如实登记")
+
+
+def _cap_count(db: Session, project_id: str) -> int:
+    return db.query(WorkflowNotificationSubscription).filter(
+        WorkflowNotificationSubscription.project_id == project_id,
+    ).count()
+
+
+def _run_handshake_gate(
+    target_url: str,
+    secret_digest: str,
+    handshake_performer: Optional[Callable[..., Tuple[bool, Dict[str, Any]]]],
+) -> Tuple[str, bool]:
+    """握手门控：通过 → (verified, 可启用)；未过 → (failed, 强制禁用)。
+
+    注入契约统一 ``(target_url, *, secret_digest) -> (ok, info)``——生产
+    默认 ``perform_handshake``，测试注入同形桩。"""
+    performer = handshake_performer or perform_handshake
+    ok, _info = performer(target_url, secret_digest=secret_digest)
+    return (HANDSHAKE_VERIFIED, True) if ok else (HANDSHAKE_FAILED, False)
+
+
+def create_subscription(
+    db: Session,
+    *,
+    project_id: str,
+    user_id: Optional[str],
+    org_id: Optional[int],
+    channel: str = CHANNEL_WEBHOOK,
+    target_url: str = "",
+    workflow_id: Optional[str] = None,
+    event_types: Optional[List[str]] = None,
+    severities: Optional[List[str]] = None,
+    secret: Optional[str] = None,
+    handshake_performer: Optional[Callable] = None,
+    url_validator: Optional[Callable[[str], str]] = None,
+) -> Tuple[WorkflowNotificationSubscription, str]:
+    """创建订阅（写守卫 + 上限 + 词表 + URL 出站校验 + 握手门控）。
+
+    返回 (row, 明文密钥)——明文仅此一次可得。"""
+    _write_guard(db, project_id, user_id, org_id)
+    _validate_channel(channel)
+    _validate_vocabulary(event_types, severities)
+    if _cap_count(db, project_id) >= MAX_SUBSCRIPTIONS_PER_PROJECT:
+        raise DeliveryError(
+            "SUBSCRIPTION_LIMIT_EXCEEDED",
+            f"每项目订阅上限 {MAX_SUBSCRIPTIONS_PER_PROJECT} 条")
+    validate_url_shape(target_url)
+    validator = url_validator or validate_target_url
+    validator(target_url)
+
+    plaintext = secret or generate_secret()
+    digest = secret_digest_of(plaintext)
+    state, enabled = _run_handshake_gate(target_url, digest, handshake_performer)
+    row = WorkflowNotificationSubscription(
+        id=f"wfns_{uuid.uuid4().hex[:20]}",
+        project_id=str(project_id),
+        workflow_id=workflow_id or None,
+        event_types=list(event_types or []),
+        severities=list(severities or []),
+        channel=channel,
+        target_url=target_url,
+        secret_digest=digest,
+        enabled=enabled,
+        handshake_state=state,
+        handshake_attempted_at=_utcnow(),
+        created_by=str(user_id or ""),
+        created_at=_utcnow(),
+        updated_at=_utcnow(),
+    )
+    db.add(row)
+    db.flush()
+    db.commit()  # 路由直面服务——schedules.py 同款纪律（fanout/deliver 不commit：
+    # 前者乘产生方事务，后者由 celery 任务体提交）
+    return row, plaintext
+
+
+def get_subscription(
+    db: Session,
+    *,
+    project_id: str,
+    subscription_id: str,
+    user_id: Optional[str],
+    org_id: Optional[int],
+) -> WorkflowNotificationSubscription:
+    """单条读取（跨项目一律 NOT_FOUND 不泄露存在性）。"""
+    _read_guard(db, project_id, user_id, org_id)
+    row = db.get(WorkflowNotificationSubscription, subscription_id)
+    if row is None or row.project_id != project_id:
+        raise DeliveryError("SUBSCRIPTION_NOT_FOUND", "订阅不存在")
+    return row
+
+
+def list_subscriptions(
+    db: Session,
+    *,
+    project_id: str,
+    user_id: Optional[str],
+    org_id: Optional[int],
+) -> List[WorkflowNotificationSubscription]:
+    """项目订阅清单（created_at 正序——配置面先看早建的）。"""
+    _read_guard(db, project_id, user_id, org_id)
+    return list(db.query(WorkflowNotificationSubscription).filter(
+        WorkflowNotificationSubscription.project_id == project_id,
+    ).order_by(WorkflowNotificationSubscription.created_at.asc()).all())
+
+
+def update_subscription(
+    db: Session,
+    *,
+    project_id: str,
+    subscription_id: str,
+    user_id: Optional[str],
+    org_id: Optional[int],
+    target_url: Optional[str] = None,
+    workflow_id: Optional[Any] = None,
+    event_types: Optional[List[str]] = None,
+    severities: Optional[List[str]] = None,
+    enabled: Optional[bool] = None,
+    rotate_secret: bool = False,
+    handshake_performer: Optional[Callable] = None,
+    url_validator: Optional[Callable[[str], str]] = None,
+) -> Tuple[WorkflowNotificationSubscription, Optional[str]]:
+    """部分更新（写守卫）。url/密钥变更 → 强制重握手；启用请求在
+    未 verified 时触发重握手，仍败则保持禁用（spec：握手未通过不启用）。
+    返回 (row, 轮换明文或 None)——rotate_secret 时新明文仅此一次可得，
+    不回吐则接收方永远无法校验（轮换即死密钥）。"""
+
+    _write_guard(db, project_id, user_id, org_id)
+    row = get_subscription(
+        db, project_id=project_id, subscription_id=subscription_id,
+        user_id=user_id, org_id=org_id)
+
+    url_changed = target_url is not None and target_url != row.target_url
+    secret_changed = bool(rotate_secret)
+    if target_url is not None:
+        validate_url_shape(target_url)
+        validator = url_validator or validate_target_url
+        validator(target_url)
+        row.target_url = target_url
+    if workflow_id is not None:
+        row.workflow_id = workflow_id or None
+    if event_types is not None or severities is not None:
+        _validate_vocabulary(event_types, severities)
+        if event_types is not None:
+            row.event_types = list(event_types)
+        if severities is not None:
+            row.severities = list(severities)
+    rotated_plaintext: Optional[str] = None
+    if rotate_secret:
+        rotated_plaintext = generate_secret()
+        row.secret_digest = secret_digest_of(rotated_plaintext)
+
+    wants_enable = enabled is True
+    needs_handshake = (
+        url_changed or secret_changed
+        or (wants_enable and row.handshake_state != HANDSHAKE_VERIFIED)
+    )
+    if needs_handshake:
+        state, can_enable = _run_handshake_gate(
+            row.target_url, row.secret_digest, handshake_performer)
+        row.handshake_state = state
+        row.handshake_attempted_at = _utcnow()
+        row.enabled = bool(enabled if enabled is not None else row.enabled) and can_enable
+    elif enabled is not None:
+        # 无握手需求时的启停：仅在已 verified 时允许启用。
+        row.enabled = bool(enabled) and row.handshake_state == HANDSHAKE_VERIFIED
+    row.updated_at = _utcnow()
+    db.flush()
+    db.commit()
+    return row, rotated_plaintext
+
+
+def delete_subscription(
+    db: Session,
+    *,
+    project_id: str,
+    subscription_id: str,
+    user_id: Optional[str],
+    org_id: Optional[int],
+) -> None:
+    """删除（写守卫；投递行 FK CASCADE 随灭——账本语义：订阅删除后
+    既有投递记录不再可查，与配置面同生命周期）。"""
+    _write_guard(db, project_id, user_id, org_id)
+    row = get_subscription(
+        db, project_id=project_id, subscription_id=subscription_id,
+        user_id=user_id, org_id=org_id)
+    db.delete(row)
+    db.flush()
+    db.commit()
+
+
+# ── 投递状态机（WP3）──────────────────────────────────────────────────
+
+#: 终态集合（success/failed 不再被链式重投——手动重投是唯一复活面）。
+_TERMINAL_STATUSES = (DELIVERY_SUCCESS, DELIVERY_FAILED)
+
+
+def severity_for_type(notification_type: str) -> str:
+    """事件类型 → 严重程度静态推导（缺省 info 并集中登记）。"""
+    return SEVERITY_BY_TYPE.get(notification_type, SEVERITY_INFO)
+
+
+def _matches(subscription: WorkflowNotificationSubscription, notification) -> bool:
+    """订阅×事件匹配矩阵：enabled∧verified∧webhook + 类型/严重/工作流过滤。"""
+    if not subscription.enabled or subscription.handshake_state != HANDSHAKE_VERIFIED:
+        return False
+    if subscription.channel != CHANNEL_WEBHOOK:
+        return False
+    types = subscription.event_types or []
+    if types and notification.type not in types:
+        return False
+    sevs = subscription.severities or []
+    if sevs and severity_for_type(notification.type) not in sevs:
+        return False
+    if subscription.workflow_id:
+        payload = notification.payload_json or {}
+        if payload.get("workflow_id") != subscription.workflow_id:
+            return False
+    return True
+
+
+def _enqueue_celery(delivery_id: str, countdown: float) -> None:
+    """生产入队面：celery countdown 链（无新增调度器——仓内无 beat，
+    链式自我重投即调度）。行缺席自愈在任务体内实现。"""
+    try:
+        workflow_notification_deliver.apply_async(  # noqa: F821 — 下方定义
+            kwargs={"delivery_id": delivery_id}, countdown=countdown)
+    except Exception:  # noqa: BLE001 — 入队失败不炸 fanout 旁路面
+        logger.warning(
+            "[wf-notif-deliver] enqueue failed delivery=%s", delivery_id,
+            exc_info=True)
+
+
+def fanout_notification(
+    db: Session,
+    notification,
+    *,
+    enqueue: Optional[Callable[[str, float], None]] = None,
+) -> int:
+    """扇出（旁路面，永不 raise）：匹配订阅 → 同事务落 delivery 行
+    （唯一约束=幂等锚，重复扇出不重复投递）→ countdown 首发入队。
+
+    事务语义：行与通知同事务落盘；countdown 5s 吸收提交窗口——worker
+    侧行缺席自愈重试兜底（回滚则行永不出现，链自然终止）。"""
+    enq = enqueue or _enqueue_celery
+    subs = list(db.query(WorkflowNotificationSubscription).filter(
+        WorkflowNotificationSubscription.project_id == notification.project_id,
+    ).all())
+    existing = {
+        row.subscription_id
+        for row in db.query(WorkflowNotificationDelivery.subscription_id).filter(
+            WorkflowNotificationDelivery.notification_id == notification.id,
+        ).all()
+    }
+    created = 0
+    for sub in subs:
+        if sub.id in existing or not _matches(sub, notification):
+            continue
+        row = WorkflowNotificationDelivery(
+            id=f"wfnd_{uuid.uuid4().hex[:20]}",
+            subscription_id=sub.id,
+            notification_id=notification.id,
+            project_id=notification.project_id,
+            chain_seq=0,  # 幂等锚：自动扇出恒 0 链——重复扇出唯一冲突旁路
+            attempt_count=0,
+            status=DELIVERY_PENDING,
+            created_at=_utcnow(),
+            updated_at=_utcnow(),
+        )
+        try:
+            with db.begin_nested():
+                db.add(row)
+                db.flush()
+        except Exception:  # noqa: BLE001 — 唯一冲突=已扇出，幂等跳过
+            # SAVEPOINT 隔离：仅回滚本投递行，不连带通知与兄弟行。
+            # expunge 硬防（独立 review P1-3）：本版 SQLAlchemy 实证冲突
+            # 对象不滞留 session（commit 干净），但该行为版本敏感——
+            # 显式逐出以钉死「绝不污染产生方 commit」的原子性不变量。
+            db.expunge(row)
+            continue
+        created += 1
+        try:
+            enq(row.id, FIRST_ATTEMPT_COUNTDOWN_S)
+        except Exception:  # noqa: BLE001 — 入队失败不炸扇出（行在账可手动重投）
+            logger.warning(
+                "[wf-notif-deliver] fanout enqueue failed delivery=%s", row.id,
+                exc_info=True)
+    return created
+
+
+def build_event_payload(notification) -> str:
+    """事件投递载荷（引用式——与通知表 payload_json 同一哲学）。"""
+    created = notification.created_at
+    body = {
+        "type": "workflow_notification",
+        "id": notification.id,
+        "event_type": notification.type,
+        "severity": severity_for_type(notification.type),
+        "project_id": notification.project_id,
+        "created_at": created.isoformat() if created else "",
+        "payload": dict(notification.payload_json or {}),
+    }
+    return json.dumps(body, separators=(",", ":"), ensure_ascii=False)
+
+
+def _backoff_delay(attempt_count: int) -> int:
+    """第 attempt_count 次失败后的退避秒数（指数 ×4，30/120/480/1920）。"""
+    return BACKOFF_BASE_S * (BACKOFF_MULTIPLIER ** max(0, attempt_count - 1))
+
+
+def deliver_one(
+    db: Session,
+    delivery_id: str,
+    *,
+    http_post: Optional[Callable[..., Tuple[int, str]]] = None,
+    enqueue: Optional[Callable[[str, float], None]] = None,
+) -> Dict[str, Any]:
+    """单次投递尝试（幂等状态机）：
+
+    - 行缺席 → row_missing（worker 自愈语义由 celery 任务体消费）；
+    - 终态 → skipped（链式不重复投递）；
+    - 订阅禁用/失验证/删除 → failed(disabled)，不发请求；
+    - 2xx → success；非 2xx/超时/连接错 → 退避重投或封顶 failed。
+    """
+    post = http_post or http_post_signed
+    enq = enqueue or _enqueue_celery
+    # 原子认领（独立 review P1-1/P1-4 清偿）：UPDATE 带状态门——并发 worker /
+    # redeliver 分叉 / broker 重投下的第二执行者 rowcount=0 → skipped，
+    # 绝不双重发送。attempt_count 随认领原子递增——它是认领凭证的一部分，
+    # 不是事后记账。替代了原先的「读行→终端检查」非原子序列。
+    from sqlalchemy import update as sql_update
+
+    claim = db.execute(
+        sql_update(WorkflowNotificationDelivery)
+        .where(WorkflowNotificationDelivery.id == delivery_id)
+        .where(WorkflowNotificationDelivery.status.in_(
+            (DELIVERY_PENDING, DELIVERY_RETRYING)))
+        .values(
+            status="delivering",
+            attempt_count=WorkflowNotificationDelivery.attempt_count + 1,
+            updated_at=_utcnow())
+        .execution_options(synchronize_session="fetch")
+    )
+    if claim.rowcount == 0:
+        row = db.get(WorkflowNotificationDelivery, delivery_id)
+        if row is None:
+            return {"result": "row_missing", "delivery_id": delivery_id}
+        return {"result": "skipped", "reason": "terminal-or-claimed",
+                "status": row.status}
+    db.flush()
+    row = db.get(WorkflowNotificationDelivery, delivery_id)
+
+    sub = db.get(WorkflowNotificationSubscription, row.subscription_id)
+    if sub is None or not sub.enabled or sub.handshake_state != HANDSHAKE_VERIFIED:
+        row.status = DELIVERY_FAILED
+        row.last_reason_code = REASON_DISABLED
+        row.last_error = "subscription disabled/unverified/deleted"
+        row.updated_at = _utcnow()
+        db.flush()
+        return {"result": "failed", "reason": REASON_DISABLED}
+
+    from app.models.workflow_notifications import WorkflowNotification
+
+    note = db.get(WorkflowNotification, row.notification_id)
+    if note is None:
+        row.status = DELIVERY_FAILED
+        row.last_reason_code = REASON_ROW_MISSING
+        row.last_error = "notification row missing"
+        row.updated_at = _utcnow()
+        db.flush()
+        return {"result": "failed", "reason": REASON_ROW_MISSING}
+
+    body = build_event_payload(note)
+
+    status_code: Optional[int] = None
+    reason = REASON_OK
+    error_text = ""
+    try:
+        status_code, text = post(
+            sub.target_url, body=body, secret_digest=sub.secret_digest,
+            timeout_s=READ_TIMEOUT_S,
+            extra_headers={
+                "X-WebGIS-Event-Id": note.id,
+                "X-WebGIS-Delivery-Id": row.id,
+            },
+        )
+        if 200 <= status_code < 300:
+            reason = REASON_OK
+        else:
+            reason = REASON_HTTP_ERROR
+            error_text = (text or "")[:300]
+    except Exception as exc:  # noqa: BLE001 — 按异常族分类原因码
+        name = type(exc).__name__
+        if "Timeout" in name:
+            reason = REASON_TIMEOUT
+        elif "Connection" in name:
+            reason = REASON_CONNECTION_ERROR
+        else:
+            reason = REASON_CONNECTION_ERROR
+        error_text = str(exc)[:300]
+
+    if reason == REASON_OK:
+        row.status = DELIVERY_SUCCESS
+        row.last_reason_code = REASON_OK
+        row.last_http_status = status_code
+        row.last_error = None
+        row.delivered_at = _utcnow()
+        row.next_attempt_at = None
+        row.updated_at = _utcnow()
+        db.flush()
+        return {"result": "success", "status": status_code}
+
+    row.last_reason_code = reason
+    row.last_http_status = status_code
+    row.last_error = error_text or None
+    if row.attempt_count < MAX_ATTEMPTS:
+        delay = _backoff_delay(row.attempt_count)
+        row.status = DELIVERY_RETRYING
+        row.next_attempt_at = datetime.fromtimestamp(
+            datetime.now(dt_timezone.utc).timestamp() + delay,
+            dt_timezone.utc).replace(tzinfo=None)
+        row.updated_at = _utcnow()
+        db.flush()
+        try:
+            enq(row.id, delay)
+        except Exception:  # noqa: BLE001 — 入队失败账在 retrying（手动重投兜底）
+            logger.warning(
+                "[wf-notif-deliver] retry enqueue failed delivery=%s", row.id,
+                exc_info=True)
+        return {"result": "retry", "delay": delay, "reason": reason}
+
+    row.status = DELIVERY_FAILED
+    row.next_attempt_at = None
+    row.updated_at = _utcnow()
+    db.flush()
+    return {"result": "failed", "reason": reason, "attempts": row.attempt_count}
+
+
+def list_deliveries(
+    db: Session,
+    *,
+    project_id: str,
+    subscription_id: str,
+    user_id: Optional[str],
+    org_id: Optional[int],
+    limit: int = 20,
+) -> List[WorkflowNotificationDelivery]:
+    """投递历史（归属校验经订阅；倒序最近若干条）。"""
+    get_subscription(
+        db, project_id=project_id, subscription_id=subscription_id,
+        user_id=user_id, org_id=org_id)
+    size = max(1, min(int(limit or 20), 100))
+    return list(db.query(WorkflowNotificationDelivery).filter(
+        WorkflowNotificationDelivery.subscription_id == subscription_id,
+    ).order_by(
+        WorkflowNotificationDelivery.created_at.desc(),
+        WorkflowNotificationDelivery.id.desc(),
+    ).limit(size).all())
+
+
+def redeliver_delivery(
+    db: Session,
+    *,
+    project_id: str,
+    delivery_id: str,
+    user_id: Optional[str],
+    org_id: Optional[int],
+    enqueue: Optional[Callable[[str, float], None]] = None,
+) -> WorkflowNotificationDelivery:
+    """手动重投（归属校验，append-only 账本语义）：
+
+    - 以被点击行定位 (subscription, notification) 对，取最大 chain_seq
+      为当前链——前行历史**绝不改写**（audited 铁律）；
+    - 当前链行新鲜在途（delivering ∧ updated_at 未超卡死阈值）→ typed
+      ``DELIVERY_IN_FLIGHT`` 拒投（防与在途发送并行双发）；
+    - 当前链行非终态（pending/retrying，或超龄 delivering=崩溃卡死）
+      → 原子取代为 superseded 终态（其 countdown 链任务迟到即 skipped——
+      认领门天然排除终态，链隔离不靠默契）；
+    - 新行 chain_seq+1/pending/attempt 0 落账，commit 后 countdown=0
+      入队（review P1-2 纪律）；返回**新行**（账本新增一条——spec 验收）。"""
+    _write_guard(db, project_id, user_id, org_id)
+    row = db.get(WorkflowNotificationDelivery, delivery_id)
+    if row is None or row.project_id != project_id:
+        raise DeliveryError("DELIVERY_NOT_FOUND", "投递记录不存在")
+    from sqlalchemy import update as sql_update
+
+    pair_rows = list(db.query(WorkflowNotificationDelivery).filter(
+        WorkflowNotificationDelivery.subscription_id == row.subscription_id,
+        WorkflowNotificationDelivery.notification_id == row.notification_id,
+    ).order_by(WorkflowNotificationDelivery.chain_seq).all())
+    latest = pair_rows[-1]
+    now = _utcnow()
+    latest_age = (now - latest.updated_at).total_seconds() if latest.updated_at else float("inf")
+    if latest.status == "delivering" and latest_age < STUCK_DELIVERING_S:
+        raise DeliveryError(
+            "DELIVERY_IN_FLIGHT", "投递正在进行中，稍后再试或等其结束")
+    # 原子取代：非终态行（pending/retrying 恒可；delivering 仅超龄=崩溃
+    # 卡死——staleness 进 WHERE 即竞态安全：活 worker 会在完成时刷新
+    # updated_at，0 行命中即不取代）。终态行（success/failed/superseded）
+    # 不受影响——历史原样保留。
+    if latest.status in (DELIVERY_PENDING, DELIVERY_RETRYING):
+        db.execute(
+            sql_update(WorkflowNotificationDelivery)
+            .where(WorkflowNotificationDelivery.id == latest.id)
+            .where(WorkflowNotificationDelivery.status.in_(
+                (DELIVERY_PENDING, DELIVERY_RETRYING)))
+            .values(status=DELIVERY_SUPERSEDED,
+                    last_reason_code=REASON_SUPERSEDED,
+                    next_attempt_at=None,
+                    updated_at=now)
+            .execution_options(synchronize_session="fetch"))
+    elif latest.status == "delivering":
+        from datetime import timedelta
+        stale_before = now - timedelta(seconds=STUCK_DELIVERING_S)
+        db.execute(
+            sql_update(WorkflowNotificationDelivery)
+            .where(WorkflowNotificationDelivery.id == latest.id)
+            .where(WorkflowNotificationDelivery.status == "delivering")
+            .where(WorkflowNotificationDelivery.updated_at < stale_before)
+            .values(status=DELIVERY_SUPERSEDED,
+                    last_reason_code=REASON_SUPERSEDED,
+                    next_attempt_at=None,
+                    updated_at=now)
+            .execution_options(synchronize_session="fetch"))
+    new_row = WorkflowNotificationDelivery(
+        id=f"wfnd_{uuid.uuid4().hex[:20]}",
+        subscription_id=latest.subscription_id,
+        notification_id=latest.notification_id,
+        project_id=latest.project_id,
+        chain_seq=latest.chain_seq + 1,
+        attempt_count=0,
+        status=DELIVERY_PENDING,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(new_row)
+    db.flush()
+    new_id = new_row.id  # commit 前取定（expired 访问陷阱，P1-2 同款纪律）
+    db.commit()
+    enq = enqueue or _enqueue_celery
+    try:
+        enq(new_id, 0)
+    except Exception:  # noqa: BLE001
+        logger.warning(
+            "[wf-notif-deliver] redeliver enqueue failed delivery=%s", new_id,
+            exc_info=True)
+    return new_row
+
+
+# ── Celery 任务体（worker 执行面）──────────────────────────────────────
+
+from app.services.task_queue import celery_app  # noqa: E402
+
+
+@celery_app.task(name="app.services.workflow_runtime.notification_delivery.deliver")
+def workflow_notification_deliver(delivery_id: str, missing_attempt: int = 0) -> Dict[str, Any]:
+    """投递任务体：行缺席自愈 + 委托 deliver_one（状态机唯一事实源）。
+
+    行缺席两种命运：事务提交窗口内（fanout countdown 5s 未覆盖的慢事务）
+    → 有界自愈重投（固定 5s × 至多 12 次 = 60s 预算）；事务回滚 → 行
+    永不出现，预算耗尽自然终止（绝不虚构投递）。"""
+    from app.core.database import SessionLocal
+
+    with SessionLocal() as db:
+        outcome = deliver_one(db, delivery_id)
+        if outcome.get("result") == "row_missing":
+            db.rollback()
+            if missing_attempt < 12:
+                workflow_notification_deliver.apply_async(
+                    kwargs={"delivery_id": delivery_id,
+                            "missing_attempt": missing_attempt + 1},
+                    countdown=5)
+                return {"result": "row_missing_retry", "missing_attempt": missing_attempt + 1}
+            logger.warning(
+                "[wf-notif-deliver] delivery row never appeared delivery=%s — 链终止",
+                delivery_id)
+            return {"result": "row_missing_terminal"}
+        db.commit()
+        return outcome
