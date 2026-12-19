@@ -1,12 +1,10 @@
 'use client';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import type { ChartData, ChartDataPoint } from '@/lib/types';
 import type { MapSpecComponent } from '@/lib/mapspec-compiler/types';
 import { ChartCore } from '@/components/chat/chart-core';
-import {
-  getCachedChartArtifact,
-  loadChartArtifact,
-} from '@/lib/map-components/chart-artifact';
+import { getCachedChartArtifact } from '@/lib/map-components/chart-artifact';
+import { useChartArtifactData } from '@/lib/map-components/use-chart-artifact';
 import { useProfileCursorStore } from '@/lib/store/useProfileCursorStore';
 import { registerComponentRenderer } from './registry';
 import { resolveVariant } from './helpers';
@@ -146,30 +144,9 @@ function ElevationProfilePanelView({ component, ctx }: { component: MapSpecCompo
     ? (options['profileRef'] as string)
     : '';
   const title = profileTitle(verticalDatum);
-  const [fetched, setFetched] = useState<ChartData | null | undefined>(undefined);
-
-  useEffect(() => {
-    if (!profileRef) {
-      setFetched(undefined);
-      return;
-    }
-    // ref 切换：清除旧 fetched，否则短暂显示旧剖面（chart_panel 同款）
-    setFetched(undefined);
-    let alive = true;
-    // .catch 与 chapter-artifact 的 chart 分支同构（#2160）：拒绝（如会话
-    // cursor 读取抛错）时必须落 unavailable 终态 —— 否则 alive 失效、状态
-    // 永驻 loading，文档承诺的「剖面数据不可用」占位不可达，且冒未处理拒绝。
-    loadChartArtifact(profileRef)
-      .then((chart) => {
-        if (alive) setFetched(chart);
-      })
-      .catch(() => {
-        if (alive) setFetched(null);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [profileRef]);
+  // D4（qa-openapi-b2）：拉取/重试/cursor 代次订阅收敛至 useChartArtifactData
+  // —— 恢复流 cursor 迟到时 generation 推进驱动重试（修复前永驻 unavailable）。
+  const fetched = useChartArtifactData(profileRef);
 
   // hover 联动（Open-6）：点位携带有限 lon/lat → 写光标 store；否则清除
   // （移出/越界/ref 通道无坐标点 —— 联动优雅降级，绝不错位）。面板自身
