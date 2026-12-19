@@ -378,6 +378,13 @@ export function MapPanel({
       && paneNeedsDetachedHost(s.comparison?.panes?.left),
   )
   const comparisonSessionRef = useRef(sessionId)
+  // transformRequest 的会话身份活读（与 sessionTokenRef 同一纪律）：
+  // react-maplibre 不会在 prop 变化时重挂 transformRequest，构造期捕获的
+  // sessionId 在跨会话切换后永久陈旧——ref:raster 重写会钉死首发会话。
+  const liveSessionIdRef = useRef(sessionId)
+  useEffect(() => {
+    liveSessionIdRef.current = sessionId ?? null
+  }, [sessionId])
   useEffect(() => {
     if (comparisonSessionRef.current === sessionId) return
     comparisonSessionRef.current = sessionId
@@ -609,8 +616,11 @@ export function MapPanel({
   // MapLibre transformRequest re-apply).
   const transformRequest = useCallback(
     (url: string, resourceType?: string) =>
-      buildTileTransformRequest(() => ownerToken ?? sessionTokenRef?.current ?? null)(url, resourceType),
-    [ownerToken, sessionTokenRef],
+      buildTileTransformRequest(
+        () => ownerToken ?? sessionTokenRef?.current ?? null,
+        () => liveSessionIdRef.current ?? sessionId ?? null,
+      )(url, resourceType),
+    [ownerToken, sessionTokenRef, sessionId],
   )
 
   const handleFilterChange = useCallback((layerId: string, ranges: number[][]) => {
