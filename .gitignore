@@ -28,6 +28,10 @@ scripts/
 # 12-17 P1：过期 CI 运行分诊 CLI（默认只读，--apply 才取消；tests/test_ci_queue_triage.py
 # 经 importlib 加载本脚本，干净检出缺文件即 18 error）
 !/scripts/ci_queue_triage.py
+# 12-19 P4：已合并 PR 到达主干守卫（#2470 丢失事故的机器判定；ci-queue-triage.yml
+# push 步骤运行本脚本，干净检出缺文件即工作流失败；tests/test_check_merged_prs_on_master.py
+# 经 importlib 加载判定核心）
+!/scripts/check_merged_prs_on_master.py
 # G05：本地运行产物（CLI 报告）与栅格 fixture 工作区（validate_data_path 允许区）
 /reports/
 /tmp/

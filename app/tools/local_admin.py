@@ -246,7 +246,6 @@ def query_admin_boundary(
     if gdf is None:
         # 自动在线降级回退：当 LOCAL_GEODATA_DIR 外部磁盘未挂载或本地 SHP 不存在时，通过在线高德/天地图 API 自动获取政区轮廓
         try:
-            import httpx
             from shapely.geometry import Polygon, MultiPolygon
             key = settings.AMAP_API_KEY
             if key and (name or adcode):
@@ -259,15 +258,14 @@ def query_admin_boundary(
                     "https://restapi.amap.com/v3/config/district",
                     dependency_id="amap_district",
                 )
-                # WP4 出站收口：与统一出站栈同口径——SSRF 预检（私有地址拒绝、
-                # 解析后地址固定）+ 统一 UA；拒绝落入 except 走离线回退。
+                # R1 收口（2026-12-19）：safe_httpx_get = validate_url 预检 +
+                # validated_hostaddrs 唯一权威解析 + 连接期以已校验地址建连
+                # （SSRFSafeSyncTransport）—— 预检后重绑定窗口关闭；拒绝落入
+                # except 走离线回退。
                 from app.core.network import get_base_headers
-                from app.services.data_fabric.security import DataFabricSecurity
+                from app.services.data_fabric.security import safe_httpx_get
 
-                DataFabricSecurity.validate_url(
-                    "https://restapi.amap.com/v3/config/district", allow_private=False
-                )
-                resp = httpx.get(
+                resp = safe_httpx_get(
                     "https://restapi.amap.com/v3/config/district",
                     params={
                         "key": key,
@@ -376,7 +374,6 @@ def query_child_districts(
     if gdf is None:
         # 在线高德下级行政区查询降级
         try:
-            import httpx
             from shapely.geometry import Polygon, MultiPolygon
             key = settings.AMAP_API_KEY
             if key and parent_name:
@@ -386,14 +383,12 @@ def query_child_districts(
                     "https://restapi.amap.com/v3/config/district",
                     dependency_id="amap_district",
                 )
-                # WP4 出站收口：SSRF 预检 + 统一 UA（拒绝落入 except 走离线回退）。
+                # R1 收口（2026-12-19）：SSRF 预检 + 连接期地址钉扎
+                # （safe_httpx_get；拒绝落入 except 走离线回退）。
                 from app.core.network import get_base_headers
-                from app.services.data_fabric.security import DataFabricSecurity
+                from app.services.data_fabric.security import safe_httpx_get
 
-                DataFabricSecurity.validate_url(
-                    "https://restapi.amap.com/v3/config/district", allow_private=False
-                )
-                resp = httpx.get(
+                resp = safe_httpx_get(
                     "https://restapi.amap.com/v3/config/district",
                     params={
                         "key": key,
