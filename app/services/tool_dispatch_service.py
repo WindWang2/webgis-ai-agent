@@ -160,6 +160,20 @@ _RESULT_IMAGE_MAX_B64 = 2 * 1024 * 1024
 _RESULT_IMAGE_MIMES = ("image/png", "image/jpeg")
 
 
+def _raster_source_has_array(raster_source: Dict[str, Any]) -> bool:
+    """True if the raster_source contract dict carries a live ndarray.
+
+    numpy 懒加载：dispatch 热路径不为无栅格结果付 import 成本（numpy
+    在本栈是硬依赖，加载后零成本）。
+    """
+    import numpy as np
+
+    return any(
+        isinstance(raster_source.get(k), np.ndarray)
+        for k in ("array", "ndvi_array", "raster_array", "dem_array")
+    )
+
+
 def _extract_result_images(result: Any) -> list:
     """G36：``result_images`` 键的**窄**投影（仅显式键；有界校验）。
 
@@ -1563,6 +1577,63 @@ class ToolDispatchService:
                     result["read_back_hint"] = (
                         f"完整结果经 data_ref 读取；如需进一步分析/筛选，"
                         f"把对应参数设为 \"{analysis_ref}\"。")
+            # raster_source 缝（Open-6 r2/r4 证据）：compute_terrain/
+            # compute_ndvi/compute_vegetation_index 工具族按契约返回
+            # {raster_source: {array: ndarray, bounds, suggested_palette}}，
+            # 但 dispatch 从未存在该认可键的缝——裸 ndarray 穿透到
+            # pi-tools/execute 的 JSON 序列化直接 500，且栅格产物永远
+            # 上不了图（emit_raster_layer 无调用方）。与 geojson/
+            # uncertainty/profile_chart 同一「认可键 → 挂载 + 剥内联体」
+            # 纪律：缝内经 mapspec_store.layer_upsert 真实挂载（PNG 渲染
+            # + 地理参考校验 + 原子发布），ndarray 零容忍剥离，slim 键
+            # （raster_layer_id）回填供模型引用。挂载失败诚实降级——
+            # array 仍必须剥离（序列化零容忍），raster_mount_error 如实
+            # 上报，不得炸 dispatch。
+            if (
+                isinstance(result.get("raster_source"), dict)
+                and _raster_source_has_array(result["raster_source"])
+            ):
+                result = dict(result)
+                _rs_inline = result["raster_source"]
+                _raster_id = f"{tool_name}_{uuid.uuid4().hex[:12]}"
+                _mount_error: Optional[str] = None
+                try:
+                    from app.services.mapspec_store import mapspec_store
+
+                    await mapspec_store.layer_upsert(
+                        session_id,
+                        {"id": _raster_id, "type": "raster", "source": _raster_id},
+                        # 嵌套 dict 原样透传——转换器（raster_cartography_
+                        # converter）本就以 raster_source 嵌套形状为契约
+                        # 提取 array(四键)/bounds/palette/render_params，
+                        # 裁切重建只会丢键。
+                        source_data={
+                            "type": "raster",
+                            "raster_source": dict(_rs_inline),
+                        },
+                        actor="tool_dispatch_raster_seam",
+                    )
+                    result["raster_layer_id"] = _raster_id
+                except Exception as _mount_exc:  # noqa: BLE001 — 降级路径如实上报
+                    logger.warning(
+                        "[dispatch] raster_source mount failed for %s: %s",
+                        tool_name, _mount_exc,
+                    )
+                    _mount_error = f"栅格图层挂载失败: {_mount_exc}"
+                # ndarray 零容忍：无论挂载成败，内联体重型键必须剥离——
+                # 它永远无法通过 pi-tools 的 JSON 序列化边界。
+                import numpy as _np
+
+                _rs_slim = {
+                    k: v for k, v in _rs_inline.items()
+                    if k != "array" and not isinstance(v, _np.ndarray)
+                }
+                _rs_slim["mounted"] = _mount_error is None
+                if _mount_error is None:
+                    _rs_slim["layer_id"] = _raster_id
+                result["raster_source"] = _rs_slim
+                if _mount_error is not None:
+                    result["raster_mount_error"] = _mount_error
             # H-1: a Redis outage makes store() return the unavailable-ref
             # sentinel (``ref:redis-unavailable-…``) per the session-data
             # protocol. Treating that sentinel as a real ref authored a MapSpec
