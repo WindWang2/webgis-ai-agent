@@ -53,6 +53,7 @@ function delivery(id: string, subscriptionId: string, overrides: Record<string, 
     id,
     subscription_id: subscriptionId,
     notification_id: 'n1',
+    chain_seq: 0,
     status: 'failed',
     attempt_count: 5,
     last_reason_code: 'http_error',
@@ -218,6 +219,56 @@ describe('SubscriptionPanel', () => {
     await screen.findByTestId('wf-delivery-row-d1');
     await user.click(screen.getByTestId('wf-delivery-redeliver-d1'));
     expect(apiMock.redeliverNotificationDelivery).toHaveBeenCalledWith('p1', 'd1');
+  });
+
+  it('append-only：重投后前行审计保留+新行在列（superseded 行无重投钮）', async () => {
+    const user = userEvent.setup();
+    mockList([sub('s1')]);
+    apiMock.listSubscriptionDeliveries
+      .mockResolvedValueOnce({
+        success: true, items: [delivery('d1', 's1')],
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        items: [
+          delivery('d2', 's1', { chain_seq: 1, status: 'pending', attempt_count: 0, last_reason_code: null }),
+          delivery('d1', 's1'),
+        ],
+      });
+    apiMock.redeliverNotificationDelivery.mockResolvedValue({
+      success: true, delivery: delivery('d2', 's1', { chain_seq: 1, status: 'pending', attempt_count: 0 }),
+    });
+    render(<SubscriptionPanel projectId="p1" />);
+    await user.click(screen.getByTestId('wf-subscriptions-load'));
+    await screen.findByTestId('wf-subscription-row-s1');
+    await user.click(screen.getByTestId('wf-subscription-deliveries-s1'));
+    await screen.findByTestId('wf-delivery-row-d1');
+    await user.click(screen.getByTestId('wf-delivery-redeliver-d1'));
+    // 列表刷新后：新行 d2 与前行 d1 皆在（账本新增一条——spec 验收语义）
+    await screen.findByTestId('wf-delivery-row-d2');
+    expect(screen.getByTestId('wf-delivery-row-d1')).toBeTruthy();
+    expect(screen.getByTestId('wf-delivery-row-d2')).toBeTruthy();
+  });
+
+  it('superseded 行不渲染重投按钮；retrying/delivering 行渲染（卡死恢复路径）', async () => {
+    const user = userEvent.setup();
+    mockList([sub('s1')]);
+    apiMock.listSubscriptionDeliveries.mockResolvedValue({
+      success: true,
+      items: [
+        delivery('d1', 's1', { status: 'superseded', last_reason_code: 'superseded' }),
+        delivery('d2', 's1', { status: 'retrying', chain_seq: 1 }),
+        delivery('d3', 's1', { status: 'delivering', chain_seq: 2 }),
+      ],
+    });
+    render(<SubscriptionPanel projectId="p1" />);
+    await user.click(screen.getByTestId('wf-subscriptions-load'));
+    await screen.findByTestId('wf-subscription-row-s1');
+    await user.click(screen.getByTestId('wf-subscription-deliveries-s1'));
+    await screen.findByTestId('wf-delivery-row-d1');
+    expect(screen.queryByTestId('wf-delivery-redeliver-d1')).toBeNull();
+    expect(screen.getByTestId('wf-delivery-redeliver-d2')).toBeTruthy();
+    expect(screen.getByTestId('wf-delivery-redeliver-d3')).toBeTruthy();
   });
 
   it('键盘可达：创建控件全部原生可聚焦且 aria 标注', async () => {

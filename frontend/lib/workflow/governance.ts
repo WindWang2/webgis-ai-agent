@@ -286,7 +286,7 @@ export async function setApprovalRoles(
 export type SubscriptionChannel = 'webhook' | 'email_digest';
 export type HandshakeState = 'pending' | 'verified' | 'failed';
 export type Severity = 'info' | 'warning' | 'critical';
-export type DeliveryStatus = 'pending' | 'delivering' | 'success' | 'retrying' | 'failed';
+export type DeliveryStatus = 'pending' | 'delivering' | 'success' | 'retrying' | 'failed' | 'superseded';
 
 export interface NotificationSubscriptionWire {
   id: string;
@@ -307,6 +307,7 @@ export interface NotificationDeliveryWire {
   id: string;
   subscription_id: string;
   notification_id: string;
+  chain_seq: number;
   status: DeliveryStatus;
   attempt_count: number;
   last_reason_code?: string | null;
@@ -409,7 +410,7 @@ export async function listSubscriptionDeliveries(
   );
 }
 
-/** 手动重投（写面守卫；状态归 pending 立即入队）。 */
+/** 手动重投（写面守卫，append-only：新链行落账立即入队，前行历史保留）。 */
 export async function redeliverNotificationDelivery(
   projectId: string,
   deliveryId: string,

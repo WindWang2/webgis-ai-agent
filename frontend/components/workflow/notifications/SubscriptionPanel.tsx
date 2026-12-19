@@ -322,7 +322,7 @@ export function SubscriptionPanel({ projectId }: { projectId: string }) {
                           <span className="opacity-70">{d.last_reason_code ?? '—'}</span>
                           <span className="opacity-70">×{d.attempt_count}</span>
                           <span className="opacity-50">{d.created_at}</span>
-                          {(d.status === 'failed' || d.status === 'success') && (
+                          {(d.status === 'failed' || d.status === 'success' || d.status === 'delivering' || d.status === 'retrying') && (
                             <button
                               type="button"
                               data-testid={`wf-delivery-redeliver-${d.id}`}
