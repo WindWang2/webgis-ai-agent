@@ -31,15 +31,17 @@
 ## 最终六分片与新增披露处置
 
 - 分片 1 A/B（opt-in `PYTEST_GC_FREEZE=1`）：各 2 failed / 6570 passed / 24 skipped，崩溃特征 0/0，失败集一致为 P6 Pi SSE ×2。
-- 分片 2/3/5/6：1/2/4/3 failed，崩溃特征均 0；失败全部归属 P1/P3/P5/P6。
+- 分片 2/3/5/6（6 为修正后补跑）：1/2/4/3 failed，崩溃特征均 0；失败全部归属 P1/P3/P5/P6。
 - 分片 4 首轮 5 failed，其中新披露 `scenario_candidates` 顺序断言过期：产品按 `(created_at, candidate_id)` 排序，测试只按 candidate_id。已同步测试契约，`-n 2` 文件 13 passed；修正后分片 4 补跑 **4 failed / 6106 passed / 36 skipped**，崩溃 0，scenario_candidates 已消失。
 - 最终七遍合计 45056 passed / 18 failed / 226 skipped / 6 xfailed；失败去重 16 项，全部具名归属 P1/P3/P5/P6，无归属 = 0。
-- 最终修改子集连续两遍 371 passed / 1 skipped；auth/import/结构门 66 passed / 1 skipped。
+- 精确负载 6 项 `-n 2` 连续两遍验收时捕获 `test_delayed_heartbeat_reclaim` 中间态断言过期：`coord.tick()` 可同 tick 完成，旧断言不允许 `completed`。已修正允许集合，后续终态 `completed` 断言原样保留；修正后连续两遍 6 passed ×2，分片 6 补跑 **3 failed / 5531 passed / 35 skipped（28:54）**，崩溃 0，失败集不变。
+- 最终修改子集（20 个显式文件 + `tests/unit/series_production/` 目录，含 geocompute）连续两遍 **380 passed / 1 skipped ×2**；auth/import/结构门 66 passed / 1 skipped。
+- 末轮追加 geocompute 全文件 9 passed、capability oracle 22 passed；最终态质量派生物五闸 24 passed、结构性能门 7 passed / 1 skipped。debt ratchet 仍为纯净 master 已有的 9641>9526、359>354 与 P3/P6 per-file/god_modules 余债；修改文件 Ruff 全通过，全仓仅 #2469 禁触文件 1 个 DTZ001。
 
 ## 最终独立 review
 
 - 最终只读对抗 review：**P0×0 / P1×0 / P3×2**。
-- P3-1（PR_BODY 测试文件数量/索引描述不准）→ 注释改为「19 个显式文件 + tests/unit/series_production/ 目录」。
+- P3-1（PR_BODY 测试文件数量/索引描述不准）→ 注释改为「19 个显式文件 + tests/unit/series_production/ 目录」；末轮加入 geocompute 修正后同步为 20 个显式文件。
 - P3-2（debt_ratchet 摘要遗漏 series_production 2>0）→ PR_BODY 验证摘要与残余风险已补全（68719626c）。
 - 边界复核：`git diff origin/master -- app/api/routes/series_production.py` 为空；与 #2469 文件面零重叠。
 

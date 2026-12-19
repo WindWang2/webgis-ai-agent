@@ -1,6 +1,6 @@
 # SHARD RED LIST — 2026-12-19 重写（基线 `fe917e044` + 本波 diff；最终六分片实测）
 
-> **取数**：最终代码态按 CI 分片清单执行 `python scripts/backend_test_shards.py --shard N` + `pytest -n 2 --dist loadfile --no-cov --timeout=180 --timeout-method=thread -m "not perf and not cartography and not real_services" -q -rfE`，`PYTHONFAULTHANDLER=1`，单分片 60 分钟帽。分片 1 连续两遍（崩溃口径，显式 `PYTEST_GC_FREEZE=1` opt-in 缓解），分片 2–6 各一遍（默认 GC 配置）；分片 4 在 scenario_candidates 测试契约修正后补跑。原始日志/junitxml：`/tmp/p2-20261218/final3-{a,b,c}/` 与 `/tmp/p2-20261218/final4-postfix/`。
+> **取数**：最终代码态按 CI 分片清单执行 `python scripts/backend_test_shards.py --shard N` + `pytest -n 2 --dist loadfile --no-cov --timeout=180 --timeout-method=thread -m "not perf and not cartography and not real_services" -q -rfE`，`PYTHONFAULTHANDLER=1`，单分片 60 分钟帽。分片 1 连续两遍（崩溃口径，显式 `PYTEST_GC_FREEZE=1` opt-in 缓解），分片 2/3/5 各一遍（默认 GC 配置）；分片 4 在 scenario_candidates 测试契约修正后补跑，分片 6 在 geocompute 时序断言修正后补跑，总账采用补跑读数。原始日志/junitxml：`/tmp/p2-20261218/final3-{a,b,c}/`、`/tmp/p2-20261218/final4-postfix/` 与 `/tmp/p2-20261218/final6-postfix/`。
 >
 > **归属方法**：失败集按 junitxml 逐案提取；每个失败项在当前头部单文件定向复跑，必要时用纯净 `fe917e044` 对照。**无归属失败项 = 0**：其余项逐项归属本波修复 / P1 派生物 / P3 #2469 文件 / P5 数据访问契约 / P6 Pi-chat 与角色注册面 / 12-17 夜间并波。
 
@@ -14,10 +14,10 @@
 | 3 | **2 failed / 6027 passed / 27 skipped / 5 xfailed（23:14）**；崩溃 0 | 2 | P1/并波 debt_ratchet；P5 capability binding ratchet（20>17） |
 | 4（修正后补跑） | **4 failed / 6106 passed / 36 skipped（40:38）**；崩溃 0 | 4 | P1 派生物×2 + P1 认证表 + P6 Pi parity |
 | 5 | **4 failed / 6153 passed / 52 skipped / 1 xfailed（22:39）**；崩溃 0 | 4 | P1 determinism 认证表；P6 工具说明护栏×2 + review timeout |
-| 6 | **3 failed / 5531 passed / 35 skipped（30:52）**；崩溃 0 | 3 | P6 Pi-chat：turn state machine + nested no-progress ×2 |
-| **合计（7 遍）** | **45056 passed / 18 failed / 226 skipped / 6 xfailed** | **18（去重 16）** | **无归属 = 0** |
+| 6（修正后补跑） | **3 failed / 5531 passed / 35 skipped（28:54）**；崩溃 0 | 3 | P6 Pi-chat：turn state machine + nested no-progress ×2 |
+| **合计（7 个最终读数）** | **45056 passed / 18 failed / 226 skipped / 6 xfailed** | **18（去重 16）** | **无归属 = 0** |
 
-## 二、逐项归属（最终失败并集）
+## 二、逐项归属（验收失败并集，含本波已修复项）
 
 | # | 分片 | 失败项 | 归属 | 证据 / 处置 |
 |---|---|---|---|---|
@@ -66,14 +66,15 @@
 | 17/18 geov8/geov6chaos | 最终分片实测见总账 |
 | 新披露 API docs / env / map intent / O12 / grid order / quality report | 本波修复 |
 | 新披露 scenario_candidates 顺序断言 | 本波同步 `(created_at, candidate_id)` 契约；`-n 2` 13 passed |
+| 精确负载 6 项验收新披露 geocompute 时序断言 | 允许同 tick `completed` 中间态，后续终态断言保留；`-n 2` 6 passed ×2，全文件 9 passed |
 | review P1/P2 | 共享 registry 缓存隔离、预热竞态从源头关闭、缓存持锁复位、GC freeze opt-in、map intent 精确四键、debt 路径迁移+4 注解收敛 |
 
 ## 六、纪律与证据
 
-- 最终六分片原始日志/junitxml：`/tmp/p2-20261218/final3-{a,b,c}/`；分片 4 修正后补跑：`/tmp/p2-20261218/final4-postfix/`。
+- 最终六分片原始日志/junitxml：`/tmp/p2-20261218/final3-{a,b,c}/`；分片 4 修正后补跑：`/tmp/p2-20261218/final4-postfix/`；分片 6 修正后补跑：`/tmp/p2-20261218/final6-postfix/`；最终修改子集两遍：`/tmp/p2-20261218/final-subset-postfix-{1,2}.log`。
 - 基线轮（修复前）：`/tmp/p2-20261218/shards/`；24 失败并集的分诊日志：`/tmp/p2-20261218/triage-{a,b}/`。
 - 决策与根因：`planning/GOAL-20261218-P2-SHARD-REDLIST-RESIDUALS-ZERO/{BASELINE,DECISIONS,LEDGER}.md`。
-- 构建节流：最终全量仅六分片（分片 1 两遍）；其余验证全部单文件/定向。并行度 ≤2。
+- 构建节流：最终全量仅六分片收尾（分片 1 两遍；分片 4/6 修正后补跑并采用补跑读数）；其余验证全部单文件/定向。并行度 ≤2。
 
 ---
 

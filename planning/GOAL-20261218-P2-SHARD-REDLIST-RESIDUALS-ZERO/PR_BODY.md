@@ -19,7 +19,7 @@
 2. **WP4 rerank ×3（12-18 版清单 C 类「两棵树定向均绿」）：跨文件顺序污染，非负载**——根因为**预热线程 × fail-fast 守卫的 TOCTOU**：lifespan 经 `run_in_executor` 预热 `warm_embedding_retriever`（`app/main.py:464`），预热线程落在夹具间隙时绕过 per-test 的 `_offline_embedding_model` 守卫（`tests/conftest.py`），真实 SentenceTransformer 从本地缓存加载并**永久驻留进程级 `_embed_state["model"]`**；此后合成 registry 检索拿到真实语义分（"unrelated matter" × cont_tool ≈ 0.704 → injected reason 被跳过；'detfit analysis' × aaa_tool 4.99 > zzz_tool 4.63 → 精确序翻转）。单文件稳定绿 = 进程内首试即被守卫拦下 + 60s 记忆化。修复（只改测试夹具，断言零改动）：根 conftest 基线钉 `GIS_TOOL_SURFACE_WARMUP=0` 从源头关闭后台预热；`_reset_chat_engine_singletons` 与 victim 文件 autouse `_isolated_embedding_state` 均持 `_embedding_state_lock` 复位 `_embed_state`。定位链：55 文件电池复现 → 六轮二分收敛 topology_g31 配跑 → 分层插桩（rank 索引干净 → select 层 semantic 分 → 单进程探针 → conftest 守卫真异常 → `_embed_state` 追踪）。
 3. **WP3 worker 崩溃（分片 1）**：12-17 转储与 2026-12-19 本波基线轮第二遍转储均为 `Current thread: Garbage-collecting`；后者中断帧是纯 pytest 调用栈（无 pydantic/registry 帧）、落点漂移到 `test_stats_breaks` → **注册期只是巧合落点，真实现场是进程级 GC pass 内段错误**。registry 无 `__del__`/weakref/atexit 钩子，「析构回调触发注册」不可达。加固：capability oracle 的只读调用点共享 registry（18→2 次 init_tools），cap_o02（metadata/descriptor cache 变异）与 cap_o03（持久 register）走 `fresh=True` 独立实例；断言零改动（22 passed）。具体损坏对象/C 扩展未定（缺原生 backtrace/core）；缓解改为 **opt-in** `PYTEST_GC_FREEZE=1`（默认关闭，避免全局冻结掩盖泄漏），仅已知崩溃分片的诊断/验收轮启用。最终分片 1 A/B 两遍结果见六分片表；已排除假设与取证方法见红灯清单 §三。
 4. **新披露（不在 12-18 清单内，本波分片收尾清偿）**：`test_platform_capability_thematic_cartography` 确定性红——#2462（674d5514a，Open-5）给 `worldbank_choropleth` 声明 `capabilities=("thematic_cartography",)` 进入平台绑定投影，测试侧冗余清单 `PLATFORM_BINDINGS` 未随动。追加一项（排序末位 + 来源注释）→ 25 passed。
-5. **最终分片暴露的其余本波/测试契约残余**：API docs 生成区随 ramp 改名刷新（3 passed）；env 钉扎补 3 个 PI_TURN_CLOSING_*（4 passed）；map intent 同步 D09 完整四键前缀 `domain/count/pi_activation/next_action`（11 passed，排序断言加强）；O12 pin 274→276（#2462 新增 public.observation.materialize + raster.source.weather_radar，22 passed）；grid_binning prefix 补 hexbin_extrusion（29 passed）；quality report 随 manifest 指纹下游再生（五闸 24 passed）；scenario_candidates 断言同步产品 `(created_at, candidate_id)` 稳定序（`-n 2` 13 passed）。
+5. **最终分片暴露的其余本波/测试契约残余**：API docs 生成区随 ramp 改名刷新（3 passed）；env 钉扎补 3 个 PI_TURN_CLOSING_*（4 passed）；map intent 同步 D09 完整四键前缀 `domain/count/pi_activation/next_action`（11 passed，排序断言加强）；O12 pin 274→276（#2462 新增 public.observation.materialize + raster.source.weather_radar，22 passed）；grid_binning prefix 补 hexbin_extrusion（29 passed）；quality report 随 manifest 指纹下游再生（五闸 24 passed）；scenario_candidates 断言同步产品 `(created_at, candidate_id)` 稳定序（`-n 2` 13 passed）；delayed heartbeat reclaim 允许同 tick `completed` 中间态（精确负载 6 项 `-n 2` 6 passed ×2）。
 
 ## 改动清单（Architecture & Files）
 
@@ -35,6 +35,8 @@
 - `tests/unit/gis_harness/test_map_intent_next_action.py`：D09 完整四键前缀断言。
 - `tests/unit/gis/test_g02_science_oracles.py`：O12 pin 274→276（#2462 两个新算法）。
 - `tests/unit/gis/test_gis_lib_registries.py`：grid_binning prefix 补 hexbin_extrusion。
+- `tests/unit/scenario_harness/test_scenario_candidates.py`：列表断言同步 `(created_at, candidate_id)` 稳定序。
+- `tests/unit/test_geocompute_v6_chaos.py`：delayed heartbeat reclaim 允许同 tick `completed` 中间态（后续终态断言保留）。
 - `app/services/gis_harness/expression_constraint.py`、`app/tasks/explorer/task_chain.py`、`app/services/gis_harness/skill_jobs/store.py`、`app/services/series_production/tasks.py`：4 个纯注解收敛（unannotated_defs 1874→1870）。
 - `scripts/debt_ratchet_baseline.json`：visual_evaluator 文件迁移路径等值迁移（8→8，无上限上调）。
 - 派生物：`docs/api-docs.md`、`docs/quality/QUALITY_MANIFEST.md` + `quality-manifest.json`、`docs/quality/quality-report.json`、`docs/quality/generated-artifacts.json`、`tests/quality/snapshots/{openapi,api_contract_fields}.json`。
@@ -69,13 +71,13 @@
 | 3 | **2 failed / 6027 passed / 27 skipped / 5 xfailed（23:14）**；崩溃 0 | 2 | P1/并波 debt_ratchet；P5 capability binding ratchet（20>17） |
 | 4（修正后补跑） | **4 failed / 6106 passed / 36 skipped（40:38）**；崩溃 0 | 4 | P1 派生物×2 + P1 认证表 + P6 Pi parity |
 | 5 | **4 failed / 6153 passed / 52 skipped / 1 xfailed（22:39）**；崩溃 0 | 4 | P1 determinism 认证表；P6 工具说明护栏×2 + review timeout |
-| 6 | **3 failed / 5531 passed / 35 skipped（30:52）**；崩溃 0 | 3 | P6 Pi-chat：turn state machine + nested no-progress ×2 |
-| **合计（7 遍）** | **45056 passed / 18 failed / 226 skipped / 6 xfailed** | **18（去重 16）** | **无归属 = 0** |
+| 6（修正后补跑） | **3 failed / 5531 passed / 35 skipped（28:54）**；崩溃 0 | 3 | P6 Pi-chat：turn state machine + nested no-progress ×2 |
+| **合计（7 个最终读数）** | **45056 passed / 18 failed / 226 skipped / 6 xfailed** | **18（去重 16）** | **无归属 = 0** |
 
 ## 验证命令与输出摘要（Test Evidence）
 
 ```bash
-# 修改子集（19 个显式文件 + tests/unit/series_production/ 目录；连续两遍）
+# 修改子集（20 个显式文件 + tests/unit/series_production/ 目录；连续两遍）
 .venv/bin/python -m pytest tests/test_model_metadata_registration.py tests/test_adr_numbering.py \
   tests/test_runtime_chaos_pi.py tests/data/test_field_compute_review_v1.py \
   tests/cartography/test_mutation_parity_corpus.py tests/unit/gis/test_capability_ecosystem_oracles.py \
@@ -86,8 +88,9 @@
   tests/unit/gis/test_gis_lib_registries.py tests/unit/test_expression_constraint.py \
   tests/test_explorer_task_chain.py tests/unit/series_production tests/unit/gis_harness/test_skill_job_prepare_v1.py \
   tests/unit/scenario_harness/test_scenario_candidates.py \
+  tests/unit/test_geocompute_v6_chaos.py \
   -q --no-cov -p no:cacheprovider -rfE
-# 371 passed / 1 skipped ×2
+# 380 passed / 1 skipped ×2
 
 .venv/bin/python -m pytest tests/test_api_auth_required.py tests/test_import_boundaries.py -q --no-cov -p no:cacheprovider
 # 59 passed
@@ -107,12 +110,26 @@ PYTEST_GC_FREEZE=1 .venv/bin/python -m pytest tests/unit/test_pi_bridge_leak.py 
   -n 2 --dist loadfile -q --no-cov -p no:cacheprovider
 # 4 / 7 / 7 passed（逐文件）
 
+# 精确负载 6 项（rerank×3 + geov8 + geov6chaos + capability oracle）
+.venv/bin/python -m pytest \
+  tests/unit/test_tool_retrieval_v4.py::test_rerank_prior_failure_downrank_and_fallback_boost \
+  tests/unit/test_tool_retrieval_v4.py::test_rerank_continuation_boost_and_injection \
+  tests/unit/test_tool_retrieval_v4.py::test_rerank_deterministic_preference \
+  tests/unit/test_geocompute_v8_fabric.py::TestSchedulerReservationAndFallback::test_gpu_fallback_strips_gpu_request \
+  tests/unit/test_geocompute_v6_chaos.py::TestKillScheduler::test_delayed_heartbeat_reclaim \
+  tests/unit/gis/test_capability_ecosystem_oracles.py::test_cap_o05_golden_lexicon_cases \
+  -n 2 --dist loadfile -q --no-cov -p no:cacheprovider -rfE
+# 6 passed ×2（delayed heartbeat 中间态断言修正后）
+
 .venv/bin/python scripts/debt_ratchet.py check
 # exit 1：dict_str_any 9641>9526、except_silent 359>354、god_modules 2 文件；
 # per-file series_production 2>0、jobs/store 8>7、python_exec/runs 1>0（P3 禁触），逐文件归属见红灯清单
 
-ruff check app/ tests/ main.py manage.py
+uvx --offline ruff check app/ tests/ main.py manage.py
 # exit 1：仅 tests/unit/test_job_stale_heartbeat_fence.py:36 DTZ001（#2469/P3 禁触）
+
+git diff --name-only -z origin/master -- '*.py' | xargs -0 uvx --offline ruff check
+# All checks passed（修改文件零新增 Ruff 问题）
 ```
 
 ## Review 意见与清偿（Independent Review）
@@ -127,6 +144,7 @@ ruff check app/ tests/ main.py manage.py
 - **P2 debt 披露不完整** → 迁移 visual_evaluator 基线路径、收敛 4 个纯注解（unannotated_defs 1874→1870）；余债逐文件归属 P1/P3/P6。
 - **P3 注释键名误写** → `on_demand_activation` 更正为实际产品键 `pi_activation`。
 - **二次 review**：P0×0 / P1×1 / P2×1 / P3×1。P1（`routes/series_production.py` 属 #2469 禁触面）已撤回，改在 `skill_jobs/store.py` 与 `series_production/tasks.py` 收敛，unannotated_defs 仍回 1870；P2（WP6 未落地）在最终分片后重写；P3（缺可复跑命令块）在收尾补。
+- **最终独立 review**：P0×0 / P1×0 / P3×2，P3 已修（测试文件计数、debt per-file 披露）。末轮 geocompute 时序断言修正复核无 P0/P1：仅把同 tick 的合法 `completed` 中间态纳入允许集合，后续终态 `completed` 断言原样保留。
 
 ## 风险与回滚（Compatibility & Rollback）
 

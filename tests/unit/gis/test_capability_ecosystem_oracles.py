@@ -122,10 +122,10 @@ def _registry(*, fresh: bool = False) -> ToolRegistry:
     GC）。12-17 波分片 1 曾在本文件的注册路径上于 GC pass 内段错误
     （转储：shard-1-rerun60.log:89-101，`_registry` → `init_tools` →
     `register` → pydantic）。本文件原有 18 个调用点各自重建注册面 = 每趟
-    分片多产出 17 份同类垃圾；除 cap_o03（自身向 registry 注册漂移探针，
-    持久可变面）外全部调用点只读（ExtensionHost 仅 tool_names 只读、
-    cap_o02 的 setitem 带 monkeypatch 自动撤销、`_descriptor_cache.pop`
-    幂等）——只读点共享同一实例，垃圾风暴 18 份 → 2 份；断言零改动。
+    分片多产出 17 份同类垃圾；除 cap_o02（metadata/descriptor cache 变异）
+    与 cap_o03（自身向 registry 注册漂移探针，持久可变面）外，其余调用点
+    只读（ExtensionHost 仅 tool_names 只读）——只读点共享同一实例，垃圾风暴
+    18 份 → 2 份；断言零改动。
     """
     global _SHARED_REGISTRY
     if not fresh and _SHARED_REGISTRY is not None:

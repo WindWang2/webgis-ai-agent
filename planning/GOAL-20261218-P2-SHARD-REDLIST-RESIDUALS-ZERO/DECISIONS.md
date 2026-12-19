@@ -37,7 +37,7 @@ env.py 已有 `pkgutil.walk_packages` 运行时兜底，但测试契约是**静�
 - 根因披露口径：具体损坏对象 / C 扩展未定（原生 backtrace/core 缺失）；缓解改为 **opt-in** `PYTEST_GC_FREEZE=1`（默认关闭，避免全局冻结掩盖泄漏），在已知崩溃分片的诊断/验收轮启用。不以重跑掩盖——WP5 分片 1 连续两遍无崩溃为验收口径，未复现即如实披露「崩溃未复现 + 假设排除清单」。
 
 ## D11 分片命令与节流
-分片命令照 `.github/workflows/production.yml`：`backend_test_shards.py --shard N` 清单 + `pytest -n 2 --dist loadfile --no-cov --timeout=180 --timeout-method=thread -m "not perf and not cartography and not real_services" -q -rfE "@targets"`；本地 `-n 2` 口径沿用 12-17 波；`PYTHONFAULTHANDLER=1`；单分片 60 分钟帽；分片全量仅在 WP5 收尾各 1 遍（分片 1 另加第二遍以验证无崩溃口径）。
+分片命令照 `.github/workflows/production.yml`：`backend_test_shards.py --shard N` 清单 + `pytest -n 2 --dist loadfile --no-cov --timeout=180 --timeout-method=thread -m "not perf and not cartography and not real_services" -q -rfE "@targets"`；本地 `-n 2` 口径沿用 12-17 波；`PYTHONFAULTHANDLER=1`；单分片 60 分钟帽；分片全量仅在 WP5 收尾执行，分片 1 另加第二遍验证无崩溃口径；分片 4/6 在测试契约修正后补跑，总账采用补跑读数。
 
 ## D12 WP4 rerank ×3 根因：预热线程 × fail-fast 守卫的 TOCTOU（非负载、非产品回归）
 - **失败形态**（12-17 分片 = 本波电池 A 逐位一致）：continuation 用例 component 在 / injected reason 缺；deterministic/prior_failure 分量缺席。

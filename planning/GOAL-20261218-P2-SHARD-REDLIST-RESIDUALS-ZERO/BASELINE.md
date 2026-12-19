@@ -28,7 +28,7 @@
 | 17 | `test_gpu_fallback_strips_gpu_request`（C 类） | 6 | 单跑**绿**（21 passed） | WP4 | 见 §三 |
 | 18 | `test_delayed_heartbeat_reclaim`（C 类） | 6 | 单跑**绿**（9 passed） | WP4 | 见 §三 |
 
-**崩溃**：12-17 shard 1 的 faulthandler 转储（`/tmp/p2-20261217/shards-resume/shard-1-rerun60.log:89-101`）已在原始日志复核——`Current thread: Garbage-collecting`，Python 栈为中断现场（`_registry` fixture:117 → `init_tools` → `register` → pydantic `model_json_schema`），即**注册期重度分配触发 gen0 GC、崩溃发生在 GC pass 内部**，而非「GC 调用注册」。根因与处置见 WP3。
+**崩溃**：12-17 shard 1 的 faulthandler 转储（`/tmp/p2-20261217/shards-resume/shard-1-rerun60.log:89-101`）为 `Current thread: Garbage-collecting`，Python 栈经 `_registry` → `init_tools` → `register` → pydantic；2026-12-19 本波基线轮第二遍转储同为 GC pass，但中断帧是纯 pytest、落点漂移到 `test_stats_breaks`。→ **注册期只是巧合落点，真实现场是进程级 GC pass 内段错误**；具体损坏对象未定，opt-in `gc.freeze()` 缓解与取证方法见 WP3 / 红灯清单 §三。
 
 **新披露（不在 12-18 清单内）**：`tests/unit/gis/test_platform_capabilities.py::test_platform_capability_thematic_cartography` 确定性红——#2462（674d5514a，Open-5）给 `worldbank_choropleth` 声明 `capabilities=("thematic_cartography",)` 进入平台绑定投影，测试侧冗余清单 `PLATFORM_BINDINGS` 未随动。电池 A（55 文件合跑）复现；**单跑同红**（非负载相关）。本波同步清单（append 一项，与算法注册表投影逐位一致）→ 25 passed。
 
@@ -46,14 +46,14 @@ golden `tests/cartography/golden/mutation_parity_corpus.golden.json` 钉于 afc5
 ### 4. ⑩/#11/#12 派生物指纹（再生成）
 `gen_quality_manifest.py --check`：`docs/quality/QUALITY_MANIFEST.md` + `quality-manifest.json` stale。检测器报告的输入面自 #2469 与后续合并后发生漂移（产品/测试/registry 等）；**不把漂移单独归因于「#2469 新增 4 个测试文件」**——review 指出 artifact_graph 对 manifest  inputs 的声明不完整（未显式覆盖 tests/ 与全部 registry），该依赖图缺口归 P1 派生工具链后续补齐。frontend-behavior / drift / preflight 闸均 fresh。**处置**：全部代码/测试改动完成后按依赖序 `gen_quality_manifest.py` → `gen_quality_report.py` → `check_generated_staleness.py --update`。
 
-## 三、WP4 负载/顺序相关：复现与定位（进行中）
+## 三、WP4 负载/顺序相关：复现与定位（已完成）
 
 - **复现**：`tests/unit/test_tool_retrieval_v4.py` 与 55 个候选文件同进程合跑（电池 A，`/tmp/p2-20261218/batteryA.log`）→ rerank ×3 **精确复现**，失败形态与 12-17 分片逐位一致（continuation：component 在、injected reason 缺；deterministic/prior_failure：加分整体缺席）→ 非「负载」而是**跨文件顺序污染**。
-- **机制定位**（形态反推 + 代码锚定）：`_rerank` 注入循环只在候选**尚未进 scores** 时写 `injected_reason`（`tool_surface_v3.py:436`）→「component 有 / reason 无」⇔ cont_tool 在 rerank 前已持词法分。polluter 文件二分进行中（bisA1/bisA2）。
+- **机制定位**（形态反推 + 代码锚定）：`_rerank` 注入循环只在候选**尚未进 scores** 时写 `injected_reason`（`tool_surface_v3.py:436`）→「component 有 / reason 无」⇔ cont_tool 在 rerank 前已持词法分。六轮二分收敛 polluter = `tests/topology_workbench/test_api_g31.py`（配跑）；分层插桩证明 lifespan `run_in_executor` 预热线程越过 per-test fail-fast 守卫，真实 SentenceTransformer 驻留 `_embed_state["model"]`。根 conftest 关闭预热 + 双夹具持锁复位后，配对 48 passed、电池 A 2808 passed（仅当时 manifest gate，随后已再生）。
 - battery B（55 文件）：全绿（929 passed / 1 skipped）——polluter 在 battery A 半区。
-- geov8 / geov6chaos 单跑绿（21 / 9 passed）；分片级验证归 WP5。
+- geov8 / geov6chaos 单跑绿（21 / 9 passed）；精确负载 6 项 `-n 2` 连续两遍验收时捕获 `test_delayed_heartbeat_reclaim` 中间态断言过期（`coord.tick()` 可同 tick 完成），修正允许集合后 **6 passed ×2**；分片级验证见 WP5 / 红灯清单总账。
 
 ## 四、环境型与既有披露
 
-- ruff master 既有红（DTZ001 `tests/unit/python_exec/test_runs_oracle.py`… 以实测为准）归属 P3 域（#2457 带入），不越界修——收尾以 `ruff check` 实测刷新披露。
+- ruff 全仓实测仅 1 error：`tests/unit/test_job_stale_heartbeat_fence.py:36 DTZ001`，属 #2469/P3 禁触面；本波修改文件 Ruff 全通过，不越界修。
 - 环境型 skip 口径沿用 12-18 版清单（jiti / zarr / onnx 等显式条件 skip）。

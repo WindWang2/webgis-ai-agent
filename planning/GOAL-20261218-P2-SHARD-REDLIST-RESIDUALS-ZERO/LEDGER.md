@@ -60,3 +60,7 @@
 | 53 | 无改动（最终实测）：分片 6 | **3 failed / 5531 passed / 35 skipped（30:52）**；崩溃 **0**；失败 = Pi turn state machine + nested no-progress×2（P6） | 归属 P6；六分片完成 | 修 scenario_candidates 新披露 + 补跑分片 4 |
 | 54 | 修复新披露 scenario_candidates：断言同步产品 `(created_at, candidate_id)` 稳定序（旧断言只按 ID，负载下误红） | `-n 2` 文件 **13 passed**；auth/import/结构门 **66 passed/1 skipped**；最终修改子集 **371 passed/1 skipped ×2** | 通过 | 分片 4 补跑 |
 | 55 | 无改动（最终实测）：分片 4 修正后补跑 | **4 failed / 6106 passed / 36 skipped（40:38）**；崩溃 **0**；scenario_candidates 已消失，失败 = P1 派生物×2 + P1 认证表 + P6 Pi parity | 通过；最终七遍合计 45056 passed / 18 failed / 226 skipped / 6 xfailed，去重 16 项全归属 | WP6 红灯清单重写 |
+| 56 | 精确负载 6 项 `-n 2` 连续两遍：第一遍 6 passed，第二遍 1 failed（`test_delayed_heartbeat_reclaim` 中间态断言只允许 queued/leased/running）；诊断复现同红 | 根因 = `coord.tick()` 负载下可同 tick 完成，`completed` 是合法中间读数；后续 `_wait_terminal_ticked == completed` 守卫原样保留 | 修正允许集合含 completed；精确 6 项连续两遍 **6 passed ×2** | 分片 6 补跑 |
+| 57 | 无改动（最终实测）：分片 6 修正后补跑 | **3 failed / 5531 passed / 35 skipped（28:54）**；崩溃 **0**；失败 = Pi turn state machine + nested no-progress×2（P6），与修正前一致 | 最终读数回填；七个最终读数合计仍为 45056 passed / 18 failed / 226 skipped / 6 xfailed，去重 16 项全归属 | 最终修改子集连续两遍 |
+| 58 | 最终修改子集（20 个显式文件 + `tests/unit/series_production/` 目录，含 geocompute）连续两遍 | **380 passed / 1 skipped ×2**（123.01s / 121.49s） | WP7 最终代码态两遍一致 | 最终闸门复核 + 提交 |
+| 59 | 最终态质量五闸 / 结构门 / debt / Ruff / 边界复核 | 五闸 **24 passed**；结构门 **7 passed / 1 skipped**；debt 仍为纯净 master 已有 9641>9526、359>354 与 P3/P6 余债；修改文件 Ruff 全通过、全仓仅 #2469 禁触文件 1 个 DTZ001；禁触文件重叠 **0** | 无本波新增棘轮/鉴权/所有权放宽 | 提交 + push/PR |

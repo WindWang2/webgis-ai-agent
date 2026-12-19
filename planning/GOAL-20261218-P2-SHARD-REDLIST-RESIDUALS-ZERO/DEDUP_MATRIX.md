@@ -9,9 +9,9 @@
 | `frontend/e2e/**`、`quality-e2e.yml` | P4 | 零接触 |
 | 数据访问契约、PMTiles 元数据文件 | P5 | 零接触 |
 | vendor pin、`scripts/pi_*`、`model_runtime/**`、`pi_rpc_client.py`、`pi_compat.py`、strict 工具清单 | P6 | 仅改与红灯用例直接相关的路径（错误会话 abort 标记清理路径）；其余不动 |
-| `scripts/debt_ratchet_baseline.json` | P1（12-17 P2 已手术下调两键） | 本波零改动除非实测低于基线且按纪律只减 |
+| `scripts/debt_ratchet_baseline.json` | P1（12-17 P2 已手术下调两键） | 仅 visual_evaluator 文件迁移路径等值迁移（8→8）；无上限上调/下调 |
 | `tests/quality/structural_baselines.json` | 跨波门禁 | 本波零改动除非实测>基线需披露 |
-| 本波作业面 | 本波 | 7 个红灯测试文件与其产品面、`migrations/env.py`、`app/models/__init__.py`、`docs/quality/SHARD_RED_LIST.md`、红灯相关 fixture、本波 planning 目录 |
+| 本波作业面 | 本波 | 红灯相关产品/测试/fixture、`migrations/env.py`、派生文件、`docs/quality/SHARD_RED_LIST.md` 与本波 planning 目录；具体文件见 PR_BODY |
 
 红灯清单 18 项与历史波的重复度：12-18 版清单即 12-17 P2 波产出，本波为其后续波；
 10 项基线同红在 12-17 P2 波按文件所有权「不越界修」，本波为唯一所有者；
