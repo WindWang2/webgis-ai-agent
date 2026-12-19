@@ -227,6 +227,13 @@ async def test_duplicate_agent_settled_single_terminal(_env):
 
     async def scripted(cmd, data=None):
         if cmd == "prompt":
+            # D04（31119bbcd）：无用户可见正文的 agent_settled 会被空响应守卫
+            # 归为 empty_result；幂等契约考察的是终态去重，先放行一段正文。
+            await rpc.events.put({
+                "type": "message_update",
+                "message": {"role": "assistant", "content": []},
+                "assistantMessageEvent": {"type": "text_delta", "contentIndex": 0, "delta": "好的"},
+            })
             await rpc.events.put({"type": "agent_end", "willRetry": False})
             await rpc.events.put({"type": "agent_settled"})
             await rpc.events.put({"type": "agent_settled"})
@@ -279,6 +286,12 @@ async def test_map_turn_still_finalizes(_env):
 
     async def scripted(cmd, data=None):
         if cmd == "prompt":
+            # D04（31119bbcd）：map 产物不豁免空响应守卫，有正文才走成功终态。
+            await rpc.events.put({
+                "type": "message_update",
+                "message": {"role": "assistant", "content": []},
+                "assistantMessageEvent": {"type": "text_delta", "contentIndex": 0, "delta": "图已生成"},
+            })
             await rpc.events.put({"type": "agent_end", "willRetry": False})
             await rpc.events.put({"type": "agent_settled"})
 

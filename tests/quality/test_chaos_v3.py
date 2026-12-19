@@ -13,10 +13,11 @@ journal 开火证据 + 恢复语义；纯编排型（CANCEL_STORM/CAS）断言�
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models.db_model import AnalysisTask, Base
@@ -25,6 +26,7 @@ from app.services.jobs import (
     JobKind,
     JobStatus,
 )
+from app.services.jobs.store import DEFAULT_STALE_AFTER_S
 from tests.fixtures.chaos import FAULTS, chaos, journal_snapshot
 
 
@@ -51,7 +53,7 @@ async def session_factory(engine):
     return async_sessionmaker(bind=engine, expire_on_commit=False)
 
 
-async def _make_running_job(session_factory) -> int:
+async def _make_running_job(session_factory, *, heartbeat_age_s: float | None = None) -> int:
     async with session_factory() as db:
         job = await DurableJobStore.create(
             db, task_type="ndvi", kind=JobKind.analysis,
@@ -76,15 +78,24 @@ async def _make_running_job(session_factory) -> int:
         assert ok, "running 转移必须成功"
         # 生产路径 started_at/heartbeat_at 由 mark_running 包装写入
         # （store.py:465-478）；transition 不带时间戳，这里显式补写。
-        from datetime import datetime, timezone
-
-        from sqlalchemy import update
-
         await db.execute(
             update(AnalysisTask)
             .where(AnalysisTask.id == job.id)
-            .values(started_at=datetime.now(timezone.utc)
-                    .replace(tzinfo=None))
+            .values(
+                started_at=(
+                    datetime.now(timezone.utc) - timedelta(seconds=heartbeat_age_s)
+                ).replace(tzinfo=None)
+                if heartbeat_age_s is not None
+                else datetime.now(timezone.utc).replace(tzinfo=None),
+                # heartbeat_age_s 给定时同步回填 heartbeat_at：worker 确曾
+                # 心跳、随后死亡 —— 与 #2469 心跳复查谓词的「心跳超时」腿
+                # （heartbeat_at < cutoff）匹配，语义比 NULL 腿更真实。
+                heartbeat_at=(
+                    datetime.now(timezone.utc) - timedelta(seconds=heartbeat_age_s)
+                ).replace(tzinfo=None)
+                if heartbeat_age_s is not None
+                else None,
+            )
         )
         await db.commit()
     return job.id
@@ -94,7 +105,12 @@ async def _make_running_job(session_factory) -> int:
 
 @pytest.mark.asyncio()
 async def test_worker_loss_sweeps_and_allows_retry(session_factory):
-    job_id = await _make_running_job(session_factory)
+    # #2469 心跳截止时间复查后，worker 丢失路径与过期清扫共用同一 cutoff：
+    # 播种一个心跳确实停更久的 job（worker 曾心跳、随后死亡），而非依赖
+    # 故障强制 stale_after_s=0 —— 那会让 SELECT 命中、条件 UPDATE 匹配 0 行。
+    job_id = await _make_running_job(
+        session_factory, heartbeat_age_s=2 * DEFAULT_STALE_AFTER_S,
+    )
     fired_events = []
     with chaos("JOBS_WORKER_LOSS") as fault:
         async with session_factory() as db:
@@ -127,6 +143,49 @@ async def test_worker_loss_no_stale_jobs_sweep_is_noop(session_factory):
     async with session_factory() as db:
         swept = await DurableJobStore.sweep_stale(db, limit=10)
     assert swept == 0
+
+
+@pytest.mark.asyncio()
+async def test_sweep_loses_race_to_concurrent_heartbeat(session_factory, monkeypatch):
+    """#2469 心跳截止时间复查的竞态回归：清扫回写与心跳并发。
+
+    SELECT 命中的陈旧 job，若在条件 UPDATE 回写之前心跳被 worker 刷到
+    cutoff 之后（sweep_stale 的 docstring 场景：中间发生 heartbeat_sync），
+    require_heartbeat_before 谓词必须匹配 0 行 —— 活 job 不被并发清扫
+    误杀为 stale。注入沿 find_stale 接缝确定性重排（与 chaos fault 同款
+    seam），断言不随调度抖动。
+    """
+    job_id = await _make_running_job(
+        session_factory, heartbeat_age_s=2 * DEFAULT_STALE_AFTER_S,
+    )
+    real_find_stale = DurableJobStore.find_stale
+
+    async def _find_then_heartbeat(db, **kwargs):
+        rows = await real_find_stale(db, **kwargs)
+        assert [r.id for r in rows] == [job_id], "SELECT 窗口内该 job 应已陈旧"
+        # 竞态注入：回写前 worker 心跳到达（同事务内可见，等价于
+        # SELECT 与 UPDATE 之间发生 heartbeat_sync）。
+        await db.execute(
+            update(AnalysisTask)
+            .where(AnalysisTask.id == job_id)
+            .values(heartbeat_at=datetime.now(timezone.utc).replace(tzinfo=None))
+        )
+        return rows
+
+    monkeypatch.setattr(
+        DurableJobStore, "find_stale", staticmethod(_find_then_heartbeat))
+    try:
+        async with session_factory() as db:
+            swept = await DurableJobStore.sweep_stale(db, limit=10)
+            await db.commit()  # sweep 由调用方提交（store 契约）
+            assert swept == 0, "心跳已刷新的 job 不得被并发清扫标 stale"
+            row = (await db.execute(
+                select(AnalysisTask).where(AnalysisTask.id == job_id)
+            )).scalar_one()
+            assert row.status == JobStatus.running.value
+            assert row.heartbeat_at is not None, "竞态胜者的心跳应保留"
+    finally:
+        monkeypatch.undo()
 
 
 # ── CANCEL_STORM ────────────────────────────────────────────────────────

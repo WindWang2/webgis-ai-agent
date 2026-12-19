@@ -537,13 +537,18 @@ def test_specialist_registry_complete_and_idempotent():
 
 
 def test_spawn_tool_description_renders_new_roles():
-    """spawn_subagent 工具描述动态渲染新角色预算（注册后自动可见）。"""
-    from app.tools.subagent import _role_budget_lines
+    """专家角色经按需面可见（WP5 2026-12-19：预算表移出工具说明）——
+    注册后未知 role 的 fail-closed 报错清单自动包含新角色。"""
+    from app.services.subagent_roles import get_subagent_role
 
     ensure_subagent_roles_registered()
-    lines = _role_budget_lines()
-    assert "data_scout" in lines and "geocompute" in lines
-    assert "只读" in lines
+    with pytest.raises(ValueError) as ei:
+        get_subagent_role("__no_such_role__")
+    listing = str(ei.value)
+    assert "data_scout" in listing and "geocompute" in listing
+    # 两个专家角色的只读约束在角色对象上断言（说明不再承载预算）
+    assert get_subagent_role("data_scout").allow_mutation is False
+    assert get_subagent_role("geocompute").allow_mutation is False
 
 
 async def test_delegate_carries_role_and_specialist_prompt():
