@@ -36,6 +36,13 @@
 - 最终七遍合计 45056 passed / 18 failed / 226 skipped / 6 xfailed；失败去重 16 项，全部具名归属 P1/P3/P5/P6，无归属 = 0。
 - 最终修改子集连续两遍 371 passed / 1 skipped；auth/import/结构门 66 passed / 1 skipped。
 
+## 最终独立 review
+
+- 最终只读对抗 review：**P0×0 / P1×0 / P3×2**。
+- P3-1（PR_BODY 测试文件数量/索引描述不准）→ 注释改为「19 个显式文件 + tests/unit/series_production/ 目录」。
+- P3-2（debt_ratchet 摘要遗漏 series_production 2>0）→ PR_BODY 验证摘要与残余风险已补全（68719626c）。
+- 边界复核：`git diff origin/master -- app/api/routes/series_production.py` 为空；与 #2469 文件面零重叠。
+
 ## 遗留 P2（有归属，不在本波越界处理）
 
 1. `app/lib/quality/artifact_graph.py` 对 manifest 输入声明不完整（tests/ 与全部 registry 未显式覆盖）——归 P1 派生工具链。
