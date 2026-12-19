@@ -670,7 +670,8 @@ class SSRFSafeSyncTransport(httpx.HTTPTransport):
                 last_error = exc
             finally:
                 request.url = original_url
-        assert last_error is not None  # vetted 非空（validated_hostaddrs 保证）
+        if last_error is None:  # pragma: no cover -- vetted 非空（validated_hostaddrs 保证）
+            raise RuntimeError("unreachable: no connect attempt recorded")
         raise last_error
 
 
@@ -696,6 +697,9 @@ def safe_httpx_get(
     """
     DataFabricSecurity.validate_url(url, allow_private=allow_private)
     transport = SSRFSafeSyncTransport(allow_private=allow_private, fake_ip_exempt=True)
+    kwargs.setdefault("follow_redirects", False)  # 独立 review P2-3：redirect 每跳
+    # 重进 transport（SSRF 门逐跳生效），但 egress policy 只查首跳 URL——
+    # 与 requests 侧 no-redirect stream 同款，默认禁用；调用方显式传入才开启。
     with httpx.Client(transport=transport) as client:
         return client.get(url, params=params, timeout=timeout, headers=headers, **kwargs)
 

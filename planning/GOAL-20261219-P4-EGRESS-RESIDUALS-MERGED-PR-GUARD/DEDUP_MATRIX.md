@@ -12,6 +12,7 @@
 | app/tools/web_crawler.py | DDGS proxy 接线 | — | — | — | — | — | — | 无主 |
 | app/core/network_dependency.py | web_search_ddgs 登记充实 | — | — | — | — | — | — | 无主 |
 | .env.example | 两个新键登记 | 不属派生/锁/基线/CHANGELOG | — | — | — | — | — | 无主 |
+| .gitignore | 追加一条 `!/scripts/check_merged_prs_on_master.py` 负条目（scripts/ 白名单制，不加则守卫脚本不入库、CI 工作流缺文件） | 非派生文件/锁/基线/CHANGELOG | — | — | — | — | — | 无主（脚本入库的必要伴生改动） |
 | .github/workflows/ci-queue-triage.yml | **仅追加一步** | — | — | — | — | — | 通知出站渠道≠本文件 | 任务书明确允许 |
 | scripts/check_merged_prs_on_master.py | 新增 | — | — | — | — | — | — | 本波唯一所有（非 scripts/pi_*） |
 | tests/test_check_merged_prs_on_master.py | 新增 | — | — | — | — | — | — | 本波唯一所有 |

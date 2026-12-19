@@ -236,11 +236,12 @@ def _trusted_private_match(hostname_lower: str, ip_str: str) -> str | None:
     元数据地址在此绝对否决：即使部署方把 169.254.0.0/16 列进白名单，
     IMDS 也放不过。不可解析的 IP 一律不匹配。
     """
+    bare_ip = ip_str.split("%", 1)[0]
     try:
-        addr = ipaddress.ip_address(ip_str.split("%", 1)[0])
+        addr = ipaddress.ip_address(bare_ip)
     except ValueError:
         return None
-    if _is_metadata_ip(ip_str):
+    if _is_metadata_ip(bare_ip):  # 与 addr 同串（去 zone），独立 review P2-7 卫生统一
         return None
     hostnames, networks = _trusted_private_targets()
     if hostname_lower in hostnames:

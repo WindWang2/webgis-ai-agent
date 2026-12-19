@@ -209,6 +209,54 @@ def test_render_text_empty_window(mod):
     assert "没有已合并 PR" in text
 
 
+# ---------------------------------------------------------------------------
+# _is_patch_restored 的 git-cherry 判定语义（stub _run，不触真实 git）
+# ---------------------------------------------------------------------------
+
+
+class _Proc:
+    def __init__(self, stdout: str, returncode: int = 0):
+        self.stdout = stdout
+        self.returncode = returncode
+        self.stderr = ""
+
+
+def _stub_git_cherry(monkeypatch, mod, cherry_stdout: str):
+    """stub mod._run：cat-file 放行对象存在，cherry 返回给定输出。"""
+
+    def fake_run(cmd, *, check=True):
+        if cmd[1] == "cat-file":
+            return _Proc("", 0)
+        assert cmd[1] == "cherry", f"unexpected git subcommand: {cmd}"
+        return _Proc(cherry_stdout)
+
+    monkeypatch.setattr(mod, "_run", fake_run)
+
+
+def test_patch_restored_all_equivalent_is_true(monkeypatch, mod):
+    """全部行带 -（head 血统的补丁均在主干）→ 已移植。"""
+    _stub_git_cherry(monkeypatch, mod, f"- {FEATURE_HEAD}\n- {'9' * 40}\n")
+    assert mod._is_patch_restored(FEATURE_HEAD, "origin/master") is True
+
+
+def test_patch_restored_partial_transplant_is_false(monkeypatch, mod):
+    """部分移植（血统混有 + 未达提交）→ 不算已移植（保守：宁可多报丢失）。"""
+    _stub_git_cherry(monkeypatch, mod, f"- {FEATURE_HEAD}\n+ {'8' * 40}\n")
+    assert mod._is_patch_restored(FEATURE_HEAD, "origin/master") is False
+
+
+def test_patch_restored_all_plus_is_false(monkeypatch, mod):
+    """全部 +（无任何等价补丁）→ 未移植。"""
+    _stub_git_cherry(monkeypatch, mod, f"+ {FEATURE_HEAD}\n")
+    assert mod._is_patch_restored(FEATURE_HEAD, "origin/master") is False
+
+
+def test_patch_restored_empty_output_is_false(monkeypatch, mod):
+    """cherry 无输出（不可达/空血统）→ 不判已移植（fail-closed）。"""
+    _stub_git_cherry(monkeypatch, mod, "")
+    assert mod._is_patch_restored(FEATURE_HEAD, "origin/master") is False
+
+
 def test_from_json_projection(mod):
     item = {
         "number": 11,
