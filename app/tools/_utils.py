@@ -9,6 +9,7 @@ from typing import Any, List, Optional
 logger = logging.getLogger(__name__)
 
 from app.lib.tool_cache import cached_tool  # noqa: F401
+from app.services.rs.stac_client import stac_asset_https_href
 from app.utils.best_effort import best_effort
 
 
@@ -132,7 +133,13 @@ def asset_href(assets: dict, key: str) -> str:
     """
     兼容 pystac Asset 对象和旧版 dict 两种格式取 href。
     同时兼容 Element84 STAC 的波段 key 命名（如 'red' 或 'B04'）。
+    ``s3://`` 资产统一重写为匿名 HTTPS（见 stac_asset_https_href）——
+    展示与栅格消费方都只能用 http(s)。
     """
+    return stac_asset_https_href(_asset_href_raw(assets, key))
+
+
+def _asset_href_raw(assets: dict, key: str) -> str:
     # 直接匹配
     asset = assets.get(key)
     if asset is not None:
