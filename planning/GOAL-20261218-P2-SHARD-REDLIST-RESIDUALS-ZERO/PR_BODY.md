@@ -109,7 +109,7 @@ PYTEST_GC_FREEZE=1 .venv/bin/python -m pytest tests/unit/test_pi_bridge_leak.py 
 
 .venv/bin/python scripts/debt_ratchet.py check
 # exit 1：dict_str_any 9641>9526、except_silent 359>354、god_modules 2 文件；
-# per-file jobs/store 8>7、python_exec/runs 1>0（P3 禁触），逐文件归属见红灯清单
+# per-file series_production 2>0、jobs/store 8>7、python_exec/runs 1>0（P3 禁触），逐文件归属见红灯清单
 
 ruff check app/ tests/ main.py manage.py
 # exit 1：仅 tests/unit/test_job_stale_heartbeat_fence.py:36 DTZ001（#2469/P3 禁触）
@@ -133,7 +133,7 @@ ruff check app/ tests/ main.py manage.py
 - 兼容性：app/ 侧改动 = 2 行模型 import + 一次 schema 类改名（FastAPI schema 名变化为**修复性**恢复既有短名；`RampEditorPreviewResponse` 为新名无消费者）+ 4 个纯注解收敛（运行时零语义变化）；测试侧不弱化断言（chaos pi 钉更强载荷；map intent 精确四键前缀强于旧前三键；golden 重钉有契约背书；夹具加固不触断言）。
 - 回滚开关：无 flag；可按提交粒度 revert（fix(models) / fix(schemas) / test(redlist) / test(harness) / test(stability) / test(contracts) / chore(debt) / chore(derived) / docs(redlist)）。
 - 残余风险（如实披露）：
-  ① `debt_ratchet.py check` 在**纯净 fe917e044 即红**：`dict_str_any 9641>9526 (+115)`、`except_silent 359>354 (+5)`、god_modules 两文件超 slack；+115 = b828 实测 9561→当前 9641 的 **+80** 新增，加 12-17 P2 创造的 35 余量被后续并波消耗。本波已迁移 visual_evaluator 基线路径并收敛 4 个纯注解（unannotated_defs 1874→1870 回基线）；剩余 dict/except/god 与 per-file jobs/store、python_exec/runs 含本波禁触文件，逐文件归属见红灯清单 §四。基线无上限上调。
+  ① `debt_ratchet.py check` 在**纯净 fe917e044 即红**：`dict_str_any 9641>9526 (+115)`、`except_silent 359>354 (+5)`、god_modules 两文件超 slack；+115 = b828 实测 9561→当前 9641 的 **+80** 新增，加 12-17 P2 创造的 35 余量被后续并波消耗。本波已迁移 visual_evaluator 基线路径并收敛 4 个纯注解（unannotated_defs 1874→1870 回基线）；剩余 dict/except/god 与 per-file series_production、jobs/store、python_exec/runs 含本波禁触文件，逐文件归属见红灯清单 §四。基线无上限上调。
   ② worker 崩溃根因未定（GC pass 内段错误，原生 backtrace 缺失）：两度转储证明落点漂移、注册期非必要因；本波完成垃圾风暴削减 + opt-in `PYTEST_GC_FREEZE=1` 缓解（默认关闭）。最终分片 1 A/B 两遍（显式启用缓解）结果见六分片表；已排除假设与取证方法披露于红灯清单。
   ③ ruff 全仓 1 error = `tests/unit/test_job_stale_heartbeat_fence.py:36 DTZ001`（**#2469 新增文件，P3 占用面**，不越界修；旧 #2457 DTZ001 已被 #2468 重写消除）。
 
