@@ -29,7 +29,6 @@ import uuid
 from datetime import datetime, timezone as dt_timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.workflow_notification_outbound import (
@@ -40,7 +39,6 @@ from app.models.workflow_notification_outbound import (
     DELIVERY_RETRYING,
     DELIVERY_SUCCESS,
     HANDSHAKE_FAILED,
-    HANDSHAKE_PENDING,
     HANDSHAKE_VERIFIED,
     REASON_CONNECTION_ERROR,
     REASON_DISABLED,
@@ -48,7 +46,6 @@ from app.models.workflow_notification_outbound import (
     REASON_OK,
     REASON_ROW_MISSING,
     REASON_TIMEOUT,
-    REASON_URL_REJECTED,
     SEVERITIES,
     SEVERITY_CRITICAL,
     SEVERITY_INFO,
@@ -205,7 +202,6 @@ def http_post_signed(
 
     异常语义（调用方映射原因码）：timeout/connection 走 requests 原生
     异常族，由调用方 catch 分类。"""
-    import requests  # noqa: PLC0415 — 延迟加载，测试注入路径不触网
 
     from app.services.data_fabric.security import make_safe_session
 

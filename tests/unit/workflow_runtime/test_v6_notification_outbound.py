@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import hashlib
-import hmac as hmac_mod
 import json
 from types import SimpleNamespace
 
