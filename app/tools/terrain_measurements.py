@@ -124,8 +124,14 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
         verts = _parse_point_seq(
             vertices, name="vertices", min_points=2, max_points=256
         )
+        # Open-6 r8 证据：整瓦片一度 DEM（3600×3600）整读必撞 2M 像元
+        # 安全封套——剖面只需折线包络附近像元，窗口读取是遥感基础设施
+        # 的标准纪律。顶点已在栅格 CRS 单位（契约声明）。
+        _xs = [float(v[0]) for v in verts]
+        _ys = [float(v[1]) for v in verts]
         arr, transform, crs, eff_nodata, bounds = _read_terrain_window(
-            raster_path, None
+            raster_path, None,
+            xy_bbox=(min(_xs), min(_ys), max(_xs), max(_ys)),
         )
         cy, cx, transformations = _metric_cell_sizes(crs, transform, bounds)
         prof, meta = measurements_lib.terrain_profile(
