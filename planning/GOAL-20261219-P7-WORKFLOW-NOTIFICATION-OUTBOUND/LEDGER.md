@@ -93,3 +93,29 @@
 - 独立 review P1×4 全清偿（原子认领/入队序/硬防），P0×0 残留零
 - merge-base==origin/master（d8cd41025 未前移，无需 rebase）；9 提交线性
 - PR：https://github.com/WindWang2/webgis-ai-agent/pull/2482（未合并，未等 CI）——目标完结
+
+
+## 数据完整性复审轮（2026-12-19 深夜，用户驱动「还有数据的完整性上面」）
+
+### R18 审计——四项缺陷钉实
+- F1 spec 违反+审计抹除：ADR 11 条（原地重置）与 15 条（记录新增一条）
+  自相矛盾；唯一索引使新行永不可能；重置清零毁证。j92 mock 假绿掩盖
+- F2 链干扰：ADR 13 条「败者 skipped」分析证伪——失败路径 retrying
+  行被旧链照样认领（认领门含 retrying），两链交错发货
+- F3 在途双发窗：redeliver 无条件重置连 delivering 在途行都覆盖
+  → countdown 0 并行双发；崩溃卡死行无任何恢复路径
+- F4 SQLite FK 沉睡：无 pragma 静默不强制——CASCADE 从未真测
+  （实验实锤：残留 1 vs pragma ON 残留 0）
+
+### R19 清偿（严格 TDD 红先行：8 红→8 绿）
+- append-only 账本：chain_seq 列+(sub,notification,chain_seq) 复合锚
+  +superseded 终态（fanout 恒 chain 0 幂等锚不受损）
+- redeliver 重写：pair 级当前链定位+原子取代（staleness 进 WHERE
+  竞态安全）+新鲜在途 typed 拒投+超龄卡死恢复+新行落账 commit 后入队
+- 迁移 0124 未合并原地修正（实证：复合锚拒同 chain 收异 chain、
+  CHECK 收 superseded 拒 bogus、链全序升级 exit 0）
+- 前端：wire+词表补 superseded/chain_seq；按钮可见性扩 delivering/
+  retrying（卡死恢复+提速路径，后端为权威裁决）；面板两新测试 14/14
+- F4：pragma 引擎级联实证——附带发现：pragma 一开全表 FK 皆醒，
+  organizations 行须先行（仓内 SQLite 测试基建沉睡约束首次显形）
+- 路由测试对齐：响应新行 id+chain_seq+账本+1；98/98 全绿

@@ -95,17 +95,34 @@ SLA 违约与恢复 / 模板新版本）落库后只能在界面里查看，其�
     至多 12 次 = 60s 预算，耗尽自然终止，绝不虚构投递）；终态行
     skipped（链式绝不重复投递）；订阅禁用/失验证/删除 → failed(disabled)
     不发请求。
-11. **手动重投**：`redeliver_delivery`（写面守卫）——状态归 pending、
-    attempt 归零（**新链语义**：重投是一次全新的退避链，而非续链）、
-    立即 countdown=0 入队。
+11. **手动重投——append-only 账本**（数据完整性复审清偿，取代初版
+    「原地重置」错误设计）：`redeliver_delivery`（写面守卫）以被点击
+    行定位 (subscription, notification) 对，取最大 `chain_seq` 为当前
+    链——**新行落账**（chain_seq+1 / pending / attempt 0），commit 后
+    countdown=0 入队，响应即新行。前行历史**绝不改写**（审计铁律：
+    初版原地重置把 attempt_count/last_reason/last_error 清零——重投
+    即毁证，且唯一索引 `(sub, notification)` 使 spec 验收「记录新增
+    一条」在真实后端根本不可能成立——mock 旅程假绿掩盖了违反）。
+    当前链行非终态时**原子取代**为 `superseded` 终态（其 countdown
+    链任务迟到即 skipped——认领门天然排除终态，链隔离不靠默契）；
+    新鲜在途行（delivering ∧ updated_at 未超 `STUCK_DELIVERING_S`）
+    typed `DELIVERY_IN_FLIGHT` 拒投（防与在途发送并行双发）；超龄
+    delivering（staleness 进 WHERE 竞态安全）视为 worker 崩溃卡死——
+    重投是其**唯一恢复路径**。唯一索引改为
+    `(subscription_id, notification_id, chain_seq)`——fanout 恒写
+    chain 0 即幂等锚不受损，链增长合法。
 12. **密钥轮换回吐**：`rotate_secret` 必须回吐新明文（仅此一次）——
     否则接收方永远无法校验，轮换即死密钥（服务层测试钉扎）。
 13. **并发认领语义**（独立 review 清偿）：`deliver_one` 入口为原子
     `UPDATE … SET status='delivering', attempt_count=attempt_count+1
     WHERE status IN ('pending','retrying')`——并发 worker / redeliver
     分叉 / broker 重投下的第二执行者 rowcount=0 → skipped，**任一时刻
-    每条投递行至多一个在途发送**。手动重投因此全状态安全：旧链任务
-    与新链任务先到先得，败者 skipped。接收方侧去重由稳定的
+    每条投递行至多一个在途发送**。（初版分析「手动重投因此全状态
+    安全：旧链任务与新链任务先到先得，败者 skipped」经完整性复审
+    证伪——失败路径下行归 retrying 而认领门恰含 retrying，旧链
+    countdown 任务照样认领成功，两链交错发货、退避节奏全毁；
+    append-only 重设计后链即行、行终态即链死，此干扰结构性消除。）
+    接收方侧去重由稳定的
     `X-WebGIS-Delivery-Id`（行 id 跨重试不变）支持——at-least-once
     语义下 HTTP 级恰好一次不可达，这是诚实上限。手动重投的入队严格
     在 commit 之后（否则快 worker 读旧终态 skipped 永久空转）；入队
@@ -166,3 +183,21 @@ SLA 违约与恢复 / 模板新版本）落库后只能在界面里查看，其�
 - WebSocket/SSE 实时推送面——出站为 webhook 单渠道。
 - 投递载荷的跨版本 schema 治理（payload = 通知行 payload_json 引用式
   投影 + 事件标识头，版本化待消费方生态成熟后另案）。
+
+## 数据完整性复审补记（2026-12-19 深夜，用户驱动）
+
+四项缺陷与清偿（全部严格 TDD 红先行，迁移 0124 未合并故原地修正）：
+
+1. **F1 审计抹除+spec 违反**（P1）：初版原地重置与唯一索引使「记录
+   新增一条」永不可能且毁证——清偿为 append-only 链设计（条目 11）。
+2. **F2 链干扰**（P1）：retrying 行被多链交错认领——链即行+superseded
+   终态结构性消除，`test_integrity_redeliver_supersedes_retrying_row_chain_isolated`
+   钉扎（旧链迟到任务 skipped 零发送）。
+3. **F3 在途双发窗+卡死无恢复**（P1）：初版 redeliver 无条件重置连
+   在途行都覆盖（countdown 0 即并行双发）；新鲜在途拒投+超龄卡死
+   恢复双测试钉扎。
+4. **F4 SQLite FK 沉睡**（实证）：无 pragma 的 SQLite 静默不强制外键
+   ——CASCADE 语义从未被真测（`test_delete_subscription` 空绿）。
+   pragma 引擎级联实证测试在案；附带发现：pragma 一开全表 FK 皆醒，
+   测试数据须先有 organizations 行方有尊严——仓内全量 SQLite 测试
+   基建的沉睡约束在此首次显形。
