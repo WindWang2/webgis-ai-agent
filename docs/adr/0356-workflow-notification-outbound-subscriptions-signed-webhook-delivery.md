@@ -100,6 +100,19 @@ SLA 违约与恢复 / 模板新版本）落库后只能在界面里查看，其�
     立即 countdown=0 入队。
 12. **密钥轮换回吐**：`rotate_secret` 必须回吐新明文（仅此一次）——
     否则接收方永远无法校验，轮换即死密钥（服务层测试钉扎）。
+13. **并发认领语义**（独立 review 清偿）：`deliver_one` 入口为原子
+    `UPDATE … SET status='delivering', attempt_count=attempt_count+1
+    WHERE status IN ('pending','retrying')`——并发 worker / redeliver
+    分叉 / broker 重投下的第二执行者 rowcount=0 → skipped，**任一时刻
+    每条投递行至多一个在途发送**。手动重投因此全状态安全：旧链任务
+    与新链任务先到先得，败者 skipped。接收方侧去重由稳定的
+    `X-WebGIS-Delivery-Id`（行 id 跨重试不变）支持——at-least-once
+    语义下 HTTP 级恰好一次不可达，这是诚实上限。手动重投的入队严格
+    在 commit 之后（否则快 worker 读旧终态 skipped 永久空转）；入队
+    参数取 commit 前捕获的行 id（commit 后 ORM 对象 expired，属性
+    访问触发 refresh 重启事务）。fanout 唯一冲突路径 expunge 硬防
+    （本版 SQLAlchemy 实证冲突对象不滞留 session，但该行为版本敏感
+    ——显式逐出钉死「绝不污染产生方 commit」）。
 
 ### WP4 邮件渠道——如实登记未实现
 

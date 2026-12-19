@@ -67,3 +67,20 @@
   邮件取舍/边界全覆盖）；用户指南新文件+v6 指南交叉指针；
   UBIQUITOUS_LANGUAGE 三词条（订阅规则/投递记录/握手验证）；
   CONTEXT.md 通知段补出站句
+
+### R19 独立对抗 review 清偿（4 例红先行，67/67+回归绿）
+- P1-1/P1-4（deliver_one 无并发守卫/链式分叉双发）实锤——原子认领
+  UPDATE 状态门清偿：第二执行者 rowcount=0→skipped 零 HTTP（红：
+  delivering 行被重复发送 success；绿：skipped）
+- P1-2（redeliver commit 前入队→快 worker 永久空转）实锤——入队后移
+  commit 之后+id commit 前捕获（commit 后 expired 访问 row.id 触发
+  refresh 重启事务——测试一度仍红，机制级定位后根治）
+- P1-3（fanout 冲突滞留污染产生方 commit）**本版 SQLAlchemy 实证为
+  理论误报**（最小实验：冲突对象不在 _new，commit 干净）——仍加
+  expunge 一行硬防钉死版本敏感行为，竞态施工确定性测试（注入 enqueue
+  回调循环中途核心插入竞态行）在案证明冲突真触发
+- review 干净面确认：签名 crypto/SSRF/守卫/commit 分层/迁移模型对齐/
+  词表/前端——无一失真
+- workflow_id 过滤的载荷依赖（仅 sla 载荷带 workflow_id——预算/模板
+  载荷无此键）登记为文档级披露，workflow 维度订阅对无键事件不匹配
+  属 spec 语义

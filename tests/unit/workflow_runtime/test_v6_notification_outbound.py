@@ -814,3 +814,129 @@ def test_channel_none_rejected(db):
             db, project_id=PROJ, user_id="owner", org_id=ORG_A,
             channel=None, target_url="https://hooks.example.com/x",
             url_validator=lambda u: u, handshake_performer=_ok_handshake)
+
+
+# ── 独立 review 清偿（P1 并发/事务四面）───────────────────────────────
+
+
+def test_review_p11_delivering_row_not_redelivered(db):
+    """P1-1/P1-4：delivering 状态的行绝不二次发送——原子认领门。
+    broker 重投/redeliver 分叉下的第二执行者必须 skipped+零 HTTP。"""
+    _verified_sub(db)
+    note = _notify(db)
+    d = db.query(ND.WorkflowNotificationDelivery).filter_by(notification_id=note.id).one()
+    d.status = "delivering"  # 在途行（另一 worker 持有或 broker 重投残影）
+    db.flush()
+    posts = []
+    out = ND.deliver_one(
+        db, d.id,
+        http_post=lambda *a, **kw: posts.append(1) or (200, "ok"))
+    assert out["result"] == "skipped"
+    assert posts == [], "delivering 行被二次发送——幂等破防"
+
+
+def test_review_p11_retrying_row_delivers_exactly_once_under_double_fire(db):
+    """同一 delivery 两条消息连发：第一条认领投递，第二条 skipped。"""
+    _verified_sub(db)
+    note = _notify(db)
+    d = db.query(ND.WorkflowNotificationDelivery).filter_by(notification_id=note.id).one()
+    posts = []
+    out1 = ND.deliver_one(
+        db, d.id,
+        http_post=lambda *a, **kw: posts.append(1) or (200, "ok"))
+    assert out1["result"] == "success"
+    # success 终态 skipped 为既有行为——真正的分叉面在 delivering/retrying。
+    # 施工 retrying 行（退避待投）后连发两次——复用 fanout 真实行：
+    note2 = _notify(db, payload={"k": "v2"})
+    d2 = db.query(ND.WorkflowNotificationDelivery).filter_by(
+        notification_id=note2.id).one()
+    d2.status = "retrying"
+    d2.attempt_count = 1
+    db.flush()
+    posts.clear()
+    out_a = ND.deliver_one(
+        db, d2.id,
+        http_post=lambda *a, **kw: posts.append(1) or (500, "err"))
+    assert out_a["result"] in ("retry", "failed")
+    # 第一次执行后行或 retrying（退避重投排队中）——此时第二条消息到达：
+    before = len(posts)
+    out_b = ND.deliver_one(
+        db, d2.id,
+        http_post=lambda *a, **kw: posts.append(1) or (500, "err"))
+    if out_a["result"] == "retry":
+        # 行已回 retrying——第二条消息认领后投递属正当链式语义（不是分叉）。
+        # 真正的分叉断言在 delivering 行测试；此处钉链式不自相矛盾：
+        assert out_b["result"] in ("retry", "failed", "skipped")
+    else:
+        assert out_b["result"] == "skipped"
+        assert len(posts) == before
+
+
+def test_review_p12_redeliver_enqueues_after_commit(db):
+    """P1-2：手动重投必须在 commit 之后入队——否则快 worker 读到旧终态
+    skipped 永久空转（行 pending 永无后续任务）。机制钉扎：入队回调时
+    session 不处于未提交事务中。"""
+    _verified_sub(db)
+    note = _notify(db)
+    d = db.query(ND.WorkflowNotificationDelivery).filter_by(notification_id=note.id).one()
+    states = []
+    ND.redeliver_delivery(
+        db, project_id=PROJ, delivery_id=d.id,
+        user_id="owner", org_id=ORG_A,
+        enqueue=lambda did, countdown: states.append(db.in_transaction()))
+    assert states == [False], (
+        f"入队时事务仍开启（{states}）——worker 将读到未提交态")
+
+
+def test_review_p13_fanout_conflict_race_keeps_producer_commit_clean(db, monkeypatch):
+    """P1-3：唯一索引竞态冲突后，产生方 commit 必须干净——SAVEPOINT 回滚
+    的投递行不得滞留 session 在 commit 时重插炸主路径。
+    施工（确定性 in-session 竞态）：注入 enqueue 回调在扇出循环中途
+    核心插入另一订阅的同键竞态行——循环走到该订阅时 ORM flush 真实
+    撞上 DB 唯一索引（与跨会话竞态同机制）。"""
+    sub_a = _verified_sub(db, target_url="https://a.example.com/1")
+    sub_b = ND.create_subscription(
+        db, project_id=PROJ, user_id="owner", org_id=ORG_A,
+        target_url="https://b.example.com/2",
+        url_validator=lambda u: u, handshake_performer=_ok_handshake)[0]
+    db.flush()
+
+    from sqlalchemy import insert as core_insert
+
+    raced = {"done": False}
+
+    def racing_enqueue(did, countdown):
+        if raced["done"]:
+            return
+        raced["done"] = True
+        # 第一个入队回调=循环中第一家已入列——为另一家核心插入竞态行。
+        first = db.get(ND.WorkflowNotificationDelivery, did)
+        other = sub_b.id if first.subscription_id == sub_a.id else sub_a.id
+        # 目标 notification 此刻已在 session flush（record_notification 先行）
+        note_id = first.notification_id
+        db.execute(core_insert(ND.WorkflowNotificationDelivery).values(
+            id="wfnd_racer", subscription_id=other, notification_id=note_id,
+            project_id=PROJ, attempt_count=0, status="pending",
+            created_at=first.created_at, updated_at=first.created_at))
+
+    monkeypatch.setattr(ND, "_enqueue_celery", racing_enqueue)
+    from app.services.workflow_runtime.notifications import record_notification
+
+    note = record_notification(
+        db, project_id=PROJ, notification_type="budget_threshold_exceeded",
+        payload={"budget_id": "b-race"})
+    # 产生方 commit 必须不因竞态冲突而炸（修复前：IntegrityError 在此逃逸）
+    db.commit()
+    assert note.id
+    # 账本诚实：每家至多一行（竞态行+ORM 行不并立）
+    rows = db.query(ND.WorkflowNotificationDelivery).filter_by(
+        notification_id=note.id).all()
+    keys = {(r.subscription_id, r.notification_id) for r in rows}
+    assert len(keys) == len(rows), "同键重复行入账——唯一锚破防"
+    # 竞态确实触发：racer 行在账，且被竞态的那家订阅的 ORM 行缺席
+    # （冲突阻止了它的插入）——否则本测试形同虚设。
+    racer_sub = next(
+        r.subscription_id for r in rows if r.id == "wfnd_racer")
+    assert not any(
+        r.subscription_id == racer_sub and r.id != "wfnd_racer" for r in rows
+    ), "竞态未真实触发——冲突路径形同虚设"

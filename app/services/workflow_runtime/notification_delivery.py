@@ -584,6 +584,10 @@ def fanout_notification(
                 db.flush()
         except Exception:  # noqa: BLE001 — 唯一冲突=已扇出，幂等跳过
             # SAVEPOINT 隔离：仅回滚本投递行，不连带通知与兄弟行。
+            # expunge 硬防（独立 review P1-3）：本版 SQLAlchemy 实证冲突
+            # 对象不滞留 session（commit 干净），但该行为版本敏感——
+            # 显式逐出以钉死「绝不污染产生方 commit」的原子性不变量。
+            db.expunge(row)
             continue
         created += 1
         try:
@@ -631,11 +635,31 @@ def deliver_one(
     """
     post = http_post or http_post_signed
     enq = enqueue or _enqueue_celery
+    # 原子认领（独立 review P1-1/P1-4 清偿）：UPDATE 带状态门——并发 worker /
+    # redeliver 分叉 / broker 重投下的第二执行者 rowcount=0 → skipped，
+    # 绝不双重发送。attempt_count 随认领原子递增——它是认领凭证的一部分，
+    # 不是事后记账。替代了原先的「读行→终端检查」非原子序列。
+    from sqlalchemy import update as sql_update
+
+    claim = db.execute(
+        sql_update(WorkflowNotificationDelivery)
+        .where(WorkflowNotificationDelivery.id == delivery_id)
+        .where(WorkflowNotificationDelivery.status.in_(
+            (DELIVERY_PENDING, DELIVERY_RETRYING)))
+        .values(
+            status="delivering",
+            attempt_count=WorkflowNotificationDelivery.attempt_count + 1,
+            updated_at=_utcnow())
+        .execution_options(synchronize_session="fetch")
+    )
+    if claim.rowcount == 0:
+        row = db.get(WorkflowNotificationDelivery, delivery_id)
+        if row is None:
+            return {"result": "row_missing", "delivery_id": delivery_id}
+        return {"result": "skipped", "reason": "terminal-or-claimed",
+                "status": row.status}
+    db.flush()
     row = db.get(WorkflowNotificationDelivery, delivery_id)
-    if row is None:
-        return {"result": "row_missing", "delivery_id": delivery_id}
-    if row.status in _TERMINAL_STATUSES:
-        return {"result": "skipped", "reason": "terminal", "status": row.status}
 
     sub = db.get(WorkflowNotificationSubscription, row.subscription_id)
     if sub is None or not sub.enabled or sub.handshake_state != HANDSHAKE_VERIFIED:
@@ -658,9 +682,6 @@ def deliver_one(
         return {"result": "failed", "reason": REASON_ROW_MISSING}
 
     body = build_event_payload(note)
-    row.attempt_count = int(row.attempt_count or 0) + 1
-    row.status = "delivering"
-    db.flush()
 
     status_code: Optional[int] = None
     reason = REASON_OK
@@ -770,14 +791,19 @@ def redeliver_delivery(
     row.next_attempt_at = None
     row.updated_at = _utcnow()
     db.flush()
+    delivery_id = row.id  # commit 前取定——commit 后对象 expired，
+    # 访问 row.id 会触发 refresh 查询重启事务（语义噪声+无谓往返）。
+    db.commit()
+    # 入队必须在 commit 之后（独立 review P1-2 清偿）：否则快 worker 在
+    # 提交前执行——读到旧终态 skipped 永久空转（行 pending 永无后续任务）。
+    # 入队失败的残余态=pending 行无任务——可由再次手动重投兜底（账实一致）。
     enq = enqueue or _enqueue_celery
     try:
-        enq(row.id, 0)
-    except Exception:  # noqa: BLE001 — 入队失败行已 pending（账实一致）
+        enq(delivery_id, 0)
+    except Exception:  # noqa: BLE001
         logger.warning(
             "[wf-notif-deliver] redeliver enqueue failed delivery=%s", row.id,
             exc_info=True)
-    db.commit()
     return row
 
 
