@@ -24,7 +24,7 @@ PREPARED_MAX = 64
 class PreparedStore:
     """线程安全 LRU-TTL 存储。prepared_id → (prepared, inline_payloads, expires_at)。"""
 
-    def __init__(self, *, ttl_s: int = PREPARED_TTL_S, capacity: int = PREPARED_MAX):
+    def __init__(self, *, ttl_s: int = PREPARED_TTL_S, capacity: int = PREPARED_MAX) -> None:
         self._ttl = ttl_s
         self._cap = capacity
         self._lock = threading.Lock()
