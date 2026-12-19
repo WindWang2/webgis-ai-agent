@@ -385,3 +385,104 @@ async def test_public_boundary_url_is_validated_before_cached_get(monkeypatch):
     assert denied["success"] is False and denied["code"] == "api_unavailable"
     assert events == [("validate", public, False)]
     _assert_no_userinfo(denied["message"])
+
+
+# ── WP2 补充（本目标）：#2470 六类地址类全覆盖 ────────────────────────────────
+# #2470 已覆盖回环与链路本地字面量；此处补：RFC1918 三段、IPv4-mapped IPv6、
+# 重定向跳与伪 DNS 解析到私网。拒绝一律发生在 cached_get_json 之前。
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://10.1.2.3/ne.geojson",           # RFC1918 10/8
+        "http://172.16.0.9/ne.geojson",         # RFC1918 172.16/12
+        "http://192.168.1.10/ne.geojson",       # RFC1918 192.168/16
+        "http://[::ffff:127.0.0.1]/ne.geojson",  # IPv4-mapped 回环
+        "http://[::ffff:10.0.0.1]/ne.geojson",   # IPv4-mapped RFC1918
+    ],
+)
+async def test_choropleth_rejects_private_and_mapped_boundary_without_fetch(monkeypatch, url):
+    calls = []
+
+    async def fake_cached_get(*args, **kwargs):
+        calls.append((args, kwargs))
+        raise AssertionError("cached_get_json must not run")
+
+    monkeypatch.setattr("app.tools.worldbank_tools.cached_get_json", fake_cached_get)
+    registry = ToolRegistry()
+    register_worldbank_tools(registry)
+    out = await registry.dispatch(
+        "worldbank_choropleth",
+        {"indicator": "EG.FEC.RNEW.ZS", "years": [2021], "boundaries": url},
+        session_id="sess-wb",
+    )
+    assert out["success"] is False and out["code"] == "api_unavailable"
+    assert calls == []
+    _assert_no_userinfo(out["message"])
+
+    helper = await load_remote_boundaries(boundaries=url)
+    assert helper["success"] is False and helper["code"] == "api_unavailable"
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_choropleth_rejects_boundary_dns_resolving_to_private(monkeypatch):
+    """伪 DNS：公网样貌主机解析到 RFC1918 —— 预检门逐条解析并拦截，不抓取。"""
+    calls = []
+
+    async def fake_cached_get(*args, **kwargs):
+        calls.append((args, kwargs))
+        raise AssertionError("cached_get_json must not run")
+
+    monkeypatch.setattr("app.tools.worldbank_tools.cached_get_json", fake_cached_get)
+    import app.services.data_fabric.security as fabric_security
+
+    monkeypatch.setattr(
+        fabric_security.DataFabricSecurity,
+        "_resolve_all",
+        staticmethod(lambda host: ["10.9.8.7"]),
+    )
+    registry = ToolRegistry()
+    register_worldbank_tools(registry)
+    out = await registry.dispatch(
+        "worldbank_choropleth",
+        {"indicator": "EG.FEC.RNEW.ZS", "years": [2021],
+         "boundaries": "http://boundaries-cdn.example/ne.geojson"},
+        session_id="sess-wb",
+    )
+    assert out["success"] is False and out["code"] == "api_unavailable"
+    assert calls == []
+
+    helper = await load_remote_boundaries(boundaries="http://boundaries-cdn.example/ne.geojson")
+    assert helper["success"] is False and helper["code"] == "api_unavailable"
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_boundary_redirect_hop_blocked_at_connect_by_worldbank_client_chain(monkeypatch):
+    """重定向到私网：worldbank 抓取链 cached_get_json → tracked_provider_get →
+    get_shared_client 的共享 client 强制 SafeResolver 连接期 DNS 钉扎——重定向
+    跳的目标主机解析到私网时在 connect 期被拦（不依赖首跳预检）。"""
+    import aiohttp
+
+    from app.core import network as network_mod
+
+    async def resolve_private(self, host, port=0, family=__import__("socket").AF_INET):
+        return [{"hostname": host, "host": "10.9.8.7", "port": port,
+                 "family": family, "proto": 0, "flags": 0}]
+
+    monkeypatch.setattr(aiohttp.resolver.DefaultResolver, "resolve", resolve_private)
+    session = await network_mod.create_client_session()
+    try:
+        # 首跳无论指向哪里，重定向跳解析（host="redirect-target.example"）时
+        # 都走同一个 connector resolver —— 私网答案直接拒。
+        from app.services.data_fabric.security import DataFabricSecurityError
+
+        with pytest.raises(DataFabricSecurityError, match="blocked HTTP DNS"):
+            await session.connector._resolver.resolve("redirect-target.example", 80)
+        with pytest.raises(DataFabricSecurityError):
+            await session.get("http://redirect-target.example/ne.geojson")
+    finally:
+        await session.close()

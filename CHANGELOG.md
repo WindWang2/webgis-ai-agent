@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.1.17] - 2026-12-18
+
+统计：收录 `b828b3f90..origin/master` 的全部 **9 个合并提交**（即 `git log --merges --first-parent b828b3f90..origin/master | wc -l` = 9 的全部输出；12-17 规划波次 6 条 + 公开 API 场景 1 条 + 安全热修 2 条，UTC 2026-12-18 14:56–15:55 合入）。按主题分组，组内按合并顺序。
+
+### 12-17 规划波次（6 条）
+
+- PR #2463 p1: 门禁可信化与队列治理（过期运行分诊工具 + 头部验证结果落盘 + 429 响应头可读）+ CHANGELOG 0.1.16
+- PR #2467 p2: 确定性残余与间歇失败清零（Debt Ratchet、取消竞态、framer-motion 15 核验）+ 六分片收尾与红灯清单
+- PR #2468 p3: Python 执行工作台 v2——异步作业执行与可中断取消 + Notebook 导入导出 + 变量与依赖面板 + 整条流另存为工作流（ADR-0348）
+- PR #2465 p4: 视觉闭环收尾——Case 9 取景宿主执行 + 收尾窗口阈值与最后一步豁免 + Case 10 表达约束 + 十大场景回归夹具化（ADR-0349）
+- PR #2466 p5: 评估闭环——规则型视觉评审切片 + L5 目标满足度接入运行时裁决 + 评估证据看板（ADR-0350）
+- PR #2464 p6: Pi 预算护栏旁路补齐 + 密集面尾部工具按需激活 + 决策日志索引化 + 分叉合并失败分型 + 探测指标隔离 + 哨兵复跑（ADR-0351）
+
+### 公开 API 场景（1 条）
+
+- PR #2462 feat(qa-openapi): 公开 API 五大场景能力与视觉闭环
+
+### 安全热修（2 条）
+
+- PR #2469 fix(security): fence sandbox, session, and job trust boundaries（沙箱/会话/作业信任边界围栏）
+- PR #2471 fix(worldbank): restore the private boundary URL rejection on master（World Bank 私有边界 URL 拒绝在 master 上恢复；#2470 的落点修正）
+
 ## [0.1.16] - 2026-12-17
 
 统计：收录 `314a441fa..origin/master` 的全部 **6 个合并提交**（即 `git log --merges --first-parent 314a441fa..origin/master | wc -l` = 6 的全部输出；12-15 规划波次 5 条 + qa 视觉闭环 V2 1 条，UTC 2026-12-16 03:00–08:46 合入）。按主题分组，组内按合并顺序。

@@ -259,6 +259,14 @@ def query_admin_boundary(
                     "https://restapi.amap.com/v3/config/district",
                     dependency_id="amap_district",
                 )
+                # WP4 出站收口：与统一出站栈同口径——SSRF 预检（私有地址拒绝、
+                # 解析后地址固定）+ 统一 UA；拒绝落入 except 走离线回退。
+                from app.core.network import get_base_headers
+                from app.services.data_fabric.security import DataFabricSecurity
+
+                DataFabricSecurity.validate_url(
+                    "https://restapi.amap.com/v3/config/district", allow_private=False
+                )
                 resp = httpx.get(
                     "https://restapi.amap.com/v3/config/district",
                     params={
@@ -268,6 +276,7 @@ def query_admin_boundary(
                         "extensions": "all",
                     },
                     timeout=10.0,
+                    headers=get_base_headers(),
                 )
                 if resp.status_code == 200:
                     data = resp.json()
@@ -377,6 +386,13 @@ def query_child_districts(
                     "https://restapi.amap.com/v3/config/district",
                     dependency_id="amap_district",
                 )
+                # WP4 出站收口：SSRF 预检 + 统一 UA（拒绝落入 except 走离线回退）。
+                from app.core.network import get_base_headers
+                from app.services.data_fabric.security import DataFabricSecurity
+
+                DataFabricSecurity.validate_url(
+                    "https://restapi.amap.com/v3/config/district", allow_private=False
+                )
                 resp = httpx.get(
                     "https://restapi.amap.com/v3/config/district",
                     params={
@@ -386,6 +402,7 @@ def query_child_districts(
                         "extensions": "all",
                     },
                     timeout=10.0,
+                    headers=get_base_headers(),
                 )
                 if resp.status_code == 200:
                     data = resp.json()

@@ -102,7 +102,7 @@ class PreviewRequest(BaseModel):
     height: int = Field(default=320, ge=120, le=1600)
 
 
-class PreviewResponse(BaseModel):
+class RampEditorPreviewResponse(BaseModel):
     success: bool = True
     legend_spec: Dict[str, Any] = Field(default_factory=dict)
     colors: List[str] = Field(default_factory=list)

@@ -353,3 +353,67 @@ def test_class_breaks_ladder_fallback_for_heavy_tailed_counts():
     assert len(even) == 6 and even[1] - even[0] == 20 and even[-1] == 100
     # 下界为 0 时刻度不向 0 挤：取靠近上界的阶梯值
     assert ladder_breaks(0.0, 97.9, 5) == [0.0, 5.0, 10.0, 20.0, 50.0, 97.9]
+
+
+# ── WP4 出站收口（2026-12-19）：雷达瓦片 URL 的 SSRF 预检门 ─────────────────
+# 瓦片 URL 的 host 取自 RainViewer 元数据应答（服务端可控），_fetch_png 在
+# 抓取前过 validate_url（与 worldbank boundaries 同口径）。
+
+
+def _stub_health_tracking(monkeypatch, wt):
+    errors = []
+
+    async def record_error(provider, exc=None):
+        errors.append((provider, exc))
+        return True
+
+    async def record_attempt(provider):
+        raise AssertionError("attempt must not be recorded before the SSRF gate")
+
+    monkeypatch.setattr(wt.health_tracker, "record_error", record_error)
+    monkeypatch.setattr(wt.health_tracker, "record_attempt", record_attempt)
+    return errors
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://169.254.169.254/v2/256/1/1/1/2/1_1.png",  # 云元数据
+        "http://127.0.0.1/tile.png",  # 回环
+        "http://10.1.2.3/tile.png",  # RFC1918
+        "http://192.168.0.7/tile.png",  # RFC1918
+        "http://[::ffff:127.0.0.1]/tile.png",  # IPv4-mapped
+    ],
+)
+async def test_fetch_png_rejects_private_tile_url_without_client(monkeypatch, url):
+    from app.tools import weather_tools as wt
+
+    async def boom(*args, **kwargs):
+        raise AssertionError("get_shared_client must not be called")
+
+    monkeypatch.setattr("app.core.network.get_shared_client", boom)
+    errors = _stub_health_tracking(monkeypatch, wt)
+    assert await wt._fetch_png(url) is None
+    assert errors and errors[0][0] == "rainviewer"
+
+
+@pytest.mark.asyncio
+async def test_fetch_png_rejects_tile_dns_resolving_to_private(monkeypatch):
+    """伪 DNS：元数据给回的瓦片 host 公网样貌、解析到私网 → 预检拒绝，不抓取。"""
+    import app.services.data_fabric.security as fabric_security
+    from app.tools import weather_tools as wt
+
+    monkeypatch.setattr(
+        fabric_security.DataFabricSecurity,
+        "_resolve_all",
+        staticmethod(lambda host: ["10.0.0.9"]),
+    )
+
+    async def boom(*args, **kwargs):
+        raise AssertionError("get_shared_client must not be called")
+
+    monkeypatch.setattr("app.core.network.get_shared_client", boom)
+    errors = _stub_health_tracking(monkeypatch, wt)
+    assert await wt._fetch_png("https://tiles-cdn.example.com/v2/256/1/1/1/2/1_1.png") is None
+    assert errors and errors[0][0] == "rainviewer"

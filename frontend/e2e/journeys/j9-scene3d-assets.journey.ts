@@ -158,6 +158,11 @@ test.describe('journey-9 三维场景资产 @smoke', () => {
       interactionEvents: [] as Array<Record<string, unknown>>,
     };
     await installScene3dRoutes(page, seen);
+    // fly_to 命令桥会走生产 ACK 端点；mock 档必须确定性应答，否则
+    // 浏览器侧 transient retry/exhausted 噪声会把环境依赖误读成旅程翻转。
+    await page.route(/\/api\/v1\/chat\/sessions\/s-j9\/map-action-ack$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json',
+        body: JSON.stringify({ accepted: 1, duplicates: 0 }) }));
 
     const consoleErrors: string[] = [];
     page.on('pageerror', (err) => consoleErrors.push(String(err)));
@@ -225,7 +230,27 @@ test.describe('journey-9 三维场景资产 @smoke', () => {
     }
     const canvas = page.locator('canvas').first();
     await expect(canvas).toBeVisible();
-    await page.waitForTimeout(2500); // easeTo/flyTo 过渡 + 首帧渲染窗口
+    // 不用固定 sleep 等「过渡 + 首帧」：以只读诊断柄的帧统计/相机快照
+    // 为等待条件（custom layer 已渲染且相机进入 fly_to 目标邻域）。这是
+    // 2026-12-04 冒烟间歇 60s 超时面剩下的最后一个计时依赖。
+    await expect.poll(() => page.evaluate(() => {
+      const w = window as unknown as {
+        __scene3dManager?: {
+          frameStats?: () => {
+            count: number;
+            lastCamera: { lng: number; lat: number; zoom: number; pitch: number } | null;
+          };
+        } | null;
+      };
+      const stats = w.__scene3dManager?.frameStats?.();
+      const cam = stats?.lastCamera;
+      if (!stats || !cam) return false;
+      return stats.count >= 2
+        && Math.abs(cam.lng - 104.06) < 0.02
+        && Math.abs(cam.lat - 30.67) < 0.02
+        && cam.zoom > 14.5
+        && cam.pitch > 45;
+    }), { timeout: 10_000 }).toBe(true);
     const box = await canvas.boundingBox();
     expect(box).not.toBeNull();
     // 画布几何中心被 spatial-crosshair 的「复制中心坐标」命中点占据

@@ -131,7 +131,9 @@ async def test_abort_skips_when_other_session_turn_in_flight(caplog):
     with caplog.at_level(logging.WARNING, logger="app.agent_pi_bridge"):
         result = await bridge.abort(session_id="sess-B")
 
-    assert result == {}
+    # #2428（10d8ebd6b）：skip 由空 dict 收紧为显式结构化标记（未发送取消
+    # RPC；接缝据此如实报告）——断言钉在完整载荷上，比旧 {} 更强。
+    assert result == {"skipped": True, "reason_code": "abort_skip_wrong_session"}
     assert "abort" not in _rpc_commands(rpc), (
         f"abort RPC must be skipped when another session's turn is in flight; "
         f"calls={_rpc_commands(rpc)}"
@@ -484,7 +486,8 @@ async def test_prompt_publishes_active_turn_markers(monkeypatch, caplog):
     # F5: abort for ANOTHER session is skipped (would otherwise be a global kill)
     with caplog.at_level(logging.WARNING, logger="app.agent_pi_bridge"):
         result = await bridge.abort(session_id="sess-OTHER")
-    assert result == {}
+    # #2428（10d8ebd6b）：skip 显式结构化标记契约，同 test_abort_skips… 口径。
+    assert result == {"skipped": True, "reason_code": "abort_skip_wrong_session"}
     assert any(
         "sess-OTHER" in rec.message and "sess-P" in rec.message
         for rec in caplog.records

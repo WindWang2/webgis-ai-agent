@@ -1,11 +1,13 @@
 """Explorer Celery task chain"""
 import logging
+from typing import Any, Coroutine
+
 from app.services.task_queue import celery_app
 from app.services.geocompute._async_bridge import run_coro_sync
 
 logger = logging.getLogger(__name__)
 
-def _run_async(coro):
+def _run_async(coro: Coroutine[Any, Any, Any]) -> Any:
     """Reuse the supervised loop bridge for prefork and concurrent thread pools."""
     return run_coro_sync(coro, timeout_s=180.0)
 

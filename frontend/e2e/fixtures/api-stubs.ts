@@ -234,6 +234,8 @@ export class JourneyWorld {
       versions: [],
     },
   };
+  /** Per-ref GeoJSON payloads behind GET /layers/data/{ref}; absent refs fall back to SAMPLE_GEOJSON. */
+  layerData: Record<string, unknown> = {};
   /** Stateful upload records behind POST /api/v1/upload (#1555 UI upload leg). */
   uploads: Array<Record<string, unknown>> = [];
   /** Stateful project datasets behind attach/list (#1555 UI attach leg). */
@@ -854,6 +856,15 @@ export async function installJourneyStubs(page: Page | BrowserContext, world: Jo
     //   /api/v1/layers/data/{ref}/tiles/{z}/{x}/{y}.mvt?session_id=…
     if (/\/tiles\/.+\.mvt$/.test(url.pathname) || url.searchParams.get('format') === 'mvt') {
       return { __raw: raw(200, EMPTY_MVT_HEADERS['content-type'], '', url.origin) };
+    }
+    const encodedRef = url.pathname.replace(/^\/api\/v1\/layers\/data\//, '');
+    if (!encodedRef.includes('/')) {
+      try {
+        const refId = decodeURIComponent(encodedRef);
+        if (world.layerData[refId]) return world.layerData[refId];
+      } catch {
+        // 非法百分号编码按通用样例兜底；契约形状不因夹具解码失败而改变。
+      }
     }
     return SAMPLE_GEOJSON;
   });

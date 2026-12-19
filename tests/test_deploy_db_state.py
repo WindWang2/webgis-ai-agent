@@ -141,7 +141,9 @@ def test_non_postgres_table_names_are_not_filtered(probe):
 def test_real_postgis_ci_uses_entrypoint_before_alembic_upgrade():
     root = ENTRYPOINT.parent.parent
     workflow = yaml.safe_load((root / ".github/workflows/production.yml").read_text())
-    steps = workflow["jobs"]["db-migrations"]["steps"]
+    # WP2 2026-12-18：原 db-migrations job 并入 perf-budget-gate 合并 job，
+    # bootstrap → alembic 的顺序契约改在合并 job 上验证。
+    steps = workflow["jobs"]["perf-budget-gate"]["steps"]
     bootstrap = next(step for step in steps if step.get("run") == "sh deploy/docker-entrypoint.sh true")
     upgrade = next(step for step in steps if step.get("run") == "alembic upgrade head")
     assert steps.index(bootstrap) < steps.index(upgrade)

@@ -7429,10 +7429,11 @@
  "user_cas_superseded": [
   {
    "result": {
-    "correction_hint": "Re-read MapSpec and retry with the current mutation_revision.",
+    "code": "VALIDATION_ERROR",
+    "correction_hint": "Re-read MapSpec and retry with the current mutation_revision (1).",
     "has_mapspec": true,
     "layer_ids": [],
-    "message": "MapSpec revision has changed.",
+    "message": "MapSpec revision has changed: expected_revision=0 but the current mutation_revision=1; nothing was modified. Retry with expected_revision=1.",
     "mutation_revision": 1,
     "origin": "user",
     "status": "superseded",
@@ -7678,6 +7679,7 @@
  "workbench_state_stale_cas_superseded": [
   {
    "result": {
+    "code": "VALIDATION_ERROR",
     "correction_hint": "Re-read mapspec.workbench and re-apply your organization edits on the server document.",
     "has_mapspec": true,
     "layer_ids": [],

@@ -2772,7 +2772,9 @@
    "random_seed_policy": "unseeded",
    "runtime_status": "native",
    "scientific_status": "EXPERIMENTAL",
-   "tests": [],
+   "tests": [
+    "tests/unit/gis/test_g02_science_oracles.py"
+   ],
    "uncertainty_outputs": []
   },
   {
@@ -2893,7 +2895,9 @@
    "random_seed_policy": "unseeded",
    "runtime_status": "native",
    "scientific_status": "EXPERIMENTAL",
-   "tests": [],
+   "tests": [
+    "tests/unit/gis/test_g02_science_oracles.py"
+   ],
    "uncertainty_outputs": []
   },
   {
@@ -6883,6 +6887,7 @@
     "tests/integration/modelops/test_v3_task_types.py",
     "tests/test_r1_tools_regressions_2146_2156.py",
     "tests/test_spatial_tasks.py",
+    "tests/unit/chat/test_pi_decision_assist_default_eval.py",
     "tests/unit/chat/test_pi_decision_assist_transport.py",
     "tests/unit/gis/test_algorithm_registry_phase2.py",
     "tests/unit/gis_harness/test_capability_benchmark.py",
@@ -8507,6 +8512,7 @@
     "tests/unit/test_change_detection_pixel.py",
     "tests/unit/test_domain_rule_pack.py",
     "tests/unit/test_execution_offload.py",
+    "tests/unit/test_job_stale_heartbeat_fence.py",
     "tests/unit/test_mapspec_layer_pipeline.py",
     "tests/unit/test_perf_scripts_p3_fixes.py",
     "tests/unit/test_planning_v3_scenarios.py",
@@ -8768,6 +8774,7 @@
    "status": "planned",
    "supports_large_data": true,
    "tests": [
+    "tests/security/test_owner_isolation_matrix.py",
     "tests/unit/project_exchange/__init__.py",
     "tests/unit/project_exchange/test_closure.py",
     "tests/unit/project_exchange/test_contracts.py",
@@ -8779,7 +8786,8 @@
     "tests/unit/project_exchange/test_security.py",
     "tests/unit/project_exchange/test_untrusted_zip.py",
     "tests/unit/project_exchange/test_verify.py",
-    "tests/unit/project_exchange/test_writer.py"
+    "tests/unit/project_exchange/test_writer.py",
+    "tests/unit/test_project_exchange_session_owner.py"
    ]
   },
   {
@@ -10463,7 +10471,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "58c3b7dc989b787d902fa67476860904bfce5e9d1f1a1e7b83150fd59a6c1e5f",
+ "fingerprint": "4c0274952cce1f7e87641738aacf0e93a6e940277d74ae3c0bdd415fe239c472",
  "gate": {
   "fields": {
    "capabilities": {
@@ -12948,11 +12956,14 @@
    ],
    "tests": [
     "tests/integration/test_python_code_execution_e2e.py",
+    "tests/security/test_sandbox_import_boundaries.py",
     "tests/test_prompt_tool_name_integrity_438.py",
+    "tests/unit/extensions_platform/test_worker_projection_v3.py",
     "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
     "tests/unit/python_exec/test_runs_orchestration.py",
     "tests/unit/python_exec/test_runs_sandbox_e2e.py",
     "tests/unit/python_exec/test_to_workflow.py",
+    "tests/unit/test_python_exec_adversarial.py",
     "tests/unit/test_python_exec_sandbox.py",
     "tests/unit/test_python_tools_contract.py"
    ],
@@ -15362,6 +15373,7 @@
     "hexbin"
    ],
    "tests": [
+    "tests/unit/gis/test_gis_lib_registries.py",
     "tests/unit/test_biodiversity_tools.py"
    ],
    "tier": 2
@@ -16536,6 +16548,7 @@
     "专题模板"
    ],
    "tests": [
+    "tests/security/test_owner_isolation_matrix.py",
     "tests/test_618_api_db_p3.py",
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
@@ -18882,6 +18895,7 @@
     "tests/unit/gis/test_action_adversarial.py",
     "tests/unit/gis/test_action_legacy_adapter.py",
     "tests/unit/gis/test_platform_capabilities.py",
+    "tests/unit/test_data_fabric_cursor_invariant.py",
     "tests/unit/test_data_fabric_tools.py",
     "tests/unit/test_data_fabric_tools_v2.py",
     "tests/unit/test_pi_event_mapper.py",
@@ -23360,6 +23374,7 @@
     "plan validate"
    ],
    "tests": [
+    "tests/security/test_owner_isolation_matrix.py",
     "tests/test_api_auth_required.py",
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/test_partition_entries.py"
@@ -30438,6 +30453,7 @@
     "卷帘"
    ],
    "tests": [
+    "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/test_worldbank_tools.py"
    ],
    "tier": 2

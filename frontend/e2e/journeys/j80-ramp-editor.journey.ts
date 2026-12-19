@@ -87,7 +87,7 @@ function previewReceipt(breaks: number[], palette: string) {
       palette_colors: ['#ffffcc', '#fd8d3c', '#bd0026'] },
     paint: null,
     class_table: breaks.slice(0, -1).map((b, i) => ({
-      label: '', color: '#fd8d3c', min_value: b, max_value: breaks[i + 1],
+      index: i, label: '', color: '#fd8d3c', range: [b, breaks[i + 1]],
     })),
     disclosures: [], requested_k: breaks.length - 1, actual_k: breaks.length - 1,
     stats_basis: 'full_source', distribution: INSPECT.distribution,
