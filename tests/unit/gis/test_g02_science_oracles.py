@@ -583,7 +583,10 @@ class TestO12PerformanceBudget:
         # spatial.cluster.{kmeans,dbscan} +2（0683461c3）、spatial_query_view
         # ×2（7f768aa99）、survey ×3（615cebc8f）、platform.evidence_map_brief
         # +1（e7b9e8f77）。契约数 == 算法数的不变量原样。
-        assert contracts == get_algorithm_registry().count == 274
+        # 274→276（2026-12-19 对 fe917e044 重钉；#2462 Open-3/Open-4 新增
+        # public.observation.materialize（GBIF 生态观测物化）与
+        # raster.source.weather_radar（实时气象雷达栅格）两项，逐一核对集合差）。
+        assert contracts == get_algorithm_registry().count == 276
         assert resolves > 0
         assert elapsed < 2.0, f"{get_algorithm_registry().count} 算法 resolve+契约投影 {elapsed:.2f}s 超预算"
 

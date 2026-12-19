@@ -2772,7 +2772,9 @@
    "random_seed_policy": "unseeded",
    "runtime_status": "native",
    "scientific_status": "EXPERIMENTAL",
-   "tests": [],
+   "tests": [
+    "tests/unit/gis/test_g02_science_oracles.py"
+   ],
    "uncertainty_outputs": []
   },
   {
@@ -2893,7 +2895,9 @@
    "random_seed_policy": "unseeded",
    "runtime_status": "native",
    "scientific_status": "EXPERIMENTAL",
-   "tests": [],
+   "tests": [
+    "tests/unit/gis/test_g02_science_oracles.py"
+   ],
    "uncertainty_outputs": []
   },
   {
@@ -6883,6 +6887,7 @@
     "tests/integration/modelops/test_v3_task_types.py",
     "tests/test_r1_tools_regressions_2146_2156.py",
     "tests/test_spatial_tasks.py",
+    "tests/unit/chat/test_pi_decision_assist_default_eval.py",
     "tests/unit/chat/test_pi_decision_assist_transport.py",
     "tests/unit/gis/test_algorithm_registry_phase2.py",
     "tests/unit/gis_harness/test_capability_benchmark.py",
@@ -8769,6 +8774,7 @@
    "status": "planned",
    "supports_large_data": true,
    "tests": [
+    "tests/security/test_owner_isolation_matrix.py",
     "tests/unit/project_exchange/__init__.py",
     "tests/unit/project_exchange/test_closure.py",
     "tests/unit/project_exchange/test_contracts.py",
@@ -10465,7 +10471,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "a3ec8fb755d34253f0b9f2cd68c28a044fac7ebc0eaa5064dfeeae3ccbdb3173",
+ "fingerprint": "b026731a975488e909003e110b0a2e4538232234f5847229529519bff8452b7a",
  "gate": {
   "fields": {
    "capabilities": {
@@ -12950,6 +12956,7 @@
    ],
    "tests": [
     "tests/integration/test_python_code_execution_e2e.py",
+    "tests/security/test_sandbox_import_boundaries.py",
     "tests/test_prompt_tool_name_integrity_438.py",
     "tests/unit/extensions_platform/test_worker_projection_v3.py",
     "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
@@ -15366,6 +15373,7 @@
     "hexbin"
    ],
    "tests": [
+    "tests/unit/gis/test_gis_lib_registries.py",
     "tests/unit/test_biodiversity_tools.py"
    ],
    "tier": 2
@@ -16540,6 +16548,7 @@
     "专题模板"
    ],
    "tests": [
+    "tests/security/test_owner_isolation_matrix.py",
     "tests/test_618_api_db_p3.py",
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
@@ -23364,6 +23373,7 @@
     "plan validate"
    ],
    "tests": [
+    "tests/security/test_owner_isolation_matrix.py",
     "tests/test_api_auth_required.py",
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/test_partition_entries.py"
@@ -30442,6 +30452,7 @@
     "卷帘"
    ],
    "tests": [
+    "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/test_worldbank_tools.py"
    ],
    "tier": 2

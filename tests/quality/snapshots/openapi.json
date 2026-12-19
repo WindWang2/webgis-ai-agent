@@ -29800,6 +29800,55 @@
     "title": "PreviewRefreshRequest",
     "type": "object"
    },
+   "PreviewResponse": {
+    "properties": {
+     "degraded": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Degraded",
+      "type": "array"
+     },
+     "estimated_rows_after": {
+      "default": 0,
+      "title": "Estimated Rows After",
+      "type": "integer"
+     },
+     "plan_id": {
+      "title": "Plan Id",
+      "type": "string"
+     },
+     "quality_delta_sample": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Quality Delta Sample",
+      "type": "object"
+     },
+     "sampled_rows": {
+      "default": 0,
+      "title": "Sampled Rows",
+      "type": "integer"
+     },
+     "steps": {
+      "items": {
+       "$ref": "#/components/schemas/PlanStepOut"
+      },
+      "title": "Steps",
+      "type": "array"
+     },
+     "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "plan_id"
+    ],
+    "title": "PreviewResponse",
+    "type": "object"
+   },
    "PrintLayoutAuthorContextClearResponse": {
     "additionalProperties": true,
     "description": "DELETE /author-context 回执（cleared；带墓碑序号时可选字段在场）。",
@@ -34057,6 +34106,45 @@
      }
     },
     "title": "RampCatalogResponse",
+    "type": "object"
+   },
+   "RampEditorPreviewResponse": {
+    "properties": {
+     "colors": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Colors",
+      "type": "array"
+     },
+     "legend_spec": {
+      "additionalProperties": true,
+      "title": "Legend Spec",
+      "type": "object"
+     },
+     "preview": {
+      "additionalProperties": true,
+      "title": "Preview",
+      "type": "object"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "validation": {
+      "$ref": "#/components/schemas/RampValidationModel"
+     },
+     "zero_mutation": {
+      "default": true,
+      "title": "Zero Mutation",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "validation"
+    ],
+    "title": "RampEditorPreviewResponse",
     "type": "object"
    },
    "RampIssueModel": {
@@ -53009,55 +53097,6 @@
     "title": "PreviewRequest",
     "type": "object"
    },
-   "app__schemas__data_preparation_schema__PreviewResponse": {
-    "properties": {
-     "degraded": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Degraded",
-      "type": "array"
-     },
-     "estimated_rows_after": {
-      "default": 0,
-      "title": "Estimated Rows After",
-      "type": "integer"
-     },
-     "plan_id": {
-      "title": "Plan Id",
-      "type": "string"
-     },
-     "quality_delta_sample": {
-      "additionalProperties": {
-       "type": "integer"
-      },
-      "title": "Quality Delta Sample",
-      "type": "object"
-     },
-     "sampled_rows": {
-      "default": 0,
-      "title": "Sampled Rows",
-      "type": "integer"
-     },
-     "steps": {
-      "items": {
-       "$ref": "#/components/schemas/PlanStepOut"
-      },
-      "title": "Steps",
-      "type": "array"
-     },
-     "truncated": {
-      "default": false,
-      "title": "Truncated",
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "plan_id"
-    ],
-    "title": "PreviewResponse",
-    "type": "object"
-   },
    "app__schemas__feature_edit_schema__DatasetCreateRequest": {
     "additionalProperties": false,
     "description": "V01：创建空 typed 矢量数据集。",
@@ -53301,45 +53340,6 @@
      "breaks"
     ],
     "title": "PreviewRequest",
-    "type": "object"
-   },
-   "app__schemas__ramp_editor_schema__PreviewResponse": {
-    "properties": {
-     "colors": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Colors",
-      "type": "array"
-     },
-     "legend_spec": {
-      "additionalProperties": true,
-      "title": "Legend Spec",
-      "type": "object"
-     },
-     "preview": {
-      "additionalProperties": true,
-      "title": "Preview",
-      "type": "object"
-     },
-     "success": {
-      "default": true,
-      "title": "Success",
-      "type": "boolean"
-     },
-     "validation": {
-      "$ref": "#/components/schemas/RampValidationModel"
-     },
-     "zero_mutation": {
-      "default": true,
-      "title": "Zero Mutation",
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "validation"
-    ],
-    "title": "PreviewResponse",
     "type": "object"
    },
    "app__schemas__report_schema__ShareRequest": {
@@ -59838,7 +59838,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/app__schemas__ramp_editor_schema__PreviewResponse"
+         "$ref": "#/components/schemas/RampEditorPreviewResponse"
         }
        }
       },
@@ -82644,7 +82644,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/app__schemas__data_preparation_schema__PreviewResponse"
+         "$ref": "#/components/schemas/PreviewResponse"
         }
        }
       },

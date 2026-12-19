@@ -3159,7 +3159,7 @@
   "success": "boolean"
  },
  "POST /api/v1/cartography/ramp-editor/preview": {
-  "__model__": "app__schemas__ramp_editor_schema__PreviewResponse",
+  "__model__": "RampEditorPreviewResponse",
   "colors": "array<string>",
   "legend_spec": "object",
   "preview": "object",
@@ -3941,7 +3941,7 @@
   "receipt": "ReceiptSummaryOut"
  },
  "POST /api/v1/data-preparation/plan/{plan_id}/preview": {
-  "__model__": "app__schemas__data_preparation_schema__PreviewResponse",
+  "__model__": "PreviewResponse",
   "degraded": "array<string>",
   "estimated_rows_after": "integer",
   "plan_id": "string",

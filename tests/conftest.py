@@ -1,3 +1,4 @@
+import gc
 import os
 
 # 测试套件环境基线（#663-B）：把 .env.example 全部键 setdefault 预占与
@@ -178,6 +179,14 @@ _ENV_BASELINE = {
         # 测试钉 PI_AUTOSTART=false：避免每个 TestClient lifespan 拉起 Node。
         # 关后 /chat fail-closed，不是 ChatEngine 回退开关。
         "PI_AUTOSTART": "false",
+        # 测试基线关闭 lifespan 的后台 embedding 预热：run_in_executor 线程
+        # 可能落在 per-test fail-fast 守卫窗口外并驻留真实模型，需预热语义的
+        # 专项测试自行显式开启（GIS_TOOL_SURFACE_WARMUP=1）。
+        "GIS_TOOL_SURFACE_WARMUP": "0",
+        # ADR-0349 回合收尾窗口（与 .env.example / Settings 默认等价）。
+        "PI_TURN_CLOSING_WINDOW": "1",
+        "PI_TURN_CLOSING_WINDOW_SOFT": "0.85",
+        "PI_TURN_CLOSING_WINDOW_EXEMPT_MAX": "1",
         # GIS Extension Platform（ADR-0243）——与 Settings 默认等价的
         # 安全值（默认全关；空白名单/黑名单/授权表；空目录）。
         "EXTENSIONS_ENABLED": "false",
@@ -409,6 +418,28 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(skip_marker)
 
 
+def pytest_collection_finish(session):
+    """opt-in：xdist worker 收集完成后冻结 import 期对象图（12-18 波 WP3）。
+
+    分片进程已两度在 **GC pass 内段错误**：12-17 shard-1 转储与 2026-12-19
+    本波 shard-1 第二遍转储均为 ``Current thread: Garbage-collecting``；
+    后者中断帧是纯 pytest 调用栈（无 pydantic/registry 帧），前者注册期帧
+    只是巧合落点 —— 真实现场是循环 GC 遍历到损坏对象时进程级段错误，落点
+    随负载漂移。每个 worker 收集完已导入全部 app/tests 模块，后续 gen2
+    回收反复遍历这数十万长期对象；``gc.freeze()`` 将其移入永久代（仍可正常
+    引用/修改/弱引用，仅不再参与循环 GC 遍历/回收），测试新建对象仍由
+    gen0/gen1 正常回收。此处只缩小 C 扩展 ``tp_traverse`` 的遍历面，不
+    关闭 GC、不改断言、不改产品语义；根因未定及取证口径见红灯清单。
+
+    冻结会改变进程级 GC 语义，故**默认关闭**，仅以
+    ``PYTEST_GC_FREEZE=1`` 在已知崩溃分片的诊断/验收轮显式启用；普通分片
+    与单文件运行保持原 GC 行为，避免掩盖 import 期泄漏或 finalizer 回归。
+    """
+    if os.environ.get("PYTEST_XDIST_WORKER") and os.environ.get("PYTEST_GC_FREEZE") == "1":
+        gc.collect()
+        gc.freeze()
+
+
 @pytest.fixture(autouse=True)
 def _offline_embedding_model(monkeypatch):
     """测试套件禁止惰性加载真实 SentenceTransformer 模型（#660）。
@@ -477,6 +508,24 @@ def _reset_chat_engine_singletons():
         _chat_routes.registry = None
         _chat_routes.pi_bridge = None
         _pi_bridge_mod._tool_registry = None
+        # 12-18 波 WP4：工具面 embedding 检索器的进程级缓存与上面各单例同属
+        # 「lifespan 注入、teardown 不回收」的面 —— lifespan 的
+        # run_in_executor 预热线程（app/main.py:464）与 per-test 的 fail-fast
+        # 守卫（_offline_embedding_model）之间存在窗口：线程落在夹具间隙时
+        # 真实 SentenceTransformer 经本地缓存加载并驻留 _embed_state["model"]
+        # （守卫只挡测试体内的新加载，不清理已驻留实例），之后任何文件的
+        # 合成 registry 检索都会拿到真实语义分。与单例同款前后各复位一次。
+        try:
+            from app.services.chat import semantic_retrieval as _sr  # noqa: PLC0415
+
+            # 与检索器同锁，避免复位与显式预热/索引构建交错。
+            with _sr._embedding_state_lock:
+                _sr._embed_state.update({
+                    "index": None, "fingerprint": None, "model": None,
+                    "model_failed": False, "model_failed_until": 0.0,
+                })
+        except Exception:  # noqa: BLE001 — 语义缓存缺席不阻断复位
+            pass
 
     _reset_all()
     yield

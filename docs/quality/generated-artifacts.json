@@ -12,7 +12,7 @@
    "scope": "global"
   },
   "docs/integration/RELEASE_READINESS.json": {
-   "content_fingerprint": "6530cb8b899328f2d3a346ce7d1d9a06414d8518538329b7b9f52795acb25bb0",
+   "content_fingerprint": "d847345732ca8452aaa721be90485ef84ad2e3995020642f1feec7c780a4c43c",
    "generator": "scripts/gen_release_readiness.py",
    "generator_version": 1,
    "input_fingerprint": "0173339dc96a438f8db10bfcb5df40941695d03ff1111850948ef666926495f5",
@@ -22,7 +22,7 @@
    "scope": "global"
   },
   "docs/integration/RELEASE_READINESS.md": {
-   "content_fingerprint": "82fe136c2c0c912a434e80c881e6a79c17a4c5239afd3d9f0e94a552324e4618",
+   "content_fingerprint": "d2443a6f722dee44b920b392bc830a354ef6369e81c8a1be77a82bf6376be4e1",
    "generator": "scripts/gen_release_readiness.py",
    "generator_version": 1,
    "input_fingerprint": "0173339dc96a438f8db10bfcb5df40941695d03ff1111850948ef666926495f5",
@@ -45,7 +45,7 @@
    "content_fingerprint": "ac962f3a27bb10e39ca8f5a86fc64067927e5ebee392cf42296c5f6d8113aef1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "ec569e25758fea5c4883015fe9238a97d54e49923090cb8cd15cdb7b0e112a0c",
+   "input_fingerprint": "692b8756488ef3931072ad173da1e33f9c3d4c2414cde93174699c614237ba4b",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -53,10 +53,10 @@
    "scope": "global"
   },
   "docs/quality/QUALITY_MANIFEST.md": {
-   "content_fingerprint": "d210a5f7274950ff3c4b1faca7d8df5426385270fc05e6cd49ec145a3885e129",
+   "content_fingerprint": "56b01f84664fcc839fb41ebd88dd12d520685a4da2125ffab941c3b0ad4ba8c7",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "ee99fb068d184ab79cce7e09592015c51160f1a3a870708dd17a8a1857ebaa6a",
+   "input_fingerprint": "6628f59405e8c28d8764b66124f36479ac70d92d3828661d7dd014142493d54e",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -71,7 +71,7 @@
    "content_fingerprint": "8e7c3aab3b4dffbaa71f7afa48bb3e772f43ad7c9c117a0ec25e969141b9931d",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "c093a6e5f3e0fbab08d04e1ab3b26f43eca8c0750eaddb44ea6cec1ab07cfc56",
+   "input_fingerprint": "f2132099416865e7639db57b4e43ca66cd8c247b9d74a293beca83b51ae84917",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",
@@ -153,7 +153,7 @@
    "content_fingerprint": "95739298ee4fde358d134f3b4241ad2303a32c35021ad0ab32efd3a21e3d47c1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "ec569e25758fea5c4883015fe9238a97d54e49923090cb8cd15cdb7b0e112a0c",
+   "input_fingerprint": "692b8756488ef3931072ad173da1e33f9c3d4c2414cde93174699c614237ba4b",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -161,10 +161,10 @@
    "scope": "global"
   },
   "docs/quality/quality-manifest.json": {
-   "content_fingerprint": "2cec4ca15c8f8e1d1d2fb3dfae74ddcb798a0a2f694c5c52b76a00b6eb876dd4",
+   "content_fingerprint": "e479aff37f538b3d894373b341731c5b47e3eac7d63bdec4299dc7c558393399",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "ee99fb068d184ab79cce7e09592015c51160f1a3a870708dd17a8a1857ebaa6a",
+   "input_fingerprint": "6628f59405e8c28d8764b66124f36479ac70d92d3828661d7dd014142493d54e",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -176,10 +176,10 @@
    "scope": "global"
   },
   "docs/quality/quality-report.json": {
-   "content_fingerprint": "ad319fce99434a3f2b19ad74c4951afd19c33eb9099c09a26bb686d8e12b356d",
+   "content_fingerprint": "8b5338870f85aa650cd777d2cf2121b826d4c949737560cd882d539562d42087",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "c093a6e5f3e0fbab08d04e1ab3b26f43eca8c0750eaddb44ea6cec1ab07cfc56",
+   "input_fingerprint": "f2132099416865e7639db57b4e43ca66cd8c247b9d74a293beca83b51ae84917",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",

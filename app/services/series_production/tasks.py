@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Any, Coroutine
 
 from pydantic import JsonValue
 
@@ -11,7 +12,7 @@ from app.services.task_queue import celery_app
 logger = logging.getLogger(__name__)
 
 
-def _run_async(coro):
+def _run_async(coro: Coroutine[Any, Any, Any]) -> Any:
     """在 Celery 同步任务内驱动协程。
 
     真实 worker 线程无运行中事件循环 → ``asyncio.run``；eager 模式（测试

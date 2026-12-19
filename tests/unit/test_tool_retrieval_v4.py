@@ -40,6 +40,35 @@ def registry():
     return reg
 
 
+@pytest.fixture(autouse=True)
+def _isolated_embedding_state():
+    """跨文件顺序免疫（12-18 波 WP4，12-15 golden_surface 失效夹具同款先例）。
+
+    根因链（诊断证据见 planning/…/DECISIONS.md D12）：lifespan 以
+    ``run_in_executor`` 预热 ``warm_embedding_retriever``（app/main.py:464），
+    预热线程实际执行时机不受控；conftest 的 fail-fast 守卫
+    （``_offline_embedding_model``）是 **per-test monkeypatch**，线程若落在
+    夹具间隙（如本文件模块级 registry fixture 的 init_tools 窗口），真实
+    SentenceTransformer 从本地缓存加载（<1s）并驻留进程级
+    ``_embed_state["model"]``。本文件合成注册表的合成查询随之拿到**真实语义
+    分**（如 "unrelated matter" × cont_tool ≈ 0.704、'detfit analysis' ×
+    aaa_tool 4.99 > zzz_tool 4.63），三个 rerank 断言在分片/合跑下翻转、
+    单文件稳定绿（单文件内首试即被守卫拦下并 60s 记忆化）。根 conftest 基线
+    已钉 ``GIS_TOOL_SURFACE_WARMUP=0`` 从源头关闭后台预热；本夹具再在每测试
+    前后持检索器锁清进程级缓存，恢复与单文件一致的口径（守卫内快速失败
+    → 词法 baseline），不改任何断言、不改产品语义通道本身。
+    """
+    from app.services.chat import semantic_retrieval as _sr
+
+    _reset = {"index": None, "fingerprint": None, "model": None,
+              "model_failed": False, "model_failed_until": 0.0}
+    with _sr._embedding_state_lock:
+        _sr._embed_state.update(_reset)
+    yield
+    with _sr._embedding_state_lock:
+        _sr._embed_state.update(_reset)
+
+
 @pytest.fixture()
 def _v4_on(monkeypatch):
     monkeypatch.setenv("GIS_TOOL_RETRIEVAL_V4", "1")

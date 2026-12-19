@@ -26,7 +26,7 @@ from app.schemas.ramp_editor_schema import (
     ClassifyResponse,
     ClassificationResultModel,
     PreviewRequest,
-    PreviewResponse,
+    RampEditorPreviewResponse,
     RampCatalogResponse,
     RampTemplateCreateRequest,
     RampTemplateCreateResponse,
@@ -131,12 +131,12 @@ def ramp_catalog_endpoint(
 # ── 预览（零突变）────────────────────────────────────────────────────
 
 
-@router.post("/preview", response_model=PreviewResponse)
+@router.post("/preview", response_model=RampEditorPreviewResponse)
 async def preview_ramp_endpoint(
     req: PreviewRequest,
     user: dict = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
-) -> PreviewResponse:
+) -> RampEditorPreviewResponse:
     """预览（ADR-0346 WP3）：图例投影 + 可选候选 MapSpec 编译产物引用。
 
     - 图例投影 = ``build_graduated_spec_from_breaks``（既有权威写回
@@ -171,7 +171,7 @@ async def preview_ramp_endpoint(
     }
     if not validation["valid"]:
         # 校验失败不编译（诚实面：errors 已在响应体）。
-        return PreviewResponse(
+        return RampEditorPreviewResponse(
             legend_spec={}, colors=[],
             validation=_to_validation_model(validation),
             preview={**preview_info,
@@ -206,7 +206,7 @@ async def preview_ramp_endpoint(
         except Exception as exc:  # noqa: BLE001 — 编译不可用诚实披露
             logger.warning("[ramp-editor] preview compile failed: %s", exc)
             preview_info["disclosures"].append("preview_unavailable")
-    return PreviewResponse(
+    return RampEditorPreviewResponse(
         legend_spec=legend_spec, colors=[str(c) for c in colors],
         validation=_to_validation_model(validation),
         preview=preview_info)
