@@ -31,3 +31,37 @@ describe('resolveFilterState — #689 图例-过滤对账纯函数', () => {
     expect(resolveFilterState({}, 'L2', [[1, 2]], plain).L2).toEqual([[1, 2]]);
   });
 });
+
+describe('resolveCategoryFilterState — qa-openapi-b2 类别图例过滤对账', () => {
+  const catLayer = (id: string): Layer => ({
+    id, name: id, type: 'vector', visible: true, opacity: 1,
+    legend_spec: {
+      type: 'categorical', field: 'status',
+      categories: [
+        { key: 'ok', color: '#22c55e', label: '正常' },
+        { key: 'empty', color: '#ef4444', label: '缺车' },
+        { key: 'full', color: '#eab308', label: '满桩' },
+      ],
+    } as Layer['legend_spec'],
+  });
+  const layers = [catLayer('L1')];
+
+  it('全量可见键集 → 过滤条目清除（全量=无过滤，不留冗余表达式）', async () => {
+    const { resolveCategoryFilterState } = await import('./map-panel');
+    const prev = { L1: ['ok'] as (string | number | boolean)[] };
+    const next = resolveCategoryFilterState(prev, 'L1', ['ok', 'empty', 'full'], layers);
+    expect(next.L1).toBeUndefined();
+  });
+
+  it('部分可见 → 键集原样保留', async () => {
+    const { resolveCategoryFilterState } = await import('./map-panel');
+    const next = resolveCategoryFilterState({}, 'L1', ['empty'], layers);
+    expect(next.L1).toEqual(['empty']);
+  });
+
+  it('空键集（全部关闭）保留空数组 —— 地图渲染"无"，不是"全部"', async () => {
+    const { resolveCategoryFilterState } = await import('./map-panel');
+    const next = resolveCategoryFilterState({}, 'L1', [], layers);
+    expect(next.L1).toEqual([]);
+  });
+});
