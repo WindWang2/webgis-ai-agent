@@ -75,7 +75,7 @@
 ## 验证命令与输出摘要（Test Evidence）
 
 ```bash
-# 修改子集（完整 19 文件清单见 LEDGER 末轮；连续两遍）
+# 修改子集（19 个显式文件 + tests/unit/series_production/ 目录；连续两遍）
 .venv/bin/python -m pytest tests/test_model_metadata_registration.py tests/test_adr_numbering.py \
   tests/test_runtime_chaos_pi.py tests/data/test_field_compute_review_v1.py \
   tests/cartography/test_mutation_parity_corpus.py tests/unit/gis/test_capability_ecosystem_oracles.py \
