@@ -482,6 +482,99 @@ class TestVLMClientsOverMockTransport:
                 _vlm_request(provider="gemini"))
 
 
+    # ── ADR-0355 WP2（review P1-1）：VLM ad-hoc 客户端的 provider pinning ──
+
+    async def test_openai_client_metadata_base_url_is_fail_closed(self):
+        """云元数据端点永不构成合法 VLM provider 基址：pinning hook 在
+        transport 前 typed 拒绝 → 归一为 CriticProviderError，零网络命中。"""
+        import httpx
+
+        hits = []
+
+        def handler(request):
+            hits.append(str(request.url))
+            return httpx.Response(200, json={})
+
+        client = OpenAICompatVLMClient(
+            "http://169.254.169.254", "sk-test", "vlm-x",
+            transport=httpx.MockTransport(handler))
+        with pytest.raises(CriticProviderError):
+            await client.critique(_vlm_request())
+        assert hits == []
+
+    async def test_gemini_client_metadata_subdomain_is_fail_closed(self):
+        import httpx
+
+        hits = []
+
+        def handler(request):
+            hits.append(str(request.url))
+            return httpx.Response(200, json={})
+
+        client = GeminiVLMClient(
+            "https://x.metadata.google.internal", "g-key", "gemini-2",
+            transport=httpx.MockTransport(handler))
+        with pytest.raises(CriticProviderError):
+            await client.critique(_vlm_request(provider="gemini", model="gemini-2"))
+        assert hits == []
+
+    async def test_openai_client_invalid_base_url_fail_closed_before_transport(self):
+        import httpx
+
+        hits = []
+
+        def handler(request):
+            hits.append(str(request.url))
+            return httpx.Response(200, json={})
+
+        client = OpenAICompatVLMClient(
+            "not-a-url", "sk-test", "vlm-x",
+            transport=httpx.MockTransport(handler))
+        with pytest.raises(CriticProviderError):
+            await client.critique(_vlm_request())
+        assert hits == []
+
+    async def test_openai_client_cross_host_redirect_is_not_followed(self):
+        """302 指向他主机时不跟随（httpx 默认 + pinning 双保险）：
+        transport 只见原始 origin 的一次请求。"""
+        import httpx
+
+        seen = []
+
+        def handler(request):
+            seen.append(str(request.url))
+            return httpx.Response(
+                302, headers={
+                    "location": "https://evil.example.com/chat/completions"})
+
+        client = self._openai_client(handler)
+        with pytest.raises(CriticProviderError):
+            await client.critique(_vlm_request())
+        assert seen == ["https://api.example.com/chat/completions"]
+
+    async def test_legacy_vlm_judge_passes_provider_pinning_hook(self, monkeypatch):
+        """legacy visual_evaluator 通道同样注入 pinning hook（wiring 证明：
+        guarded_async_client 收到的 event_hooks 含恰好一个 request hook）。"""
+        import app.core.egress as egress_mod
+        from app.lib.harness import visual_evaluator as ve
+
+        captured = {}
+
+        def fake_guarded(**kwargs):
+            captured.update(kwargs)
+            raise RuntimeError("stop-before-network")
+
+        monkeypatch.setattr(egress_mod, "guarded_async_client", fake_guarded)
+        monkeypatch.setenv("CARTO_VISUAL_JUDGE_BASE_URL", "https://vlm.example.com")
+        monkeypatch.setenv("CARTO_VISUAL_JUDGE_API_KEY", "real-key")
+        monkeypatch.setenv("CARTO_VISUAL_JUDGE_MODEL", "m")
+        snapshot = {"screenshot": {"data_url": "data:image/png;base64,xx"}}
+        with pytest.raises(RuntimeError, match="stop-before-network"):
+            await ve._vlm_judge(snapshot)
+        hooks = (captured.get("event_hooks") or {}).get("request") or []
+        assert len(hooks) == 1
+
+
 # ── 4. fake_vlm / golden_images：确定性 Mock 体系 ────────────────────────
 
 

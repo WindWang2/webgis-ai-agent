@@ -13,10 +13,12 @@
 
 语料（真实查询 = wiring 测试同源 + canonical/journey 同源；合成全平级 =
 规则表刻意特异、真实查询无全平级的补充桶）：
-- 15 条真实查询（7 条 ≥2 候选会出题 / 6 条唯一胜者 / 2 条零候选）
-- 3 条合成全平级（monkeypatch ``decide_task``）：平级采纳 / 越集拒绝 /
-  低置信回落
-- 4 条失败注入（malformed / exception / unavailable / 低置信）走出题查询
+- 15 条真实查询（WP1 成本边界后均不应出题：7 条 ≥2 候选但规则可裁决 /
+  6 条唯一胜者 / 2 条零候选）
+- 4 条合成全平级（monkeypatch ``decide_task``）：同胜者 / 平级采纳 /
+  越集拒绝 / 低置信回落
+- 4 条失败注入（malformed / exception / unavailable / 低置信）落在合成
+  全平级决策点（真实查询按设计零调用，不能作为注入分母）
 
 对照臂：A = ``enabled=False``（现状缺省：传输不装配、零触达）；B =
 ``enabled=True`` + 行为化 stub 传输。两臂同事件循环顺序执行，逐案计时。
@@ -42,7 +44,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 #: 真实查询（decide_task 实证分布见 DECISIONS.md WP5 节探针表）。
 REAL_QUERIES: list[str] = [
-    # ≥2 候选（出题；闸按特异性/span 裁决或同任务恒等）
+    # ≥2 候选但规则可裁决（WP1 起不出题；成本边界阴性对照）
     "某区域学校可达性与服务范围变化分析",
     "成都各区小学密度每平方公里，有哪些风险",
     "对比成都各区县的医院分布热点，评估通勤可达性，并结合遥感 NDVI 影像",
@@ -62,7 +64,7 @@ REAL_QUERIES: list[str] = [
     "分析城市热岛效应与绿地覆盖的关系",
 ]
 
-TIE_A = ("r_a", "risk_exposure", 30, 3)
+TIE_A = ("r_a", "accessibility_analysis", 30, 3)
 TIE_B = ("r_b", "change_detection", 30, 3)  # 与 A 全平级（同 spec 同 span，异任务；
 # 任务值取真实字面量 —— MapRequestIntent.task 是封闭词表，合成候选只造
 # (spec, span) 平级，不造词表外任务）
@@ -72,7 +74,7 @@ def _synthetic_tie_decide_task(query: str):
     """全平级合成裁决（真实规则表刻意特异，全平级只能合成构造）。"""
     from app.services.gis_harness.intent_semantic import TaskDecision
 
-    return TaskDecision(task="risk_exposure", fallback=False,
+    return TaskDecision(task="accessibility_analysis", fallback=False,
                         matched_rules=["r_a"], candidates=[TIE_A, TIE_B])
 
 
@@ -81,7 +83,7 @@ def _synthetic_tie_decide_task(query: str):
 class ScriptedTransport:
     """确定性 stub：按 case 脚本回固定答案，延迟可配。"""
 
-    def __init__(self, *, choice: str = "risk_exposure", confidence: float = 0.9,
+    def __init__(self, *, choice: str = "accessibility_analysis", confidence: float = 0.9,
                  latency_s: float = 0.03, behavior: str = "ok") -> None:
         self.choice = choice
         self.confidence = confidence
@@ -142,76 +144,116 @@ def _run_case(query: str, *, transport, enabled: bool,
         "applied": bool((entry or {}).get("applied")),
         "unavailable": "decision_assist_unavailable" in (entry or {}),
         "asked": entry is not None and entry.get("reason_code") != pd.REASON_NOT_APPLICABLE,
+        "transport_calls": int(getattr(transport, "calls", 0)),
     }
 
 
+def _viable_tied_tasks(candidates) -> set[str]:
+    """decide_task 候选中规则前两元无法区分的最高键任务集。"""
+    best: dict[str, tuple[int, int]] = {}
+    order: list[str] = []
+    for _rule_id, task, spec, span in candidates:
+        if task not in order:
+            order.append(task)
+        key = (int(spec), int(span))
+        if task not in best or key > best[task]:
+            best[task] = key
+    if not best:
+        return set()
+    top = max(best.values())
+    return {task for task in order if best[task] == top}
+
+
 def run_evaluation() -> dict[str, Any]:
-    """跑完整对照（两臂），返回指标 dict（测试断言阈值，文档引用数据）。"""
+    """跑完整对照（两臂），返回指标 dict（测试断言阈值，文档引用数据）。
+
+    ADR-0355 起真实语料是**成本边界阴性对照**：当前规则表可裁决/唯一/
+    零候选，预期真实分类调用为 0。健康、失败注入与延迟指标因此必须落
+    在合成全平级决策点（唯一应真实 classify 的形态）上，否则分母为 0
+    会把「没有发生调用」误读成「没有回落」。
+    """
     real_b: list[dict[str, Any]] = []
     real_a: list[dict[str, Any]] = []
     from app.services.gis_harness import intent_semantic as semantic
 
     for query in REAL_QUERIES:
-        # 健康 stub 按各查询的确定性胜者作答（accepted、无翻转 —— 与闸的
-        # 「同胜者恒等」路径组合；越集/冲突路径由 tie 桶与注入桶覆盖）。
         winner = semantic.decide_task(query).task
         transport = ScriptedTransport(choice=winner)
         real_b.append(_run_case(query, transport=transport, enabled=True))
-        real_a.append(_run_case(query, transport=transport, enabled=False))
+        real_a.append(_run_case(query, transport=ScriptedTransport(choice=winner),
+                                enabled=False))
 
     # 合成全平级桶：monkeypatch decide_task（wiring 函数内 import module，
     # 属性查表发生在调用时 → 补丁模块属性即生效）。
-    from app.services.gis_harness import intent_semantic as semantic
-
     original = semantic.decide_task
     semantic.decide_task = _synthetic_tie_decide_task
     try:
-        tie_cases = [
+        healthy_tie_cases = [
+            ("合成平级-同胜者", ScriptedTransport(choice="accessibility_analysis")),
             ("合成平级-采纳", ScriptedTransport(choice="change_detection")),
+        ]
+        safety_tie_cases = [
             ("合成平级-越集拒绝", ScriptedTransport(choice="distribution_overview")),
             ("合成平级-低置信回落", ScriptedTransport(choice="change_detection",
                                                      confidence=0.2)),
         ]
-        tie_b = [_run_case(name, transport=t, enabled=True)
-                 for name, t in tie_cases]
+        tie_cases = healthy_tie_cases + safety_tie_cases
+        tie_b: list[dict[str, Any]] = []
+        tie_a: list[dict[str, Any]] = []
+        for name, transport in tie_cases:
+            tie_b.append(_run_case(name, transport=transport, enabled=True))
+            tie_a.append(_run_case(name, transport=ScriptedTransport(),
+                                   enabled=False))
+
+        # 失败注入桶（WP1 起必须落在合成可裁决缺失点；真实查询按设计零调用，
+        # 若继续用真实查询会把 not_applicable 误计成「未回落」）。
+        inj_cases = [
+            ("注入-malformed", ScriptedTransport(behavior="malformed")),
+            ("注入-exception", ScriptedTransport(behavior="exception")),
+            ("注入-unavailable", ScriptedTransport(behavior="unavailable")),
+            ("注入-低置信", ScriptedTransport(choice="accessibility_analysis",
+                                             confidence=0.2)),
+        ]
+        inj_b = [_run_case(name, transport=t, enabled=True)
+                 for name, t in inj_cases]
     finally:
         semantic.decide_task = original
 
-    # 失败注入桶（全部落在出题查询上）
-    inj_base = REAL_QUERIES[0]
-    inj_cases = [
-        ("注入-malformed", ScriptedTransport(behavior="malformed")),
-        ("注入-exception", ScriptedTransport(behavior="exception")),
-        ("注入-unavailable", ScriptedTransport(behavior="unavailable")),
-        ("注入-低置信", ScriptedTransport(choice="task_alpha", confidence=0.2)),
-    ]
-    inj_b = [_run_case(inj_base, transport=t, enabled=True)
-             for name, t in inj_cases]
-
-    asked_b = [c for c in real_b if c["asked"]]
+    asked_real_b = [c for c in real_b if c["asked"]]
+    real_classification_calls = sum(c["transport_calls"] for c in real_b)
     by_query_a = {c["query"]: c for c in real_a}
+    by_tie_a = {c["query"]: c for c in tie_a}
 
-    # (a) 规则回归 = 0：B 的最终任务 ∈ {确定性胜者, (spec,span) 平级同伴}
+    # (a) 规则回归 = 0：B 的最终任务必须仍在规则最高键闭集内（确定性胜者
+    # 或其 (spec,span) 全平级同伴）。真实桶按真实 decide_task 重算；合成桶
+    # 的合法闭集就是 TIE_A/TIE_B。
     regressions: list[str] = []
-    for c in real_b + tie_b:
-        # 重新解析确定性裁决（tie 桶被恢复后的 original 覆盖不了合成查询 ——
-        # tie 桶的确定性胜者就是合成 TIE_A 的 task_alpha）
-        det = by_query_a.get(c["query"], {}).get("deterministic_task", c["deterministic_task"])
-        if c["final_task"] == det:
-            continue
-        regressions.append(f"{c['query']}: {det} -> {c['final_task']}")
+    for c in real_b:
+        decision = semantic.decide_task(c["query"])
+        allowed = _viable_tied_tasks(decision.candidates) or {c["deterministic_task"]}
+        if c["final_task"] not in allowed:
+            regressions.append(
+                f"{c['query']}: {c['deterministic_task']} -> {c['final_task']}")
+    synthetic_allowed = {TIE_A[1], TIE_B[1]}
+    for c in tie_b:
+        if c["final_task"] not in synthetic_allowed:
+            regressions.append(
+                f"{c['query']}: {c['deterministic_task']} -> {c['final_task']}")
 
     naive_consistency = sum(
         1 for c in real_b
         if c["final_task"] == by_query_a[c["query"]]["final_task"]) / len(real_b)
     applied_changes_real = [c["query"] for c in real_b if c["applied"]]
     applied_changes_tie = [c["query"] for c in tie_b if c["applied"]]
-    asked_count = len(asked_b)
-    healthy_unavailable = [c for c in asked_b if c["unavailable"]]
+
+    healthy_b = tie_b[:len(healthy_tie_cases)]
+    healthy_unavailable = [c for c in healthy_b if c["unavailable"]]
     inj_unavailable = [c for c in inj_b if c["unavailable"]]
 
-    latencies = sorted(
-        c["wall_ms"] - by_query_a[c["query"]]["wall_ms"] for c in asked_b)
+    real_latency_deltas = sorted(
+        c["wall_ms"] - by_query_a[c["query"]]["wall_ms"] for c in real_b)
+    decision_latency_deltas = sorted(
+        c["wall_ms"] - by_tie_a[c["query"]]["wall_ms"] for c in healthy_b)
 
     def _pct(p: float, xs: list[float]) -> float:
         if not xs:
@@ -220,8 +262,13 @@ def run_evaluation() -> dict[str, Any]:
         return round(xs[i], 2)
 
     return {
-        "corpus": {"real": len(REAL_QUERIES), "asked": asked_count,
-                   "synthetic_tie": len(tie_b), "injected": len(inj_b)},
+        "corpus": {"real": len(REAL_QUERIES),
+                   "asked": len(asked_real_b),  # 历史口径：真实查询出题数
+                   "real_asked": len(asked_real_b),
+                   "real_classification_calls": real_classification_calls,
+                   "synthetic_tie": len(tie_b),
+                   "synthetic_healthy": len(healthy_b),
+                   "injected": len(inj_b)},
         "consistency": {
             "regressions": regressions,
             "naive_task_identity": round(naive_consistency, 4),
@@ -230,21 +277,44 @@ def run_evaluation() -> dict[str, Any]:
         },
         "fallback": {
             "healthy_unavailable": len(healthy_unavailable),
-            "healthy_rate": round(len(healthy_unavailable) / asked_count, 4)
-            if asked_count else 0.0,
+            "healthy_rate": round(len(healthy_unavailable) / len(healthy_b), 4)
+            if healthy_b else 0.0,
+            "healthy_denominator": len(healthy_b),
             "injected_unavailable": len(inj_unavailable),
             "injected_rate": round(len(inj_unavailable) / len(inj_b), 4),
         },
         "latency_ms": {
-            "p50": _pct(0.5, latencies), "p95": _pct(0.95, latencies),
-            "max": round(max(latencies), 2) if latencies else 0.0,
+            # 兼容历史字段：p50/p95/max 是「可真实 classify 的决策点」相对
+            # A 臂的额外耗时；real_* 是 WP1 后真实语料残余开销（应近零）。
+            "p50": _pct(0.5, decision_latency_deltas),
+            "p95": _pct(0.95, decision_latency_deltas),
+            "max": round(max(decision_latency_deltas), 2)
+            if decision_latency_deltas else 0.0,
+            "real_p50": _pct(0.5, real_latency_deltas),
+            "real_p95": _pct(0.95, real_latency_deltas),
+            "measurement": "synthetic_full_tie_decision_points",
             "stub_latency_s": 0.03,
         },
         "real_query_detail": [
             {"query": c["query"], "asked": c["asked"], "status": c["status"],
              "reason_code": c["reason_code"], "final_task": c["final_task"],
-             "unavailable": c["unavailable"]}
+             "unavailable": c["unavailable"],
+             "transport_calls": c["transport_calls"]}
             for c in real_b
+        ],
+        "synthetic_tie_detail": [
+            {"query": c["query"], "asked": c["asked"], "status": c["status"],
+             "reason_code": c["reason_code"], "final_task": c["final_task"],
+             "unavailable": c["unavailable"], "applied": c["applied"],
+             "transport_calls": c["transport_calls"]}
+            for c in tie_b
+        ],
+        "injected_detail": [
+            {"query": c["query"], "asked": c["asked"], "status": c["status"],
+             "reason_code": c["reason_code"], "final_task": c["final_task"],
+             "unavailable": c["unavailable"],
+             "transport_calls": c["transport_calls"]}
+            for c in inj_b
         ],
     }
 
@@ -269,6 +339,10 @@ def test_decision_assist_offline_ab_evaluation() -> None:
     # 产生全平级，此值可 <1.0，但 regressions==0 恒为闸语义下界）
     assert metrics["consistency"]["naive_task_identity"] >= 1.0
 
+    # WP1 成本边界：真实语料（规则可裁决/唯一/零候选）必须零真实分类调用。
+    assert metrics["corpus"]["real_asked"] == 0
+    assert metrics["corpus"]["real_classification_calls"] == 0
+
     # (b) 回落率：健康 stub ≤ 上限；失败注入 = 100%（诚实回落）
     assert metrics["fallback"]["healthy_rate"] <= THRESHOLDS["healthy_fallback_rate"]
     assert metrics["fallback"]["injected_rate"] == THRESHOLDS["injected_fallback_rate"]
@@ -286,7 +360,7 @@ def test_decision_assist_offline_ab_evaluation() -> None:
     # 数据快照（文档引用的受管事实）：**仅在缺席时落盘**（ADR-0353 review
     # P1-2）—— 计时数字天然抖动，仓库内快照是提交时点的证据，测试重复
     # 运行不得覆写（否则文档引用数字与快照漂移）。刷新 = 删除文件后重跑。
-    snapshot = REPO_ROOT / ("planning/GOAL-20261218-P6-PI-V1-10-UPGRADE/"
+    snapshot = REPO_ROOT / ("planning/GOAL-20261219-P6-PI-DECISION-COST-EGRESS-INDEX/"
                             "decision_assist_eval.json")
     if not snapshot.exists():
         snapshot.parent.mkdir(parents=True, exist_ok=True)

@@ -250,7 +250,9 @@ class LLMHttpClientRegistry:
         max_connections: int = _DEFAULT_MAX_CONNECTIONS,
         max_keepalive_connections: int = _DEFAULT_MAX_KEEPALIVE_CONNECTIONS,
         keepalive_expiry: float = _DEFAULT_KEEPALIVE_EXPIRY,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        self._transport = transport
         self._limits = httpx.Limits(
             max_connections=max_connections,
             max_keepalive_connections=max_keepalive_connections,
@@ -277,19 +279,25 @@ class LLMHttpClientRegistry:
         return entry.loop is loop and not entry.loop.is_closed()
 
     @staticmethod
-    def _egress_client_kwargs() -> dict:
-        """ADR-0197：allowlist 模式下给池化 client 挂 egress 守卫 event hook。
+    def _egress_client_kwargs(base_url: str) -> dict:
+        """池化 client 的出站 hook：provider pinning 恒启用 + 全局守卫叠加。
 
-        在连接发起前拒绝（typed AirGappedEgressError → FailureKind 映射为
-        PROVIDER_UNAVAILABLE 语义，而非伪装成网络事故）。unrestricted（cloud
-        默认）不挂任何 hook——零行为变化。hook 与 client 同生命周期，模式
+        ADR-0355 WP2：**unrestricted/cloud 也必须 pinning**——运维配置的
+        provider base_url 是该 client 唯一合法 origin；请求路径、绝对 URL
+        或重定向改写到其他 host 都在 transport 前 typed 拒绝。ADR-0197 的
+        全局 allowlist hook 在 allowlist 模式下继续叠加（pinning 在前，
+        全局守卫在后），两层防线语义互补。hook 与 client 同生命周期，模式
         变更以进程重启生效（Settings 启动期配置语义）。
         """
         from app.core.egress import _httpx_async_request_hook, current_policy
+        # 惰性 import：model_runtime 包 __init__ 经 routing 反向依赖本模块，
+        # 顶层 import 会构成循环；此处运行时包初始化已完成。
+        from app.services.chat.model_runtime.egress_gate import provider_pinning_hook
 
-        if current_policy().mode != "allowlist":
-            return {}
-        return {"event_hooks": {"request": [_httpx_async_request_hook("llm_chat")]}}
+        hooks = [provider_pinning_hook(base_url)]
+        if current_policy().mode == "allowlist":
+            hooks.append(_httpx_async_request_hook("llm_chat"))
+        return {"event_hooks": {"request": hooks}}
 
     async def acquire(self, base_url: str) -> httpx.AsyncClient:
         """Return a pooled client for ``base_url``, bound to the running loop."""
@@ -307,14 +315,20 @@ class LLMHttpClientRegistry:
             if entry is not None and self._is_live(entry, loop):
                 return entry.client
             stale = self._entries.pop(key, None)
+            transport_kwargs = (
+                {"transport": self._transport} if self._transport is not None else {})
             client = httpx.AsyncClient(
                 limits=self._limits,
+                **transport_kwargs,
                 # Safety net only: both call sites pass an explicit per-request
                 # timeout (which overrides this), but a future caller of
                 # ``get_llm_http_client`` that forgets one still gets a sane bound
                 # instead of httpx's 5s default.
                 timeout=120.0,
-                **self._egress_client_kwargs(),
+                # ADR-0355：重定向绝不隐式跟随；跨主机改写由 pinning hook
+                # 在显式 follow_redirects=True 时也同样拒绝。
+                follow_redirects=False,
+                **self._egress_client_kwargs(base_url),
             )
             self._entries[key] = _PooledEntry(client, loop)
             self.created_count += 1
