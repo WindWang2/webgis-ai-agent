@@ -468,9 +468,10 @@ async def test_list_candidates_stable_order_and_get_missing():
         intents=[PatchLayerStyleIntent(layer_id="park-main", paint={"opacity": 0.6})],
     )
     listed = await list_candidates(sid)
-    assert [c.candidate_id for c in listed] == sorted(
-        [c1.candidate_id, c2.candidate_id]
-    )
+    # 产品契约（candidates.py:504）：(created_at, candidate_id) 稳定序。
+    # 旧断言只按 candidate_id，在创建时间不同的分片负载下会误红。
+    expected = sorted([c1, c2], key=lambda c: (c.created_at, c.candidate_id))
+    assert [c.candidate_id for c in listed] == [c.candidate_id for c in expected]
     assert len(listed) == 2
     with pytest.raises(RegistryError) as exc:
         await get_candidate(sid, "cand-nope")
