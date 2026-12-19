@@ -178,3 +178,109 @@ async def test_conflict_repeats_as_disclosure_not_silent_skip(fake_store):
     second = await merge_session_artifacts("target", "src")
     assert _failure_codes(first) == [ARTIFACT_MERGE_TARGET_REGISTRATION_CONFLICT]
     assert _failure_codes(second) == [ARTIFACT_MERGE_TARGET_REGISTRATION_CONFLICT]
+
+
+# ── ADR-0353 WP6③：整体读写失败按阶段原因码披露 ────────────────────
+
+
+class _SourceLoadBoomStore(_FakeSessionStore):
+    """source 账本读取抛错的 store（模拟整体读失败；钩 resolve_alias ——
+    账本缺席时 _load_records 在 get 之前就返回 {}，钩不到读路径）。"""
+
+    async def resolve_alias(self, session_id: str, ref_or_alias: str) -> str:
+        if session_id == "src":
+            raise OSError("disk unavailable while reading source ledger")
+        return await super().resolve_alias(session_id, ref_or_alias)
+
+
+class _TargetSaveBoomStore(_FakeSessionStore):
+    """target 账本写入抛错的 store（模拟整体写失败；store/overwrite 双钩 ——
+    新账本走 store，既有账本走 overwrite）。"""
+
+    async def overwrite(self, session_id: str, ref_id: str, data: object,
+                        *, expected_revision=None) -> bool:
+        if session_id == "target":
+            raise OSError("disk full while writing target ledger")
+        return await super().overwrite(session_id, ref_id, data,
+                                       expected_revision=expected_revision)
+
+    async def store(self, session_id: str, data: object, prefix: str = "data") -> str:
+        if session_id == "target":
+            raise OSError("disk full while writing target ledger")
+        return await super().store(session_id, data, prefix=prefix)
+
+
+@pytest.mark.asyncio
+async def test_source_load_io_failure_is_reason_coded_not_silent_empty(monkeypatch):
+    """source 账本读失败 → ``artifact_merge_io_failure`` + 阶段披露，
+    不再以空报告冒充「source 无产物」（ADR-0353 WP6③）。"""
+    import app.services.session_data as sd_mod
+    from app.services.artifact_registry import ARTIFACT_MERGE_IO_FAILURE
+
+    store = _SourceLoadBoomStore()
+    monkeypatch.setattr(sd_mod, "session_data_manager", store)
+    report = await merge_session_artifacts("target", "src")
+    assert report["merged"] == 0
+    assert _failure_codes(report) == [ARTIFACT_MERGE_IO_FAILURE]
+    item = report["failures"][0]
+    assert item["stage"] == "source_load"
+    assert "OSError" in str(item["detail"])
+    assert report["failure_counts"] == {ARTIFACT_MERGE_IO_FAILURE: 1}
+
+
+@pytest.mark.asyncio
+async def test_target_save_io_failure_is_reason_coded_with_stage(monkeypatch):
+    """target 账本写失败 → 同款原因码、阶段 ``target_save``（非静默）。"""
+    import app.services.session_data as sd_mod
+    from app.services.artifact_registry import ARTIFACT_MERGE_IO_FAILURE
+
+    store = _TargetSaveBoomStore()
+    monkeypatch.setattr(sd_mod, "session_data_manager", store)
+    await _register("src", "ref:geojson-io", producer_tool="tool_a")
+    report = await merge_session_artifacts("target", "src")
+    assert report["merged"] == 0
+    assert _failure_codes(report) == [ARTIFACT_MERGE_IO_FAILURE]
+    assert report["failures"][0]["stage"] == "target_save"
+
+
+@pytest.mark.asyncio
+async def test_absent_source_ledger_stays_honest_empty_report(monkeypatch):
+    """区分事实 0 与失败：成功读到的空账本（缺席）仍是干净空报告。"""
+    import app.services.session_data as sd_mod
+
+    store = _FakeSessionStore()
+    monkeypatch.setattr(sd_mod, "session_data_manager", store)
+    report = await merge_session_artifacts("target", "src-empty")
+    assert report == {
+        "merged": 0, "skipped_existing": 0, "skipped_conflicts": 0,
+        "failures": [], "failure_counts": {},
+    }
+
+
+@pytest.mark.asyncio
+async def test_generic_merge_exception_gets_its_own_reason_code(monkeypatch):
+    """非 IO 的编排异常兜底用独立原因码 ``artifact_merge_failed``（review
+    P1-5）：不冒充 IO 失败，on-call 分诊不被误导。"""
+    import app.services.distributed_lock as dl
+    from app.services.artifact_registry import ARTIFACT_MERGE_FAILED
+
+    # 先注册（走真锁），再换上坏锁 —— 只让 merge 编排吃到非 IO 异常。
+    await _register("src", "ref:geojson-generic", producer_tool="tool_a")
+
+    def _boom_lock(session_id, *, fail_on_degraded=True):
+        class _Boom:
+            async def __aenter__(self):
+                raise RuntimeError("lock registry corrupted")
+
+            async def __aexit__(self, *exc):
+                return False
+
+        return _Boom()
+
+    monkeypatch.setattr(dl, "mutation_session_lock", _boom_lock)
+    report = await merge_session_artifacts("target", "src")
+    assert report["merged"] == 0
+    codes = [str(i.get("reason_code")) for i in report["failures"]]
+    assert codes == [ARTIFACT_MERGE_FAILED]
+    assert report["failures"][0]["stage"] == "merge"
+    assert report["failure_counts"] == {ARTIFACT_MERGE_FAILED: 1}

@@ -32,10 +32,12 @@ _ASSIST: Optional[pd.DecisionAssist] = None
 def get_decision_assist() -> pd.DecisionAssist:
     global _ASSIST
     if _ASSIST is None:
-        # 启动装配（goal P5 WP1）：门控开且 kill-switch 未触发时接宿主侧
-        # classify 传输（同一 provider 三元组，不新增出口登记）；默认关
-        # （PI_DECISION_ASSIST 未设）时 transport=None，行为与未接线逐字节
-        # 一致 —— no_provider 确定性回落。
+        # 启动装配（goal P5 WP1 接线；ADR-0353 WP5 起缺省启用）：门控开且
+        # kill-switch 未触发时接宿主侧 classify 传输（同一 provider 三元组，
+        # 不新增出口登记）；`PI_DECISION_ASSIST=0/false/off` 强制关闭时
+        # transport=None，行为与未接线逐字节一致。未设 = 启用，但
+        # PI_DECISION_CLASSIFIER 未配置时 DecisionAssist 层 no_provider
+        # 诚实回落（不触网、零成本）。
         from app.services.chat.pi_decision_assist_transport import build_host_transport
 
         _ASSIST = pd.DecisionAssist(

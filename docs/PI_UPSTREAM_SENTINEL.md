@@ -451,3 +451,60 @@ fallback_signal_live_sample_capture` 在 armed 运行时写入，每次覆盖）
 - **项目策略**：**不升 pin（`867444aa6`）、不改 floor（`v1.5.1`）**。
   v1.9.x 与 v1.10.0 的 §3 六步义务已分别于 §7 与 §8/§10 清偿；本波复跑
   确认自 §11 以来无新正式 release tag —— 无新升级对象，义务不新增。
+
+## 13. v1.8.0 → v1.10.0 正式升级 + 哨兵复跑：`v1.10.0` → `main`（2026-12-19，GOAL-20261218-P6 / ADR-0353）
+
+> 本节双职责：①记录 **pin 正式升级** v1.8.0 → v1.10.0 的六步证据
+> （§12 的「待正式 release notes 甄别」义务在此清偿）；②升级后哨兵复跑
+> `--from v1.10.0 --to main`（隔离克隆，串行；报告原文 =
+> `planning/GOAL-20261218-P6-PI-V1-10-UPGRADE/sentinel-v1.10.0-to-main-20261219.md`）。
+
+### 13.1 升级六步证据（2026-12-19 实测）
+
+1. **gitlink**：`867444aa6` → `23b38e60d3506a7fefc2b31db65e680f4d7a8350`
+   （v1.10.0 标签提交，mode 160000 保持；`git -C vendor/pi describe --tags`
+   = `v1.10.0`）；`PI_MIN_VENDOR_TAG` 不动（`v1.5.1`）。上游 pin 落后三个
+   正式版本（v1.9.0 / v1.9.1 / v1.10.0，逐版本接口梳理后单步升级）。
+   `bash scripts/build-vendor-pi.sh` EXIT=0（aggregator 键
+   `843110b7616ae3bb` 缓存缺失 → 在线 1 次 + 缓存收割；lockfile 过期守卫
+   触发 npm ci；entry sha16 `4b1b16518f3704fe`）。
+2. **pi_doctor**：无 FAIL，各域 PASS（vendor 域在升级提交前 WARN gitlink
+   drift = 预期口径，提交后消除；surface 683 tools / strict 639/683 /
+   capabilities 17/17；rpc 域活体事件词表全量）。预算字段与升级前逐字节
+   一致（tier2 16910/18432 headroom=1522 / surface 31396/32768 headroom=1372）。
+3. **两份契约测试**：23 passed；**golden 零变化**（coercion golden 无一处
+   改动 —— constrained-sampling.ts 零 diff 的旁证）。
+4. **`PI_JOURNEY_E2E=1` stub 旅程**：1 passed（36.78s）。
+5. **C 项逐条复核**：C1–C35 保持零漂移。本机 `git diff --shortstat` 空输出
+   自证：协议四文档（867444aa..v1.9.0..v1.9.1..v1.10.0 四区间）、
+   `modes/rpc`、`constrained-sampling.ts` 全部零 diff；`appendUsage`
+   （types.ts:1830）/fork/get_tree/事件词表零变化。扩展 API 纯新增：
+   `ToolInfo.outputSchema`（1.9.0，no-consumer）、`SystemPromptModel`
+   导出（1.9.1，no-consumer）、`registerPendingNamespace`/
+   `getPendingNamespaces`/`PendingNamespace`（1.10.0，记账 **C36**，
+   受控实验后 no-consumer —— 矩阵 §4.15 H45）。1.10.0 唯一行为性
+   Breaking（codemode `reachesTools` 返回空）不触及宿主：宿主扩展
+   load() 一次性注册全部工具、非晚期注册（`rg reachesTools
+   app/extensions/` 零命中），发现/嵌套/发现面由契约测与旅程绿自证。
+   发布守卫：零未发布 API 消费（`directCallError` 属 main，禁止）。
+6. **发布守卫**：v1.10.0 = 正式 release tag（`23b38e60d`，无
+   prerelease/draft；上游 coding-agent 元数据 1.8.0 → 1.10.0）。
+
+### 13.2 升级后哨兵复跑（`--from v1.10.0 --to main`，报告生成 2026-12-18T17:44:33Z）
+
+- 已发布 tag 仍以 v1.10.0 为最新（无 v1.10.x 后继）；`main` =
+  `1d5e811fe6dd6abcb798d21867c873f2989622fe`（`v1.10.0-2829-g1d5e811fe`，
+  **无正式 release tag —— 未发布 rev，禁止升 pin**，本波不再继续升）；
+- 协议四文档逐字节零 diff（四文档 0-byte diff，11106/9459/21688/6174
+  bytes 两侧一致）；`coding-agent` 元数据 `1.10.0` → `1.10.0`；
+  `engines.node` 不变；`typescript 7.0.2` → `7.1.1-rc` 是 main 构建输入
+  漂移（隔离构建实测 PASS，不构成宿主协议破坏）；
+- 隔离验证：build PASS（rc=0，bundle=ready，缓存键 `843110b7616ae3bb`
+  播种）+ pi_doctor 全 PASS（mode=native）+ 双契约测试 23 passed
+  （137.58s）；PI_JOURNEY_E2E 已在本仓升级车道实测（13.1 第 4 步）；
+- `coding_agent_core_ext` 30 文件变更（含 `agent-session.ts`、
+  `agent-session-runtime.ts`、`extensions/types.ts`、`session-manager.ts`
+  等关键宿主路径）待正式 release notes 甄别 —— 挂下一波升级评估；
+- **四栏裁决**：已消费协议零漂移；新能力无已确认必接（全部未发布候选）；
+  破坏性变化无协议面破坏；项目策略 = pin 保持 `23b38e60d`/v1.10.0、
+  floor 保持 `v1.5.1`。
