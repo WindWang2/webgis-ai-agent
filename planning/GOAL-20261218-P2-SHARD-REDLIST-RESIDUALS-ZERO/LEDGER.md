@@ -64,3 +64,4 @@
 | 57 | 无改动（最终实测）：分片 6 修正后补跑 | **3 failed / 5531 passed / 35 skipped（28:54）**；崩溃 **0**；失败 = Pi turn state machine + nested no-progress×2（P6），与修正前一致 | 最终读数回填；七个最终读数合计仍为 45056 passed / 18 failed / 226 skipped / 6 xfailed，去重 16 项全归属 | 最终修改子集连续两遍 |
 | 58 | 最终修改子集（20 个显式文件 + `tests/unit/series_production/` 目录，含 geocompute）连续两遍 | **380 passed / 1 skipped ×2**（123.01s / 121.49s） | WP7 最终代码态两遍一致 | 最终闸门复核 + 提交 |
 | 59 | 最终态质量五闸 / 结构门 / debt / Ruff / 边界复核 | 五闸 **24 passed**；结构门 **7 passed / 1 skipped**；debt 仍为纯净 master 已有 9641>9526、359>354 与 P3/P6 余债；修改文件 Ruff 全通过、全仓仅 #2469 禁触文件 1 个 DTZ001；禁触文件重叠 **0** | 无本波新增棘轮/鉴权/所有权放宽 | 提交 + push/PR |
+| 60 | 最终提交 `b0f1883e7` 后尝试 push / PR | `git fetch` 与 `git push -u origin` 均 TLS `unexpected eof`；SSH 22/443 均 `Connection closed` | 本地分支已提交且工作树干净；**PR 未创建（外部网络阻断）**，未合并、未等待 CI | 网络恢复后 push 并用 `PR_BODY.md` 创建 PR |
