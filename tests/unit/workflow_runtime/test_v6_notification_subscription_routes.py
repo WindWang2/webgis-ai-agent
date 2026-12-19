@@ -295,3 +295,59 @@ def test_redeliver_stranger_rejected(env):
 def test_redeliver_nonexistent_404(env):
     resp = env.client.post("/api/v1/projects/p1/notification-deliveries/wfnd_nope/redeliver")
     assert resp.status_code == 404
+
+
+# ── 匿名 401 矩阵（验收明列：匿名 401、非归属 403/404）────────────────
+
+
+@pytest.fixture
+def anon_env(monkeypatch):
+    """不覆盖 get_current_user 的 mini app——真实依赖行使匿名拒绝。"""
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+    db = Session()
+    monkeypatch.setattr(ND, "perform_handshake",
+                        lambda url, secret_digest=None, **kw: (True, {"status": 200}))
+    monkeypatch.setattr(ND, "validate_target_url", lambda url: url)
+    module = _load_route_module("notification_subscriptions")
+    app = FastAPI()
+    app.include_router(module.router, prefix="/api/v1")
+
+    def _db():
+        yield db
+
+    app.dependency_overrides[get_db] = _db
+    # 注意：get_current_user 刻意不覆盖——真实依赖
+    client = TestClient(app)
+    yield client
+    db.close()
+
+
+def test_anonymous_create_rejected_401(anon_env):
+    resp = anon_env.post("/api/v1/projects/p1/notification-subscriptions", json={
+        "channel": "webhook", "target_url": "https://hooks.example.com/x"})
+    assert resp.status_code in (401, 403), f"匿名创建未被拒：{resp.status_code}"
+    assert resp.status_code == 401, f"验收口径匿名 401：实得 {resp.status_code}"
+
+
+def test_anonymous_list_rejected_401(anon_env):
+    resp = anon_env.get("/api/v1/projects/p1/notification-subscriptions")
+    assert resp.status_code == 401
+
+
+def test_anonymous_update_rejected_401(anon_env):
+    resp = anon_env.put("/api/v1/projects/p1/notification-subscriptions/wfns_x",
+                        json={"enabled": False})
+    assert resp.status_code == 401
+
+
+def test_anonymous_delete_rejected_401(anon_env):
+    resp = anon_env.delete("/api/v1/projects/p1/notification-subscriptions/wfns_x")
+    assert resp.status_code == 401
+
+
+def test_anonymous_redeliver_rejected_401(anon_env):
+    resp = anon_env.post("/api/v1/projects/p1/notification-deliveries/wfnd_x/redeliver")
+    assert resp.status_code == 401
