@@ -90,7 +90,7 @@ cssselect2==0.10.1
     # via weasyprint
 cuda-bindings==13.5.1
     # via torch
-cuda-pathfinder==1.10.0
+cuda-pathfinder==1.10.1
     # via cuda-bindings
 cuda-toolkit==13.2.2
     # via torch
@@ -108,7 +108,7 @@ faiss-cpu==1.16.1
     # via -r requirements.txt
 fastapi==0.168.3
     # via -r requirements.txt
-filelock==4.6.2
+filelock==4.7.0
     # via
     #   huggingface-hub
     #   torch
@@ -465,7 +465,7 @@ rasterstats==0.23.0
     # via -r requirements.txt
 redis==8.2.1
     # via -r requirements.txt
-regex==2026.12.10
+regex==2026.12.19
     # via
     #   tiktoken
     #   transformers
@@ -518,7 +518,7 @@ sqlalchemy==2.0.59
     # via
     #   -r requirements.txt
     #   alembic
-starlette==1.11.0
+starlette==1.11.2
     # via
     #   -r requirements.txt
     #   fastapi

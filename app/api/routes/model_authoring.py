@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.auth import get_current_user, get_owner_token
+from app.core.auth import CurrentUser, get_current_user, get_owner_token
 from app.services.model_authoring.bindings import BindingError
 from app.services.model_authoring.service import (
     ModelAuthoringError,
@@ -286,7 +286,7 @@ class ModelExportResponse(BaseModel):
 
 @router.get("/capabilities", response_model=CapabilitiesResponse)
 async def list_capabilities(
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> CapabilitiesResponse:
     from app.schemas.model_authoring_schema import EXECUTABLE_TRANSFORM_OPS
 
@@ -331,7 +331,7 @@ async def list_capabilities(
 @router.post("/projects/{project_id}/models", response_model=ModelDraftResponse)
 async def create_model(
     project_id: str, body: ModelCreateRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ModelDraftResponse:
     await _authorize_project_write(project_id, user)
     from app.schemas.model_authoring_schema import ModelDocument
@@ -355,7 +355,7 @@ async def list_models(
     project_id: str,
     limit: int = 50,
     offset: int = 0,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ModelListResponse:
     await _authorize_project_write(project_id, user)
     rows = await _svc().list_drafts(project_id, limit=limit, offset=offset)
@@ -366,7 +366,7 @@ async def list_models(
             response_model=ModelDraftResponse)
 async def get_model(
     project_id: str, model_slug: str,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ModelDraftResponse:
     await _authorize_project_write(project_id, user)
     draft = await _svc().get_draft(project_id, model_slug)
@@ -379,7 +379,7 @@ async def get_model(
                response_model=ModelDiffResponse)
 async def diff_model(
     project_id: str, model_slug: str, body: ModelDiffRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ModelDiffResponse:
     await _authorize_project_write(project_id, user)
     from app.schemas.model_authoring_schema import ModelDocument
@@ -400,7 +400,7 @@ async def diff_model(
             response_model=ModelDraftResponse)
 async def update_model(
     project_id: str, model_slug: str, body: ModelUpdateRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ModelDraftResponse:
     await _authorize_project_write(project_id, user)
     from app.schemas.model_authoring_schema import ModelDocument
@@ -427,7 +427,7 @@ async def update_model(
              response_model=ModelDeleteResponse)
 async def delete_model(
     project_id: str, model_slug: str, expected_revision: int,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ModelDeleteResponse:
     await _authorize_project_write(project_id, user)
     try:
@@ -446,7 +446,7 @@ async def delete_model(
              response_model=TracePromotionResponse)
 async def preview_trace_promotion(
     project_id: str, body: TracePromotionPreviewRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> TracePromotionResponse:
     await _authorize_project_write(project_id, user)
@@ -469,7 +469,7 @@ async def preview_trace_promotion(
              response_model=TracePromotionResponse)
 async def create_draft_from_trace(
     project_id: str, body: TracePromotionCreateRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> TracePromotionResponse:
     await _authorize_project_write(project_id, user)
@@ -503,7 +503,7 @@ async def create_draft_from_trace(
              response_model=ModelDraftValidationResponse)
 async def validate_draft_execution(
     project_id: str, model_slug: str, body: ModelDraftValidationRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> ModelDraftValidationResponse:
     await _authorize_project_write(project_id, user)
@@ -540,7 +540,7 @@ async def validate_draft_execution(
              response_model=ModelValidateResponse)
 async def validate_model(
     project_id: str, model_slug: str,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ModelValidateResponse:
     await _authorize_project_write(project_id, user)
     try:
@@ -557,7 +557,7 @@ async def validate_model(
              response_model=ModelPublishResponse)
 async def publish_model(
     project_id: str, model_slug: str, body: ModelPublishRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ModelPublishResponse:
     await _authorize_project_write(project_id, user)
     owner = _owner(user)
@@ -585,7 +585,7 @@ async def publish_model(
              response_model=ModelInstantiateResponse)
 async def instantiate_model(
     project_id: str, model_slug: str, body: ModelInstantiateRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> ModelInstantiateResponse:
     await _authorize_project_write(project_id, user)
@@ -624,7 +624,7 @@ async def instantiate_model(
 async def run_instance(
     instance_id: str, body: ModelRunRequest,
     project_id: str = "",
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ModelRunResponse:
     # P1-1：project_id 携带时必须过项目写权限（草稿参数解析只信任实例
     # 归属项目，但调用方转述的项目仍不得绕过鉴权面）。
@@ -648,7 +648,7 @@ async def run_instance(
              response_model=ReusableModelResponse)
 async def find_reusable_models(
     project_id: str, body: ReusableModelQuery,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ReusableModelResponse:
     await _authorize_project_write(project_id, user)
     out = await _svc().find_reusable_models(
@@ -664,7 +664,7 @@ async def find_reusable_models(
 async def model_catalog(
     project_id: str,
     limit: int = 50,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ModelCatalogResponse:
     await _authorize_project_write(project_id, user)
     owner = _owner(user)
@@ -680,7 +680,7 @@ async def model_catalog(
              response_model=ModelExportResponse)
 async def export_model(
     project_id: str, model_slug: str,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ModelExportResponse:
     await _authorize_project_write(project_id, user)
     try:
@@ -695,7 +695,7 @@ async def export_model(
              response_model=ModelDraftResponse)
 async def import_model(
     project_id: str, body: ModelImportRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ModelDraftResponse:
     await _authorize_project_write(project_id, user)
     try:

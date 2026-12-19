@@ -330,11 +330,16 @@ jobs:
         # 2026-11-04：清偿 #1754 暂缓的刷新，按当前声明窗口重编译（含
         # python-dateutil<3 兼容上界，见当时提交说明）。freshness 仍从不存在的
         # 临时目标重新解析，任何后续漂移照常失败。
+        #
+        # 2026-12-19：去掉 diff -q（P1 门禁收尾）。此前失败输出只有一行
+        # 「Files ... differ」，看不到是哪些包漂移；去掉 -q 后按行输出差异
+        # （包名与新旧版本一目了然），-I '^#' 保留（uv 头部注释含 -o 路径
+        # 等噪音，不参与比较）。
         continue-on-error: true
         run: |
           pip install uv==0.13.1
           uv pip compile requirements.txt -o /tmp/requirements.lock.fresh
-          diff -I '^#' -q requirements.lock /tmp/requirements.lock.fresh
+          diff -I '^#' requirements.lock /tmp/requirements.lock.fresh
 
       - name: Dependency Audit (Frontend)
         # pnpm audit 消费 pnpm-lock.yaml 输出真实 CVE 结果（npm audit 在此

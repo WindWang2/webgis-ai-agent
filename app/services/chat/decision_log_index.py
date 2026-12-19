@@ -226,8 +226,11 @@ def _write_sqlite_index(
     except Exception:
         try:
             tmp_path.unlink()
-        except OSError:
-            pass
+        except OSError as cleanup_exc:
+            logger.debug(
+                "decision log index temp file cleanup failed path=%s: %s",
+                tmp_path, cleanup_exc,
+            )
         raise
 
 
@@ -327,8 +330,12 @@ def load_or_rebuild_decision_log_index(log_path: Optional[Path] = None) -> dict[
     if meta is not None and _meta_is_fresh(meta, path):
         try:
             return _materialize_index(index_path, meta)
-        except (OSError, sqlite3.Error, ValueError):
-            pass
+        except (OSError, sqlite3.Error, ValueError) as materialize_exc:
+            logger.debug(
+                "decision log index cache unreadable path=%s (%s: %s), "
+                "rebuilding", index_path,
+                type(materialize_exc).__name__, materialize_exc,
+            )
     return rebuild_decision_log_index(path)
 
 

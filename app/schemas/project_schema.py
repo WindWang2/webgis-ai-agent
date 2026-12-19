@@ -7,13 +7,19 @@ from datetime import datetime
 from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 from app.schemas.payload_bounds import BoundedJson, cap_json
 
+#: 自由结构 JSON 对象载荷（metadata/bindings/outputs/manifest 等字段）。
+#: #1550 接缝具名化（debt ratchet dict_str_any）：字段注解统一写
+#: ``JsonPayload``；运行时与 ``JsonPayload`` 是同一个对象，pydantic
+#: 校验/序列化行为不变。
+JsonPayload = Dict[str, Any]
+
 #: run 输入覆盖（input_bindings：dataset/AOI/parameters 引用，进 run
 #: manifest 的自由结构）序列化字节帽 —— 与 ChatRequest map_state 256KB
 #: 预算同纪律（#1648 / #521 同族）：调用方可控、拒绝式，不静默截断。
 _MAX_INPUT_BINDINGS_BYTES = 256 * 1024
 
 
-def _cap_input_bindings(bindings: Dict[str, Any]) -> None:
+def _cap_input_bindings(bindings: JsonPayload) -> None:
     """input_bindings 序列化字节帽（超限 → ValueError → 422）。"""
     blob = json.dumps(bindings, ensure_ascii=False, default=str).encode("utf-8")
     if len(blob) > _MAX_INPUT_BINDINGS_BYTES:
@@ -48,7 +54,7 @@ class ProjectResponse(BaseModel):
     name: str
     description: Optional[str] = None
     status: str
-    metadata_json: Dict[str, Any] = Field(default_factory=dict)
+    metadata_json: JsonPayload = Field(default_factory=dict)
     created_at: datetime
     updated_at: datetime
 
@@ -71,7 +77,7 @@ class ProjectDatasetResponse(BaseModel):
     name: str
     source_type: str
     source_ref: Optional[str] = None
-    schema_profile: Dict[str, Any] = Field(default_factory=dict)
+    schema_profile: JsonPayload = Field(default_factory=dict)
     crs: Optional[str] = "EPSG:4326"
     quality_status: Optional[str] = "unchecked"
     version_fingerprint: Optional[str] = None
@@ -81,12 +87,12 @@ class ProjectDatasetResponse(BaseModel):
 class WorkflowStepSpec(BaseModel):
     step_id: str
     tool_name: str
-    args_template: Dict[str, Any] = Field(default_factory=dict)
+    args_template: JsonPayload = Field(default_factory=dict)
     input_bindings: Dict[str, str] = Field(default_factory=dict, description="e.g. {'geojson': 'step_1.output'}")
     dependencies: List[str] = Field(default_factory=list, description="List of step_ids")
-    execution_policy: Optional[Dict[str, Any]] = Field(default_factory=dict)
+    execution_policy: Optional[JsonPayload] = Field(default_factory=dict)
     output_names: List[str] = Field(default_factory=list)
-    retry_policy: Optional[Dict[str, Any]] = Field(default_factory=dict)
+    retry_policy: Optional[JsonPayload] = Field(default_factory=dict)
     # ── Reproducible GIS runtime (ADR-0092) ─────────────────────────────
     # Business semantics beyond the tool id: a promoted workflow keeps the
     # capability (and its resolved algorithm at save time) as the primary
@@ -145,8 +151,8 @@ class WorkflowResponse(BaseModel):
     name: str
     description: Optional[str] = None
     version: int
-    graph_spec: Dict[str, Any]
-    inputs_schema: Dict[str, Any]
+    graph_spec: JsonPayload
+    inputs_schema: JsonPayload
     current_revision_id: Optional[str] = None
     created_from_session: Optional[str] = None
     created_at: datetime
@@ -154,7 +160,7 @@ class WorkflowResponse(BaseModel):
 
 
 class WorkflowRunRequest(BaseModel):
-    input_bindings: Dict[str, Any] = Field(default_factory=dict, description="Override dataset/AOI/parameters")
+    input_bindings: JsonPayload = Field(default_factory=dict, description="Override dataset/AOI/parameters")
     start_from_step: Optional[str] = Field(None, max_length=128, description="Optional step_id to run from")
 
     @model_validator(mode="after")
@@ -173,17 +179,17 @@ class WorkflowRunResponse(BaseModel):
     workflow_version: int
     project_id: Optional[str] = None
     workflow_revision_id: Optional[str] = None
-    input_bindings: Dict[str, Any] = Field(default_factory=dict)
-    input_dataset_fingerprints: Dict[str, Any] = Field(default_factory=dict)
+    input_bindings: JsonPayload = Field(default_factory=dict)
+    input_dataset_fingerprints: JsonPayload = Field(default_factory=dict)
     status: str
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
-    execution_trace: List[Dict[str, Any]] = Field(default_factory=list)
-    outputs: Dict[str, Any] = Field(default_factory=dict)
+    execution_trace: List[JsonPayload] = Field(default_factory=list)
+    outputs: JsonPayload = Field(default_factory=dict)
     error_message: Optional[str] = None
-    cost_perf_summary: Dict[str, Any] = Field(default_factory=dict)
+    cost_perf_summary: JsonPayload = Field(default_factory=dict)
     completed_steps: List[str] = Field(default_factory=list)
-    run_manifest: Optional[Dict[str, Any]] = None
+    run_manifest: Optional[JsonPayload] = None
     run_fingerprint: Optional[str] = None
     # ADR-0334 WP4/WP5 血缘（additive，缺省 None）：续跑/差异重跑产物指向
     # 父 run 与续跑锚点节点；普通执行为 None。
@@ -199,7 +205,7 @@ class WorkflowRevisionResponse(BaseModel):
     workflow_id: str
     revision_no: int
     graph_fingerprint: str
-    inputs_schema: Optional[Dict[str, Any]] = None
+    inputs_schema: Optional[JsonPayload] = None
     created_by: Optional[str] = None
     created_at: datetime
 
@@ -237,7 +243,7 @@ class WorkflowRerunRequest(BaseModel):
     """
 
     from_step: Optional[str] = Field(None, max_length=128, description="Re-execute this step and all its descendants")
-    input_bindings: Dict[str, Any] = Field(
+    input_bindings: JsonPayload = Field(
         default_factory=dict, description="Override dataset/AOI/parameters for the re-executed tail"
     )
 
@@ -274,7 +280,7 @@ class MapProductVersionCreate(BaseModel):
         return self
 
 
-def _none_to_dict(v: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def _none_to_dict(v: Optional[JsonPayload]) -> JsonPayload:
     """Nullable JSON column → response default (None reads as empty)."""
     return v or {}
 
@@ -286,8 +292,8 @@ class MapProductVersionResponse(BaseModel):
     project_id: str
     version_no: int
     product_fingerprint: Optional[str] = None
-    input_dataset_fingerprints: Dict[str, Any] = Field(default_factory=dict)
-    compute_plan: List[Dict[str, Any]] = Field(
+    input_dataset_fingerprints: JsonPayload = Field(default_factory=dict)
+    compute_plan: List[JsonPayload] = Field(
         default_factory=list,
         description=(
             "Bounded per-step compute-plan snapshot: [{step_id, capability, "
@@ -301,7 +307,7 @@ class MapProductVersionResponse(BaseModel):
     mapspec_revision: Optional[int] = None
     recipe_id: Optional[str] = None
     artifact_ids: List[str] = Field(default_factory=list)
-    diff_summary: Dict[str, Any] = Field(default_factory=dict)
+    diff_summary: JsonPayload = Field(default_factory=dict)
     created_at: datetime
     # ADR-0236 lifecycle 字段（旧行 NULL → 诚实缺省）。
     label: Optional[str] = None
@@ -311,7 +317,7 @@ class MapProductVersionResponse(BaseModel):
 
     @field_validator("compute_plan", mode="after")
     @classmethod
-    def _redact_historical_plan(cls, value: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _redact_historical_plan(cls, value: List[JsonPayload]) -> List[JsonPayload]:
         from app.services.map_product_service import MapProductService
         return MapProductService.bounded_compute_plan({"steps": value})
 
@@ -404,7 +410,7 @@ class ArtifactResponse(BaseModel):
     upload_record_id: Optional[int] = None
     layer_id: Optional[int] = None
     content_fingerprint: Optional[str] = None
-    metadata_json: Dict[str, Any] = Field(default_factory=dict)
+    metadata_json: JsonPayload = Field(default_factory=dict)
     created_at: datetime
 
 
@@ -420,7 +426,7 @@ class ArtifactLineageResponse(BaseModel):
     producing_algorithm: Optional[str] = None
     mapspec_fingerprint: Optional[str] = None
     workflow_run_id: Optional[str] = None
-    parameters: Dict[str, Any] = Field(default_factory=dict)
+    parameters: JsonPayload = Field(default_factory=dict)
     source_dataset_id: Optional[str] = None
     source_dataset_fingerprint: Optional[str] = None
     content_fingerprint: Optional[str] = None
@@ -430,15 +436,15 @@ class ArtifactLineageResponse(BaseModel):
 class RunComparisonResponse(BaseModel):
     run_a_id: str
     run_b_id: str
-    revision: Dict[str, Any] = Field(default_factory=dict)
-    inputs_changed: Dict[str, Any] = Field(default_factory=dict)
-    dataset_versions_changed: Dict[str, Any] = Field(default_factory=dict)
-    tool_versions_changed: Dict[str, Any] = Field(default_factory=dict)
-    params_changed: Dict[str, Any] = Field(default_factory=dict)
-    output_artifacts_changed: Dict[str, Any] = Field(default_factory=dict)
-    metrics_changed: Dict[str, Any] = Field(default_factory=dict)
-    warnings_changed: Dict[str, Any] = Field(default_factory=dict)
-    run_fingerprint: Dict[str, Any] = Field(default_factory=dict)
+    revision: JsonPayload = Field(default_factory=dict)
+    inputs_changed: JsonPayload = Field(default_factory=dict)
+    dataset_versions_changed: JsonPayload = Field(default_factory=dict)
+    tool_versions_changed: JsonPayload = Field(default_factory=dict)
+    params_changed: JsonPayload = Field(default_factory=dict)
+    output_artifacts_changed: JsonPayload = Field(default_factory=dict)
+    metrics_changed: JsonPayload = Field(default_factory=dict)
+    warnings_changed: JsonPayload = Field(default_factory=dict)
+    run_fingerprint: JsonPayload = Field(default_factory=dict)
 
 
 # =====================================================================
@@ -560,7 +566,7 @@ class WorkspaceSnapshotSaveResponse(BaseModel):
     label: str = ""
     durable_pointers: int = 0
     materialize_skipped: List[str] = Field(default_factory=list)
-    snapshot: Dict[str, Any] = Field(default_factory=dict)
+    snapshot: JsonPayload = Field(default_factory=dict)
 
 
 class WorkspaceSnapshotDeleteResponse(BaseModel):
@@ -682,9 +688,9 @@ class DataUsageResponse(BaseModel):
     )
 
     project_id: str
-    usage: Dict[str, Any] = {}
-    limits: Dict[str, Any] = {}
-    quota: Dict[str, Any] = {}
+    usage: JsonPayload = {}
+    limits: JsonPayload = {}
+    quota: JsonPayload = {}
 
 
 class DataGcPlanResponse(BaseModel):
@@ -705,8 +711,8 @@ class CartoMemoryListResponse(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     project_id: str
-    counts: Dict[str, Any] = {}
-    facts: List[Dict[str, Any]] = []
+    counts: JsonPayload = {}
+    facts: List[JsonPayload] = []
 
 
 class CartoFactActionResponse(BaseModel):
@@ -715,7 +721,7 @@ class CartoFactActionResponse(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     status: str
-    fact: Dict[str, Any] = {}
+    fact: JsonPayload = {}
 
 
 class WorkspaceSnapshotInspectResponse(BaseModel):
