@@ -72,6 +72,18 @@ def record_notification(
         with db.begin_nested():
             db.add(row)
             db.flush()
+        # ADR-0356：出站扇出（订阅匹配→投递行同事务落账→countdown 首发）。
+        # 同旁路纪律——扇出失败绝不炸通知主路径（双保险 try）。
+        try:
+            from app.services.workflow_runtime.notification_delivery import (
+                fanout_notification,
+            )
+
+            fanout_notification(db, row)
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "[workflow-notifications] fanout failed id=%s", row.id,
+                exc_info=True)
         return row
     except Exception:  # noqa: BLE001 — 通知旁路面不炸主路径
         logger.warning(

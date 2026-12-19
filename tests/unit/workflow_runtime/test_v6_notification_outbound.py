@@ -1,0 +1,817 @@
+"""工作流通知出站渠道（ADR-0356，服务级）：订阅规则与守卫 / 签名与握手 /
+投递记录与重试与幂等 / 出站策略校验 / 渠道边界。
+
+内存 SQLite（users/projects + 真实表 + 服务层直调）；出站一律本地桩或
+注入替换——无私网外网访问（私网字面量拒绝用例不需 DNS）。
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac as hmac_mod
+import json
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.core.database import Base
+from app.models.db_model import User
+from app.models.project import Project
+from app.services.workflow_runtime import notification_delivery as ND
+from app.services.workflow_runtime import notifications as N
+
+pytestmark = pytest.mark.unit
+
+ORG_A = 1101
+ORG_B = 1102
+PROJ = "proj-out"
+PROJ2 = "proj-out2"
+
+
+@pytest.fixture
+def db():
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False},
+        poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    sess = sessionmaker(bind=engine)
+    s = sess()
+    s.add_all([
+        User(id="owner", username="owner", email="n@x.io", org_id=ORG_A,
+             role="admin", is_active=True),
+        User(id="outsider", username="outsider", email="xn@x.io", org_id=ORG_B,
+             role="admin", is_active=True),
+        Project(id=PROJ, org_id=ORG_A, owner_id="owner", name="outbound"),
+        Project(id=PROJ2, org_id=ORG_B, owner_id="outsider", name="outbound2"),
+    ])
+    s.commit()
+    yield s
+    s.close()
+    engine.dispose()
+
+
+ENQUEUE_LOG = []
+
+
+@pytest.fixture(autouse=True)
+def _capture_enqueue(monkeypatch):
+    """celery 入队面替换为记录器（全 file autouse）：生产 _enqueue_celery
+    触 broker——测试绝不连真 broker；记录面供入队语义断言。record_notification
+    内部扇出与显式 fanout/deliver/redeliver 共用同一注入缺省。"""
+    ENQUEUE_LOG.clear()
+    monkeypatch.setattr(
+        ND, "_enqueue_celery",
+        lambda did, countdown: ENQUEUE_LOG.append((did, countdown)))
+    yield ENQUEUE_LOG
+    ENQUEUE_LOG.clear()
+
+
+def _ok_handshake(url, *, secret_digest):  # 桩：握手恒过
+    return True, {"status": 200, "echo": True}
+
+
+def _fail_handshake(url, *, secret_digest):  # 桩：握手恒败
+    return False, {"status": 500, "error": "boom"}
+
+
+def _permissive_validator(url):  # 桩：跳过 DNS/私网（桩 URL 走 localhost）
+    return url
+
+
+def _create(db, **over):
+    params = dict(
+        project_id=PROJ, user_id="owner", org_id=ORG_A,
+        channel="webhook", target_url="https://hooks.example.io/wh",
+        handshake_performer=_ok_handshake, url_validator=_permissive_validator,
+    )
+    params.update(over)
+    return ND.create_subscription(db, **params)
+
+
+# ── Slice A：订阅规则与守卫（≥10）─────────────────────────────────────
+
+def test_create_returns_plaintext_secret_once_and_stores_digest(db):
+    row, plaintext = ND.create_subscription(
+        db, project_id=PROJ, user_id="owner", org_id=ORG_A,
+        channel="webhook", target_url="https://hooks.example.io/wh",
+        handshake_performer=_ok_handshake, url_validator=_permissive_validator)
+    assert plaintext.startswith("whsec_")
+    assert row.secret_digest == hashlib.sha256(plaintext.encode()).hexdigest()
+    assert plaintext not in row.secret_digest
+    assert row.handshake_state == "verified"
+    assert row.enabled is True
+
+
+def test_create_persists_filters(db):
+    row, _ = _create(
+        db, workflow_id="wf-1", event_types=["sla_breached"],
+        severities=["critical"])
+    assert row.workflow_id == "wf-1"
+    assert row.event_types == ["sla_breached"]
+    assert row.severities == ["critical"]
+
+
+def test_create_rejects_unknown_event_type(db):
+    with pytest.raises(ND.DeliveryError) as ei:
+        _create(db, event_types=["bullhorn"])
+    assert ei.value.code == "EVENT_TYPE_INVALID"
+
+
+def test_create_rejects_unknown_severity(db):
+    with pytest.raises(ND.DeliveryError) as ei:
+        _create(db, severities=["fatal"])
+    assert ei.value.code == "SEVERITY_INVALID"
+
+
+def test_create_rejects_non_absolute_or_non_http_url(db):
+    for bad in ("ftp://x.io/wh", "notaurl", "/relative/path", "ws://x.io"):
+        with pytest.raises(ND.DeliveryError) as ei:
+            _create(db, target_url=bad)
+        assert ei.value.code == "TARGET_URL_INVALID", bad
+
+
+def test_create_email_digest_channel_rejected_not_implemented(db):
+    with pytest.raises(ND.DeliveryError) as ei:
+        _create(db, channel="email_digest")
+    assert ei.value.code == "CHANNEL_NOT_IMPLEMENTED"
+
+
+def test_create_unknown_channel_rejected(db):
+    with pytest.raises(ND.DeliveryError) as ei:
+        _create(db, channel="sms")
+    assert ei.value.code == "CHANNEL_INVALID"
+
+
+def test_per_project_cap_enforced(db):
+    for i in range(ND.MAX_SUBSCRIPTIONS_PER_PROJECT):
+        _create(db, target_url=f"https://hooks.example.io/wh{i}")
+    with pytest.raises(ND.DeliveryError) as ei:
+        _create(db)
+    assert ei.value.code == "SUBSCRIPTION_LIMIT_EXCEEDED"
+
+
+def test_cap_counts_only_same_project(db):
+    for i in range(3):
+        _create(db, target_url=f"https://hooks.example.io/a{i}")
+    # 另一项目（归属 outsider/ORG_B）不受影响
+    row, _ = ND.create_subscription(
+        db, project_id=PROJ2, user_id="outsider", org_id=ORG_B,
+        channel="webhook", target_url="https://hooks.example.io/other",
+        handshake_performer=_ok_handshake, url_validator=_permissive_validator)
+    assert row.project_id == PROJ2
+
+
+def test_create_requires_write_access_outsider_denied(db):
+    with pytest.raises(ND.DeliveryError) as ei:
+        ND.create_subscription(
+            db, project_id=PROJ, user_id="outsider", org_id=ORG_B,
+            channel="webhook", target_url="https://hooks.example.io/wh",
+            handshake_performer=_ok_handshake, url_validator=_permissive_validator)
+    assert ei.value.code in ("PROJECT_NOT_WRITABLE", "PROJECT_NOT_FOUND")
+
+
+def test_cross_project_access_returns_not_found(db):
+    row, _ = _create(db)
+    with pytest.raises(ND.DeliveryError) as ei:
+        ND.get_subscription(
+            db, project_id=PROJ2, subscription_id=row.id,
+            user_id="outsider", org_id=ORG_B)
+    assert ei.value.code == "SUBSCRIPTION_NOT_FOUND"
+
+
+def test_handshake_failure_creates_disabled_unverified(db):
+    row, _ = _create(db, handshake_performer=_fail_handshake)
+    assert row.handshake_state == "failed"
+    assert row.enabled is False
+
+
+def test_update_rehandshakes_when_url_changes(db):
+    row, _ = _create(db)
+    calls = []
+    def spy(url, *, secret_digest):
+        calls.append(url)
+        return True, {"status": 200}
+    updated, _ = ND.update_subscription(
+        db, project_id=PROJ, subscription_id=row.id,
+        user_id="owner", org_id=ORG_A,
+        target_url="https://hooks.example.io/new",
+        handshake_performer=spy, url_validator=_permissive_validator)
+    assert updated.target_url.endswith("/new")
+    assert updated.handshake_state == "verified"
+    assert calls and calls[-1].endswith("/new")
+
+
+def test_enable_requires_verified_handshake(db):
+    row, _ = _create(db, handshake_performer=_fail_handshake)
+    # 直接 enable（url 未变）触发重握手；仍失败则保持禁用
+    updated, _ = ND.update_subscription(
+        db, project_id=PROJ, subscription_id=row.id,
+        user_id="owner", org_id=ORG_A, enabled=True,
+        handshake_performer=_fail_handshake, url_validator=_permissive_validator)
+    assert updated.enabled is False
+    assert updated.handshake_state == "failed"
+
+
+def test_delete_subscription(db):
+    row, _ = _create(db)
+    ND.delete_subscription(
+        db, project_id=PROJ, subscription_id=row.id,
+        user_id="owner", org_id=ORG_A)
+    with pytest.raises(ND.DeliveryError):
+        ND.get_subscription(
+            db, project_id=PROJ, subscription_id=row.id,
+            user_id="owner", org_id=ORG_A)
+
+
+def test_list_subscriptions_scoped_to_project(db):
+    _create(db, target_url="https://hooks.example.io/a")
+    _create(db, target_url="https://hooks.example.io/b")
+    rows = ND.list_subscriptions(
+        db, project_id=PROJ, user_id="owner", org_id=ORG_A)
+    assert len(rows) == 2
+    other = ND.list_subscriptions(
+        db, project_id=PROJ2, user_id="outsider", org_id=ORG_B)
+    assert other == []
+
+
+# ── Slice B：签名与握手（≥10）────────────────────────────────────────
+
+def test_signature_verifiable_by_receiver_reference(db):
+    """接收方持明文密钥可校验签名（同一食谱：sha256(secret) 为钥）。"""
+    secret = "whsec_test1234"
+    digest = ND.secret_digest_of(secret)
+    body = '{"type":"x"}'
+    ts = 1700000000
+    sig = ND.compute_signature(digest, ts, body)
+    assert ND.verify_signature_reference(secret, ts, body, sig, now=ts + 10) is True
+
+
+def test_signature_matches_inbound_recipe():
+    """与入站 webhooks.py 同一密钥派生与消息形状（生态一致性锁定）——
+    入站签名面按 (digest, str(ts), bytes body) 调用，两侧输出逐字节一致。"""
+    from app.services.workflow_runtime import webhooks as inbound
+
+    secret = "whsec_mirror"
+    digest = ND.secret_digest_of(secret)
+    body_str = '{"a":1}'
+    ts = 1700000005
+    mine = ND.compute_signature(digest, ts, body_str)
+    theirs = inbound.compute_signature(digest, str(ts), body_str.encode("utf-8"))
+    assert mine == theirs
+    # 入站调用方参照（明文派生）亦同输出——接收方一份食谱两处可用。
+    assert inbound.client_signature(secret, str(ts), body_str.encode("utf-8")) == mine
+
+
+def test_stale_timestamp_rejected():
+    secret = "whsec_ts"
+    digest = ND.secret_digest_of(secret)
+    body = "x"
+    ts = 1700000000
+    sig = ND.compute_signature(digest, ts, body)
+    # 超过 300s 窗 → 无效
+    assert ND.verify_signature_reference(secret, ts, body, sig, now=ts + 301) is False
+    # 窗内 → 有效
+    assert ND.verify_signature_reference(secret, ts, body, sig, now=ts + 299) is True
+
+
+def test_tampered_body_fails_verification():
+    secret = "whsec_tamper"
+    digest = ND.secret_digest_of(secret)
+    ts = 1700000000
+    sig = ND.compute_signature(digest, ts, '{"a":1}')
+    assert ND.verify_signature_reference(secret, ts, '{"a":2}', sig, now=ts) is False
+
+
+def test_wrong_secret_fails_verification():
+    ts = 1700000000
+    sig = ND.compute_signature(ND.secret_digest_of("whsec_real"), ts, "x")
+    assert ND.verify_signature_reference("whsec_wrong", ts, "x", sig, now=ts) is False
+
+
+def test_signature_header_roundtrip():
+    header = ND.build_signature_header(1700000000, "ab12cd")
+    ts, sig = ND.parse_signature_header(header)
+    assert ts == 1700000000
+    assert sig == "ab12cd"
+
+
+def test_parse_garbage_header_returns_nones():
+    ts, sig = ND.parse_signature_header("garbage-no-equals")
+    assert ts is None and sig is None
+
+
+def test_handshake_success_requires_echoed_challenge():
+    captured = {}
+    def post(url, *, body, secret_digest, timeout_s, extra_headers=None):
+        captured['body'] = body
+        challenge = json.loads(body)["challenge"]
+        return 200, json.dumps({"challenge": challenge})
+    ok, info = ND.perform_handshake(
+        "https://hooks.example.io/wh", "ab" * 32, http_post=post)
+    assert ok is True
+    assert json.loads(captured['body'])["type"] == "workflow_notification_handshake"
+
+
+def test_handshake_fails_on_non_2xx():
+    def post(url, *, body, secret_digest, timeout_s, extra_headers=None):
+        return 500, "boom"
+    ok, info = ND.perform_handshake(
+        "https://hooks.example.io/wh", "ab" * 32, http_post=post)
+    assert ok is False
+    assert info.get("status") == 500
+
+
+def test_handshake_fails_on_challenge_mismatch():
+    def post(url, *, body, secret_digest, timeout_s, extra_headers=None):
+        return 200, json.dumps({"challenge": "wrong-value"})
+    ok, _info = ND.perform_handshake(
+        "https://hooks.example.io/wh", "ab" * 32, http_post=post)
+    assert ok is False
+
+
+def test_handshake_fails_on_invalid_json():
+    def post(url, *, body, secret_digest, timeout_s, extra_headers=None):
+        return 200, "not-json-at-all"
+    ok, _info = ND.perform_handshake(
+        "https://hooks.example.io/wh", "ab" * 32, http_post=post)
+    assert ok is False
+
+
+def test_handshake_fails_on_transport_exception():
+    def post(url, *, body, secret_digest, timeout_s, extra_headers=None):
+        raise ConnectionError("refused")
+    ok, info = ND.perform_handshake(
+        "https://hooks.example.io/wh", "ab" * 32, http_post=post)
+    assert ok is False
+    assert "refused" in info.get("error", "")
+
+
+def test_handshake_request_carries_signature_headers():
+    """生产 http_post_signed 的签名头格式（mock session 层验证）。"""
+    captured = {}
+    class FakeResp:
+        status_code = 200
+        def iter_content(self, chunk_size=4096):
+            yield b'{"x":1}'
+        def close(self):
+            pass
+    class FakeSession:
+        def post(self, url, data=None, headers=None, timeout=None, stream=None):
+            captured['headers'] = headers
+            captured['timeout'] = timeout
+            return FakeResp()
+        def close(self):
+            pass
+    import app.services.data_fabric.security as sec
+    orig = sec.make_safe_session
+    sec.make_safe_session = lambda allow_private=False: FakeSession()
+    try:
+        status, _text = ND.http_post_signed(
+            "https://hooks.example.io/wh", body='{"x":1}',
+            secret_digest="ab" * 32, timeout_s=5.0)
+    finally:
+        sec.make_safe_session = orig
+    assert status == 200
+    sig_header = captured['headers'].get("X-WebGIS-Signature", "")
+    ts, sig = ND.parse_signature_header(sig_header)
+    assert ts is not None and sig
+    # 连接/读取超时元组
+    assert captured['timeout'][0] == ND.CONNECT_TIMEOUT_S
+
+
+# ── Slice C：投递记录与重试与幂等（≥12）───────────────────────────────
+
+def _verified_sub(db, **over):
+    row, plaintext = _create(db, **over)
+    return row
+
+
+def _notify(db, ntype="sla_breached", payload=None):
+    row = N.record_notification(
+        db, project_id=PROJ, notification_type=ntype,
+        payload=payload or {"sla_id": "s1", "workflow_id": "wf-1"})
+    db.flush()
+    return row
+
+
+def _one_delivery(db, sub, notification):
+    return db.query(ND.WorkflowNotificationDelivery).filter_by(
+        subscription_id=sub.id, notification_id=notification.id).one_or_none()
+
+
+def test_fanout_creates_delivery_for_matching_subscription(db):
+    sub = _verified_sub(db, event_types=["sla_breached"])
+    note = _notify(db, "sla_breached")
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    d = _one_delivery(db, sub, note)
+    assert d is not None and d.status == "pending"
+    assert d.project_id == PROJ
+
+
+def test_fanout_skips_non_matching_type(db):
+    sub = _verified_sub(db, event_types=["sla_recovered"])
+    note = _notify(db, "sla_breached")
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    assert _one_delivery(db, sub, note) is None
+
+
+def test_fanout_skips_non_matching_severity(db):
+    # sla_breached 推导 critical；订阅只收 info → 不匹配
+    sub = _verified_sub(db, severities=["info"])
+    note = _notify(db, "sla_breached")
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    assert _one_delivery(db, sub, note) is None
+
+
+def test_fanout_matches_severity_critical(db):
+    sub = _verified_sub(db, severities=["critical"])
+    note = _notify(db, "sla_breached")
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    assert _one_delivery(db, sub, note) is not None
+
+
+def test_fanout_workflow_filter_matches_payload_workflow_id(db):
+    sub = _verified_sub(db, workflow_id="wf-1")
+    note = _notify(db, "sla_breached", {"workflow_id": "wf-1"})
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    assert _one_delivery(db, sub, note) is not None
+    note2 = _notify(db, "sla_breached", {"workflow_id": "wf-2"})
+    ND.fanout_notification(db, note2, enqueue=lambda *a, **k: None)
+    assert _one_delivery(db, sub, note2) is None
+
+
+def test_fanout_skips_disabled_or_unverified(db):
+    sub, _ = _create(db, handshake_performer=_fail_handshake)  # failed+disabled
+    note = _notify(db)
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    assert _one_delivery(db, sub, note) is None
+
+
+def test_fanout_idempotent_same_event_same_subscription(db):
+    sub = _verified_sub(db)
+    note = _notify(db)
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)  # 重复扇出
+    rows = db.query(ND.WorkflowNotificationDelivery).filter_by(
+        subscription_id=sub.id, notification_id=note.id).all()
+    assert len(rows) == 1
+
+
+def test_rotate_secret_returns_plaintext_and_verifies(db):
+    """密钥轮换必须把新明文回吐给调用方（仅此一次可得）——否则接收方
+    永远无法校验签名，轮换即死密钥。回吐明文须与新 digest 校验一致。"""
+    row, _first = ND.create_subscription(
+        db, project_id=PROJ, user_id="owner", org_id=ORG_A,
+        target_url="https://hooks.example.com/x", handshake_performer=_ok_handshake)
+    old_digest = row.secret_digest
+    updated, rotated = ND.update_subscription(
+        db, project_id=PROJ, subscription_id=row.id,
+        user_id="owner", org_id=ORG_A,
+        rotate_secret=True, handshake_performer=_ok_handshake)
+    assert rotated, "rotate_secret=True 必须回吐新明文"
+    assert rotated != _first
+    assert updated.secret_digest != old_digest
+    assert ND.secret_digest_of(rotated) == updated.secret_digest
+
+
+def test_update_without_rotation_returns_no_plaintext(db):
+    row, _ = ND.create_subscription(
+        db, project_id=PROJ, user_id="owner", org_id=ORG_A,
+        target_url="https://hooks.example.com/x", handshake_performer=_ok_handshake)
+    updated, rotated = ND.update_subscription(
+        db, project_id=PROJ, subscription_id=row.id,
+        user_id="owner", org_id=ORG_A, enabled=False)
+    assert rotated is None
+
+
+def test_fanout_enqueues_with_first_countdown(db):
+    """端到端：record_notification 内部扇出即入队首发 countdown；
+    显式二次 fanout 幂等无新增入队。"""
+    _verified_sub(db)
+    note = _notify(db)
+    assert len(ENQUEUE_LOG) == 1
+    assert ENQUEUE_LOG[0][1] == ND.FIRST_ATTEMPT_COUNTDOWN_S
+    ND.fanout_notification(db, note, enqueue=lambda did, countdown: ENQUEUE_LOG.append((did, countdown)))
+    assert len(ENQUEUE_LOG) == 1  # 幂等——无第二条入队
+
+
+def test_deliver_success_marks_delivered(db):
+    sub = _verified_sub(db)
+    note = _notify(db)
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    d = _one_delivery(db, sub, note)
+    posts = []
+    def post(url, *, body, secret_digest, timeout_s, extra_headers=None):
+        posts.append(json.loads(body))
+        return 200, "ok"
+    outcome = ND.deliver_one(db, d.id, http_post=post, enqueue=lambda *a, **k: None)
+    db.flush()
+    assert outcome["result"] == "success"
+    assert d.status == "success"
+    assert d.attempt_count == 1
+    assert d.delivered_at is not None
+    assert d.last_reason_code == "ok"
+    # 载荷契约：事件封套字段齐备
+    sent = posts[0]
+    assert sent["type"] == "workflow_notification"
+    assert sent["event_type"] == "sla_breached"
+    assert sent["severity"] == "critical"
+    assert sent["id"] == note.id
+
+
+def test_deliver_http_error_schedules_retry_with_backoff(db):
+    sub = _verified_sub(db)
+    note = _notify(db)
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    d = _one_delivery(db, sub, note)
+    calls = []
+    def post(url, *, body, secret_digest, timeout_s, extra_headers=None):
+        return 503, "unavailable"
+    outcome = ND.deliver_one(
+        db, d.id, http_post=post,
+        enqueue=lambda did, countdown: calls.append(countdown))
+    assert outcome["result"] == "retry"
+    assert d.status == "retrying"
+    assert d.attempt_count == 1
+    assert d.last_reason_code == "http_error"
+    assert d.last_http_status == 503
+    assert calls == [ND.BACKOFF_BASE_S]  # 首次退避 30s
+
+
+def test_deliver_backoff_grows_exponentially(db):
+    sub = _verified_sub(db)
+    note = _notify(db)
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    d = _one_delivery(db, sub, note)
+    delays = []
+    def post(url, *, body, secret_digest, timeout_s, extra_headers=None):
+        return 500, "err"
+    for _ in range(3):
+        ND.deliver_one(db, d.id, http_post=post,
+                       enqueue=lambda did, countdown: delays.append(countdown))
+        db.flush()
+    assert delays == [ND.BACKOFF_BASE_S,
+                      ND.BACKOFF_BASE_S * ND.BACKOFF_MULTIPLIER,
+                      ND.BACKOFF_BASE_S * ND.BACKOFF_MULTIPLIER ** 2]
+
+
+def test_deliver_stops_after_max_attempts(db):
+    sub = _verified_sub(db)
+    note = _notify(db)
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    d = _one_delivery(db, sub, note)
+    enqueued = []
+    def post(url, *, body, secret_digest, timeout_s, extra_headers=None):
+        return 500, "err"
+    last = None
+    for _ in range(ND.MAX_ATTEMPTS):
+        last = ND.deliver_one(db, d.id, http_post=post,
+                              enqueue=lambda did, countdown: enqueued.append(countdown))
+        db.flush()
+    assert last["result"] == "failed"
+    assert d.status == "failed"
+    assert d.attempt_count == ND.MAX_ATTEMPTS
+    # 达到上限后不再重投
+    enqueued.clear()
+    again = ND.deliver_one(db, d.id, http_post=post,
+                           enqueue=lambda did, countdown: enqueued.append(countdown))
+    assert again["result"] in ("failed", "skipped")
+    assert enqueued == []
+
+
+def test_deliver_timeout_and_connection_reason_codes(db):
+    import requests
+    sub = _verified_sub(db)
+    note = _notify(db)
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    d = _one_delivery(db, sub, note)
+    def post_timeout(url, *, body, secret_digest, timeout_s, extra_headers=None):
+        raise requests.Timeout("read timed out")
+    ND.deliver_one(db, d.id, http_post=post_timeout, enqueue=lambda *a, **k: None)
+    db.flush()
+    assert d.last_reason_code == "timeout"
+    def post_connrefused(url, *, body, secret_digest, timeout_s, extra_headers=None):
+        raise requests.ConnectionError("refused")
+    ND.deliver_one(db, d.id, http_post=post_connrefused, enqueue=lambda *a, **k: None)
+    db.flush()
+    assert d.last_reason_code == "connection_error"
+
+
+def test_deliver_disabled_subscription_after_fanout(db):
+    sub = _verified_sub(db)
+    note = _notify(db)
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    d = _one_delivery(db, sub, note)
+    # 扇出后订阅被禁用/失验证 → 投递落 disabled 失败，不发请求
+    sub.enabled = False
+    db.flush()
+    sent = []
+    outcome = ND.deliver_one(
+        db, d.id,
+        http_post=lambda *a, **k: sent.append(1) or (200, "ok"),
+        enqueue=lambda *a, **k: None)
+    assert outcome["result"] == "failed"
+    assert d.last_reason_code == "disabled"
+    assert sent == []
+
+
+def test_manual_redeliver_resets_and_enqueues(db):
+    sub = _verified_sub(db)
+    note = _notify(db)
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    d = _one_delivery(db, sub, note)
+    def post_fail(url, *, body, secret_digest, timeout_s, extra_headers=None):
+        return 500, "err"
+    for _ in range(ND.MAX_ATTEMPTS):
+        ND.deliver_one(db, d.id, http_post=post_fail, enqueue=lambda *a, **k: None)
+        db.flush()
+    assert d.status == "failed"
+    # 手动重投：状态归 pending、计数归零、立即入队（countdown 0）
+    ENQUEUE_LOG.clear()
+    ND.redeliver_delivery(
+        db, project_id=PROJ, delivery_id=d.id,
+        user_id="owner", org_id=ORG_A)
+    db.flush()
+    assert d.status == "pending"
+    assert d.attempt_count == 0
+    assert [c for (_d, c) in ENQUEUE_LOG] == [0]
+    # 重投后可成功
+    outcome = ND.deliver_one(
+        db, d.id, http_post=lambda *a, **k: (200, "ok"), enqueue=lambda *a, **k: None)
+    assert outcome["result"] == "success"
+
+
+def test_redeliver_ownership_guard(db):
+    sub = _verified_sub(db)
+    note = _notify(db)
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    d = _one_delivery(db, sub, note)
+    with pytest.raises(ND.DeliveryError) as ei:
+        ND.redeliver_delivery(
+            db, project_id=PROJ, delivery_id=d.id,
+            user_id="outsider", org_id=ORG_B, enqueue=lambda *a, **k: None)
+    assert ei.value.code in ("PROJECT_NOT_WRITABLE", "DELIVERY_NOT_FOUND")
+
+
+def test_list_deliveries_scoped_and_ordered(db):
+    sub = _verified_sub(db)
+    n1 = _notify(db)
+    ND.fanout_notification(db, n1, enqueue=lambda *a, **k: None)
+    rows = ND.list_deliveries(
+        db, project_id=PROJ, subscription_id=sub.id,
+        user_id="owner", org_id=ORG_A)
+    assert len(rows) == 1
+    assert rows[0].notification_id == n1.id
+
+
+def test_terminal_success_not_redelivered_by_chain(db):
+    sub = _verified_sub(db)
+    note = _notify(db)
+    ND.fanout_notification(db, note, enqueue=lambda *a, **k: None)
+    d = _one_delivery(db, sub, note)
+    ND.deliver_one(db, d.id, http_post=lambda *a, **k: (200, "ok"), enqueue=lambda *a, **k: None)
+    db.flush()
+    sent = []
+    outcome = ND.deliver_one(
+        db, d.id, http_post=lambda *a, **k: sent.append(1) or (200, "ok"),
+        enqueue=lambda *a, **k: None)
+    assert outcome["result"] == "skipped"
+    assert sent == []
+
+
+# ── 切片 D：出站策略校验（生产链 validate_target_url 实证）────────────
+# 纪律：全部字面 IP 免 DNS；代理环境变量剥除；策略缓存每用例重置。
+
+
+@pytest.fixture
+def _clean_egress_env(monkeypatch):
+    for var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+                "http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    from app.core.egress import reset_policy_cache
+
+    reset_policy_cache()
+    yield
+    reset_policy_cache()
+
+
+def test_egress_loopback_rejected(_clean_egress_env):
+    with pytest.raises(ND.DeliveryError) as excinfo:
+        ND.validate_target_url("http://127.0.0.1:9000/hook")
+    assert excinfo.value.code == "TARGET_URL_REJECTED"
+
+
+def test_egress_rfc1918_rejected(_clean_egress_env):
+    with pytest.raises(ND.DeliveryError) as excinfo:
+        ND.validate_target_url("http://10.0.0.8/hook")
+    assert excinfo.value.code == "TARGET_URL_REJECTED"
+
+
+def test_egress_cloud_metadata_rejected(_clean_egress_env):
+    with pytest.raises(ND.DeliveryError) as excinfo:
+        ND.validate_target_url("http://169.254.169.254/latest/meta-data")
+    assert excinfo.value.code == "TARGET_URL_REJECTED"
+
+
+def test_egress_ipv6_loopback_rejected(_clean_egress_env):
+    with pytest.raises(ND.DeliveryError) as excinfo:
+        ND.validate_target_url("http://[::1]/hook")
+    assert excinfo.value.code == "TARGET_URL_REJECTED"
+
+
+def test_egress_link_local_rejected(_clean_egress_env):
+    with pytest.raises(ND.DeliveryError) as excinfo:
+        ND.validate_target_url("http://169.254.1.1/hook")
+    assert excinfo.value.code == "TARGET_URL_REJECTED"
+
+
+def test_egress_allowlist_mode_public_not_allowlisted_rejected(_clean_egress_env, monkeypatch):
+    """allowlist 模式：公网字面 IP 不在名单内 → 出站策略拒绝。"""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "DEPLOYMENT_PROFILE", "air_gapped")
+    monkeypatch.setattr(settings, "NETWORK_EGRESS_MODE", "allowlist")
+    monkeypatch.setattr(settings, "NETWORK_EGRESS_ALLOW", "hooks.allowed.example")
+    monkeypatch.setattr(settings, "NETWORK_EGRESS_ALLOW_PRIVATE", "true")
+    with pytest.raises(ND.DeliveryError) as excinfo:
+        ND.validate_target_url("http://8.8.8.8/hook")
+    assert excinfo.value.code == "TARGET_URL_REJECTED"
+
+
+def test_egress_unrestricted_public_literal_passes(_clean_egress_env, monkeypatch):
+    """unrestricted（cloud 默认）：公网字面 IP 通过（无 DNS 解析——字面地址）。"""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "NETWORK_EGRESS_MODE", "unrestricted")
+    assert ND.validate_target_url("http://8.8.8.8/hook") == "http://8.8.8.8/hook"
+
+
+def test_create_subscription_private_url_propagates_typed_rejection(db):
+    """服务端到端：私网地址创建订阅被拒（生产校验链，不经注入）。"""
+    with pytest.raises(ND.DeliveryError) as excinfo:
+        ND.create_subscription(
+            db, project_id=PROJ, user_id="owner", org_id=ORG_A,
+            target_url="http://192.168.1.10/hook",
+            url_validator=None,  # 不注入——但生产链会真跑 SSRF 门
+            handshake_performer=_ok_handshake)
+    assert excinfo.value.code in ("TARGET_URL_REJECTED", "TARGET_URL_INVALID")
+
+
+# ── 切片 E：渠道边界 ──────────────────────────────────────────────────
+
+
+def test_channel_empty_rejected(db):
+    with pytest.raises(ND.DeliveryError):
+        ND.create_subscription(
+            db, project_id=PROJ, user_id="owner", org_id=ORG_A,
+            channel="", target_url="https://hooks.example.com/x",
+            url_validator=lambda u: u, handshake_performer=_ok_handshake)
+
+
+def test_channel_case_strict_uppercase_rejected(db):
+    """词表严格大小写——WEBHOOK 不是 webhook（防宽松匹配漂移）。"""
+    with pytest.raises(ND.DeliveryError) as excinfo:
+        ND.create_subscription(
+            db, project_id=PROJ, user_id="owner", org_id=ORG_A,
+            channel="WEBHOOK", target_url="https://hooks.example.com/x",
+            url_validator=lambda u: u, handshake_performer=_ok_handshake)
+    assert excinfo.value.code == "CHANNEL_INVALID"
+
+
+def test_channel_whitespace_rejected(db):
+    with pytest.raises(ND.DeliveryError):
+        ND.create_subscription(
+            db, project_id=PROJ, user_id="owner", org_id=ORG_A,
+            channel=" webhook ", target_url="https://hooks.example.com/x",
+            url_validator=lambda u: u, handshake_performer=_ok_handshake)
+
+
+def test_channel_email_digest_not_implemented_typed(db):
+    """WP4 取舍：email_digest 登记词表但显式未实现——typed 拒收而非静默。"""
+    with pytest.raises(ND.DeliveryError) as excinfo:
+        ND.create_subscription(
+            db, project_id=PROJ, user_id="owner", org_id=ORG_A,
+            channel="email_digest", target_url="https://hooks.example.com/x",
+            url_validator=lambda u: u, handshake_performer=_ok_handshake)
+    assert excinfo.value.code == "CHANNEL_NOT_IMPLEMENTED"
+
+
+def test_channel_webhook_is_only_deliverable(_clean_egress_env):
+    """投递面 channel 边界：非 webhook 订阅即使强行启用也不进 fanout 匹配
+    （纵深防御——_matches 的 channel 闸）。"""
+    sub = SimpleNamespace(
+        enabled=True, handshake_state=ND.HANDSHAKE_VERIFIED,
+        channel="email_digest", event_types=[], severities=[], workflow_id=None)
+    note = SimpleNamespace(type="budget_threshold_exceeded",
+                           payload_json={"workflow_id": "w1"})
+    assert ND._matches(sub, note) is False
+
+
+def test_channel_none_rejected(db):
+    with pytest.raises(ND.DeliveryError):
+        ND.create_subscription(
+            db, project_id=PROJ, user_id="owner", org_id=ORG_A,
+            channel=None, target_url="https://hooks.example.com/x",
+            url_validator=lambda u: u, handshake_performer=_ok_handshake)
