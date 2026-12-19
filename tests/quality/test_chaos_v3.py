@@ -146,6 +146,24 @@ async def test_worker_loss_no_stale_jobs_sweep_is_noop(session_factory):
 
 
 @pytest.mark.asyncio()
+async def test_worker_loss_fault_legacy_find_stale_without_cutoff(session_factory):
+    """fault 的 legacy 直调分支探针（无 cutoff → 强制 stale_after_s=0）。
+
+    #2469 后生产 sweep 恒传 cutoff，fault 在该路径同口径转发、注入力由
+    播种数据承担（见 test_worker_loss_sweeps_and_allows_retry）；无 cutoff
+    的 legacy 直调保持强制超陈旧语义 —— 本探针钉住该分支仍被 fault 覆盖。
+    """
+    job_id = await _make_running_job(session_factory)
+    with chaos("JOBS_WORKER_LOSS") as fault:
+        async with session_factory() as db:
+            rows = await DurableJobStore.find_stale(db)
+            await db.commit()
+        assert [r.id for r in rows] == [job_id], (
+            "legacy 直调分支应强制 stale_after_s=0 命中新鲜 running job")
+    assert fault.fired
+
+
+@pytest.mark.asyncio()
 async def test_sweep_loses_race_to_concurrent_heartbeat(session_factory, monkeypatch):
     """#2469 心跳截止时间复查的竞态回归：清扫回写与心跳并发。
 

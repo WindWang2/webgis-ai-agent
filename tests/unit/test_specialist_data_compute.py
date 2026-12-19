@@ -537,8 +537,8 @@ def test_specialist_registry_complete_and_idempotent():
 
 
 def test_spawn_tool_description_renders_new_roles():
-    """专家角色经按需面可见（WP5 2026-12-19：预算表移出工具说明）——
-    注册后未知 role 的 fail-closed 报错清单自动包含新角色。"""
+    """spawn_subagent 的专家角色经按需面可见（WP5 2026-12-19：预算表移出
+    工具说明）——注册后未知 role 的 fail-closed 报错清单自动包含新角色。"""
     from app.services.subagent_roles import get_subagent_role
 
     ensure_subagent_roles_registered()

@@ -230,6 +230,26 @@ class TestLiveRegistryCanary:
             CLASS_SUSPECTED_MISDECLARATION, CLASS_METADATA_MISSING,
             CLASS_LEGAL_MULTI_PROVIDER}
 
+    def test_materialization_tools_derived_face_but_not_reuse_index(self):
+        """WP4 补链双面断言（2026-12-19）：三个物化工具进入
+        dataset_materialization 的算法派生面（capability_tool_map —— 检索
+        排序消费），但因 capability status=planned 不进入 tool_to_capability
+        复用索引 —— 派生面扩而复用/派发面不变。"""
+        from app.lib.gis.algorithm_registry import get_algorithm_registry
+
+        reg = get_algorithm_registry()
+        derived = set(reg.capability_tool_map().get("dataset_materialization", []))
+        assert {
+            "materialize_dataset",
+            "materialize_remote_raster_asset",
+            "read_coverage_subset",
+        } <= derived, derived
+        reuse = reg.tool_to_capability()
+        for tool in ("materialize_dataset", "materialize_remote_raster_asset",
+                     "read_coverage_subset"):
+            assert tool not in reuse, (
+                f"{tool} 不应进入复用索引（dataset_materialization 为 planned）")
+
 
 class TestPlannerDispatchEquivalence:
     def test_situation_supply_equivalence_on_live_registry(self):
