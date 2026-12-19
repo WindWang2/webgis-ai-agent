@@ -53,17 +53,20 @@ def _isolated_embedding_state():
     ``_embed_state["model"]``。本文件合成注册表的合成查询随之拿到**真实语义
     分**（如 "unrelated matter" × cont_tool ≈ 0.704、'detfit analysis' ×
     aaa_tool 4.99 > zzz_tool 4.63），三个 rerank 断言在分片/合跑下翻转、
-    单文件稳定绿（单文件内首试即被守卫拦下并 60s 记忆化）。每测试前后清
-    进程级缓存，恢复与单文件一致的口径（守卫内快速失败 → 词法 baseline）；
-    不改任何断言、不改产品语义通道本身。
+    单文件稳定绿（单文件内首试即被守卫拦下并 60s 记忆化）。根 conftest 基线
+    已钉 ``GIS_TOOL_SURFACE_WARMUP=0`` 从源头关闭后台预热；本夹具再在每测试
+    前后持检索器锁清进程级缓存，恢复与单文件一致的口径（守卫内快速失败
+    → 词法 baseline），不改任何断言、不改产品语义通道本身。
     """
     from app.services.chat import semantic_retrieval as _sr
 
     _reset = {"index": None, "fingerprint": None, "model": None,
               "model_failed": False, "model_failed_until": 0.0}
-    _sr._embed_state.update(_reset)
+    with _sr._embedding_state_lock:
+        _sr._embed_state.update(_reset)
     yield
-    _sr._embed_state.update(_reset)
+    with _sr._embedding_state_lock:
+        _sr._embed_state.update(_reset)
 
 
 @pytest.fixture()

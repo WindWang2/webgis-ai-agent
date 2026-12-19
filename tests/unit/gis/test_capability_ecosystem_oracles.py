@@ -276,7 +276,9 @@ def test_cap_o02_native_verified_requires_conformance_pass():
 def test_cap_o02_external_unavailable_downgrades_verified(monkeypatch):
     """monkeypatch 某工具 descriptor 成 EXTERNAL_UNAVAILABLE 后不得再 native_verified。"""
     assert not MISSING, RED
-    reg = _registry()
+    # 本用例改写 metadata 并重建 descriptor cache；共享 registry 会把这份
+    # EXTERNAL_UNAVAILABLE 描述符泄漏给后续测试，故与 cap_o03 一样走独立实例。
+    reg = _registry(fresh=True)
     snap0 = compile_availability_snapshot(registry=reg)
     verified = [r for r in snap0.records
                 if getattr(r, "availability_status", "") == "native_verified"]

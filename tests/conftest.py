@@ -179,6 +179,10 @@ _ENV_BASELINE = {
         # 测试钉 PI_AUTOSTART=false：避免每个 TestClient lifespan 拉起 Node。
         # 关后 /chat fail-closed，不是 ChatEngine 回退开关。
         "PI_AUTOSTART": "false",
+        # 测试基线关闭 lifespan 的后台 embedding 预热：run_in_executor 线程
+        # 可能落在 per-test fail-fast 守卫窗口外并驻留真实模型，需预热语义的
+        # 专项测试自行显式开启（GIS_TOOL_SURFACE_WARMUP=1）。
+        "GIS_TOOL_SURFACE_WARMUP": "0",
         # ADR-0349 回合收尾窗口（与 .env.example / Settings 默认等价）。
         "PI_TURN_CLOSING_WINDOW": "1",
         "PI_TURN_CLOSING_WINDOW_SOFT": "0.85",
@@ -415,7 +419,7 @@ def pytest_collection_modifyitems(config, items):
 
 
 def pytest_collection_finish(session):
-    """xdist worker 收集完成后冻结 import 期对象图（12-18 波 WP3）。
+    """opt-in：xdist worker 收集完成后冻结 import 期对象图（12-18 波 WP3）。
 
     分片进程已两度在 **GC pass 内段错误**：12-17 shard-1 转储与 2026-12-19
     本波 shard-1 第二遍转储均为 ``Current thread: Garbage-collecting``；
@@ -426,8 +430,12 @@ def pytest_collection_finish(session):
     引用/修改/弱引用，仅不再参与循环 GC 遍历/回收），测试新建对象仍由
     gen0/gen1 正常回收。此处只缩小 C 扩展 ``tp_traverse`` 的遍历面，不
     关闭 GC、不改断言、不改产品语义；根因未定及取证口径见红灯清单。
+
+    冻结会改变进程级 GC 语义，故**默认关闭**，仅以
+    ``PYTEST_GC_FREEZE=1`` 在已知崩溃分片的诊断/验收轮显式启用；普通分片
+    与单文件运行保持原 GC 行为，避免掩盖 import 期泄漏或 finalizer 回归。
     """
-    if os.environ.get("PYTEST_XDIST_WORKER"):
+    if os.environ.get("PYTEST_XDIST_WORKER") and os.environ.get("PYTEST_GC_FREEZE") == "1":
         gc.collect()
         gc.freeze()
 
@@ -510,10 +518,12 @@ def _reset_chat_engine_singletons():
         try:
             from app.services.chat import semantic_retrieval as _sr  # noqa: PLC0415
 
-            _sr._embed_state.update({
-                "index": None, "fingerprint": None, "model": None,
-                "model_failed": False, "model_failed_until": 0.0,
-            })
+            # 与检索器同锁，避免复位与显式预热/索引构建交错。
+            with _sr._embedding_state_lock:
+                _sr._embed_state.update({
+                    "index": None, "fingerprint": None, "model": None,
+                    "model_failed": False, "model_failed_until": 0.0,
+                })
         except Exception:  # noqa: BLE001 — 语义缓存缺席不阻断复位
             pass
 
