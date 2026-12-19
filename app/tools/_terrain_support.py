@@ -16,6 +16,7 @@ from app.lib.geo_analysis.raster_guard import (
     RasterResourceGuard,
 )
 from app.lib.geo_analysis.raster_math import rasterio_env
+from app.lib.geo_raster.env import open_raster
 from app.lib.gis.algorithm_registry import get_algorithm_registry
 from app.lib.gis.backend_selection import ScaleProfile, select_backend
 from app.lib.gis.crs_safety import classify_crs
@@ -136,7 +137,10 @@ def _read_terrain_window(
     nodata_override: Optional[float],
 ) -> Tuple[np.ndarray, Tuple[float, ...], str, Optional[float], Tuple[float, ...]]:
     """validate → 有界读取（RasterResourceGuard 护栏）→ (数组, transform, crs, nodata, bounds)。"""
-    path = validate_data_path(raster_path)
+    # Open-6 r2 证据：http(s) href（STAC 公开资产直链）曾被塞进本地沙箱拼成
+    # `data_dir/https:/...` 错位路径；裸 rasterio.open 还会绕过 guarded opener
+    # 的连接级 SSRF 钉扎。远程 href 走 open_raster（validate_remote_href +
+    # pinned fsspec 全链），本地路径行为一字不变。
     import rasterio
     from rasterio.errors import RasterioIOError
 
@@ -145,9 +149,12 @@ def _read_terrain_window(
     # ValueError 包装，保住科学错误通道。
     from app.lib.geo_raster.reader import RasterReaderError
 
+    is_remote = isinstance(raster_path, str) and raster_path.lower().startswith(("http://", "https://"))
+    path = raster_path if is_remote else validate_data_path(raster_path)
+
     try:
         with rasterio_env():
-            with rasterio.open(path) as src:
+            with (open_raster(path) if is_remote else rasterio.open(path)) as src:
                 RasterResourceGuard.check_grid(
                     src.width, src.height, num_bands=src.count
                 )
