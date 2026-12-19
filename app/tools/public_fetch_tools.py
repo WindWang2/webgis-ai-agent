@@ -220,7 +220,12 @@ def register_public_fetch_tools(registry: ToolRegistry) -> None:
         except (TypeError, ValueError):
             ttl = 3600
 
-        data = await cached_get_json(bucket, cleaned, ttl_s=ttl, timeout=30.0)
+        # json_content_type=None：通用缝按 JSON 解析成败而非声明 mimetype 判合法 ——
+        # NASA EONET 上游实证以 application/rss+xml 误标 JSON 正文（Apache 怪癖），
+        # raw.githubusercontent 以 text/plain 供 GeoJSON；解析失败仍 typed error。
+        data = await cached_get_json(
+            bucket, cleaned, ttl_s=ttl, timeout=30.0, json_content_type=None,
+        )
         if isinstance(data, dict) and "error" in data:
             return {
                 "success": False,
