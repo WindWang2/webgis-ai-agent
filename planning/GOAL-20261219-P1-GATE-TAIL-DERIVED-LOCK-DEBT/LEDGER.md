@@ -14,3 +14,4 @@
 | 10 | WP4/WP5：三 run 单次读取（全 queued 如实记录）+ 必检名单只读对照（Security Scan 已消失）；落盘 MASTER_CI_STATUS.md 两小节 | 文件追加 155→207 行；对照表逐项可查 | 通过 | WP6/WP7 |
 | 11 | WP6 CHANGELOG 0.1.18（7 条目 = 7 合并）；WP7 台账补账（6 完结行 + 1 核验行，纯追加 19 行）；WP8 前端锁文件校验 exit 0 | 条目数 7 = `git log --merges --first-parent … \| wc -l` 7；ledger diff 0 删除 | 通过 | 派生重生成 |
 | 12 | （后台）refresh 全量重生成 + gen_release_readiness | 待完成 | 进行中 | 双检查归零 |
+| 15 | 终验 + commit eb699c3c2 + rebase（origin/master 未前移，no-op）+ push + PR #2479（不合并、不等 CI） | 清偿后终验三绿：`refresh --check` exit 0 ×2、`check_generated_staleness.py --check` exit 0；PR body 附全部验收证据 | **完结** | 仓库管理员按 WP5 清单同步必检名单（移除 Security Scan） |
