@@ -42,6 +42,7 @@ def process_layer_ingestion(
     # TypeError: unhashable type，冒泡为「MapSpec 意图更新失败」。
     # 在摄取边界归一为稳定 id（ref/source id 优先），不产生第二份数据。
     raw_source = processed_layer.get("source", "default_source")
+    inline_source_decl: Optional[Dict[str, Any]] = None
     if isinstance(raw_source, dict):
         processed_layer["source"] = str(
             raw_source.get("id")
@@ -49,6 +50,16 @@ def process_layer_ingestion(
             or raw_source.get("ref")
             or f"{processed_layer.get('id') or 'layer'}-source"
         )
+        # Open-6 r3/r5 证据：声明式瓦片源（raster-dem terrarium tiles 等——
+        # 3D 地形的唯一合法形态）经 layer.source 内联传入时，归一化此前只
+        # 提取 id 而丢弃整个声明内容——source entry 回落默认 geojson，
+        # set_map_scene 的 terrain 校验恒拒（r5 两次正确构造全灭）。
+        # identity 键之外的声明键必须合并进 source entry（type/tiles/
+        # encoding/tileSize/url/scheme/bounds/attribution…）。
+        inline_source_decl = {
+            k: v for k, v in raw_source.items()
+            if k not in ("id", "ref", "ref_id") and v is not None
+        }
     elif not isinstance(raw_source, str) or not raw_source:
         raise ValueError("layer.source 必须是字符串 source id 或含 id/ref 的 source 对象")
     processed_source_data = source_data
@@ -89,6 +100,11 @@ def process_layer_ingestion(
     sources = mapspec.get("sources", {})
     existing_entry = sources.get(source_id, {"type": "geojson"})
     source_entry = dict(existing_entry)
+    # 声明式内联源内容并入（在数据载体逻辑之前——若同笔携带 source_data，
+    # 数据是更强信号，store_data 的类型判定覆盖声明；纯声明瓦片源
+    # （raster-dem tiles）本无 source_data，声明即全部事实）。
+    if inline_source_decl:
+        source_entry.update(inline_source_decl)
     # The carrier this source entry currently resolves to. An upsert that
     # supplies new data must replace it; a provenance.result_ref naming this
     # same prior carrier belongs to the previous generation, not to this
