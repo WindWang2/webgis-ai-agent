@@ -280,3 +280,143 @@ export async function setApprovalRoles(
     { method: 'PUT', body: req, signal: options.signal, label: LABEL },
   );
 }
+
+// ── 通知订阅（ADR-0356 出站渠道）─────────────────────────────────────
+
+export type SubscriptionChannel = 'webhook' | 'email_digest';
+export type HandshakeState = 'pending' | 'verified' | 'failed';
+export type Severity = 'info' | 'warning' | 'critical';
+export type DeliveryStatus = 'pending' | 'delivering' | 'success' | 'retrying' | 'failed';
+
+export interface NotificationSubscriptionWire {
+  id: string;
+  project_id: string;
+  workflow_id?: string | null;
+  channel: SubscriptionChannel;
+  target_url: string;
+  event_types: NotificationType[];
+  severities: Severity[];
+  enabled: boolean;
+  handshake_state: HandshakeState;
+  handshake_attempted_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotificationDeliveryWire {
+  id: string;
+  subscription_id: string;
+  notification_id: string;
+  status: DeliveryStatus;
+  attempt_count: number;
+  last_reason_code?: string | null;
+  last_http_status?: number | null;
+  last_error?: string | null;
+  delivered_at: string;
+  next_attempt_at: string;
+  created_at: string;
+}
+
+export interface SubscriptionMutationWire {
+  success: boolean;
+  subscription: NotificationSubscriptionWire;
+  secret?: string | null;
+}
+
+export interface SubscriptionListWire {
+  success: boolean;
+  project_id: string;
+  items: NotificationSubscriptionWire[];
+}
+
+export interface DeliveryListWire {
+  success: boolean;
+  items: NotificationDeliveryWire[];
+}
+
+function subscriptionsBase(projectId: string): string {
+  return `/api/v1/projects/${encodeURIComponent(projectId)}/notification-subscriptions`;
+}
+
+/** 创建订阅（握手门控；明文密钥仅此响应回吐一次）。 */
+export async function createNotificationSubscription(
+  projectId: string,
+  body: {
+    target_url: string;
+    workflow_id?: string | null;
+    event_types?: NotificationType[];
+    severities?: Severity[];
+  },
+  options: { signal?: AbortSignal } = {},
+): Promise<SubscriptionMutationWire> {
+  return apiFetch<SubscriptionMutationWire>(subscriptionsBase(projectId), {
+    method: 'POST', body: { channel: 'webhook', ...body }, signal: options.signal, label: LABEL,
+  });
+}
+
+/** 项目订阅清单（created_at 正序）。 */
+export async function listNotificationSubscriptions(
+  projectId: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<SubscriptionListWire> {
+  return apiFetch<SubscriptionListWire>(subscriptionsBase(projectId), {
+    method: 'GET', signal: options.signal, label: LABEL,
+  });
+}
+
+/** 部分更新（url/密钥变更→强制重握手；rotate_secret 回吐新明文一次）。 */
+export async function updateNotificationSubscription(
+  projectId: string,
+  subscriptionId: string,
+  body: {
+    target_url?: string;
+    workflow_id?: string | null;
+    event_types?: NotificationType[];
+    severities?: Severity[];
+    enabled?: boolean;
+    rotate_secret?: boolean;
+  },
+  options: { signal?: AbortSignal } = {},
+): Promise<SubscriptionMutationWire> {
+  return apiFetch<SubscriptionMutationWire>(
+    `${subscriptionsBase(projectId)}/${encodeURIComponent(subscriptionId)}`,
+    { method: 'PUT', body, signal: options.signal, label: LABEL },
+  );
+}
+
+/** 删除订阅（投递行随灭——配置面同生命周期）。 */
+export async function deleteNotificationSubscription(
+  projectId: string,
+  subscriptionId: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<{ success: boolean; deleted_id: string }> {
+  return apiFetch<{ success: boolean; deleted_id: string }>(
+    `${subscriptionsBase(projectId)}/${encodeURIComponent(subscriptionId)}`,
+    { method: 'DELETE', signal: options.signal, label: LABEL },
+  );
+}
+
+/** 投递历史（倒序最近若干条）。 */
+export async function listSubscriptionDeliveries(
+  projectId: string,
+  subscriptionId: string,
+  options: { limit?: number; signal?: AbortSignal } = {},
+): Promise<DeliveryListWire> {
+  const qs = options.limit != null ? `?limit=${options.limit}` : '';
+  return apiFetch<DeliveryListWire>(
+    `${subscriptionsBase(projectId)}/${encodeURIComponent(subscriptionId)}/deliveries${qs}`,
+    { method: 'GET', signal: options.signal, label: LABEL },
+  );
+}
+
+/** 手动重投（写面守卫；状态归 pending 立即入队）。 */
+export async function redeliverNotificationDelivery(
+  projectId: string,
+  deliveryId: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<{ success: boolean; delivery: NotificationDeliveryWire }> {
+  return apiFetch<{ success: boolean; delivery: NotificationDeliveryWire }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/notification-deliveries/${encodeURIComponent(deliveryId)}/redeliver`,
+    { method: 'POST', body: {}, signal: options.signal, label: LABEL },
+  );
+}

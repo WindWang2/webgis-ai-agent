@@ -170,6 +170,41 @@
     "lineVersion": "上游可用新版本 v{version}",
     "errors": {
       "fallback": "通知清单请求失败"
+    },
+    "subscriptions": {
+      "title": "出站订阅",
+      "load": "加载订阅",
+      "empty": "尚无订阅——创建后事件将主动送达 Webhook。",
+      "listAria": "订阅清单",
+      "create": "创建订阅",
+      "creating": "创建中…",
+      "urlAria": "Webhook 目标地址",
+      "urlPlaceholder": "https://example.com/hook",
+      "typesLegend": "事件类型",
+      "severitiesLegend": "严重程度",
+      "severity_info": "信息",
+      "severity_warning": "警告",
+      "severity_critical": "严重",
+      "secretOnce": "密钥（仅显示一次，请立即保存）：{secret}",
+      "state_verified": "已验证",
+      "state_pending": "待验证",
+      "state_failed": "握手失败",
+      "enabledOn": "已启用",
+      "enabledOff": "已停用",
+      "toggleAria": "启停订阅",
+      "delete": "删除",
+      "deleteAria": "删除订阅",
+      "rotate": "轮换密钥",
+      "rotateAria": "轮换密钥",
+      "deliveries": "投递历史",
+      "deliveriesAria": "展开投递历史",
+      "deliveryEmpty": "尚无投递记录",
+      "redeliver": "手动重投",
+      "redeliverAria": "手动重投此投递",
+      "createdNote": "订阅已创建——握手{state}。",
+      "emailNote": "邮件摘要渠道尚未实现——仓库无邮件发送配置与实现，如实登记；当前仅支持 Webhook 出站。",
+      "scopeAllTypes": "全部类型",
+      "scopeAllSeverities": "全部严重程度"
     }
   }
 }

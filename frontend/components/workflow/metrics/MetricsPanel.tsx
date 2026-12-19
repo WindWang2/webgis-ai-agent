@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { InlineNotice } from '@/components/shared/inline-notice';
 import { CostPanel } from '@/components/workflow/cost/CostPanel';
 import { NotificationList } from '@/components/workflow/notifications/NotificationList';
+import { SubscriptionPanel } from '@/components/workflow/notifications/SubscriptionPanel';
 import { SlaPanel } from '@/components/workflow/sla/SlaPanel';
 import { ApiError } from '@/lib/api/transport';
 import {
@@ -289,6 +290,8 @@ export function MetricsPanel({
       {/* v6（ADR-0341 WP4/WP5）：SLA 面板 + 项目通知清单（additive）。 */}
       <SlaPanel projectId={projectId} workflowId={workflowId} />
       <NotificationList projectId={projectId} />
+      {/* ADR-0356 WP5：通知出站订阅管理（additive）。 */}
+      <SubscriptionPanel projectId={projectId} />
     </section>
   );
 }
