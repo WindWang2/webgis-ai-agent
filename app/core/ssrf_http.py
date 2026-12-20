@@ -135,6 +135,9 @@ _PUBLIC_DATA_HOSTS_BUILTIN = frozenset({
     "api.open-meteo.com",            # Open-Meteo 实时气象
     "air-quality-api.open-meteo.com",  # Open-Meteo 空气质量（PM2.5/AQI 批量，独立子域）
     "api.unhcr.org",                 # UNHCR 全球难民/庇护人口统计（免 Key 公开人道主义数据）
+    "valhalla1.openstreetmap.de",      # Valhalla 公开路由实例（真实路网等时圈/矩阵）
+    "data.cityofnewyork.us",         # NYC Open Data Socrata（311 投诉等市政公开数据）
+    "restcountries.com",             # REST Countries 国家指标（人口/面积/centroid 公开数据）
     "api.rainviewer.com",            # RainViewer 雷达瓦片元数据
     "tilecache.rainviewer.com",      # RainViewer 雷达回波瓦片
     "www.rainviewer.com",            # RainViewer 官方 dBZ→颜色表

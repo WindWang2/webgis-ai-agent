@@ -75,7 +75,10 @@ _CEILINGS = {
     # MCDA 网格适宜性）与 bivariate_choropleth（cartography，双变量装配）
     # —— 均为 deterministic_compute 纯计算面，ABI 元数据完备、声明家族
     # 语义与既有同型；新增算法链后由对应波次回推。
-    "binding_unbacked": 258,
+    # 258→259（qa-open-api-master Open-16）：valhalla_isochrone（valhalla_tools，
+    # 公开实例真实路网等时圈取数+归一化+授权）——网络取数型与既有
+    # route_with_poi/gbif_occurrences 同型无独立算法链；同批披露进位。
+    "binding_unbacked": 259,
 }
 
 
