@@ -155,3 +155,43 @@ def test_zero_weights_honest_failure():
         {"name": "rail", "effect": "attract", "decay_m": 1200.0, "weight": 0.0, "features": RAIL},
     ])
     assert not res.success
+
+
+class TestAnalyzerSeam:
+    """qa-classic-gis Open-15 r1 归因：agent 七连败根因——spatial_operator 装饰器
+    的 geojson 归一化把首参 bounds（bbox 浮点列）绞成 FC dict，analyzer 内
+    float(v) 迭代 dict 键即 'type' 崩溃。此缝须永远敞开：bbox 不是 GeoJSON。"""
+
+    def test_analyzer_bounds_not_mangled_by_geojson_normalization(self):
+        from app.services.spatial_analyzer import SpatialAnalyzer
+
+        feats = {
+            "type": "FeatureCollection",
+            "features": [
+                {"type": "Feature", "properties": {},
+                 "geometry": {"type": "Point", "coordinates": [104.07, 30.65]}},
+                {"type": "Feature", "properties": {},
+                 "geometry": {"type": "Point", "coordinates": [104.09, 30.67]}},
+            ],
+        }
+        factors = [{"name": "metro", "effect": "attract", "decay_m": 1000, "weight": 1, "features": feats}]
+        res = SpatialAnalyzer.suitability_overlay([104.0, 30.55, 104.1, 30.7], 500, factors)
+        assert res.success, f"analyzer 缝必须把 bbox 原样传达 lib：{res.summary}"
+        assert res.data and res.data.get("type") == "FeatureCollection"
+        assert res.data.get("mcda"), "FC 须携带 mcda 元数据块（widget 发射源）"
+
+    def test_analyzer_exclusions_string_none_is_noop_not_crash(self):
+        """agent 实参常把 Python None 序列化成字符串 'None'——诚实容忍（无排除区语义），
+        绝不把字符串当要素序列迭代字符。"""
+        from app.services.spatial_analyzer import SpatialAnalyzer
+
+        feats = {
+            "type": "FeatureCollection",
+            "features": [
+                {"type": "Feature", "properties": {},
+                 "geometry": {"type": "Point", "coordinates": [104.07, 30.65]}},
+            ],
+        }
+        factors = [{"name": "metro", "effect": "attract", "decay_m": 1000, "weight": 1, "features": feats}]
+        res = SpatialAnalyzer.suitability_overlay([104.0, 30.55, 104.1, 30.7], 500, factors, exclusions="None")
+        assert res.success, f"字符串 'None' 排除区须按无排除区处理：{res.summary}"

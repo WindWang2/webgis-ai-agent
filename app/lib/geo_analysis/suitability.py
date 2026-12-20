@@ -166,6 +166,10 @@ def suitability_overlay(
         subscores[fac["name"]] = sub
 
     # ---- 排除区掩膜（相交即排除，质心入内或搭边都算——禁建从严） ----
+    # 字符串空值（"None"/"null"/""）按无排除区处理——agent 常把 Python None
+    # 序列化成字符串直传（qa-classic-gis Open-15 r1：七次调用全携 "None"）。
+    if isinstance(exclusions, str) and exclusions.strip().lower() in ("", "none", "null"):
+        exclusions = None
     excluded_mask = np.zeros(n_cells, dtype=bool)
     try:
         excl_feats = to_feature_collection(exclusions).get("features") or [] if exclusions else []

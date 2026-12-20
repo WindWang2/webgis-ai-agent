@@ -356,7 +356,7 @@ class SpatialAnalyzer:
         return _kde_contours(features, levels=levels, bandwidth=bandwidth, mode=mode, unit=unit)
 
     @classmethod
-    @spatial_operator(name="MCDA suitability overlay")
+    @spatial_operator(name="MCDA suitability overlay", normalize_geojson=False)
     def suitability_overlay(
         cls,
         bounds: Any,
