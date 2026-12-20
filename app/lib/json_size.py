@@ -176,7 +176,20 @@ def estimate_json_bytes(
                 total += head + estimate_json_bytes(v, _depth + 1, child)
                 _budget[0] -= share - child[0]
             else:
-                total += head + estimate_json_bytes(v, _depth + 1, _budget)
+                # 标量叶子内联（PERF #2462 后 CI 余量收紧）：等价于
+                # estimate_json_bytes(v) 的标量分支（预算仅在被访问且 >0 时
+                # -1 —— 与入口早退分支一致；估计值逐字节相同），只省掉每次
+                # 递归调用的帧开销 —— dispatch 闸门热路径每要素 6 个标量叶子，
+                # 采样阶段占 walker 全部耗时的大头。
+                if _budget[0] > 0:
+                    _budget[0] -= 1
+                vk = v.__class__
+                if vk is str:
+                    total += head + len(v) + 2
+                elif vk is float or vk is int:
+                    total += head + len(str(v))
+                else:
+                    total += head + _scalar_bytes(v)
         return total
     if kind is list or kind is tuple or isinstance(obj, (list, tuple)):
         n = len(obj)
@@ -194,7 +207,17 @@ def estimate_json_bytes(
                 total += estimate_json_bytes(item, _depth + 1, child)
                 _budget[0] -= share - child[0]
             else:
-                total += estimate_json_bytes(item, _depth + 1, _budget)
+                # 标量叶子内联（同 dict 分支：预算仅在被访问且 >0 时 -1，
+                # 估计值不变）。
+                if _budget[0] > 0:
+                    _budget[0] -= 1
+                ik = item.__class__
+                if ik is str:
+                    total += len(item) + 2
+                elif ik is float or ik is int:
+                    total += len(str(item))
+                else:
+                    total += _scalar_bytes(item)
         return total
     return _scalar_bytes(obj)
 
@@ -230,8 +253,14 @@ def _sampled(entries: list, _depth: int, _budget: list[int], *, keyed: bool) -> 
     sampled_weight = _probe_weight(entries[:sampled], 0, _entry_weight, keyed)
     if sampled_weight > 0:
         total += cost / sampled_weight * _probe_weight(entries, sampled, _entry_weight, keyed) + remaining
-    else:
+    elif sampled > 0:
         total += cost / sampled * remaining + remaining
+    else:
+        # 宽容器以 budget==1 进入（自减后 0）→ 一条都没采样，cost/sampled 会
+        # 除零（HEAD 上即存在的潜在崩溃，等价性语料实证）。无字节率可推 ——
+        # 结构权重直接充当未采样部分的字节贡献（_quick_weight 的兜底语义），
+        # 与兄弟分支一样补 ``+ remaining`` 分隔符余量（review P3-1）。
+        total += _probe_weight(entries, 0, _entry_weight, keyed) + remaining
     return int(total)
 
 

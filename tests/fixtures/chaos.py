@@ -642,9 +642,16 @@ def _worker_loss(handle: ChaosFault) -> Iterator[None]:
 
     real_find_stale = DurableJobStore.find_stale
 
-    async def _hyper_stale_find(db, *, stale_after_s=None, limit=100):
+    async def _hyper_stale_find(db, *, stale_after_s=None, limit=100, cutoff=None):
         handle.record("fired", "find_stale forced stale_after_s=0")
-        return await real_find_stale(db, stale_after_s=0, limit=limit)
+        # #2469 起 sweep 的 SELECT 与条件 UPDATE 共用同一 cutoff（心跳截止
+        # 时间复查）。故障与生产走同一口径：调用方带 cutoff 时原样转发，
+        # 「worker 心跳已停更久」由播种数据（陈旧 heartbeat_at/started_at）
+        # 承担 —— 强制 stale_after_s=0 绕过复查会让 UPDATE 匹配 0 行；
+        # 仅 legacy 直调（无 cutoff）保持 stale_after_s=0 强制超陈旧。
+        if cutoff is None:
+            return await real_find_stale(db, stale_after_s=0, limit=limit)
+        return await real_find_stale(db, stale_after_s=0, limit=limit, cutoff=cutoff)
 
     DurableJobStore.find_stale = staticmethod(_hyper_stale_find)
     try:

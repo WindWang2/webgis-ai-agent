@@ -40,6 +40,24 @@ def _catalog_url() -> str:
         return _STAC_CATALOG_URL
 
 
+def stac_asset_https_href(href: str) -> str:
+    """公开 STAC 资产的 ``s3://bucket/key`` → 匿名虚拟托管 HTTPS。
+
+    Element84 Earth Search 等公开目录以原生 ``s3://`` 发布资产；而本系统
+    按设计阻断 GDAL 原生云 scheme（机房凭证链不过连接级 SSRF 校验）。
+    重写为 ``https://bucket.s3.amazonaws.com/key`` 后，每一次连接都经统一
+    SSRF 门禁（私网/元数据 fail-closed 不变），匿名公开桶可直接读取，
+    私有桶 403 是诚实错误。非 s3 href 原样穿透。
+    """
+    if not isinstance(href, str) or not href.lower().startswith("s3://"):
+        return href
+    rest = href[5:]
+    bucket, _, key = rest.partition("/")
+    if not bucket or not key:
+        return href
+    return f"https://{bucket}.s3.amazonaws.com/{key}"
+
+
 def _validate_asset_href(href: str) -> str:
     """SSRF 门禁：STAC asset href 在打开/下载前必须通过统一校验。
 
@@ -49,7 +67,7 @@ def _validate_asset_href(href: str) -> str:
     （ValueError 子类）。模块级函数，测试可 monkeypatch 注入。"""
     from app.lib.geo_raster.env import validate_remote_href
 
-    return validate_remote_href(href)
+    return validate_remote_href(stac_asset_https_href(href))
 
 # DEM elevation sentinels used by spectral_engine.compute_terrain's nodata
 # mask; legitimate elevations never reach this depth (Dead Sea shore ≈ −430 m).
@@ -302,6 +320,8 @@ class StacClientPrimitive:
                     return float("inf")
 
             def _do_search():
+                from pystac_client.exceptions import APIError
+
                 # #618-18: ask the catalog for the least-cloudy scene; fall
                 # back to a local sort when the client rejects sortby.
                 kwargs: Dict[str, Any] = {
@@ -316,7 +336,18 @@ class StacClientPrimitive:
                 except TypeError:
                     kwargs.pop("sortby", None)
                     search = catalog.search(**kwargs)
-                found = list(search.items())
+                try:
+                    found = list(search.items())
+                except APIError:
+                    # Open-6 r1 证据：服务端（OpenSearch 索引）对无
+                    # eo:cloud_cover 字段映射的集合（DEM 全家）在迭代时才
+                    # 返回 400 —— TypeError 回退只覆盖客户端拒绝。摘掉
+                    # sortby 重试；本地 _cloud_cover 排序本就把缺失字段
+                    # 兜底为 inf，语义不损。第二次失败原样上抛（诚实错误）。
+                    if "sortby" not in kwargs:
+                        raise
+                    kwargs.pop("sortby", None)
+                    found = list(catalog.search(**kwargs).items())
                 found.sort(key=_cloud_cover)
                 return found
 

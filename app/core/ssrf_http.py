@@ -144,6 +144,15 @@ _PUBLIC_DATA_HOSTS_BUILTIN = frozenset({
     "raw.githubusercontent.com",      # 公开数据 / 矢量边界 CDN
     "unpkg.com",                     # 公开数据集 CDN（Natural Earth 等）
     "cdn.jsdelivr.net",              # 公开数据集 CDN
+    "api.citybik.es",                # CityBikes 实时共享单车站点遥测
+    "eonet.gsfc.nasa.gov",           # NASA EONET 全球自然灾害事件
+    "api.wheretheiss.at",            # ISS 实时遥测/轨道位置
+    "en.wikipedia.org",              # Wikipedia GeoSearch/REST 摘要（百科公开知识）
+    "api.opentopodata.org",          # OpenTopoData 高程采样（SRTM 等公开 DEM）
+    "s3.amazonaws.com",              # AWS Open Data（elevation-tiles-prod Terrarium DEM 等）
+    "earth-search.aws.element84.com",  # Element84 Earth Search STAC 目录（Cop-DEM/Sentinel 公开集合）
+    "*.amazonaws.com",               # AWS Open Data S3 端点族（公开桶虚拟托管/区域端点；
+                                     # 仅 fake-ip 豁免生效，真私网/元数据仍 fail-closed）
 })
 
 

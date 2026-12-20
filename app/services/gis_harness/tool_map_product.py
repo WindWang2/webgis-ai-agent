@@ -1103,11 +1103,17 @@ async def webgis_map_product(
     # webgis_component_update create=true 建的浮动面板（chart/statistics）
     # 此前被静默丢弃。保留不在本产品组合内的既有用户面板；组合内的
     # 以新组合（本次 agent 意图）为准。
+    # qa-openapi-b2：elevation_profile 同属 additive 伴生面板
+    # （terrain_profile dispatch 缝自动 upsert），不在任何产品组合的
+    # 标准 chrome 词表内 —— 不保护则被重组合静默抹掉，剖面铸成却
+    # 永不可见（Open-6 实证）。
     _composed_ids = {str(c.get("id")) for c in component_dicts}
     for _existing in (spec.get("layout") or {}).get("components") or []:
         if (
             isinstance(_existing, dict)
-            and _existing.get("type") in ("chart_panel", "statistics_panel")
+            and _existing.get("type") in (
+                "chart_panel", "statistics_panel", "elevation_profile",
+            )
             and str(_existing.get("id")) not in _composed_ids
         ):
             component_dicts.append(_existing)

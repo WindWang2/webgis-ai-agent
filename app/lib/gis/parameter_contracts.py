@@ -53,6 +53,11 @@ class ParameterSpec(BaseModel):
     minimum: Optional[float] = None             # number/integer
     maximum: Optional[float] = None
     enum_values: List[str] = Field(default_factory=list)   # enum 类型必填
+    # enum 自然别名收敛表（Open-6 r8 证据：模型按测绘学通行写法 "EGM2008"
+    # 声明垂直基准，被机器化词表 geoid_height_egm2008 拒绝——边界收敛是
+    # 声明性职责）。alias → 规范枚举值；仅 enum 类型可用，目标值必须在
+    # enum_values 内（声明期一致性校验）。
+    enum_aliases: Dict[str, str] = Field(default_factory=dict)
     unit: str = ""                              # PARAM_UNIT_VOCABULARY
     data_dependent_default: str = ""            # DATA_DEPENDENT_RULES id
 
@@ -93,6 +98,14 @@ class ParameterSpec(BaseModel):
             if self.default is not None and str(self.default) not in self.enum_values:
                 raise ValueError(
                     f"parameter {self.name}: default {self.default!r} not in enum")
+            for _alias, _target in self.enum_aliases.items():
+                if _target not in self.enum_values:
+                    raise ValueError(
+                        f"parameter {self.name}: alias {_alias!r} target "
+                        f"{_target!r} not in enum")
+                if _alias in self.enum_values:
+                    raise ValueError(
+                        f"parameter {self.name}: alias {_alias!r} collides with enum value")
         if self.type in ("number", "integer"):
             if self.minimum is not None and self.maximum is not None \
                     and self.minimum > self.maximum:
@@ -162,9 +175,15 @@ def _check_type(spec: ParameterSpec, value: Any) -> Tuple[Optional[Any], Optiona
             return None, f"{spec.name}: expected boolean, got {type(value).__name__}"
         return value, None
     if spec.type == "enum":
-        if str(value) not in spec.enum_values:
-            return None, f"{spec.name}: {value!r} not in {spec.enum_values}"
-        return str(value), None
+        text = str(value)
+        if text in spec.enum_values:
+            return text, None
+        if spec.enum_aliases:
+            lowered = text.lower()
+            for alias, target in spec.enum_aliases.items():
+                if alias.lower() == lowered:
+                    return target, None
+        return None, f"{spec.name}: {value!r} not in {spec.enum_values}"
     # string
     if not isinstance(value, str):
         return None, f"{spec.name}: expected string, got {type(value).__name__}"

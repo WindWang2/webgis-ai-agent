@@ -6,6 +6,7 @@ from typing import Any, List, Optional, Sequence, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from rasterio.io import DatasetReader
+    from rasterio.windows import Window
 
 import numpy as np
 
@@ -16,6 +17,7 @@ from app.lib.geo_analysis.raster_guard import (
     RasterResourceGuard,
 )
 from app.lib.geo_analysis.raster_math import rasterio_env
+from app.lib.geo_raster.env import open_raster
 from app.lib.gis.algorithm_registry import get_algorithm_registry
 from app.lib.gis.backend_selection import ScaleProfile, select_backend
 from app.lib.gis.crs_safety import classify_crs
@@ -131,12 +133,52 @@ def _check_full_read_budget(src: "DatasetReader") -> None:
     )
 
 
+def _windowed_read(
+    src: "DatasetReader",
+    xy_bbox: Tuple[float, float, float, float],
+    buffer_px: int = 2,
+) -> Optional["Window"]:
+    """顶点包络驱动的窗口读取（Open-6 r8 证据：一度 Cop-DEM 整瓦片
+    3600×3600 撞 2M 像元安全封套，而剖面只需折线包络附近像元）。
+
+    返回 (window, arr_or_None)——调用方在窗口非空时经 src.read(1, window=)
+    读取；窗口覆盖整幅时返回 None 由调用方走整读（行为一字不变）。
+    外扩 buffer_px 像元（bilinear 边点采样所需）并钳制在栅格界内。
+    """
+    from rasterio.windows import Window, from_bounds
+
+    minx, miny, maxx, maxy = xy_bbox
+    try:
+        win = from_bounds(minx, miny, maxx, maxy, transform=src.transform)
+    except Exception:  # noqa: BLE001 — 退化整读（调用方护栏如实兜底）
+        return None
+    col_off = max(0, int(np.floor(win.col_off)) - buffer_px)
+    row_off = max(0, int(np.floor(win.row_off)) - buffer_px)
+    col_end = min(src.width, int(np.ceil(win.col_off + win.width)) + buffer_px)
+    row_end = min(src.height, int(np.ceil(win.row_off + win.height)) + buffer_px)
+    if col_end <= col_off or row_end <= row_off:
+        return None
+    w = Window(col_off, row_off, col_end - col_off, row_end - row_off)
+    # 窗口覆盖近整幅时无收益——直接 None 走整读路径（单一大对象惯例）
+    if w.width >= src.width - 1 and w.height >= src.height - 1:
+        return None
+    return w
+
+
 def _read_terrain_window(
     raster_path: str,
     nodata_override: Optional[float],
+    xy_bbox: Optional[Tuple[float, float, float, float]] = None,
 ) -> Tuple[np.ndarray, Tuple[float, ...], str, Optional[float], Tuple[float, ...]]:
-    """validate → 有界读取（RasterResourceGuard 护栏）→ (数组, transform, crs, nodata, bounds)。"""
-    path = validate_data_path(raster_path)
+    """validate → 有界读取（RasterResourceGuard 护栏）→ (数组, transform, crs, nodata, bounds)。
+
+    xy_bbox（栅格 CRS 的 (minx,miny,maxx,maxy)）给定时走窗口读取：
+    transform/bounds 随窗口平移——下游逐点世界→像元映射零修改正确。
+    """
+    # Open-6 r2 证据：http(s) href（STAC 公开资产直链）曾被塞进本地沙箱拼成
+    # `data_dir/https:/...` 错位路径；裸 rasterio.open 还会绕过 guarded opener
+    # 的连接级 SSRF 钉扎。远程 href 走 open_raster（validate_remote_href +
+    # pinned fsspec 全链），本地路径行为一字不变。
     import rasterio
     from rasterio.errors import RasterioIOError
 
@@ -145,26 +187,43 @@ def _read_terrain_window(
     # ValueError 包装，保住科学错误通道。
     from app.lib.geo_raster.reader import RasterReaderError
 
+    is_remote = isinstance(raster_path, str) and raster_path.lower().startswith(("http://", "https://"))
+    path = raster_path if is_remote else validate_data_path(raster_path)
+
     try:
         with rasterio_env():
-            with rasterio.open(path) as src:
-                RasterResourceGuard.check_grid(
-                    src.width, src.height, num_bands=src.count
+            with (open_raster(path) if is_remote else rasterio.open(path)) as src:
+                win = _windowed_read(src, xy_bbox) if xy_bbox is not None else None
+                if win is None:
+                    RasterResourceGuard.check_grid(
+                        src.width, src.height, num_bands=src.count
+                    )
+                    _check_full_read_budget(src)
+                arr = (
+                    src.read(1).astype("float64")
+                    if win is None
+                    else src.read(1, window=win).astype("float64")
                 )
-                _check_full_read_budget(src)
-                arr = src.read(1).astype("float64")
-                transform = tuple(float(v) for v in src.transform)[:6]
+                if win is not None:
+                    from rasterio.windows import transform as win_transform
+
+                    wt = win_transform(win, src.transform)
+                    transform = tuple(float(v) for v in wt)[:6]
+                    wb = src.window_bounds(win)
+                    bounds = tuple(float(v) for v in wb)
+                else:
+                    transform = tuple(float(v) for v in src.transform)[:6]
+                    bounds = (
+                        float(src.bounds.left),
+                        float(src.bounds.bottom),
+                        float(src.bounds.right),
+                        float(src.bounds.top),
+                    )
                 crs = str(src.crs) if src.crs is not None else ""
                 nodata = (
                     float(nodata_override)
                     if nodata_override is not None
                     else (float(src.nodata) if src.nodata is not None else None)
-                )
-                bounds = (
-                    float(src.bounds.left),
-                    float(src.bounds.bottom),
-                    float(src.bounds.right),
-                    float(src.bounds.top),
                 )
     except RasterioIOError as exc:
         raise RasterReaderError(f"cannot open raster {path!r}: {exc}") from exc

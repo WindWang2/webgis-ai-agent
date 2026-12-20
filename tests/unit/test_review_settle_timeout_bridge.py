@@ -49,6 +49,15 @@ async def test_coordinator_timeout_fails_pi_tracker_and_turn_evidence(stream, mo
 
     async def request(command, data=None):
         if command == "prompt":
+            # D04（31119bbcd）只改流式泵：无正文结算在 stream_prompt 侧被归为
+            # empty_result(model_error) 终态，协调者拒答降级腿只在 completed
+            # 状态下可达 —— 超时场景考察的是 completed 之后的拒答停滞，
+            # 先放行一段用户可见正文。
+            await rpc.events.put({
+                "type": "message_update",
+                "message": {"role": "assistant", "content": []},
+                "assistantMessageEvent": {"type": "text_delta", "contentIndex": 0, "delta": "收到"},
+            })
             await rpc.events.put({"type": "agent_end", "willRetry": False})
             await rpc.events.put({"type": "agent_settled"})
 

@@ -549,6 +549,13 @@ PARAMETER_CONTRACTS: List[ParameterContract] = [
                     "orthometric_local",
                     "unknown",
                 ],
+                enum_aliases={
+                    "EGM96": "geoid_height_egm96",
+                    "EGM2008": "geoid_height_egm2008",
+                    "egm08": "geoid_height_egm2008",
+                    "ellipsoid": "ellipsoid_height",
+                    "orthometric": "orthometric_local",
+                },
                 description="DEM 高程垂直基准声明（GeoTIFF 无 z 元数据；缺省 unknown 披露）",
             ),
             ParameterSpec(
@@ -630,6 +637,13 @@ PARAMETER_CONTRACTS: List[ParameterContract] = [
                     "orthometric_local",
                     "unknown",
                 ],
+                enum_aliases={
+                    "EGM96": "geoid_height_egm96",
+                    "EGM2008": "geoid_height_egm2008",
+                    "egm08": "geoid_height_egm2008",
+                    "ellipsoid": "ellipsoid_height",
+                    "orthometric": "orthometric_local",
+                },
                 description="绝对高程覆盖值的垂直基准声明（缺省继承 DEM 声明；不同即拒绝）",
             ),
             ParameterSpec(
@@ -664,6 +678,13 @@ PARAMETER_CONTRACTS: List[ParameterContract] = [
                     "orthometric_local",
                     "unknown",
                 ],
+                enum_aliases={
+                    "EGM96": "geoid_height_egm96",
+                    "EGM2008": "geoid_height_egm2008",
+                    "egm08": "geoid_height_egm2008",
+                    "ellipsoid": "ellipsoid_height",
+                    "orthometric": "orthometric_local",
+                },
                 description="DEM 高程垂直基准声明",
             ),
             ParameterSpec(
@@ -708,6 +729,13 @@ PARAMETER_CONTRACTS: List[ParameterContract] = [
                     "orthometric_local",
                     "unknown",
                 ],
+                enum_aliases={
+                    "EGM96": "geoid_height_egm96",
+                    "EGM2008": "geoid_height_egm2008",
+                    "egm08": "geoid_height_egm2008",
+                    "ellipsoid": "ellipsoid_height",
+                    "orthometric": "orthometric_local",
+                },
                 description="DEM 高程垂直基准声明",
             ),
             ParameterSpec(
@@ -747,6 +775,13 @@ PARAMETER_CONTRACTS: List[ParameterContract] = [
                     "orthometric_local",
                     "unknown",
                 ],
+                enum_aliases={
+                    "EGM96": "geoid_height_egm96",
+                    "EGM2008": "geoid_height_egm2008",
+                    "egm08": "geoid_height_egm2008",
+                    "ellipsoid": "ellipsoid_height",
+                    "orthometric": "orthometric_local",
+                },
                 description="DEM 高程垂直基准声明",
             ),
             ParameterSpec(
@@ -807,6 +842,13 @@ PARAMETER_CONTRACTS: List[ParameterContract] = [
                     "orthometric_local",
                     "unknown",
                 ],
+                enum_aliases={
+                    "EGM96": "geoid_height_egm96",
+                    "EGM2008": "geoid_height_egm2008",
+                    "egm08": "geoid_height_egm2008",
+                    "ellipsoid": "ellipsoid_height",
+                    "orthometric": "orthometric_local",
+                },
                 description="DEM 高程垂直基准声明",
             ),
             ParameterSpec(
@@ -819,6 +861,13 @@ PARAMETER_CONTRACTS: List[ParameterContract] = [
                     "orthometric_local",
                     "unknown",
                 ],
+                enum_aliases={
+                    "EGM96": "geoid_height_egm96",
+                    "EGM2008": "geoid_height_egm2008",
+                    "egm08": "geoid_height_egm2008",
+                    "ellipsoid": "ellipsoid_height",
+                    "orthometric": "orthometric_local",
+                },
                 description="基准面高程的垂直基准声明（缺省继承 DEM 声明；不同即拒绝）",
             ),
             ParameterSpec(

@@ -1498,6 +1498,19 @@ export class MapSpecRuntime {
       delete normalizedLayout[key];
       recordSymbolLawEvidence("misplaced-layout-paint-key", { key, movedTo: "paint" }, layer.id);
     }
+    // D1（qa-openapi-b2 Open-8）：symbol 专属 layout 键（text-*/icon-*/symbol-*）
+    // 落在非 symbol 层时，MapLibre addLayer 校验以 unknown layout property 拒收
+    // —— 整层静默不渲染（四类灾害事件点层全灭实锤）。headless 编译器只在
+    // symbol 分支透传这些键（其他层型天然丢弃），live runtime 此前原样直传，
+    // 两路径行为分歧。此处对齐：按最终层型剥除并 fail-loud 留痕；剥离发生在
+    // g40 投影定型之后，symbol 升级层不受影响。
+    if (baseType !== "symbol") {
+      for (const key of Object.keys(normalizedLayout)) {
+        if (!/^(text|icon|symbol)-/.test(key)) continue;
+        delete normalizedLayout[key];
+        recordSymbolLawEvidence("layout-key-type-invalid", { key, layerType: baseType, dropped: true }, layer.id);
+      }
+    }
     const def: any = {
       id: layer.id,
       type: baseType,

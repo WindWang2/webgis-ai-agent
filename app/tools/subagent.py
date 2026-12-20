@@ -5,29 +5,11 @@ import logging
 from typing import Optional
 
 from app.services.subagent import SubagentDispatcher
-from app.services.subagent_roles import SUBAGENT_ROLES, get_subagent_role
+from app.services.subagent_roles import get_subagent_role
 from app.tools.registry import ToolRegistry
 from app.tools.strict_schema_types import OptDictListArg, OptStrListArg
 
 logger = logging.getLogger(__name__)
-
-
-def _role_budget_lines() -> str:
-    """从注册表生成紧凑角色预算表（工具描述用；tier-2 说明护栏内）。
-
-    列口径 = 轮次/工具/重工具/墙钟/权限；``R`` = 只读。每个角色名必须
-    在工具级说明中出现（模型选择 role 前先看成本量级），逐字段预算的
-    紧凑写法比长句节约一半字符，且仍由同一注册表生成、不复制事实。
-    """
-    items = []
-    for name in sorted(SUBAGENT_ROLES):
-        r = SUBAGENT_ROLES[name]
-        items.append(
-            f"{name} {r.max_rounds}/{r.max_tool_calls}/"
-            f"{r.max_heavy_tool_calls}/墙钟≤{r.max_wall_time_s:.0f}s/"
-            f"{'W' if r.allow_mutation else 'R'}"
-        )
-    return "角色预算(轮/工/重/墙钟/权，R=只读)：" + "; ".join(items) + "。"
 
 
 def register_subagent_tools(registry: ToolRegistry):
@@ -40,6 +22,12 @@ def register_subagent_tools(registry: ToolRegistry):
     ADR-0104 决策 7：新增可选 role 参数（专家团队角色）。未知/非法角色
     fail-closed（诚实 VALIDATION_ERROR，不回退默认行为）；不传 role 时
     行为与本工具历史版本一致（无角色的 adhoc 子代理）。
+
+    角色预算表不再拼进说明（tier-2 说明护栏 640）：说明曾是注册期对全局
+    SUBAGENT_ROLES 的快照，长度随 import 顺序漂移（agent_swarm 注入 4 个
+    专家角色后 632→762 超限），且每新增一个角色线性增长。预算改为按需
+    发现：role 参数说明列出主要角色；未知 role 的 fail-closed 报错列出
+    全部可用角色名；逐角色预算由服务端注册表强制执行。
     """
 
     @registry.tool(
@@ -52,8 +40,9 @@ def register_subagent_tools(registry: ToolRegistry):
             "工具子集与短预算，只回传摘要+新增ref，主上下文保持精简。"
             "勿用于一两步任务、强依赖主上下文的任务或 propose_plan 流程内。"
             "role 只收紧不放宽，未知拒绝。subagent 无 "
-            "propose_plan/spawn_subagent/execute_plan。\n"
-            + _role_budget_lines()
+            "propose_plan/spawn_subagent/execute_plan。"
+            "逐角色预算不随说明下发：role 参数列出主要角色，未知 role 的"
+            "报错列出全部可用角色（按需发现）。"
         ),
         param_descriptions={
             "task": "用一段自然语言准确描述子任务的目标、输入、期望输出格式。子代理只看这一段，要写充分。",

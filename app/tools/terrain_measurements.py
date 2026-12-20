@@ -124,8 +124,14 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
         verts = _parse_point_seq(
             vertices, name="vertices", min_points=2, max_points=256
         )
+        # Open-6 r8 证据：整瓦片一度 DEM（3600×3600）整读必撞 2M 像元
+        # 安全封套——剖面只需折线包络附近像元，窗口读取是遥感基础设施
+        # 的标准纪律。顶点已在栅格 CRS 单位（契约声明）。
+        _xs = [float(v[0]) for v in verts]
+        _ys = [float(v[1]) for v in verts]
         arr, transform, crs, eff_nodata, bounds = _read_terrain_window(
-            raster_path, None
+            raster_path, None,
+            xy_bbox=(min(_xs), min(_ys), max(_xs), max(_ys)),
         )
         cy, cx, transformations = _metric_cell_sizes(crs, transform, bounds)
         prof, meta = measurements_lib.terrain_profile(
@@ -182,6 +188,10 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
         # review G6：抽稀不丢末端点（线路终点是剖面语义的一部分）
         if _chart_stride > 1 and prof["points"][-1] not in _chart_slice:
             _chart_slice = _chart_slice + [prof["points"][-1]]
+        # qa-openapi-b2（Open-6）：地理 CRS 下逐点穿透 lon/lat —— 前端剖面
+        # hover→地图光标联动的唯一坐标载体（ref 工件通道 {chart} 直返不剥键）。
+        # 投影 CRS 诚实缺席：crs_agnostic 工具绝不把投影坐标冒充经纬度错位。
+        _geo_xy = classify_crs(crs) == "geographic"
         _chart_points = [
             {
                 "name": (
@@ -190,6 +200,7 @@ def _register_measurement_tools(registry: ToolRegistry) -> None:
                     else f"{p['distance_m']:.0f}m"
                 ),
                 "value": p["z_m"],
+                **({"lon": p["x"], "lat": p["y"]} if _geo_xy else {}),
             }
             for p in _chart_slice
             if p["z_m"] is not None

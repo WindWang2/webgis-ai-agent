@@ -31,6 +31,14 @@ def hard_stops(monkeypatch):
         parameters={"type": "object", "properties": {"i": {"type": "integer"}}},
         side_effect="pure",
     )
+    # D03（3b6b67b8d）：只读工具不再推进 unchanged_map/workflow 硬停连击
+    # （合法轮询豁免）。顶层停滞路径改用 mutation 侧效工具考察；
+    # 嵌套子调用保持 pure 只读（嵌套 mutation 会被组合准入拒绝）。
+    registry.register(
+        "qa_mutate", "review", lambda i=None: {"summary": "ok"},
+        parameters={"type": "object", "properties": {"i": {"type": "integer"}}},
+        side_effect="state_mutation",
+    )
     monkeypatch.setattr(bridge, "get_tool_registry", lambda: registry)
     monkeypatch.setattr(engines, "try_get_chat_engine", lambda: None)
     monkeypatch.setattr(
@@ -59,11 +67,14 @@ def hard_stops(monkeypatch):
 
 
 async def _top_level(call_id: str):
-    """顶层只读调用；每次参数不同 —— 只考「地图没变」的停滞判定。"""
+    """顶层 mutation 调用；每次参数不同 —— 只考「地图没变」的停滞判定。
+
+    D03 后只读工具豁免停滞连击，硬停考察面收敛到 mutation 侧效；
+    嵌套路径仍用只读 qa_read（D03 新契约由嵌套用例覆盖）。"""
     return await bridge.dispatch_tool(bridge.PiToolRequest(
         toolCallId=call_id, name="webgis_execute", sessionId=SESSION,
         verifiedTurnId="turn-1",
-        arguments={"toolName": "qa_read", "arguments": {"i": int(call_id[1:])}},
+        arguments={"toolName": "qa_mutate", "arguments": {"i": int(call_id[1:])}},
     ))
 
 

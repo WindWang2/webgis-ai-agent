@@ -85,7 +85,25 @@ def register_terrain_tools(registry: ToolRegistry):
     async def compute_terrain(bbox: str, products: OptStrListArg = None) -> dict:
         try:
             parts = parse_bbox(bbox)
-            return await spectral_engine.compute_terrain(parts, products)
+            res = await spectral_engine.compute_terrain(parts, products)
+            # Open-6 r2 证据：引擎返回 RasterAnalysisResult 域对象，直接透传
+            # 会在 dispatch 的 JSON 序列化炸 500（该工具在工具面从未成功）。
+            # 按 compute_ndvi 同款契约转换：error 路诚实错误 / 成功路
+            # status+raster_source（array 由 dispatch 提取上图）。
+            if res.is_error:
+                out: dict = {"error": res.error_msg or "地形分析失败"}
+                if res.correction_hint:
+                    out["correction_hint"] = res.correction_hint
+                return out
+            return {
+                "status": "ok",
+                "bbox": parts,
+                "terrain_stats": res.stats,
+                "raster_source": {
+                    "array": res.array,
+                    "bounds": res.bounds,
+                },
+            }
         except ValueError as e:
             return {"error": str(e)}
         except (RuntimeError, OSError) as e:

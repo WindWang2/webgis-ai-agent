@@ -36,6 +36,10 @@ export interface NarratorChapter {
   scene?: { mode?: '2d' | '2.5d' | '3d'; exaggeration?: number } | null;
   /** G3D05 v1.1：本章聚焦图层白名单（空 = 不改变可见性）。 */
   visibleLayerIds?: string[];
+  /** Open-10：章节配图 URL（http(s) 真实图片；缺省 = 纯文本卡）。 */
+  imageUrl?: string;
+  /** 配图替代文本（缺省回退章节标题）。 */
+  imageAlt?: string;
 }
 
 export interface StoryNarratorProps {
@@ -58,6 +62,23 @@ export function pickActiveChapter(tops: number[], baseline: number): number {
     if (tops[i] <= baseline) idx = i;
   }
   return idx;
+}
+
+/** 章节配图：加载失败整图隐藏（破图占位符零容忍，Open-10 AC2）。 */
+function ChapterImage({ url, alt }: { url: string; alt: string }): React.ReactElement | null {
+  const [failed, setFailed] = React.useState(false);
+  if (failed) return null;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- 外部公开图源（Wikipedia 等）不进 next/image 优化链
+    <img
+      data-story-image=""
+      src={url}
+      alt={alt}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className="w-full max-h-64 object-cover rounded-lg border border-edge-subtle my-3"
+    />
+  );
 }
 
 export function StoryNarrator({
@@ -210,6 +231,9 @@ export function StoryNarrator({
                     </span>
                   ) : null}
                 </p>
+              ) : null}
+              {ch.imageUrl ? (
+                <ChapterImage url={ch.imageUrl} alt={ch.imageAlt ?? ch.title ?? ''} />
               ) : null}
               {renderBody ? (
                 renderBody(ch, index)

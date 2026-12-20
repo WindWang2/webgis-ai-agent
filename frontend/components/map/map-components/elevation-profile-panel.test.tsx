@@ -5,7 +5,7 @@
  * 依赖容器尺寸 —— 同 chart-panel.test.tsx 模式）。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 
 vi.mock('recharts', async () => {
@@ -189,6 +189,33 @@ describe('elevation_profile renderer', () => {
     await waitFor(() => {
       expect(screen.getByText('剖面数据不可用（ref 未绑定）')).toBeTruthy();
     });
+  });
+
+it('D4（qa-openapi-b2）：cursor 迟到的恢复流 —— cursor 就位后重试并渲染', async () => {
+    // 恢复流时序：spec chrome 先挂载（effect 即发射），会话 cursor 绑定后到。
+    // 修复前：无 cursor 的 null 不缓存、effect 只键 profileRef —— 永驻
+    // unavailable 终态，重试触发器不存在（模块注释承诺的「可重试」无兑现）。
+    apiFetchMock.mockResolvedValue({
+      chart: {
+        type: 'line',
+        title: '高程剖面',
+        data: [
+          { name: '0m', value: 512 },
+          { name: '1.50km', value: 603 },
+        ],
+      },
+    });
+    renderPanel({ profileRef: 'ref:profile-late' });
+    // cursor 缺席期：诚实不可用占位，且不应发出任何请求
+    await waitFor(() => {
+      expect(screen.getByText('剖面数据不可用（ref 未绑定）')).toBeTruthy();
+    });
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    // cursor 就位（恢复流绑定到达）→ 面板重试并渲染
+    act(() => { setMapSpecSessionCursor('sid-late', 1, null); });
+    expect(await screen.findByTestId('elevation-profile-chart')).toBeTruthy();
+    expect(apiFetchMock).toHaveBeenCalledTimes(1);
+    expect(String(apiFetchMock.mock.calls[0][0])).toContain('sid-late');
   });
 
   it('profileRef 通道拒绝 → unavailable 占位（不永驻 loading、不冒未处理拒绝）', async () => {

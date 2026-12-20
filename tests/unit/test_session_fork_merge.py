@@ -301,8 +301,12 @@ async def test_merge_decisions_appended_by_ts_with_source_annotation(
         fm = (e.get("tool_args") or {}).get("fork_merge") or {}
         if e["tool_chosen"] != "fork-merge":
             assert fm.get("source_session_id") == fork_sid
-            assert str(fm.get("original_ts") or "").startswith(
-                "2026-12-1")  # ISO ts 在场（fork 诞生条目为真实时钟）
+            # fork 诞生条目使用真实时钟：只要求 original_ts 是带时区的
+            # ISO-8601 时间，不把测试钉死在某个具体日期。
+            original_ts = datetime.fromisoformat(
+                str(fm.get("original_ts") or "").replace("Z", "+00:00")
+            )
+            assert original_ts.tzinfo is not None
 
 
 @pytest.mark.asyncio

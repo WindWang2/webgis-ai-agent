@@ -514,6 +514,18 @@ def validate_elevation_profile_payload(options: Any) -> "str | None":
             if prev_distance is not None and d < prev_distance:
                 return f"points[{i}].distance_m 必须单调不减（沿线路里程）"
             prev_distance = d
+            # qa-openapi-b2（Open-6）：lon/lat 是 hover 联动的可选穿透对——
+            # 在场时必须成对、有限且在经纬度合法域（缺一/越界 fail-closed，
+            # 宁可拒绝也不让错位坐标驾驶地图光标）。
+            lon, lat = p.get("lon"), p.get("lat")
+            if lon is not None or lat is not None:
+                if lon is None or lat is None:
+                    return f"points[{i}].lon/lat 必须成对出现"
+                for key, v, lo, hi in (("lon", lon, -180.0, 180.0), ("lat", lat, -90.0, 90.0)):
+                    if isinstance(v, bool) or not isinstance(v, (int, float)):
+                        return f"points[{i}].{key} 必须是数值"
+                    if not math.isfinite(float(v)) or not (lo <= float(v) <= hi):
+                        return f"points[{i}].{key} 必须在 [{lo}, {hi}] 合法域内"
     profile_ref = options.get("profileRef")
     if profile_ref is not None:
         if not isinstance(profile_ref, str) or not profile_ref.startswith("ref:"):
