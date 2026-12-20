@@ -1,0 +1,161 @@
+"""工作流通知出站渠道（ADR-0356 WP1/WP3）。
+
+``workflow_notification_subscriptions`` 一行 = 一条**项目级**订阅规则：
+按工作流（可空=项目全部）、事件类型集、严重程度集、投递渠道（webhook）
+组合匹配；``secret_digest`` 只存 SHA-256 摘要（明文仅在创建时返回一次
+——入站 hook 同款纪律，0115）；``handshake_state`` 三态（pending/
+verified/failed）——带挑战握手通过才可生效投递。
+
+``workflow_notification_deliveries`` 一行 = 一次投递（订阅×事件）：
+``(subscription_id, notification_id)`` 唯一 = **幂等锚**（同一事件对同一
+订阅只投递一次）；状态机 pending→delivering→success/retrying→failed；
+指数退避由 celery countdown 链驱动（``next_attempt_at`` 为审计真值）。
+
+纪律（workflow_governance.py 同款）：Boolean 列 ``default=True/False``
+字面量 + ``server_default=sa.true()/sa.false()``（迁移 0118 教训——禁整数
+字面量）；词表 String+CheckConstraint 兜底。
+"""
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import JSON, Boolean, Column, DateTime, Index, Integer, String
+from sqlalchemy import CheckConstraint, ForeignKey
+
+from app.core.database import Base
+
+
+def _uuid_hex() -> str:
+    return uuid.uuid4().hex
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+#: 渠道词表（email_digest 登记为**未实现**——仓内无邮件发送基建；服务层
+#: 以 CHANNEL_NOT_IMPLEMENTED 拒收，词表保留位供落地后免迁移）。
+CHANNEL_WEBHOOK = "webhook"
+CHANNEL_EMAIL_DIGEST = "email_digest"
+SUBSCRIPTION_CHANNELS = (CHANNEL_WEBHOOK, CHANNEL_EMAIL_DIGEST)
+
+#: 握手状态词表。
+HANDSHAKE_PENDING = "pending"
+HANDSHAKE_VERIFIED = "verified"
+HANDSHAKE_FAILED = "failed"
+HANDSHAKE_STATES = (HANDSHAKE_PENDING, HANDSHAKE_VERIFIED, HANDSHAKE_FAILED)
+
+#: 投递状态词表。
+DELIVERY_PENDING = "pending"
+DELIVERY_DELIVERING = "delivering"
+DELIVERY_SUCCESS = "success"
+DELIVERY_RETRYING = "retrying"
+DELIVERY_FAILED = "failed"
+#: 被手动重投取代的终态（append-only 账本：旧链行不可改写历史，
+#: 取代即终态——认领门天然排除，旧链迟到任务 skipped）。
+DELIVERY_SUPERSEDED = "superseded"
+DELIVERY_STATUSES = (
+    DELIVERY_PENDING, DELIVERY_DELIVERING, DELIVERY_SUCCESS,
+    DELIVERY_RETRYING, DELIVERY_FAILED, DELIVERY_SUPERSEDED,
+)
+
+#: 严重程度词表（静态 per-type 推导，见 notification_delivery.SEVERITY_BY_TYPE
+#: —— 通知表本无 severity 列，出站面不改动其语义）。
+SEVERITY_INFO = "info"
+SEVERITY_WARNING = "warning"
+SEVERITY_CRITICAL = "critical"
+SEVERITIES = (SEVERITY_INFO, SEVERITY_WARNING, SEVERITY_CRITICAL)
+
+#: 投递原因码词表（last_reason_code）。
+REASON_OK = "ok"
+REASON_HTTP_ERROR = "http_error"
+REASON_TIMEOUT = "timeout"
+REASON_CONNECTION_ERROR = "connection_error"
+REASON_URL_REJECTED = "url_rejected"
+REASON_RESPONSE_INVALID = "response_invalid"
+REASON_ROW_MISSING = "row_missing"
+REASON_DISABLED = "disabled"
+#: 被手动重投新链取代（ledger 清晰性——superseded 不是投递失败）。
+REASON_SUPERSEDED = "superseded"
+
+
+class WorkflowNotificationSubscription(Base):
+    """项目级通知订阅规则（ADR-0356 WP1）。"""
+
+    __tablename__ = "workflow_notification_subscriptions"
+
+    id = Column(String(255), primary_key=True, default=_uuid_hex)
+    project_id = Column(String(255), nullable=False)
+    #: 可选工作流过滤（NULL=项目全部工作流）。
+    workflow_id = Column(String(255), nullable=True)
+    #: 事件类型过滤集（JSON 数组；空数组=全部类型）。
+    event_types = Column(JSON, nullable=True)
+    #: 严重程度过滤集（JSON 数组；空数组=全部级别）。
+    severities = Column(JSON, nullable=True)
+    #: 渠道词表（webhook 唯一实现；email_digest 未实现拒收）。
+    channel = Column(String(16), nullable=False, default=CHANNEL_WEBHOOK)
+    target_url = Column(String(2048), nullable=False, default="")
+    #: 签名密钥 SHA-256 摘要（明文创建时返回一次；摘要即 HMAC 钥——
+    #: 入站 hook 同款「digest as key」模型，webhooks.py 镜像）。
+    secret_digest = Column(String(64), nullable=False, default="")
+    enabled = Column(Boolean, nullable=False, default=True)
+    handshake_state = Column(String(16), nullable=False, default=HANDSHAKE_PENDING)
+    handshake_attempted_at = Column(DateTime, nullable=True)
+    created_by = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=_utcnow)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+    __table_args__ = (
+        Index("idx_wfnotifsub_project", "project_id", "enabled"),
+        CheckConstraint(
+            "channel IN ('webhook', 'email_digest')",
+            name="ck_wfnotifsub_channel",
+        ),
+        CheckConstraint(
+            "handshake_state IN ('pending', 'verified', 'failed')",
+            name="ck_wfnotifsub_handshake_state",
+        ),
+    )
+
+
+class WorkflowNotificationDelivery(Base):
+    """通知投递记录（ADR-0356 WP3）：幂等锚 + 退避状态机。"""
+
+    __tablename__ = "workflow_notification_deliveries"
+
+    id = Column(String(255), primary_key=True, default=_uuid_hex)
+    subscription_id = Column(
+        String(255),
+        ForeignKey("workflow_notification_subscriptions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    #: 引用式事件指针（通知表 append-only，松散引用不置 FK——与
+    #: payload_json 引用哲学一致）。
+    notification_id = Column(String(255), nullable=False)
+    #: 反规范化项目域（订阅删除后投递账仍可按项目列账）。
+    project_id = Column(String(255), nullable=False)
+    #: 链序（append-only 账本）：fanout 恒 0——(sub,notification,0) 唯一即
+    #: 幂等锚；手动重投加行 chain_seq 递增，前行历史原样保留。
+    chain_seq = Column(Integer, nullable=False, default=0)
+    attempt_count = Column(Integer, nullable=False, default=0)
+    status = Column(String(16), nullable=False, default=DELIVERY_PENDING)
+    last_reason_code = Column(String(32), nullable=True)
+    last_http_status = Column(Integer, nullable=True)
+    last_error = Column(String(500), nullable=True)
+    #: 下一次尝试的审计真值（celery countdown 链驱动执行）。
+    next_attempt_at = Column(DateTime, nullable=True)
+    delivered_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=_utcnow)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+    __table_args__ = (
+        Index(
+            "uq_wfnotifdel_sub_notification",
+            "subscription_id", "notification_id", "chain_seq", unique=True,
+        ),
+        Index("idx_wfnotifdel_status_next", "status", "next_attempt_at"),
+        Index("idx_wfnotifdel_project", "project_id", "created_at"),
+        CheckConstraint(
+            "status IN ('pending', 'delivering', 'success', 'retrying', 'failed', 'superseded')",
+            name="ck_wfnotifdel_status",
+        ),
+    )

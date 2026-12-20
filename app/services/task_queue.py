@@ -25,7 +25,10 @@ include=["app.services.spatial_tasks", "app.tasks.explorer.task_chain", "app.ser
          # ADR-0331：workflow 定时调度 tick 的 Celery 包装（beat/运维显式
          # 调用；应用内通路是 lifespan _periodic_workflow_schedule_tick——
          # 单一 tick 语义，见 schedules.py docstring）。
-         "app.services.workflow_runtime.schedule_tasks"]
+         "app.services.workflow_runtime.schedule_tasks",
+         # ADR-0356：通知出站投递任务（celery countdown 链——仓内无 beat，
+         # 链式自我重投即调度，不新增调度器）。
+         "app.services.workflow_runtime.notification_delivery"]
 )
 
 # ── GeoCompute V5 异构队列（audit 06 §6.1 step 1）────────────────────────

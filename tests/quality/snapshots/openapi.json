@@ -26766,6 +26766,110 @@
     "title": "NodesCancelResponse",
     "type": "object"
    },
+   "NotificationDeliveryListResponse": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/NotificationDeliveryView"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "title": "NotificationDeliveryListResponse",
+    "type": "object"
+   },
+   "NotificationDeliveryView": {
+    "properties": {
+     "attempt_count": {
+      "default": 0,
+      "title": "Attempt Count",
+      "type": "integer"
+     },
+     "chain_seq": {
+      "default": 0,
+      "title": "Chain Seq",
+      "type": "integer"
+     },
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "delivered_at": {
+      "default": "",
+      "title": "Delivered At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "last_error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Error"
+     },
+     "last_http_status": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Http Status"
+     },
+     "last_reason_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Reason Code"
+     },
+     "next_attempt_at": {
+      "default": "",
+      "title": "Next Attempt At",
+      "type": "string"
+     },
+     "notification_id": {
+      "title": "Notification Id",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "subscription_id": {
+      "title": "Subscription Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subscription_id",
+     "notification_id",
+     "status"
+    ],
+    "title": "NotificationDeliveryView",
+    "type": "object"
+   },
    "NotificationListResponse": {
     "properties": {
      "items": {
@@ -26816,6 +26920,309 @@
      "notification"
     ],
     "title": "NotificationReadResponse",
+    "type": "object"
+   },
+   "NotificationRedeliverResponse": {
+    "properties": {
+     "delivery": {
+      "$ref": "#/components/schemas/NotificationDeliveryView"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "delivery"
+    ],
+    "title": "NotificationRedeliverResponse",
+    "type": "object"
+   },
+   "NotificationSubscriptionCreateRequest": {
+    "properties": {
+     "channel": {
+      "default": "webhook",
+      "title": "Channel",
+      "type": "string"
+     },
+     "event_types": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Event Types",
+      "type": "array"
+     },
+     "severities": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Severities",
+      "type": "array"
+     },
+     "target_url": {
+      "title": "Target Url",
+      "type": "string"
+     },
+     "workflow_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Workflow Id"
+     }
+    },
+    "required": [
+     "target_url"
+    ],
+    "title": "NotificationSubscriptionCreateRequest",
+    "type": "object"
+   },
+   "NotificationSubscriptionCreateResponse": {
+    "properties": {
+     "secret": {
+      "title": "Secret",
+      "type": "string"
+     },
+     "subscription": {
+      "$ref": "#/components/schemas/NotificationSubscriptionView"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "subscription",
+     "secret"
+    ],
+    "title": "NotificationSubscriptionCreateResponse",
+    "type": "object"
+   },
+   "NotificationSubscriptionDeleteResponse": {
+    "properties": {
+     "deleted_id": {
+      "title": "Deleted Id",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "deleted_id"
+    ],
+    "title": "NotificationSubscriptionDeleteResponse",
+    "type": "object"
+   },
+   "NotificationSubscriptionListResponse": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/NotificationSubscriptionView"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "title": "NotificationSubscriptionListResponse",
+    "type": "object"
+   },
+   "NotificationSubscriptionMutationResponse": {
+    "properties": {
+     "secret": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Secret"
+     },
+     "subscription": {
+      "$ref": "#/components/schemas/NotificationSubscriptionView"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "subscription"
+    ],
+    "title": "NotificationSubscriptionMutationResponse",
+    "type": "object"
+   },
+   "NotificationSubscriptionUpdateRequest": {
+    "properties": {
+     "enabled": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Enabled"
+     },
+     "event_types": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Event Types"
+     },
+     "rotate_secret": {
+      "default": false,
+      "title": "Rotate Secret",
+      "type": "boolean"
+     },
+     "severities": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Severities"
+     },
+     "target_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Target Url"
+     },
+     "workflow_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Workflow Id"
+     }
+    },
+    "title": "NotificationSubscriptionUpdateRequest",
+    "type": "object"
+   },
+   "NotificationSubscriptionView": {
+    "properties": {
+     "channel": {
+      "title": "Channel",
+      "type": "string"
+     },
+     "created_at": {
+      "default": "",
+      "title": "Created At",
+      "type": "string"
+     },
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "event_types": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Event Types",
+      "type": "array"
+     },
+     "handshake_attempted_at": {
+      "default": "",
+      "title": "Handshake Attempted At",
+      "type": "string"
+     },
+     "handshake_state": {
+      "title": "Handshake State",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "severities": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Severities",
+      "type": "array"
+     },
+     "target_url": {
+      "title": "Target Url",
+      "type": "string"
+     },
+     "updated_at": {
+      "default": "",
+      "title": "Updated At",
+      "type": "string"
+     },
+     "workflow_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Workflow Id"
+     }
+    },
+    "required": [
+     "id",
+     "project_id",
+     "channel",
+     "target_url",
+     "enabled",
+     "handshake_state"
+    ],
+    "title": "NotificationSubscriptionView",
     "type": "object"
    },
    "NotificationView": {
@@ -102929,6 +103336,418 @@
     "tags": [
      "项目工作区",
      "Project Workspace"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/notification-deliveries/{delivery_id}/redeliver": {
+   "post": {
+    "description": "手动重投（写面守卫，append-only）：新链行落账（chain_seq+1）、commit 后入队、前行历史保留。",
+    "operationId": "redeliver_notification_delivery_api_v1_projects__project_id__notification_deliveries__delivery_id__redeliver_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "delivery_id",
+      "required": true,
+      "schema": {
+       "title": "Delivery Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NotificationRedeliverResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Redeliver Notification Delivery",
+    "tags": [
+     "Notification Subscriptions",
+     "Notification Subscriptions"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/notification-subscriptions": {
+   "get": {
+    "description": "项目订阅清单（created_at 正序）。",
+    "operationId": "list_notification_subscriptions_api_v1_projects__project_id__notification_subscriptions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NotificationSubscriptionListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Notification Subscriptions",
+    "tags": [
+     "Notification Subscriptions",
+     "Notification Subscriptions"
+    ]
+   },
+   "post": {
+    "description": "创建订阅（上限+词表+URL 出站校验+握手门控；明文密钥回吐一次）。",
+    "operationId": "create_notification_subscription_api_v1_projects__project_id__notification_subscriptions_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NotificationSubscriptionCreateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NotificationSubscriptionCreateResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create Notification Subscription",
+    "tags": [
+     "Notification Subscriptions",
+     "Notification Subscriptions"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/notification-subscriptions/{subscription_id}": {
+   "delete": {
+    "description": "删除订阅（投递行随灭——配置面同生命周期）。",
+    "operationId": "delete_notification_subscription_api_v1_projects__project_id__notification_subscriptions__subscription_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "subscription_id",
+      "required": true,
+      "schema": {
+       "title": "Subscription Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NotificationSubscriptionDeleteResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Delete Notification Subscription",
+    "tags": [
+     "Notification Subscriptions",
+     "Notification Subscriptions"
+    ]
+   },
+   "get": {
+    "description": "单条读取（跨项目一律 404 不泄露存在性）。",
+    "operationId": "get_notification_subscription_api_v1_projects__project_id__notification_subscriptions__subscription_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "subscription_id",
+      "required": true,
+      "schema": {
+       "title": "Subscription Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NotificationSubscriptionMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Notification Subscription",
+    "tags": [
+     "Notification Subscriptions",
+     "Notification Subscriptions"
+    ]
+   },
+   "put": {
+    "description": "部分更新（url/密钥变更→强制重握手；握手未过不启用）。",
+    "operationId": "update_notification_subscription_api_v1_projects__project_id__notification_subscriptions__subscription_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "subscription_id",
+      "required": true,
+      "schema": {
+       "title": "Subscription Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NotificationSubscriptionUpdateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NotificationSubscriptionMutationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Update Notification Subscription",
+    "tags": [
+     "Notification Subscriptions",
+     "Notification Subscriptions"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/notification-subscriptions/{subscription_id}/deliveries": {
+   "get": {
+    "description": "投递历史（倒序最近若干条；归属校验经订阅）。",
+    "operationId": "list_subscription_deliveries_api_v1_projects__project_id__notification_subscriptions__subscription_id__deliveries_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "subscription_id",
+      "required": true,
+      "schema": {
+       "title": "Subscription Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NotificationDeliveryListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "List Subscription Deliveries",
+    "tags": [
+     "Notification Subscriptions",
+     "Notification Subscriptions"
     ]
    }
   },

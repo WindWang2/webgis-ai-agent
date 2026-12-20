@@ -1464,6 +1464,8 @@ app.include_router(workflow_templates_routes.router, prefix="/api/v1", tags=["Wo
 app.include_router(workflow_schedules_routes.router, prefix="/api/v1", tags=["Workflow Schedules"])  # ADR-0331
 from app.api.routes import workflow_notifications as workflow_notifications_routes  # noqa: E402  # ADR-0341 WP5 通知事件总线
 app.include_router(workflow_notifications_routes.router, prefix="/api/v1", tags=["Workflow Notifications"])  # ADR-0341
+from app.api.routes import notification_subscriptions as notification_subscriptions_routes  # noqa: E402  # ADR-0356 通知出站订阅
+app.include_router(notification_subscriptions_routes.router, prefix="/api/v1", tags=["Notification Subscriptions"])  # ADR-0356
 app.include_router(workflow_hooks_routes.router, prefix="/api/v1", tags=["Workflow Webhooks"])  # ADR-0331（管理面）
 app.include_router(workflow_hooks_routes.public_router, prefix="/api/v1", tags=["Workflow Webhooks"])  # ADR-0331（免登录触发面）
 app.include_router(workflow_portable_routes.router, prefix="/api/v1", tags=["Workflow Portable"])  # ADR-0336 WP8 工作流包导入导出
