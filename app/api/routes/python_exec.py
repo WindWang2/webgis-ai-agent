@@ -34,6 +34,8 @@ from app.core.auth import get_owner_token
 from app.core.database import get_async_db, get_db
 from app.models.db_model import Conversation
 from app.schemas.python_exec_schema import (
+    PythonArtifactPublishRequest,
+    PythonArtifactPublishResponse,
     PythonFlowWorkflowRequest,
     PythonFlowWorkflowResponse,
     PythonNotebookExportRequest,
@@ -59,6 +61,8 @@ from app.services.python_exec.workspace import (
     list_files,
 )
 from app.services.python_exec import notebook as notebook_service
+from app.services.python_exec import env_check as env_check_service
+from app.services.python_exec import publish as publish_service
 from app.services.python_exec import runs as run_store
 from app.services.python_exec import to_workflow as flow_service
 
@@ -109,11 +113,18 @@ async def create_python_run(
                 input_refs=req.input_refs,
                 timeout_s=req.timeout_s,
                 owner_token=owner_token,
+                env_requirements=req.env_requirements,
             )
         except run_store.RunBusyError as exc:
             raise HTTPException(
                 status_code=409,
                 detail="该会话的异步队列已满，请等待既有运行完成后再提交",
+            ) from exc
+        except env_check_service.EnvDeclarationError as exc:
+            # 环境声明行非法（pip Requirement 语法不通过）→ typed 400。
+            raise HTTPException(
+                status_code=400,
+                detail=f"PYTHON_ENV_DECLARATION_INVALID: {exc.message}",
             ) from exc
     try:
         result = await run_store.create_run(
@@ -126,10 +137,28 @@ async def create_python_run(
             input_refs=req.input_refs,
             timeout_s=req.timeout_s,
             owner_token=owner_token,
+            env_requirements=req.env_requirements,
         )
     except run_store.RunBusyError as exc:
-        # 同会话已有在途运行（沙箱按会话串行；排队只堆 running 行）→ typed 409。
+        # 同会话已有在途运行 / 另一实例持有跨实例运行锁（ADR-0354 WP3）→ typed 409。
+        if getattr(exc, "reason_code", "") == "PYTHON_RUN_LOCK_BUSY":
+            raise HTTPException(
+                status_code=409,
+                detail="该会话的运行锁被另一实例持有，请稍后再试",
+            ) from exc
         raise HTTPException(status_code=409, detail="该会话已有运行中的 Python 任务，请稍后再试") from exc
+    except run_store.RunLockUnavailableError as exc:
+        # 运行锁的共享存储失联（ADR-0354 WP3）—— 不是「锁被占用」：503 可重试，
+        # 不吞成假 409。
+        raise HTTPException(
+            status_code=503,
+            detail="PYTHON_RUN_LOCK_UNAVAILABLE: 会话运行锁暂不可用，请稍后重试",
+        ) from exc
+    except env_check_service.EnvDeclarationError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"PYTHON_ENV_DECLARATION_INVALID: {exc.message}",
+        ) from exc
     response.status_code = 200
     return result
 
@@ -365,6 +394,50 @@ async def save_python_flow_workflow(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=f"工作流生成失败：{exc}") from exc
     return PythonFlowWorkflowResponse(**result)
+
+
+@router.post(
+    "/sessions/{session_id}/python/runs/{run_id}/publish",
+    response_model=PythonArtifactPublishResponse,
+)
+async def publish_python_run_artifact(
+    session_id: str,
+    run_id: str,
+    req: PythonArtifactPublishRequest,
+    response: Response,
+    _conv: Conversation = Depends(require_owned_session),
+    db: AsyncSession = Depends(get_async_db),
+    owner_token: Optional[str] = Depends(get_owner_token),
+) -> PythonArtifactPublishResponse:
+    """产物直接出版（ADR-0354 WP5）：转发既有出版链（不新建第二套流程）。
+
+    run 必须已 succeeded；ref 必须在该 run 的 outputs 且带 GeoJSON 引用
+    （表格/图表产物 typed 422，诚实边界）。会话无 MapSpec 时构建最小
+    spec；已有 spec 未含该图层 → typed 422 引导先走制图面板。血缘经
+    artifact_registry 登记（工作台导出 ref → 出版物）。
+    """
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        result = await publish_service.publish_run_artifact(
+            db,
+            session_id=session_id,
+            run_id=run_id,
+            ref_id=req.ref_id,
+            title=req.title,
+            confirm=req.confirm,
+            owner_token=owner_token,
+            creator_id=getattr(_conv, "user_id", None),
+            org_id=None,
+            license_note=req.license,
+            attribution=req.attribution,
+            purpose=req.purpose,
+        )
+    except publish_service.PublicationRequestError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"reason": exc.reason, "message": exc.message},
+        ) from exc
+    return PythonArtifactPublishResponse(**result)
 
 
 @router.get(

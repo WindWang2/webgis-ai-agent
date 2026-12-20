@@ -51,6 +51,13 @@ class ActiveRun:
 
     cancel_event: asyncio.Event = field(default_factory=asyncio.Event)
     started_monotonic: float = 0.0
+    #: ADR-0354 WP3：跨实例运行锁丢失（看门狗续约失败）时置位——
+    #: 收口路径据此以 typed ``PYTHON_RUN_LOCK_LOST`` 披露。
+    lock_lost: bool = False
+    #: 用户经 cancel 端点主动取消（``request_cancel`` 置位）。锁丢失与
+    #: 用户取消同时发生时，收口路径据此优先保留用户取消语义，不把
+    #: 用户主动取消误标为 ``PYTHON_RUN_LOCK_LOST``。
+    user_cancel_requested: bool = False
 
 
 @dataclass
@@ -177,6 +184,8 @@ async def _drain_session(session_id: str) -> None:
             _INFLIGHT[payload.run_id] = payload.session_id
             try:
                 await run_store.execute_queued_run(payload)
+            except asyncio.CancelledError:
+                raise  # 关停取消：绝不允许被吞掉后继续排空队列（ADR-0354 review）
             except Exception:  # noqa: BLE001 — 单次执行故障不拖垮队列
                 logger.exception(
                     "[python_exec_executor] queued run failed run=%s session=%s",
@@ -197,9 +206,14 @@ async def _drain_session(session_id: str) -> None:
 
 
 def request_cancel(run_id: str) -> bool:
-    """向在途运行投递取消信号（同进程）；返回是否命中注册表。"""
-    event = cancel_event_for(run_id)
-    if event is None:
+    """向在途运行投递取消信号（同进程）；返回是否命中注册表。
+
+    同时置位 ``user_cancel_requested``（review：锁丢失与用户取消同时
+    发生时，收口路径优先保留用户取消语义，不误标 ``LOCK_LOST``）。
+    """
+    handle = _ACTIVE.get(run_id)
+    if handle is None:
         return False
-    event.set()
+    handle.user_cancel_requested = True
+    handle.cancel_event.set()
     return True

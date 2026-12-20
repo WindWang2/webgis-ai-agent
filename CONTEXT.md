@@ -786,6 +786,36 @@ GeoJSON 产物「加入图层」复用 `useHudStore.addLayer`（引用式 FC sou
 保留 v1 草稿。旅程 j78/j79（v1）+ j82/j83（v2）。
 边界：不做协作编辑 / 交互式内核常驻 / 包安装接口；新端点零进入
 PUBLIC_MUTATING_ALLOWLIST。
+v3（ADR-0354，迁移 **0124**：staged_inputs / created_files /
+modified_files 三投影列 + `python_exec_session_locks` 锁表）：
+（1）输入与文件投影落库，异步 detail/outputs/历史与同步响应同一口径；
+（2）异步 script_path 执行前指纹复核，不一致 typed
+`PYTHON_RUN_FINGERPRINT_MISMATCH` 拒绝执行（inline 不漂移、指纹缺席
+诚实放行）；（3）跨实例会话运行锁 = DB 租约行
+（`app/services/python_exec/run_lock.py`；acquire 过期接管 / renew 条件
+续约 / release 幂等；另一实例持锁 → 同步 409 `PYTHON_RUN_LOCK_BUSY` /
+异步排队等待；看门狗续约失败 → 取消本进程任务 typed
+`PYTHON_RUN_LOCK_LOST`（用户主动取消优先于该披露）；清理路径不得以异常取代
+取消——dispatcher 挂起根因，且释放前先 rollback；排队等待期给 queued 行续
+租约（防被持锁实例的清扫器误扫）；锁存储失联 → 同步 503 / 异步 typed 失败
+`PYTHON_RUN_LOCK_UNAVAILABLE`）；单实例行为不变；（4）环境声明单元格（kind='env'）：只检查不
+安装（importlib.metadata + packaging，服务进程检查 ≈ 沙箱可用性），缺失
+/ 版本不符 → `PYTHON_ENV_UNSATISFIED` + 结构化清单并拒绝后续代码单元格，
+声明不进沙箱、导出 .ipynb 与工作流排除 env 单元格（解析从严：超长行 /
+URL 直链 / 超 16 行 typed 400 拒绝，不截断；marker 按当前解释器求值）；
+（5）产物直接出版：
+`POST /python/runs/{run_id}/publish` 转发既有出版链（fresh 会话先离线预演再
+落最小 spec；已有 spec 不原地写——typed 422 引导制图面板；**出版范围恰为
+所选产物**——spec 还有其他可投影层 → 422 `PYTHON_PUBLISH_SPEC_HAS_OTHER_LAYERS`；
+所选层源失效 → 422 不建任务；表格/图表诚实 422；license 由
+作者经确认表单显式声明——与地图出版同一道门；会话内互斥防跨 ref 并发
+错配；
+血缘补边 `publication:{id}` inputs=导出 ref+geojson ref）；（6）同步取消
+= 前端经 `GET /runs?status=running` 发现 run_id（响应头方案会破坏并发
+409 契约，弃用；发现窗口内按钮禁用）；轮询恢复 = 在途清单 sessionStorage
+双写，挂载合并恢复（记录自带 sessionId 兜底；只轮询不重提交；两条恢复
+路径同一数据面；完成结果直接落会话缓存）。旅程 j91。新端点零进入
+PUBLIC_MUTATING_ALLOWLIST。
 ## Ramp editor & approval countersign (ADR-0346)
 
 色带与分级编辑器 + 审批会签/委派的产品面（ADR-0346，基线 `314a441fa`，

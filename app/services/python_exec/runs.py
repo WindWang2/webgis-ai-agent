@@ -19,26 +19,32 @@ from __future__ import annotations
 
 import asyncio
 import ast
+import hashlib
 import logging
 import re
 import sys
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Optional, Sequence
+from typing import Optional, Sequence, Union
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.python_exec_run import PythonExecRun, code_fingerprint
 from app.schemas.python_exec_schema import (
+    PythonEnvCheckView,
+    PythonEnvMissingItemView,
     PythonRunAcceptedResponse,
     PythonRunArtifactView,
     PythonRunDetailResponse,
     PythonRunResultResponse,
     PythonStagedInputView,
 )
+from app.services.python_exec import env_check as env_check_service
 from app.services.python_exec import executor
+from app.services.python_exec import run_lock
 from app.services.python_exec.models import PythonExecOutcome
 from app.services.python_exec.runner import run_python_in_session
 
@@ -65,7 +71,38 @@ def _utcnow() -> datetime:
 
 
 class RunBusyError(Exception):
-    """同会话已有在途运行（POST /runs 由路由层翻译为 409）。"""
+    """同会话已有在途运行（POST /runs 由路由层翻译为 409）。
+
+    ``reason_code``：typed 披露（ADR-0354 WP3）——``PYTHON_RUN_BUSY`` =
+    本会话已有在途行；``PYTHON_RUN_LOCK_BUSY`` = 另一实例持有跨实例运行锁。
+    """
+
+    def __init__(self, message: str, *, reason_code: str = "PYTHON_RUN_BUSY") -> None:
+        super().__init__(message)
+        self.reason_code = reason_code
+
+
+class RunLockUnavailableError(RuntimeError):
+    """跨实例运行锁的共享存储在取锁时失联（路由层翻译为 503）。
+
+    区别于 ``PYTHON_RUN_LOCK_BUSY``（409 = 另一存活持有者占用）：连接类
+    故障不是「锁被占用」，旧实现把它吞成假 409 —— 503 才是诚实的码，
+    客户端按可重试处理。
+    """
+
+
+#: 异步排队等待他实例持锁时，给 queued 行续租约的间隔（跨实例清扫对账面：
+#: 排队中的行 ``lease_until`` 只有建行时的 15s 宽限，不续约会被**持锁实例**
+#: 上的任意读写扫成 ``PYTHON_RUN_EXECUTOR_LOST``）。取 ``ORPHAN_SWEEP_GRACE_S``
+#: 的 1/3，留足抖动余量。
+QUEUE_HEARTBEAT_INTERVAL_S = ORPHAN_SWEEP_GRACE_S / 3
+
+#: 异步等待锁期间，锁存储的瞬时 ``DBAPIError`` 先退避重试这么多次，用尽才把
+#: 行收口成 typed 失败（第一次瞬时错误就判失败过于激进；高负载下 SQLite 的
+#: 「database is locked」之类是瞬时的）。
+RUN_LOCK_WAIT_DB_RETRIES = 2
+#: 退避基数：第 n 次重试前睡 ``n × base`` 秒。
+RUN_LOCK_DB_RETRY_BACKOFF_S = 0.5
 
 
 def _status_of(outcome: PythonExecOutcome) -> str:
@@ -115,29 +152,43 @@ def _result_response(row: PythonExecRun, outcome: PythonExecOutcome) -> PythonRu
 
 def _detail_response(row: PythonExecRun) -> PythonRunDetailResponse:
     refs = row.input_refs if isinstance(row.input_refs, list) else []
+    staged = row.staged_inputs if isinstance(row.staged_inputs, list) else []
+    # ADR-0354 WP1：输入与文件投影（异步轮询与同步同一口径）；
+    # 畸形条目（旧形状/坏数据）逐条容错，不冒充、不 500。
+    staged_views: list[PythonStagedInputView] = []
+    for item in staged:
+        if not isinstance(item, dict):
+            continue
+        try:
+            staged_views.append(PythonStagedInputView(**item))
+        except Exception:  # noqa: BLE001 — 坏条目跳过
+            logger.warning("[python_exec_runs] malformed staged input in run=%s", row.id)
     return PythonRunDetailResponse(
-        run_id=str(row.id),
-        session_id=str(row.session_id),
-        status=str(row.status),
-        mode=str(getattr(row, "mode", "") or "sync"),
-        script_label=str(row.script_label or "<inline>"),
-        code_sha256=str(row.code_sha256 or ""),
-        code_bytes=int(row.code_bytes or 0),
-        input_refs=[str(r) for r in refs],
-        exit_code=row.exit_code,
-        duration_ms=row.duration_ms,
-        stdout_summary=row.stdout_summary,
-        stderr_summary=row.stderr_summary,
-        stdout_truncated=bool(row.stdout_truncated),
-        stderr_truncated=bool(row.stderr_truncated),
-        error_code=row.error_code,
-        error_message=row.error_message,
-        correction_hint=row.correction_hint,
-        result_data=row.result_data,
-        result_images=row.result_images if isinstance(row.result_images, list) else [],
-        created_at=row.created_at,
-        finished_at=row.finished_at,
-    )
+            run_id=str(row.id),
+            session_id=str(row.session_id),
+            status=str(row.status),
+            mode=str(getattr(row, "mode", "") or "sync"),
+            script_label=str(row.script_label or "<inline>"),
+            code_sha256=str(row.code_sha256 or ""),
+            code_bytes=int(row.code_bytes or 0),
+            input_refs=[str(r) for r in refs],
+            staged_inputs=staged_views,
+            created_files=[str(f) for f in (row.created_files if isinstance(row.created_files, list) else [])],
+            modified_files=[str(f) for f in (row.modified_files if isinstance(row.modified_files, list) else [])],
+            exit_code=row.exit_code,
+            duration_ms=row.duration_ms,
+            stdout_summary=row.stdout_summary,
+            stderr_summary=row.stderr_summary,
+            stdout_truncated=bool(row.stdout_truncated),
+            stderr_truncated=bool(row.stderr_truncated),
+            error_code=row.error_code,
+            error_message=row.error_message,
+            correction_hint=row.correction_hint,
+            result_data=row.result_data,
+            result_images=row.result_images if isinstance(row.result_images, list) else [],
+            created_at=row.created_at,
+            finished_at=row.finished_at,
+        )
 
 
 def _run_payload(
@@ -190,6 +241,83 @@ def _session_factory() -> AsyncSession:
     if factory is None:
         raise RuntimeError("async session factory unavailable (database not initialized)")
     return factory()
+
+
+async def _watch_run_lock(
+    session_id: str,
+    run_id: str,
+    owner: str,
+    handle: executor.ActiveRun,
+    *,
+    lease_s: Optional[float] = None,
+    renew_interval_s: Optional[float] = None,
+) -> None:
+    """跨实例运行锁续约看门狗（ADR-0354 WP3）。
+
+    每 ``renew_interval_s`` 续约一次；续约返回 False（他人接管 / 行消失）
+    → 置位 ``lock_lost`` + 取消本进程内任务（cancel_event → runner 杀沙箱
+    子进程树），结果以 typed ``PYTHON_RUN_LOCK_LOST`` 披露。DB 工厂缺席
+    （部分测试环境）时看门狗静默退出 —— 单实例行为与 v2 一致。瞬时 DB
+    抖动 best-effort 重试（租约本身兜底）。
+    """
+    lease = run_lock.RUN_LOCK_LEASE_S if lease_s is None else lease_s
+    interval = run_lock.RUN_LOCK_RENEW_INTERVAL_S if renew_interval_s is None else renew_interval_s
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            async with _session_factory() as rdb:
+                ok = await run_lock.renew_session_run_lock(rdb, session_id, owner=owner, lease_s=lease)
+        except RuntimeError:
+            return  # 测试/未初始化环境：无工厂即无跨实例语义，行为同前
+        except Exception:  # noqa: BLE001 — 瞬时抖动重试，租约兜底
+            logger.warning("[python_exec_runs] lock renew error run=%s session=%s", run_id, session_id[:16])
+            continue
+        if not ok:
+            logger.warning(
+                "[python_exec_runs] session run lock lost run=%s session=%s — cancelling in-process task",
+                run_id, session_id[:16],
+            )
+            handle.lock_lost = True
+            handle.cancel_event.set()
+            return
+
+
+async def _release_run_lock(
+    db: AsyncSession, session_id: str, *, owner: str, run_id: str, stage: str
+) -> None:
+    """尽力而为释放运行锁（任何清理出口共用）。
+
+    先回滚再释放：PostgreSQL 上语句失败后事务处于 aborted 态，同一会话的
+    下一条语句（release 的 DELETE）必败 —— 不先 rollback，锁行会滞留到
+    租约过期，期间该会话持续 ``PYTHON_RUN_LOCK_BUSY``。两步都不以异常取代
+    主流程的原始结果（取消 / 建行失败的原始异常）。
+    """
+    try:
+        await db.rollback()
+    except Exception:  # noqa: BLE001 — 会话已不可用
+        logger.warning(
+            "[python_exec_runs] lock release rollback failed (%s) run=%s",
+            stage, run_id, exc_info=True,
+        )
+    try:
+        await run_lock.release_session_run_lock(db, session_id, owner=owner)
+    except Exception:  # noqa: BLE001 — 租约本身兜底过期
+        logger.warning("[python_exec_runs] lock release failed (%s) run=%s", stage, run_id)
+
+
+async def _fail_row_quietly(db: AsyncSession, run_id: str, *, error_code: str, error_message: str) -> None:
+    """条件收口 failed（只在行仍 queued 时；收口本身失败不取代原始异常）。"""
+    try:
+        await db.rollback()
+        await db.execute(
+            update(PythonExecRun)
+            .where(PythonExecRun.id == run_id, PythonExecRun.status == "queued")
+            .values(status="failed", finished_at=_utcnow(),
+                    error_code=error_code, error_message=error_message)
+        )
+        await db.commit()
+    except Exception:  # noqa: BLE001 — 存储不可用时放弃收口（清扫兜底）
+        logger.warning("[python_exec_runs] quiet finalize failed run=%s", run_id)
 
 
 def _extract_declared_imports(code_text: str) -> list[str]:
@@ -267,10 +395,47 @@ async def _finalize_with_outcome(
         result_images=list(outcome.result_images),
         outputs=[item.to_dict() for item in outcome.artifacts] or None,
         geojson_refs=list(outcome.geojson_refs) or None,
+        # ADR-0354 WP1：输入与文件投影落库（异步轮询与同步响应同一口径）；
+        # 失败/取消/超时 outcome 的三项天然为空表。
+        staged_inputs=[item.to_dict() for item in outcome.staged_inputs] or None,
+        created_files=list(outcome.created_files) or None,
+        modified_files=list(outcome.modified_files) or None,
         script_label=(outcome.script or "<inline>")[:300],
         state=state,
     )
     return final_status
+
+
+def _script_fingerprint(
+    session_id: str,
+    *,
+    code: Optional[str],
+    script_path: Optional[str],
+) -> tuple[str, int]:
+    """运行脚本的权威指纹（建行与执行前复核同源；ADR-0354 WP2）。
+
+    inline 用代码文本；script_path 读工作区脚本文件（工作区权威）。
+    读取失败返回空指纹（审计增值面缺失，不阻断——复核时同样缺席则放行）。
+    """
+    if code is not None and code != "":
+        return code_fingerprint(code)
+    if script_path and script_path.strip():
+        try:
+            from app.services.python_exec.workspace import ensure_workspace, resolve_workspace_path
+
+            script_file = resolve_workspace_path(
+                ensure_workspace(session_id), script_path, allow_internal=False)
+            if script_file.is_file():
+                # review P2-12：按**字节**指纹 —— decode(errors="replace")
+                # 会把不同的非法 UTF-8 序列折叠成同一 U+FFFD，改动不可检。
+                raw = script_file.read_bytes()
+                return hashlib.sha256(raw).hexdigest(), len(raw)
+        except Exception:  # noqa: BLE001 — 指纹是审计增值面，读取失败不阻断
+            logger.warning(
+                "[python_exec_runs] script fingerprint unavailable session=%s script_path=%s",
+                session_id[:16], script_path, exc_info=True,
+            )
+    return "", 0
 
 
 async def _build_run_row(
@@ -287,20 +452,7 @@ async def _build_run_row(
     run_id: Optional[str] = None,
 ) -> PythonExecRun:
     """运行行构造（同步 / 异步共用）：指纹 + 归属投影（代码不落原文）。"""
-    code_sha, code_len = code_fingerprint(code or "")
-    if code is None or code == "":
-        # script_path 运行：指纹取脚本文件内容（工作区权威），缺失则留空
-        # （NOT_FOUND 由 runner 的校验路径收口，不在此伪造）。
-        if script_path and script_path.strip():
-            try:
-                from app.services.python_exec.workspace import ensure_workspace, resolve_workspace_path
-
-                script_file = resolve_workspace_path(
-                    ensure_workspace(session_id), script_path, allow_internal=False)
-                if script_file.is_file():
-                    code_sha, code_len = code_fingerprint(script_file.read_bytes().decode("utf-8", errors="replace"))
-            except Exception:  # noqa: BLE001 — 指纹是审计增值面，读取失败不阻断
-                code_sha, code_len = "", 0
+    code_sha, code_len = _script_fingerprint(session_id, code=code, script_path=script_path)
     row = PythonExecRun(
         id=run_id or uuid.uuid4().hex,
         session_id=session_id,
@@ -321,6 +473,73 @@ async def _build_run_row(
     return row
 
 
+def _env_check_view(result: env_check_service.EnvCheckResult) -> PythonEnvCheckView:
+    return PythonEnvCheckView(
+        ok=result.ok,
+        missing=[
+            PythonEnvMissingItemView(
+                name=item.name[:128],
+                declared=item.declared[:256],
+                reason=item.reason[:32],
+                installed=item.installed[:64] if item.installed else None,
+            )
+            for item in result.missing
+        ],
+    )
+
+
+async def _reject_run_for_env(
+    db: AsyncSession,
+    session_id: str,
+    *,
+    env_result: env_check_service.EnvCheckResult,
+    code: Optional[str],
+    script_path: Optional[str],
+    save_as: Optional[str],
+    input_refs: Optional[Sequence[str]],
+    owner_token: Optional[str],
+    mode: str,
+) -> PythonRunResultResponse:
+    """环境声明不满足：落 failed 行（结构化缺失清单进 result_data / env_check）。"""
+    row = await _build_run_row(
+        db, session_id,
+        code=code, script_path=script_path, save_as=save_as,
+        input_refs=input_refs, owner_token=owner_token,
+        mode=mode, status="running",
+    )
+    missing_desc = "; ".join(
+        f"{item.declared}"
+        + (f"（已装 {item.installed}）" if item.installed else "（未安装）")
+        for item in env_result.missing
+    )
+    await _finalize_row(
+        db, str(row.id),
+        status="failed",
+        exit_code=-1,
+        error_code="PYTHON_ENV_UNSATISFIED",
+        error_message=f"Environment declaration not satisfied: {missing_desc[:1000]}",
+        correction_hint="环境声明单元格只检查不安装：请修正声明（安装缺失的包或放宽版本范围）后重新运行。",
+        result_data={"env_check": env_result.to_dict()},
+    )
+    await db.refresh(row)
+    return PythonRunResultResponse(
+        run_id=str(row.id),
+        session_id=session_id,
+        status=str(row.status),
+        mode=mode,
+        ok=False,
+        exit_code=-1,
+        script=str(row.script_label or "<inline>"),
+        result_data=row.result_data,
+        env_check=_env_check_view(env_result),
+        error_code=row.error_code,
+        error_message=row.error_message,
+        correction_hint=row.correction_hint,
+        created_at=row.created_at,
+        finished_at=row.finished_at,
+    )
+
+
 async def create_run(
     db: AsyncSession,
     session_id: str,
@@ -332,6 +551,7 @@ async def create_run(
     input_refs: Optional[Sequence[str]] = None,
     timeout_s: Optional[int] = None,
     owner_token: Optional[str] = None,
+    env_requirements: Optional[Sequence[str]] = None,
 ) -> PythonRunResultResponse:
     """落 running 记录 → 转发既有沙箱 → 终态收口（含产物登记投影）。
 
@@ -355,10 +575,53 @@ async def create_run(
         if busy.scalars().first() is not None:
             raise RunBusyError(f"session {session_id} already has a running python run")
 
-        # P1 review：先登记取消句柄，再让 running 行可见 —— 消除
-        # 「行已 visible / 尚未 register」的取消空窗。
+        # ADR-0354 WP4：环境声明可用性检查（只检查不安装；声明不进沙箱）。
+        # 不满足 → 落 failed 行 + 结构化缺失清单，不进沙箱、不取运行锁。
+        _, env_result = env_check_service.check_declaration_lines(
+            [str(r) for r in (env_requirements or [])]
+        )
+        if env_result is not None and not env_result.ok:
+            return await _reject_run_for_env(
+                db, session_id,
+                env_result=env_result,
+                code=code, script_path=script_path, save_as=save_as,
+                input_refs=input_refs, owner_token=owner_token, mode="sync",
+            )
+
+        # ADR-0354 WP3：跨实例会话运行锁（DB 租约行）。另一实例持有 →
+        # typed 409（PYTHON_RUN_LOCK_BUSY）；单实例锁空闲即取得，行为不变。
         run_id = uuid.uuid4().hex
-        handle = executor.register_active(run_id)
+        lock_owner = run_lock.instance_owner()
+        try:
+            acquired = await run_lock.acquire_session_run_lock(
+                db, session_id, run_id=run_id, owner=lock_owner
+            )
+        except DBAPIError as exc:
+            # 锁存储失联 ≠ 锁被占用：回滚失败事务后以 503 上抛（不吞成假 409）。
+            # 顺手做一次 owner 条件释放 —— INSERT 可能已提交而回执丢失，
+            # 不释放会滞留到租约过期（不持锁时零行，无副作用）。
+            await _release_run_lock(
+                db, session_id, owner=lock_owner, run_id=run_id, stage="acquire-failed"
+            )
+            raise RunLockUnavailableError(
+                "session run lock store is unreachable"
+            ) from exc
+        if not acquired:
+            raise RunBusyError(
+                f"session {session_id} run lock is held by another instance",
+                reason_code="PYTHON_RUN_LOCK_BUSY",
+            )
+
+        # P1 review：先登记取消句柄，再让 running 行可见 —— 消除
+        # 「行已 visible / 尚未 register」的取消空窗。register 本体是
+        # dict 赋值（现实不抛），但窗口内任何异常都不得泄漏锁行。
+        try:
+            handle = executor.register_active(run_id)
+        except BaseException:
+            await _release_run_lock(
+                db, session_id, owner=lock_owner, run_id=run_id, stage="register-fail"
+            )
+            raise
         try:
             row = await _build_run_row(
                 db, session_id,
@@ -368,8 +631,16 @@ async def create_run(
             )
         except BaseException:
             executor.unregister_active(run_id)
+            # 原始异常优先：释放（含先行 rollback）尽力而为，不取代它。
+            await _release_run_lock(
+                db, session_id, owner=lock_owner, run_id=run_id, stage="build-fail"
+            )
             raise
-
+        # 续约看门狗：锁丢失（他实例接管）→ 取消本进程内任务。
+        lock_watcher = asyncio.create_task(
+            _watch_run_lock(session_id, run_id, lock_owner, handle),
+            name=f"pyexec-lockwatch-{run_id[:12]}",
+        )
 
     try:
         try:
@@ -386,9 +657,13 @@ async def create_run(
             )
         except asyncio.CancelledError:
             # 客户端断连 → ASGI 任务取消：先收口运行记录再上抛（不留 running 尸体）。
-            await _finalize_row(db, str(row.id), status="failed", exit_code=-1,
-                                error_code="PYTHON_RUN_CANCELLED_CLIENT",
-                                error_message="Client disconnected; run aborted.")
+            # 清理不得以异常取代取消（同 execute_queued_run 的挂起根因）。
+            try:
+                await _finalize_row(db, str(row.id), status="failed", exit_code=-1,
+                                    error_code="PYTHON_RUN_CANCELLED_CLIENT",
+                                    error_message="Client disconnected; run aborted.")
+            except Exception:  # noqa: BLE001 — 会话已不可用时放弃收口
+                logger.warning("[python_exec_runs] client-cancel finalize failed run=%s", row.id)
             raise
         except Exception:  # noqa: BLE001 — 沙箱外的意外故障也必须收口运行记录
             logger.exception("[python_exec_runs] runner crashed run=%s", row.id)
@@ -413,6 +688,21 @@ async def create_run(
         # 之间被 best-effort cancel 覆盖成功结果的空窗。
         await _finalize_with_outcome(db, str(row.id), outcome, code_text=code)
         await db.refresh(row)
+        if handle.lock_lost and row.status == "cancelled" and not handle.user_cancel_requested:
+            # ADR-0354 WP3：锁丢失的中断以 typed 原因码披露（不改状态/输出）。
+            # review：用户主动取消与锁丢失同时发生时保留用户取消语义，
+            # 不把用户主动取消误标为 LOCK_LOST。
+            await db.execute(
+                update(PythonExecRun)
+                .where(PythonExecRun.id == str(row.id), PythonExecRun.status == "cancelled")
+                .values(
+                    error_code="PYTHON_RUN_LOCK_LOST",
+                    error_message="Session run lock was lost to another instance; the run was interrupted.",
+                    correction_hint="同一会话在另一实例上开始了新的运行；请重新提交本运行。",
+                )
+            )
+            await db.commit()
+            await db.refresh(row)
 
         logger.info(
             "[python_exec_runs] run=%s session=%s status=%s artifacts=%d geojson=%d",
@@ -425,6 +715,19 @@ async def create_run(
         return _result_response(row, outcome)
     finally:
         executor.unregister_active(str(row.id))
+        lock_watcher.cancel()
+        try:
+            await lock_watcher
+        except asyncio.CancelledError:
+            logger.debug("[python_exec_runs] lock watcher cancelled run=%s", row.id)
+        except Exception:  # noqa: BLE001 — 看门狗收尾不阻断
+            logger.warning(
+                "[python_exec_runs] lock watcher failed run=%s", row.id, exc_info=True,
+            )
+        # 释放尽力而为：会话不可用（如关停取消）时不以异常取代取消。
+        await _release_run_lock(
+            db, session_id, owner=lock_owner, run_id=str(row.id), stage="sync-final"
+        )
 
 
 async def create_run_async(
@@ -438,8 +741,13 @@ async def create_run_async(
     input_refs: Optional[Sequence[str]] = None,
     timeout_s: Optional[int] = None,
     owner_token: Optional[str] = None,
-) -> PythonRunAcceptedResponse:
-    """异步提交临界区（P1 review：并发 POST 的 FIFO 原子分配点）。"""
+    env_requirements: Optional[Sequence[str]] = None,
+) -> Union[PythonRunAcceptedResponse, PythonRunResultResponse]:
+    """异步提交临界区（P1 review：并发 POST 的 FIFO 原子分配点）。
+
+    环境声明不满足时返回 failed 终态响应（形状与同步错误一致；前端按
+    非 queued 受理处理，不进轮询）。
+    """
     async with executor.submission_lock(session_id):
         return await _create_run_async_locked(
             db,
@@ -451,6 +759,7 @@ async def create_run_async(
             input_refs=input_refs,
             timeout_s=timeout_s,
             owner_token=owner_token,
+            env_requirements=env_requirements,
         )
 
 
@@ -465,7 +774,8 @@ async def _create_run_async_locked(
     input_refs: Optional[Sequence[str]] = None,
     timeout_s: Optional[int] = None,
     owner_token: Optional[str] = None,
-) -> PythonRunAcceptedResponse:
+    env_requirements: Optional[Sequence[str]] = None,
+) -> Union[PythonRunAcceptedResponse, PythonRunResultResponse]:
     """异步模式（ADR-0348 WP1）：行落 ``queued`` → 入执行器队列 → 立即返回。
 
     同会话按提交序串行（执行器单消费者 FIFO）；排队帽
@@ -473,6 +783,17 @@ async def _create_run_async_locked(
     代码不落库（payload 驻留执行器内存，隐私口径与同步一致）。
     """
     await sweep_stale_runs(db, session_id)
+    # ADR-0354 WP4：环境声明不满足 → 直接落 failed 终态（不排队、不执行）。
+    _, env_result = env_check_service.check_declaration_lines(
+        [str(r) for r in (env_requirements or [])]
+    )
+    if env_result is not None and not env_result.ok:
+        return await _reject_run_for_env(
+            db, session_id,
+            env_result=env_result,
+            code=code, script_path=script_path, save_as=save_as,
+            input_refs=input_refs, owner_token=owner_token, mode="async",
+        )
     if executor.queued_count(session_id) >= executor.MAX_QUEUE_PER_SESSION:
         raise RunBusyError(f"session {session_id} async queue is full")
     row = await _build_run_row(
@@ -525,44 +846,176 @@ async def _create_run_async_locked(
 
 
 async def execute_queued_run(payload: executor.QueuedPayload) -> None:
-    """执行器回调：认领 queued 行 → 转发沙箱 → 终态收口（自持会话）。"""
+    """执行器回调：等待跨实例运行锁 → 认领 queued 行 → 转发沙箱 → 终态收口。
+
+    ADR-0354 WP3：他实例持锁时本行留在 ``queued``（有界轮询等待；尊重
+    取消/清扫），锁空闲即认领 —— 两实例争用同会话时只有一个在运行、
+    另一个排队；持有者退出（进程消失）后租约过期接管，不产生僵尸任务。
+    """
     run_id = payload.run_id
     handle = executor.register_active(run_id)
     try:
         async with _session_factory() as db:
+            # ADR-0354 WP3：跨实例运行锁（等待期行保持 queued；清扫白名单
+            # 由 _INFLIGHT 覆盖）。
+            lock_owner = run_lock.instance_owner()
+            wait_deadline = time.monotonic() + run_lock.RUN_LOCK_WAIT_MAX_S
+            next_heartbeat = time.monotonic() + QUEUE_HEARTBEAT_INTERVAL_S
+            transient_errors = 0
+            while True:
+                try:
+                    if await run_lock.acquire_session_run_lock(
+                        db, payload.session_id, run_id=run_id, owner=lock_owner
+                    ):
+                        break
+                    queued_state = (
+                        await db.execute(
+                            select(PythonExecRun.status).where(PythonExecRun.id == run_id)
+                        )
+                    ).first()
+                    if queued_state is None or str(queued_state[0]) != "queued":
+                        return  # 行已被取消/清扫 —— 放弃排队，不重复执行
+                    if time.monotonic() > wait_deadline:
+                        await db.execute(
+                            update(PythonExecRun)
+                            .where(PythonExecRun.id == run_id, PythonExecRun.status == "queued")
+                            .values(
+                                status="failed",
+                                finished_at=_utcnow(),
+                                error_code="PYTHON_RUN_LOCK_BUSY",
+                                error_message="Another instance holds the session run lock; "
+                                              "the wait budget expired before dispatch.",
+                            )
+                        )
+                        await db.commit()
+                        logger.warning(
+                            "[python_exec_runs] queued run lock wait expired run=%s session=%s",
+                            run_id, payload.session_id[:16],
+                        )
+                        return
+                    # 排队心跳：给 queued 行续租约。建行时的租约只有 15s 宽限，
+                    # 不续约会被**持锁实例**上的任意读写扫成 EXECUTOR_LOST（跨实例
+                    # 清扫对账面）；本进程在等待中失联则心跳停止、租约自然过期。
+                    if time.monotonic() >= next_heartbeat:
+                        await db.execute(
+                            update(PythonExecRun)
+                            .where(PythonExecRun.id == run_id, PythonExecRun.status == "queued")
+                            .values(lease_until=_utcnow() + timedelta(seconds=ORPHAN_SWEEP_GRACE_S))
+                        )
+                        await db.commit()
+                        next_heartbeat = time.monotonic() + QUEUE_HEARTBEAT_INTERVAL_S
+                except DBAPIError:
+                    # 锁存储瞬时失联：先退避重试；重试用尽才把行收口成 typed
+                    # 失败（否则 15s 后被清扫成误导性的 EXECUTOR_LOST
+                    # 「process restart」），再上抛由 dispatcher 记录。
+                    transient_errors += 1
+                    if transient_errors > RUN_LOCK_WAIT_DB_RETRIES:
+                        await _fail_row_quietly(
+                            db, run_id,
+                            error_code="PYTHON_RUN_LOCK_UNAVAILABLE",
+                            error_message="Session run lock store stayed unreachable while queued; "
+                                          "the run was not executed.",
+                        )
+                        raise
+                    await asyncio.sleep(RUN_LOCK_DB_RETRY_BACKOFF_S * transient_errors)
+                    continue
+                transient_errors = 0  # 本轮成功：重置连续错误计数
+                await asyncio.sleep(run_lock.RUN_LOCK_POLL_INTERVAL_S)
             # 认领：queued → running（条件更新；已被 cancel/清扫收口则跳过）。
-            claim = await db.execute(
-                update(PythonExecRun)
-                .where(PythonExecRun.id == run_id, PythonExecRun.status == "queued")
-                .values(status="running", lease_until=_utcnow() + timedelta(seconds=RUN_LEASE_S))
-            )
-            await db.commit()
-            if not claim.rowcount:
-                return
+            # 此后锁已在本进程手中 —— claim 本体也在 try 内（review P0-1：
+            # rowcount 0 的 return 与 claim 的 DB 异常都必须走 finally 释放，
+            # 否则锁行残留至租约过期，会话被跨实例互斥阻塞 150s）。
+            lock_watcher: Optional[asyncio.Task[None]] = None
             try:
-                outcome = await run_python_in_session(
-                    payload.session_id,
-                    code=payload.code,
-                    script_path=payload.script_path,
-                    save_as=payload.save_as,
-                    args=payload.args,
-                    input_refs=payload.input_refs,
-                    timeout_s=payload.timeout_s,
-                    cancel_event=handle.cancel_event,
-                    collect_state=True,
+                claim = await db.execute(
+                    update(PythonExecRun)
+                    .where(PythonExecRun.id == run_id, PythonExecRun.status == "queued")
+                    .values(status="running", lease_until=_utcnow() + timedelta(seconds=RUN_LEASE_S))
                 )
-            except asyncio.CancelledError:
-                await _finalize_row(db, run_id, status="failed", exit_code=-1,
-                                    error_code="PYTHON_RUN_EXECUTOR_LOST",
-                                    error_message="Executor task was cancelled; run aborted.")
-                raise
-            except Exception:  # noqa: BLE001 — 沙箱外故障同样必须收口
-                logger.exception("[python_exec_runs] queued runner crashed run=%s", run_id)
-                await _finalize_row(db, run_id, status="failed", exit_code=-1,
-                                    error_code="PYTHON_RUN_INTERNAL",
-                                    error_message="Python execution failed unexpectedly; see server logs.")
-                return
-            await _finalize_with_outcome(db, run_id, outcome, code_text=payload.code)
+                await db.commit()
+                if not claim.rowcount:
+                    return
+                lock_watcher = asyncio.create_task(
+                    _watch_run_lock(payload.session_id, run_id, lock_owner, handle),
+                    name=f"pyexec-lockwatch-{run_id[:12]}",
+                )
+                # ADR-0354 WP2：执行前指纹复核——提交→执行之间脚本可能被改。
+                # inline 代码随内存 payload 不漂移（重算必然一致，等值短路）；
+                # script_path 重读工作区文件与行上指纹比对，不一致则拒绝执行。
+                row = await db.get(PythonExecRun, run_id)
+                recorded_sha = str(getattr(row, "code_sha256", "") or "") if row is not None else ""
+                if recorded_sha:
+                    fresh_sha, _ = _script_fingerprint(
+                        payload.session_id, code=payload.code, script_path=payload.script_path)
+                    if fresh_sha and fresh_sha != recorded_sha:
+                        await _finalize_row(
+                            db, run_id,
+                            status="failed",
+                            exit_code=-1,
+                            error_code="PYTHON_RUN_FINGERPRINT_MISMATCH",
+                            error_message="Script changed between submission and execution; "
+                                          "the modified script was not run.",
+                            correction_hint="脚本在提交后被修改过：请重新提交运行，或确认脚本内容后再运行。",
+                        )
+                        return
+                try:
+                    outcome = await run_python_in_session(
+                        payload.session_id,
+                        code=payload.code,
+                        script_path=payload.script_path,
+                        save_as=payload.save_as,
+                        args=payload.args,
+                        input_refs=payload.input_refs,
+                        timeout_s=payload.timeout_s,
+                        cancel_event=handle.cancel_event,
+                        collect_state=True,
+                    )
+                except asyncio.CancelledError:
+                    # 清理不得以异常取代取消（否则 dispatcher 会吞掉取消后
+                    # 继续排空队列 —— review 实测的挂起根因）：收口尽力而为。
+                    try:
+                        await _finalize_row(db, run_id, status="failed", exit_code=-1,
+                                            error_code="PYTHON_RUN_EXECUTOR_LOST",
+                                            error_message="Executor task was cancelled; run aborted.")
+                    except Exception:  # noqa: BLE001 — 会话已不可用时放弃收口
+                        logger.warning("[python_exec_runs] cancel-path finalize failed run=%s", run_id)
+                    raise
+                except Exception:  # noqa: BLE001 — 沙箱外故障同样必须收口
+                    logger.exception("[python_exec_runs] queued runner crashed run=%s", run_id)
+                    await _finalize_row(db, run_id, status="failed", exit_code=-1,
+                                        error_code="PYTHON_RUN_INTERNAL",
+                                        error_message="Python execution failed unexpectedly; see server logs.")
+                    return
+                await _finalize_with_outcome(db, run_id, outcome, code_text=payload.code)
+                if handle.lock_lost and not handle.user_cancel_requested:
+                    # ADR-0354 WP3：锁丢失的中断以 typed 原因码披露（不改状态/输出；
+                    # 条件 UPDATE 的 status=="cancelled" 守卫在 WHERE 中）。
+                    # review：用户主动取消与锁丢失同时发生时保留用户取消语义。
+                    await db.execute(
+                        update(PythonExecRun)
+                        .where(PythonExecRun.id == run_id, PythonExecRun.status == "cancelled")
+                        .values(
+                            error_code="PYTHON_RUN_LOCK_LOST",
+                            error_message="Session run lock was lost to another instance; the run was interrupted.",
+                            correction_hint="同一会话在另一实例上开始了新的运行；请重新提交本运行。",
+                        )
+                    )
+                    await db.commit()
+            finally:
+                if lock_watcher is not None:
+                    lock_watcher.cancel()
+                    try:
+                        await lock_watcher
+                    except asyncio.CancelledError:
+                        logger.debug("[python_exec_runs] lock watcher cancelled run=%s", run_id)
+                    except Exception:  # noqa: BLE001 — 看门狗收尾不阻断
+                        logger.warning(
+                            "[python_exec_runs] lock watcher failed run=%s", run_id, exc_info=True,
+                        )
+                # 释放尽力而为：会话不可用（如关停取消）时不以异常取代取消。
+                await _release_run_lock(
+                    db, payload.session_id, owner=lock_owner, run_id=run_id, stage="queued-final"
+                )
     finally:
         executor.unregister_active(run_id)
 
@@ -743,6 +1196,11 @@ async def cancel_run(db: AsyncSession, session_id: str, run_id: str) -> tuple[bo
         if status in _TERMINAL_STATUSES:
             return False, "already_finished"
         if status == "queued":
+            # review：重读仍是 queued（仍挂账）—— 重试一次翻转；再零行
+            # 说明恰在本读与本翻之间被收口为终态，此时 409 语义才成立。
+            if await _flip_to_cancelled(db, run_id, from_status="queued"):
+                executor.remove_queued(run_id)
+                return True, "cancelled"
             return False, "already_finished"
         # status == running：继续走下方中断分支。
     if executor.request_cancel(run_id):
@@ -815,8 +1273,13 @@ def outputs_view(row: PythonExecRun) -> dict[str, object]:
         "status": str(row.status),
         "artifacts": artifacts,
         "geojson_refs": geojson_refs,
-        "created_files": [],
-        "modified_files": [],
+        # ADR-0354 WP1：读运行行上的文件投影列（旧行缺列时为 None → 空表）。
+        "created_files": [
+            str(f) for f in (row.created_files if isinstance(row.created_files, list) else [])
+        ],
+        "modified_files": [
+            str(f) for f in (row.modified_files if isinstance(row.modified_files, list) else [])
+        ],
     }
 
 

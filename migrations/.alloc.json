@@ -117,6 +117,9 @@
     "zcode/p3-python-workbench-v2-20261217-b828b3f9": [
       "0123"
     ],
+    "zcode/p5-python-workbench-v3-20261219-d8cd4102": [
+      "0126"
+    ],
     "zcode/p7-workflow-notification-outbound-20261219-d8cd4102": [
       "0124",
       "0125"
@@ -259,6 +262,11 @@
       "branch": "zcode/p7-workflow-notification-outbound-20261219-d8cd4102",
       "revision": "0124_notification_subscriptions_deliveries",
       "down_revision": "0123_python_workbench_v2"
+    },
+    "0126": {
+      "branch": "zcode/p5-python-workbench-v3-20261219-d8cd4102",
+      "revision": "0126_python_workbench_v3",
+      "down_revision": "0124_notification_subscriptions_deliveries"
     }
   }
 }

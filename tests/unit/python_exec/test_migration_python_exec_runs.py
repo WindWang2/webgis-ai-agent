@@ -14,6 +14,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 MIGRATION = REPO / "migrations" / "versions" / "0121_python_exec_runs.py"
 MIGRATION_V2 = REPO / "migrations" / "versions" / "0123_python_workbench_v2.py"
+MIGRATION_V3 = REPO / "migrations" / "versions" / "0126_python_workbench_v3.py"
 ALLOC = REPO / "migrations" / ".alloc.json"
 
 
@@ -97,6 +98,21 @@ def test_migration_columns_match_model():
             continue
         col_name = node.args[1].args[0].value
         mig_columns.add(col_name)
+    # 0124（ADR-0354）的加列（staged_inputs / created_files / modified_files）
+    # 同款纳入列集合护栏。
+    v3_src = MIGRATION_V3.read_text(encoding="utf-8")
+    for node in ast.walk(ast.parse(v3_src)):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "add_column"):
+            continue
+        if not (len(node.args) >= 2 and isinstance(node.args[0], ast.Constant)
+                and node.args[0].value == "python_exec_runs"
+                and isinstance(node.args[1], ast.Call)
+                and isinstance(node.args[1].func, ast.Attribute)
+                and node.args[1].func.attr == "Column"):
+            continue
+        col_name = node.args[1].args[0].value
+        mig_columns.add(col_name)
     assert mig_columns == model_columns, (
         f"migration/model column drift: missing_in_migration={model_columns - mig_columns}, "
         f"extra_in_migration={mig_columns - model_columns}"
@@ -110,6 +126,17 @@ def test_alloc_reservation_0123():
     reservation = data["reservations"]["0123"]
     assert reservation["revision"] == "0123_python_workbench_v2"
     assert reservation["down_revision"] == "0122_ramp_editor_approval_countersign"
+    assert reservation["branch"] == branch
+
+
+def test_alloc_reservation_0126():
+    """0126（ADR-0354）段位登记：p5 在 p7 的 0124/0125 之后领号。"""
+    data = json.loads(ALLOC.read_text(encoding="utf-8"))
+    branch = "zcode/p5-python-workbench-v3-20261219-d8cd4102"
+    assert branch in data["segments"] and "0126" in data["segments"][branch]
+    reservation = data["reservations"]["0126"]
+    assert reservation["revision"] == "0126_python_workbench_v3"
+    assert reservation["down_revision"] == "0124_notification_subscriptions_deliveries"
     assert reservation["branch"] == branch
 
 

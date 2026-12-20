@@ -17,8 +17,9 @@
  * - i18n 命名空间 pythonWorkbench（zh-CN / en-US 同键集）。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileDown, FileText, FileUp, GitFork, History, Plus, RefreshCw, Play } from 'lucide-react';
+import { FileDown, FileText, FileUp, GitFork, History, Package, Plus, RefreshCw, Play } from 'lucide-react';
 import { useT } from '@/lib/i18n/useT';
+import { describeApiError } from '@/lib/api/transport';
 import { useHudStore } from '@/lib/store/useHudStore';
 import { requestRefFC } from '@/lib/data-plane/ref-service';
 import { markRefSourceFailed } from '@/lib/mapspec/ref-source-resolver';
@@ -32,19 +33,36 @@ import {
   importPythonNotebook,
   isRunAccepted,
   listPythonRuns,
+  publishPythonRunArtifact,
   savePythonFlowWorkflow,
+  type PythonArtifactPublishResponse,
+  type PythonEnvCheck,
   type PythonNotebookCell,
   type PythonRunArtifact,
   type PythonRunDetail,
   type PythonRunResultResponse,
   type PythonRunStatus,
 } from '@/lib/api/python-exec';
-import { PythonCell, parseInputRefs, type CellCallbacks, type CellKind, type WorkbenchCell } from './cell';
-import { RunOutputsView, type AddLayerFn, type OpenCartographyFn } from './outputs';
+import { PythonCell, parseEnvRequirements, parseInputRefs, type CellCallbacks, type CellKind, type WorkbenchCell } from './cell';
+import {
+  PublishArtifactForm,
+  RunOutputsView,
+  type AddLayerFn,
+  type OpenCartographyFn,
+  type PublishArtifactFn,
+  type PublishArtifactTarget,
+} from './outputs';
 import { RunStatePanels } from './state-panel';
 import { CancelRunButton, RUN_STATUS_LABEL } from './run-status';
 import { RunHistoryView } from './run-history';
-import { loadWorkbenchCache, saveWorkbenchCache } from './workbench-cache';
+import {
+  commitRunResultToCache,
+  loadInflightRuns,
+  loadWorkbenchCache,
+  saveInflightRuns,
+  saveWorkbenchCache,
+  type WorkbenchInflightRun,
+} from './workbench-cache';
 
 function newCell(kind: CellKind = 'code', code = ''): WorkbenchCell {
   return {
@@ -62,7 +80,72 @@ const WORKSPACE_BYTES_CAP = 200;
 const ASYNC_POLL_INTERVAL_MS = 800;
 const ASYNC_POLL_BUDGET_MS = 1_200_000;
 
+/**
+ * 错误文案：优先取后端 typed detail（`describeApiError`）；网络层
+ * `TypeError`（fetch 失败）用翻译后的 fallback —— 共享 helper 的该分支
+ * 是硬编码中文（不在本波所有权内），en-US 下不能直接透出。
+ */
+function errorText(err: unknown, fallback: string): string {
+  return err instanceof TypeError ? fallback : describeApiError(err, fallback);
+}
+
 const RUN_STATUS_WORDS: PythonRunStatus[] = ['queued', 'running', 'succeeded', 'failed', 'cancelled', 'timeout'];
+
+/** detail.result_data 里的 env_check（同步响应是顶层字段；异步拒绝与恢复
+ * 路径把它放在 result_data）—— 形状不符时诚实缺席。 */
+function envCheckFromDetail(resultData: unknown): PythonRunResultResponse['env_check'] {
+  const candidate = (resultData as { env_check?: unknown } | null | undefined)?.env_check;
+  if (
+    typeof candidate === 'object' && candidate !== null &&
+    typeof (candidate as { ok?: unknown }).ok === 'boolean' &&
+    Array.isArray((candidate as { missing?: unknown }).missing)
+  ) {
+    return candidate as PythonEnvCheck;
+  }
+  return undefined;
+}
+
+/**
+ * 运行详情 → 工作台结果投影（ADR-0354 WP1/WP6）。轮询恢复与「挂载前已
+ * 终态」两条恢复路径**共用**本函数：同一数据面（三投影 + 产物经 outputs
+ * 端点补齐），不出现「恢复后的运行没有上图/出版/下载按钮」的口径分叉。
+ */
+function resultFromDetail(
+  detail: PythonRunDetail,
+  artifacts: PythonRunArtifact[],
+  geojsonRefs: string[],
+): PythonRunResultResponse {
+  const terminal: PythonRunStatus = detail.status;
+  return {
+    run_id: detail.run_id,
+    session_id: detail.session_id,
+    status: terminal,
+    mode: detail.mode ?? 'async',
+    ok: terminal === 'succeeded',
+    exit_code: detail.exit_code,
+    timed_out: terminal === 'timeout',
+    duration_ms: detail.duration_ms,
+    script: detail.script_label,
+    stdout: detail.stdout_summary ?? '',
+    stderr: detail.stderr_summary ?? '',
+    stdout_truncated: detail.stdout_truncated,
+    stderr_truncated: detail.stderr_truncated,
+    result_data: detail.result_data,
+    env_check: envCheckFromDetail(detail.result_data),
+    // WP1：输入与文件投影（异步轮询与同步同一口径；旧行缺省为空表）。
+    staged_inputs: detail.staged_inputs ?? [],
+    created_files: detail.created_files ?? [],
+    modified_files: detail.modified_files ?? [],
+    artifacts,
+    geojson_refs: geojsonRefs,
+    result_images: detail.result_images ?? [],
+    error_code: detail.error_code,
+    error_message: detail.error_message,
+    correction_hint: detail.correction_hint,
+    created_at: detail.created_at,
+    finished_at: detail.finished_at,
+  };
+}
 
 export function PythonWorkbench({
   sessionId,
@@ -95,6 +178,12 @@ export function PythonWorkbench({
   const [asyncMode, setAsyncMode] = useState(false);
   /** 异步轮询中的 run_id：取消按钮在轮询期间保持可用（WP1 语义）。 */
   const [pollingRunId, setPollingRunId] = useState<string | null>(null);
+  /** 同步运行中经运行历史发现的 run_id（WP6：同步取消按钮的数据面）。 */
+  const [syncRunId, setSyncRunId] = useState<string | null>(null);
+  /** 出版请求在途（WP5：按钮防重复提交）。 */
+  const [publishBusy, setPublishBusy] = useState(false);
+  /** 待出版的产物（WP5：点击「出版」后进入确认表单；null = 表单关闭）。 */
+  const [publishDraft, setPublishDraft] = useState<PublishArtifactTarget | null>(null);
   const [workspaceFiles, setWorkspaceFiles] = useState<Array<{ path: string; bytes: number }>>(
     cached?.workspaceFiles ?? [],
   );
@@ -105,6 +194,8 @@ export function PythonWorkbench({
   const [historySince, setHistorySince] = useState<string>('');
   const [historyUntil, setHistoryUntil] = useState<string>('');
   const notebookFileRef = useRef<HTMLInputElement>(null);
+  /** 在途异步运行清单（cache 持久化；挂载时恢复轮询）。 */
+  const inflightRef = useRef<WorkbenchInflightRun[]>([]);
 
   const activeSessionId = sessionId ?? null;
 
@@ -159,15 +250,31 @@ export function PythonWorkbench({
     }
   }, [activeSessionId, ownerToken, historyStatus, historySince, historyUntil]);
 
-  /** 异步受理 → 轮询 detail 到终态 → 合成结果投影（产物经 outputs 端点补齐）。 */
+  /** 产物补齐（outputs 端点）；失败降级为空产物（输出区仍渲染文本摘要）。 */
+  const fetchRunOutputs = useCallback(
+    async (sessionId: string, runId: string): Promise<{ artifacts: PythonRunArtifact[]; geojsonRefs: string[] }> => {
+      try {
+        const outs = await getPythonRunOutputs(sessionId, runId, { ownerToken });
+        return { artifacts: outs.artifacts, geojsonRefs: outs.geojson_refs };
+      } catch {
+        return { artifacts: [], geojsonRefs: [] };
+      }
+    },
+    [ownerToken],
+  );
+
+  /** 异步受理 → 轮询 detail 到终态 → 合成结果投影（产物经 outputs 端点补齐）。
+   * ``sessionIdOverride``：WP6 恢复场景（整页刷新后面板 sessionId 尚未重建）
+   * 用在途记录自带的会话 id 轮询。 */
   const pollRunUntilTerminal = useCallback(
-    async (runId: string): Promise<PythonRunResultResponse> => {
-      if (!activeSessionId) throw new Error(t('errors.runFailed'));
+    async (runId: string, sessionIdOverride?: string): Promise<PythonRunResultResponse> => {
+      const pollSessionId = sessionIdOverride ?? activeSessionId;
+      if (!pollSessionId) throw new Error(t('errors.runFailed'));
       const deadline = Date.now() + asyncPollBudgetMs;
       let detail: PythonRunDetail | null = null;
       while (Date.now() < deadline) {
         try {
-          detail = await getPythonRun(activeSessionId, runId, { ownerToken });
+          detail = await getPythonRun(pollSessionId, runId, { ownerToken });
           if (detail.status !== 'queued' && detail.status !== 'running') break;
         } catch {
           // 瞬时 GET 失败不冒充终态、不丢取消入口；在预算内重试。
@@ -177,76 +284,67 @@ export function PythonWorkbench({
       if (detail == null || detail.status === 'queued' || detail.status === 'running') {
         throw new Error(t('errors.runTimeout'));
       }
-      let artifacts: PythonRunArtifact[] = [];
-      let geojsonRefs: string[] = [];
-      try {
-        const outs = await getPythonRunOutputs(activeSessionId, runId, { ownerToken });
-        artifacts = outs.artifacts;
-        geojsonRefs = outs.geojson_refs;
-      } catch {
-        // 产物补齐失败不冒充空产物之外的东西（输出区仍渲染文本摘要）
-      }
-      const terminal: PythonRunStatus = detail.status;
-      return {
-        run_id: detail.run_id,
-        session_id: detail.session_id,
-        status: terminal,
-        mode: detail.mode ?? 'async',
-        ok: terminal === 'succeeded',
-        exit_code: detail.exit_code,
-        timed_out: terminal === 'timeout',
-        duration_ms: detail.duration_ms,
-        script: detail.script_label,
-        stdout: detail.stdout_summary ?? '',
-        stderr: detail.stderr_summary ?? '',
-        stdout_truncated: detail.stdout_truncated,
-        stderr_truncated: detail.stderr_truncated,
-        result_data: detail.result_data,
-        staged_inputs: [],
-        created_files: [],
-        modified_files: [],
-        artifacts,
-        geojson_refs: geojsonRefs,
-        result_images: detail.result_images ?? [],
-        error_code: detail.error_code,
-        error_message: detail.error_message,
-        correction_hint: detail.correction_hint,
-        created_at: detail.created_at,
-        finished_at: detail.finished_at,
-      };
+      const { artifacts, geojsonRefs } = await fetchRunOutputs(pollSessionId, runId);
+      return resultFromDetail(detail, artifacts, geojsonRefs);
     },
-    [activeSessionId, ownerToken, asyncPollBudgetMs, t],
+    [activeSessionId, ownerToken, asyncPollBudgetMs, fetchRunOutputs, t],
+  );
+
+  /** WP4：收集目标代码单元格上方的环境声明行（env 单元格文本 → 行数组）。 */
+  const collectEnvRequirements = useCallback(
+    (cellId: string): string[] => {
+      const idx = cells.findIndex((c) => c.id === cellId);
+      if (idx <= 0) return [];
+      const lines: string[] = [];
+      for (const cell of cells.slice(0, idx)) {
+        if (cell.kind === 'env') lines.push(...parseEnvRequirements(cell.code));
+      }
+      return lines;
+    },
+    [cells],
   );
 
   const runCell = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<PythonRunResultResponse | null> => {
       const cell = cells.find((c) => c.id === id);
-      if (!cell || busy || !activeSessionId || cell.kind === 'note') return;
+      if (!cell || busy || !activeSessionId || cell.kind === 'note' || cell.kind === 'env') return null;
       setBusy(true);
       setError(null);
       setHint(null);
+      setSyncRunId(null);
       setCells((prev) => prev.map((c) => (c.id === id ? { ...c, status: 'running' } : c)));
       try {
+        const envRequirements = collectEnvRequirements(id);
         const submitted = await createPythonRun(
           activeSessionId,
           {
             code: cell.code,
             input_refs: parseInputRefs(cell.inputRefsText),
             timeout_s: cell.timeoutS ?? undefined,
+            // WP4：声明非空才携带（空 = 无声明约束，请求面保持 v2 形状）。
+            env_requirements: envRequirements.length > 0 ? envRequirements : undefined,
           },
           { ownerToken, mode: asyncMode ? 'async' : 'sync' },
         );
         let result: PythonRunResultResponse;
         if (isRunAccepted(submitted)) {
+          // WP6：在途清单同步进内存 ref + sessionStorage（刷新后恢复轮询）。
+          inflightRef.current = [...inflightRef.current.filter((e) => e.runId !== submitted.run_id), { runId: submitted.run_id, cellId: id, sessionId: activeSessionId }];
+          saveInflightRuns(activeSessionId, inflightRef.current);
           setPollingRunId(submitted.run_id);
           try {
             result = await pollRunUntilTerminal(submitted.run_id);
           } finally {
+            inflightRef.current = inflightRef.current.filter((e) => e.runId !== submitted.run_id);
+            saveInflightRuns(activeSessionId, inflightRef.current);
             setPollingRunId(null);
           }
         } else {
           result = submitted;
         }
+        // WP6：终态先落模块缓存再 setState —— 同步 POST / 异步轮询期间切
+        // tab（组件已卸载）时结果不丢，重挂载读回终态而非 running 僵尸。
+        commitRunResultToCache(activeSessionId, id, result);
         setActiveRunId(result.run_id);
         setResults((prev) => ({ ...prev, [id]: result }));
         setCells((prev) =>
@@ -254,37 +352,92 @@ export function PythonWorkbench({
             c.id === id ? { ...c, status: result.status, durationMs: result.duration_ms ?? null } : c,
           ),
         );
+        if (result.error_code === 'PYTHON_ENV_UNSATISFIED') {
+          setHint(t('env.unsatisfiedHint'));
+        }
+        return result;
       } catch (err) {
         setCells((prev) => prev.map((c) => (c.id === id ? { ...c, status: 'failed' } : c)));
         setResults((prev) => ({ ...prev, [id]: null }));
-        setError(err instanceof Error ? err.message : t('errors.runFailed'));
+        // 后端 typed 文案优先（如 PYTHON_ENV_DECLARATION_INVALID 的行级原因）。
+        setError(errorText(err, t('errors.runFailed')));
+        return null;
       } finally {
         setBusy(false);
+        setSyncRunId(null);
         void refreshSidebars();
       }
     },
-    [cells, busy, activeSessionId, ownerToken, asyncMode, pollRunUntilTerminal, refreshSidebars, t],
+    [cells, busy, activeSessionId, ownerToken, asyncMode, collectEnvRequirements, pollRunUntilTerminal, refreshSidebars, t],
   );
 
   const runAll = useCallback(async () => {
     for (const cell of cells) {
       // 顺序执行：沙箱按会话串行（runner 的 workspace lock 同语义）；
-      // 说明块（note）不执行（ADR-0348 WP3）。
-      if (cell.kind === 'note') continue;
-      await runCell(cell.id);
+      // 说明块与环境声明单元格不执行（WP3 / WP4 —— env 声明随其后第一个
+      // 代码单元格的运行请求发送）；环境拒绝 → fail-fast（拒绝运行后续
+      // 代码单元格，诚实披露）；提交类硬失败（网络 / 5xx，无结果返回）
+      // 同样终止 —— 连续向已故障的链路追加请求没有意义。
+      if (cell.kind === 'note' || cell.kind === 'env') continue;
+      const result = await runCell(cell.id);
+      if (result == null || result.error_code === 'PYTHON_ENV_UNSATISFIED') return;
     }
   }, [cells, runCell]);
 
+  /** 取消目标（优先级）：异步 / 恢复轮询中的 run → 同步运行中已发现的
+   * run → 空闲时的最近一次运行。同步 POST 在途但 run_id 尚未发现
+   *（≤800ms 发现窗口）时**不**回退到上一次运行的 stale id —— 取消会打到
+   * 已终态行并弹出 409 横幅；此时按钮禁用，发现后立即可用。 */
+  const cancelTargetRunId = pollingRunId ?? syncRunId ?? (busy ? null : activeRunId);
+
   const cancelActiveRun = useCallback(async () => {
-    const targetRunId = pollingRunId ?? activeRunId;
-    if (!targetRunId || !activeSessionId) return;
+    if (!cancelTargetRunId || !activeSessionId) return;
     try {
-      await cancelPythonRun(activeSessionId, targetRunId, { ownerToken });
+      await cancelPythonRun(activeSessionId, cancelTargetRunId, { ownerToken });
     } catch {
       setError(t('errors.cancelConflict'));
     }
     void refreshSidebars();
-  }, [pollingRunId, activeRunId, activeSessionId, ownerToken, refreshSidebars, t]);
+  }, [cancelTargetRunId, activeSessionId, ownerToken, refreshSidebars, t]);
+
+  /** WP5：点击「出版」→ 打开确认表单（标题 + 必填 license）。既有出版链
+   * 的作者门要求 license 必填 —— 由作者显式声明，不伪造默认值。 */
+  const onPublishArtifact: PublishArtifactFn = useCallback(
+    ({ runId, refId, name }) => {
+      if (!activeSessionId || !runId) return;
+      setError(null);
+      setHint(null);
+      setPublishDraft({ runId, refId, name });
+    },
+    [activeSessionId],
+  );
+
+  /** WP5：确认出版 —— 走既有出版链，结果在工作台 hint 区披露。 */
+  const confirmPublish = useCallback(
+    async ({ title, license }: { title: string; license: string }) => {
+      if (!activeSessionId || !publishDraft) return;
+      setPublishBusy(true);
+      setError(null);
+      try {
+        const res: PythonArtifactPublishResponse = await publishPythonRunArtifact(
+          activeSessionId,
+          publishDraft.runId,
+          { ref_id: publishDraft.refId, title, confirm: true, license },
+          { ownerToken },
+        );
+        setHint(t('outputs.published', { title: res.title, version: res.version, id: res.publication_id }));
+        setPublishDraft(null);
+        void refreshSidebars();
+      } catch (err) {
+        // 透出出版链的引导文案（「请先把 GeoJSON 加入图层」「会话制图 spec
+        // 还包含其他可投影图层」…），而不是「API error: 422」。
+        setError(errorText(err, t('outputs.publishFailed')));
+      } finally {
+        setPublishBusy(false);
+      }
+    },
+    [activeSessionId, publishDraft, ownerToken, refreshSidebars, t],
+  );
 
   // 挂载即拉取工作区与历史（失败静默：新会话可能尚未建工作区）。
   useEffect(() => {
@@ -292,10 +445,121 @@ export function PythonWorkbench({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 会话切换时重拉
   }, [activeSessionId]);
 
+  // 出版确认表单不跨会话残留（目标产物属于上一个会话）。
+  useEffect(() => {
+    setPublishDraft(null);
+  }, [activeSessionId]);
+
+  // WP6：恢复在途异步运行的轮询（切 tab / 刷新后；只轮询，不重复提交）。
+  /** 恢复结果落缓存 + 写回单元格（组件已卸载时仅缓存生效，重挂载读回）。 */
+  const commitRestored = useCallback((cellId: string, sessionId: string, result: PythonRunResultResponse) => {
+    commitRunResultToCache(sessionId, cellId, result);
+    setActiveRunId(result.run_id);
+    setResults((prev) => ({ ...prev, [cellId]: result }));
+    setCells((prev) =>
+      prev.map((c) =>
+        c.id === cellId
+          ? { ...c, status: result.status, durationMs: result.duration_ms ?? null }
+          : c,
+      ),
+    );
+  }, []);
+  const restoreInflightRef = useRef<(inflight: WorkbenchInflightRun[]) => Promise<void>>(async () => {});
+  useEffect(() => {
+    restoreInflightRef.current = async (inflight: WorkbenchInflightRun[]) => {
+      for (const entry of inflight) {
+        // WP6：面板 sessionId 可能尚未重建（整页刷新）—— 记录自带会话 id 兜底。
+        const restoreSessionId = activeSessionId ?? entry.sessionId;
+        if (!restoreSessionId) continue;
+        // 同步占位（await 之前）：deps 抖动（ownerToken / sessionId 变化）
+        // 会让本 effect 重跑 —— 先占位再发请求，同一运行不会被双开轮询。
+        if (inflightRef.current.some((e) => e.runId === entry.runId)) continue;
+        inflightRef.current = [
+          ...inflightRef.current,
+          { runId: entry.runId, cellId: entry.cellId, sessionId: restoreSessionId },
+        ];
+        // 释放占位 + 清本会话的在途存储记录（恢复完成 / 失败 / 丢弃）。
+        const release = () => {
+          inflightRef.current = inflightRef.current.filter((e) => e.runId !== entry.runId);
+          saveInflightRuns(restoreSessionId, inflightRef.current);
+        };
+        try {
+          const detail = await getPythonRun(restoreSessionId, entry.runId, { ownerToken });
+          if (detail.status === 'queued' || detail.status === 'running') {
+            setPollingRunId(entry.runId);
+            void pollRunUntilTerminal(entry.runId, restoreSessionId)
+              .then((result) => {
+                commitRestored(entry.cellId, restoreSessionId, result);
+                void refreshSidebars();
+              })
+              .catch(() => {
+                // 轮询失败（预算耗尽 / 网络）：清在途记录；运行历史为权威视图。
+              })
+              .finally(() => {
+                release();
+                setPollingRunId((cur) => (cur === entry.runId ? null : cur));
+              });
+          } else {
+            // 挂载前已到终态：直接合成结果（不轮询、不重新提交）。产物与
+            // 轮询路径同口径 —— 同样经 outputs 端点补齐（上图 / 出版 /
+            // 下载按钮不因恢复路径而缺席）。
+            const { artifacts, geojsonRefs } = await fetchRunOutputs(restoreSessionId, entry.runId);
+            commitRestored(entry.cellId, restoreSessionId, resultFromDetail(detail, artifacts, geojsonRefs));
+            release();
+          }
+        } catch {
+          // 详情拉取失败：释放占位、保守丢弃（下次挂载可重试；运行历史为
+          // 权威视图）。
+          release();
+        }
+      }
+    };
+    // 挂载恢复：模块级缓存（tab 切换）+ sessionStorage（整页刷新）双来源合并。
+    const cached = loadWorkbenchCache(activeSessionId ?? '');
+    const stored = loadInflightRuns(activeSessionId); // 面板无会话时取全部（按记录自带 sessionId 恢复）
+    const merged = [...(cached?.inflightRuns ?? [])];
+    for (const item of stored) {
+      if (!merged.some((e) => e.runId === item.runId)) merged.push(item);
+    }
+    void restoreInflightRef.current(merged);
+  }, [activeSessionId, ownerToken, pollRunUntilTerminal, fetchRunOutputs, commitRestored, refreshSidebars]);
+
+  // WP6：同步运行中发现 run_id —— 轮询运行历史（running 行）作为取消按钮
+  // 的数据面（同步 POST 阻塞期间响应体尚未到达）。
+  useEffect(() => {
+    if (!busy || asyncMode || pollingRunId || !activeSessionId) {
+      return;
+    }
+    let alive = true;
+    const timer = setInterval(() => {
+      void (async () => {
+        try {
+          const hist = await listPythonRuns(activeSessionId, { ownerToken, status: 'running' });
+          if (!alive) return;
+          const match = hist.items.find((it) => it.mode === 'sync' || it.mode === undefined);
+          if (match) setSyncRunId(match.run_id);
+        } catch {
+          // 发现失败不阻断主流程（下一轮询重试）
+        }
+      })();
+    }, 800);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [busy, asyncMode, pollingRunId, activeSessionId, ownerToken]);
+
   // 会话态写回模块级缓存（tab 卸载后可读回，不丢单元格与结果）。
   useEffect(() => {
-    saveWorkbenchCache(activeSessionId ?? '', { cells, results, activeRunId, workspaceFiles, history });
-  }, [activeSessionId, cells, results, activeRunId, workspaceFiles, history]);
+    saveWorkbenchCache(activeSessionId ?? '', {
+      cells,
+      results,
+      activeRunId,
+      workspaceFiles,
+      history,
+      inflightRuns: inflightRef.current,
+    });
+  }, [activeSessionId, cells, results, activeRunId, workspaceFiles, history, pollingRunId]);
 
   /** WP2：GeoJSON 产物 → 既有图层挂载入口（引用式 FC + `_refId`，与
    * lib/chat/adapters.ts 挂载链同形状 —— `_refId` 是 ensureLayerData 的
@@ -363,6 +627,8 @@ export function PythonWorkbench({
 
   const addCell = () => setCells((prev) => [...prev, newCell()]);
   const addNoteCell = () => setCells((prev) => [...prev, newCell('note')]);
+  /** WP4：环境声明单元格（声明本工作簿需要的第三方包与版本范围）。 */
+  const addEnvCell = () => setCells((prev) => [...prev, newCell('env')]);
 
   /** ADR-0348 WP3：导入 .ipynb（code 单元 → 单元格，markdown/raw → 说明块）。 */
   const onImportNotebookFile = useCallback(
@@ -382,9 +648,7 @@ export function PythonWorkbench({
         setError(
           err instanceof SyntaxError
             ? t('notebook.invalidFile')
-            : err instanceof Error
-              ? err.message
-              : t('notebook.invalidFile'),
+            : errorText(err, t('notebook.invalidFile')),
         );
       } finally {
         if (notebookFileRef.current) notebookFileRef.current.value = '';
@@ -393,15 +657,15 @@ export function PythonWorkbench({
     [activeSessionId, ownerToken, t],
   );
 
-  /** ADR-0348 WP3：导出单元格流为 .ipynb（合法 nbformat 4.5）。 */
+  /** ADR-0348 WP3：导出单元格流为 .ipynb（合法 nbformat 4.5）。
+   * WP4：环境声明单元格不进 .ipynb（声明是工作簿本地语义，nbformat 无此单元类型）。 */
   const onExportNotebook = useCallback(async () => {
     if (!activeSessionId) return;
     setError(null);
     try {
-      const payload: PythonNotebookCell[] = cells.map((c) => ({
-        kind: c.kind,
-        code: c.code,
-      }));
+      const payload: PythonNotebookCell[] = cells
+        .filter((c) => c.kind !== 'env')
+        .map((c) => ({ kind: c.kind === 'note' ? 'note' : 'code', code: c.code }));
       const res = await exportPythonNotebook(activeSessionId, payload, { ownerToken });
       const blob = new Blob([JSON.stringify(res.notebook, null, 2)], {
         type: 'application/json',
@@ -433,7 +697,10 @@ export function PythonWorkbench({
         activeSessionId,
         {
           project_id: activeProjectId,
-          cells: cells.map((c) => ({ kind: c.kind, code: c.code })),
+          // WP4：环境声明不进工作流（工作流输入绑定语义之外）。
+          cells: cells
+            .filter((c) => c.kind !== 'env')
+            .map((c) => ({ kind: c.kind === 'note' ? 'note' : 'code', code: c.code })),
         },
         { ownerToken },
       );
@@ -447,7 +714,7 @@ export function PythonWorkbench({
       });
       setHint(t('workflow.opened', { name: res.name }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('errors.runFailed'));
+      setError(errorText(err, t('errors.runFailed')));
     }
   }, [activeSessionId, activeProjectId, cells, ownerToken, t]);
 
@@ -458,7 +725,7 @@ export function PythonWorkbench({
         <span className="flex-1" />
         <CancelRunButton
           onCancel={() => void cancelActiveRun()}
-          disabled={(!activeRunId && !pollingRunId) || (busy && !pollingRunId)}
+          disabled={!cancelTargetRunId}
         />
         <button
           type="button"
@@ -488,6 +755,16 @@ export function PythonWorkbench({
           onClick={addNoteCell}
         >
           {t('cell.addNote')}
+        </button>
+        <button
+          type="button"
+          data-testid="pyexec-add-env"
+          aria-label={t('cell.addEnvAria')}
+          className="inline-flex items-center gap-1 rounded border border-edge-subtle px-2 py-1 text-xs text-body hover:bg-surface-sunken"
+          onClick={addEnvCell}
+        >
+          <Package className="h-3 w-3" aria-hidden />
+          {t('cell.addEnv')}
         </button>
       </header>
       <div className="flex flex-wrap items-center gap-2" data-testid="pyexec-toolbar">
@@ -555,6 +832,15 @@ export function PythonWorkbench({
           {hint}
         </p>
       )}
+      {publishDraft && (
+        <PublishArtifactForm
+          key={`${publishDraft.runId}:${publishDraft.refId}`}
+          target={publishDraft}
+          busy={publishBusy}
+          onConfirm={(args) => void confirmPublish(args)}
+          onCancel={() => setPublishDraft(null)}
+        />
+      )}
 
       <div className="space-y-2" data-testid="pyexec-cells">
         {cells.map((cell, i) => (
@@ -571,6 +857,8 @@ export function PythonWorkbench({
                 result={results[cell.id] ?? null}
                 onAddToLayer={addToLayer}
                 onOpenCartography={openCartography}
+                onPublish={onPublishArtifact}
+                publishBusy={publishBusy}
               />
             </div>
             <RunStatePanels

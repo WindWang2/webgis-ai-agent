@@ -141,3 +141,77 @@ workflow**:
 - Multi-process/multi-instance serialization and cancellation boundaries are
   recorded in ADR-0348; this wave keeps the single-instance in-process executor
   and the existing sandbox session lock.
+
+## Environment declaration cells (v3)
+
+The **Environment** toolbar button adds a non-executing declaration cell
+(one pip-style requirement per line, e.g. `pandas>=2.0`). Before running a
+code cell below it, the server performs a **read-only availability check**:
+
+- Missing or mismatched versions refuse the run (`PYTHON_ENV_UNSATISFIED`)
+  with a structured missing list (declaration, missing/mismatch, installed);
+- **Check-only, never installs**: the declaration text never enters the
+  sandbox and is never executed as code;
+- **Strict parsing, declarations are never rewritten**: invalid lines, lines
+  over 256 characters, direct URL references (`pkg @ https://…`) and more
+  than 16 lines are rejected (`PYTHON_ENV_DECLARATION_INVALID`) instead of
+  being truncated or silently downgraded; a line with an environment marker
+  (e.g. `pkg>=1.0; python_version >= "3.10"`) that does not apply to the
+  current interpreter is treated as unconstrained; trailing comments
+  (`pandas>=2.0  # production`) are stripped the way pip does;
+- Fix the declaration (or provision the dependency) and rerun; "Run all"
+  stops at the first refused cell.
+
+## Input and file projections (v3)
+
+Async runs now match the sync contract: run detail, outputs and history show
+the run's **staged inputs**, **created files** and **modified files**
+(empty for failed/cancelled/timed-out runs — honest absence).
+
+## Script modification protection (v3)
+
+Async workspace-script runs (`script_path`) re-verify the script fingerprint
+before execution; a script changed between submission and execution is
+refused (`PYTHON_RUN_FINGERPRINT_MISMATCH`) — confirm the content and
+resubmit.
+
+## Direct artifact publishing (v3)
+
+GeoJSON artifact rows gain a **Publish** action. Clicking it opens a
+confirmation form (title + a **required data license**, e.g. `CC-BY-4.0`;
+"Confirm & publish" stays disabled while the license is blank). Confirming
+reuses the existing publication chain (draft + durable materialization +
+lineage); the result (publication id / version / status) is disclosed in the
+workbench hint area, and a failure reason (e.g. a rejected license) shows in
+the error area with the form kept open for a retry. Boundaries: table/chart
+artifacts cannot be published directly (the chain materializes map layers —
+no publish button); if the session already has a cartography spec without
+the layer, a typed 422 asks you to add the layer via the cartography panel
+first (existing specs are never rewritten in place); if the session's
+cartography spec contains **other** projectable layers, the workbench entry
+refuses and points you to the map publication panel, where the layer scope
+is selectable — "Publish" here only publishes **this one** artifact and never
+drags the whole map along; a vanished data
+reference is rejected up front (rerun first) instead of creating an empty
+publication job; the license must be declared by the author — the map
+publication chain never publishes data of unknown copyright.
+
+## Cancel and restore (v3)
+
+- **Sync runs are cancellable**: the cancel button activates during a sync
+  run (run id discovered via the run history; true-interrupt semantics;
+  discovery takes about a second, during which the button stays disabled);
+- **After tab switch or page reload**, polling for in-flight async runs
+  resumes to completion without re-submitting; a run that finishes while you
+  are on another tab is still written back (you see the terminal state when
+  you return); the cell stream itself resets on reload (existing boundary)
+  — completed runs are visible in history.
+
+## Multi-instance deployments (v3)
+
+Per-session Python runs serialize through a shared-storage lease lock:
+while another instance holds the lock, sync requests get 409 and async
+requests queue; a lost holder releases the lock by lease expiry without
+leaving zombie runs. If the lock's shared store is temporarily unreachable,
+sync requests get 503 (retryable) instead of a misleading "lock is held".
+

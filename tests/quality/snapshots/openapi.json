@@ -32736,6 +32736,196 @@
     "title": "PublicationPublishRequest",
     "type": "object"
    },
+   "PythonArtifactPublishRequest": {
+    "additionalProperties": false,
+    "description": "POST /python/runs/{run_id}/publish 请求体（WP5 产物直接出版）。",
+    "properties": {
+     "attribution": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Attribution"
+     },
+     "confirm": {
+      "default": false,
+      "description": "显式确认（对外可见副作用）",
+      "title": "Confirm",
+      "type": "boolean"
+     },
+     "license": {
+      "anyOf": [
+       {
+        "maxLength": 120,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "许可缺失时发布被阻断（与地图出版同门）",
+      "title": "License"
+     },
+     "purpose": {
+      "anyOf": [
+       {
+        "maxLength": 600,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Purpose"
+     },
+     "ref_id": {
+      "description": "该运行 outputs 中的产物 ref（ref:export/…）",
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Ref Id",
+      "type": "string"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     }
+    },
+    "required": [
+     "ref_id"
+    ],
+    "title": "PythonArtifactPublishRequest",
+    "type": "object"
+   },
+   "PythonArtifactPublishResponse": {
+    "description": "POST /python/runs/{run_id}/publish 响应：既有出版链的受理投影。",
+    "properties": {
+     "job": {
+      "additionalProperties": true,
+      "title": "Job",
+      "type": "object"
+     },
+     "product_id": {
+      "maxLength": 64,
+      "title": "Product Id",
+      "type": "string"
+     },
+     "publication_id": {
+      "maxLength": 64,
+      "title": "Publication Id",
+      "type": "string"
+     },
+     "ref_id": {
+      "maxLength": 256,
+      "title": "Ref Id",
+      "type": "string"
+     },
+     "run_id": {
+      "maxLength": 64,
+      "title": "Run Id",
+      "type": "string"
+     },
+     "status": {
+      "maxLength": 32,
+      "title": "Status",
+      "type": "string"
+     },
+     "title": {
+      "maxLength": 300,
+      "title": "Title",
+      "type": "string"
+     },
+     "version": {
+      "minimum": 1.0,
+      "title": "Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "run_id",
+     "ref_id",
+     "publication_id",
+     "product_id",
+     "version",
+     "status",
+     "title"
+    ],
+    "title": "PythonArtifactPublishResponse",
+    "type": "object"
+   },
+   "PythonEnvCheckView": {
+    "description": "环境声明检查结果（ok=True 时 missing 为空）。",
+    "properties": {
+     "missing": {
+      "items": {
+       "$ref": "#/components/schemas/PythonEnvMissingItemView"
+      },
+      "title": "Missing",
+      "type": "array"
+     },
+     "ok": {
+      "title": "Ok",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ok"
+    ],
+    "title": "PythonEnvCheckView",
+    "type": "object"
+   },
+   "PythonEnvMissingItemView": {
+    "description": "环境声明检查的单条未满足项（WP4 结构化披露面）。",
+    "properties": {
+     "declared": {
+      "maxLength": 256,
+      "title": "Declared",
+      "type": "string"
+     },
+     "installed": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Installed"
+     },
+     "name": {
+      "maxLength": 128,
+      "title": "Name",
+      "type": "string"
+     },
+     "reason": {
+      "description": "missing | version_mismatch",
+      "maxLength": 32,
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "declared",
+     "reason"
+    ],
+    "title": "PythonEnvMissingItemView",
+    "type": "object"
+   },
    "PythonFlowStepView": {
     "description": "生成的工作流步骤投影（步骤 + 依赖边 + 变量绑定）。",
     "properties": {
@@ -33154,6 +33344,21 @@
       "description": "内联 Python 源码（与 script_path 二选一）",
       "title": "Code"
      },
+     "env_requirements": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "可选：环境声明单元格收集的 pip 风格声明行（如 pandas>=2.0）。运行前只做可用性检查（不安装），缺失或版本不符时拒绝运行（error_code=PYTHON_ENV_UNSATISFIED，结构化缺失清单在 env_check）。数量帽（16 行）由服务层统一 typed 400（PYTHON_ENV_DECLARATION_INVALID）—— review：同一违例不设两种 typed 码。",
+      "title": "Env Requirements"
+     },
      "input_refs": {
       "anyOf": [
        {
@@ -33250,6 +33455,13 @@
       ],
       "title": "Created At"
      },
+     "created_files": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Created Files",
+      "type": "array"
+     },
      "duration_ms": {
       "anyOf": [
        {
@@ -33320,6 +33532,13 @@
       "title": "Mode",
       "type": "string"
      },
+     "modified_files": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Modified Files",
+      "type": "array"
+     },
      "result_data": {
       "anyOf": [
        {},
@@ -33348,6 +33567,13 @@
       "maxLength": 255,
       "title": "Session Id",
       "type": "string"
+     },
+     "staged_inputs": {
+      "items": {
+       "$ref": "#/components/schemas/PythonStagedInputView"
+      },
+      "title": "Staged Inputs",
+      "type": "array"
      },
      "status": {
       "maxLength": 16,
@@ -33530,6 +33756,16 @@
        }
       ],
       "title": "Duration Ms"
+     },
+     "env_check": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PythonEnvCheckView"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "error_code": {
       "anyOf": [
@@ -45011,6 +45247,30 @@
      "id": {
       "title": "Id",
       "type": "string"
+     },
+     "image": {
+      "anyOf": [
+       {
+        "maxLength": 2048,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Image"
+     },
+     "image_alt": {
+      "anyOf": [
+       {
+        "maxLength": 512,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Image Alt"
      },
      "linked_widget_ids": {
       "items": {
@@ -112957,6 +113217,90 @@
      }
     ],
     "summary": "Get Python Run Outputs",
+    "tags": [
+     "Python 执行工作台",
+     "Python 执行工作台 (ADR-0345)"
+    ]
+   }
+  },
+  "/api/v1/sessions/{session_id}/python/runs/{run_id}/publish": {
+   "post": {
+    "description": "产物直接出版（ADR-0354 WP5）：转发既有出版链（不新建第二套流程）。\n\nrun 必须已 succeeded；ref 必须在该 run 的 outputs 且带 GeoJSON 引用\n（表格/图表产物 typed 422，诚实边界）。会话无 MapSpec 时构建最小\nspec；已有 spec 未含该图层 → typed 422 引导先走制图面板。血缘经\nartifact_registry 登记（工作台导出 ref → 出版物）。",
+    "operationId": "publish_python_run_artifact_api_v1_sessions__session_id__python_runs__run_id__publish_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "title": "Run Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PythonArtifactPublishRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PythonArtifactPublishResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Publish Python Run Artifact",
     "tags": [
      "Python 执行工作台",
      "Python 执行工作台 (ADR-0345)"

@@ -22,7 +22,13 @@
     "addNoteAria": "Add a note block (non-executing documentation cell)",
     "noteBadge": "Note",
     "noteEditorAria": "Note block content",
-    "notePlaceholder": "Note text (mapped to a markdown cell on .ipynb export)…"
+    "notePlaceholder": "Note text (mapped to a markdown cell on .ipynb export)…",
+    "addEnv": "Environment",
+    "addEnvAria": "Add an environment declaration cell (declare third-party packages; check-only, never installs)",
+    "envBadge": "Env",
+    "envEditorAria": "Environment declaration (one pip-style requirement per line)",
+    "envPlaceholder": "One requirement per line, e.g.: pandas>=2.0 or scipy~=1.11\nCheck-only; nothing is installed…",
+    "envHint": "Checked before running code cells below: missing or mismatched versions refuse the run (no installs)."
   },
   "status": {
     "running": "Running",
@@ -52,7 +58,23 @@
     "useForCartographyAria": "Draft a map from {name}",
     "cartographyDisabledHint": "Table artifacts must be converted to GeoJSON before they can be used for cartography",
     "addedToLayers": "Added to layers",
-    "mapPanelOpened": "Cartography panel opened"
+    "mapPanelOpened": "Cartography panel opened",
+    "publish": "Publish",
+    "publishAria": "Publish {name} via the existing publication chain",
+    "published": "Publication created \"{title}\" (v{version}, id {id}); viewable in map publications once materialized",
+    "publishFailed": "Publish failed",
+    "publishFormAria": "Confirm publication",
+    "publishFormLead": "Publish \"{name}\" via the existing map publication chain (materializes a map layer, creates a private draft and submits the publication job).",
+    "publishTitle": "Title",
+    "publishLicense": "License *",
+    "publishLicensePlaceholder": "e.g. CC-BY-4.0",
+    "publishLicenseHint": "The publication chain requires an explicit data license (unknown copyright cannot be published); leaving it blank disables publishing.",
+    "publishConfirm": "Confirm & publish",
+    "publishCancel": "Cancel",
+    "envCheckTitle": "Environment declaration not satisfied",
+    "envMissing": "missing",
+    "envVersionMismatch": "version mismatch (installed {installed})",
+    "envCheckHint": "Declarations are check-only and never installed: fix the declaration or provision the dependency, then rerun."
   },
   "workspace": {
     "title": "Workspace files",
@@ -112,5 +134,8 @@
   },
   "workbench": {
     "asyncToggle": "Async run"
+  },
+  "env": {
+    "unsatisfiedHint": "Environment declaration not satisfied: subsequent code cells were refused (see the missing list in outputs)."
   }
 }

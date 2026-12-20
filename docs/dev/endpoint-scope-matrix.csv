@@ -825,6 +825,7 @@ POST,/api/v1/sessions/{session_id}/python/runs,session:write,N,N
 GET,/api/v1/sessions/{session_id}/python/runs/{run_id},session:read,N,N
 POST,/api/v1/sessions/{session_id}/python/runs/{run_id}/cancel,session:write,N,N
 GET,/api/v1/sessions/{session_id}/python/runs/{run_id}/outputs,session:read,N,N
+POST,/api/v1/sessions/{session_id}/python/runs/{run_id}/publish,session:write,N,N
 GET,/api/v1/sessions/{session_id}/python/runs/{run_id}/state,session:read,N,N
 POST,/api/v1/sessions/{session_id}/python/workflow,session:write,N,N
 GET,/api/v1/sessions/{session_id}/python/workspace,session:read,N,N

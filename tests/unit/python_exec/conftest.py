@@ -22,8 +22,9 @@ from app.core.database import Base, get_async_db
 from app.core.auth import get_current_user_optional, get_current_user_optional_with_version
 from app.api.routes import python_exec as python_exec_routes
 from app.models.db_model import Conversation
-from app.models.python_exec_run import PythonExecRun
+from app.models.python_exec_run import PythonExecRun, PythonExecSessionLock
 from app.models.upload import UploadRecord
+from app.services.python_exec import runs as run_store
 
 
 @pytest.fixture
@@ -35,12 +36,15 @@ async def pyexec_env(tmp_path, monkeypatch):
     from app.core import database
 
     monkeypatch.setattr(database, "SessionLocal", sessionmaker(sync_engine))
+    from app.models.map_publication import MapPublication
+
     async with engine.begin() as conn:
         await conn.run_sync(lambda sync: Base.metadata.create_all(
             sync, tables=[Conversation.__table__, PythonExecRun.__table__,
-                          UploadRecord.__table__],
+                          PythonExecSessionLock.__table__, UploadRecord.__table__,
+                          MapPublication.__table__],
         ))
-    sessions = async_sessionmaker(engine)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)  # 与生产 AsyncSessionLocal 同配置
 
     async def get_db():
         async with sessions() as db:
@@ -171,6 +175,21 @@ def make_standalone_outcome(**overrides):
     )
     defaults.update(overrides)
     return PythonExecOutcome(**defaults)
+
+
+@pytest.fixture
+def mock_runner(monkeypatch):
+    """编排测试：把 runner 换成可控假实现（v3 起共享给新测试文件；
+    test_runs_orchestration.py 的同名本地 fixture 优先遮蔽本版）。"""
+    calls: list[dict] = []
+
+    async def fake_runner(session_id, **kwargs):
+        calls.append({"session_id": session_id, **kwargs})
+        return fake_runner.next_outcome
+
+    fake_runner.next_outcome = None
+    monkeypatch.setattr(run_store, "run_python_in_session", fake_runner)
+    return fake_runner, calls
 
 
 @pytest.fixture(autouse=True)

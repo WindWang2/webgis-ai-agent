@@ -170,4 +170,3 @@ def test_fetch_external_json_side_effect_is_cacheable_read():
     if hasattr(se, "value"):
         se = se.value
     assert se == "cacheable_read", f"side_effect={se!r} 应为 cacheable_read"
-

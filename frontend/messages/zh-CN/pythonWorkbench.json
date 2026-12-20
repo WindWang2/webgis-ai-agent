@@ -22,7 +22,13 @@
     "addNoteAria": "新建说明块（不执行的文档单元格）",
     "noteBadge": "说明",
     "noteEditorAria": "说明块内容",
-    "notePlaceholder": "说明文字（导出 .ipynb 时映射为 markdown 单元）…"
+    "notePlaceholder": "说明文字（导出 .ipynb 时映射为 markdown 单元）…",
+    "addEnv": "环境声明",
+    "addEnvAria": "新建环境声明单元格（声明第三方包与版本范围，只检查不安装）",
+    "envBadge": "环境",
+    "envEditorAria": "环境声明（每行一个 pip 风格声明）",
+    "envPlaceholder": "每行一条声明，如：pandas>=2.0 或 scipy~=1.11\n只做可用性检查，不安装任何包…",
+    "envHint": "运行代码单元格时检查上方声明：缺失或版本不符将拒绝运行（不安装）。"
   },
   "status": {
     "running": "运行中",
@@ -52,7 +58,23 @@
     "useForCartographyAria": "用 {name} 生成制图草稿",
     "cartographyDisabledHint": "表格产物需先转换为 GeoJSON 才能用于制图",
     "addedToLayers": "已加入图层",
-    "mapPanelOpened": "已打开制图面板"
+    "mapPanelOpened": "已打开制图面板",
+    "publish": "出版",
+    "publishAria": "把 {name} 通过既有出版链出版",
+    "published": "已创建发布「{title}」（v{version}，id {id}）；物化完成后可在地图出版物中查看",
+    "publishFailed": "出版失败",
+    "publishFormAria": "出版确认",
+    "publishFormLead": "出版「{name}」：走既有地图出版链（物化为地图图层，创建私有草稿并提交出版任务）。",
+    "publishTitle": "标题",
+    "publishLicense": "许可 *",
+    "publishLicensePlaceholder": "如 CC-BY-4.0",
+    "publishLicenseHint": "出版链要求显式声明数据许可（版权不明不可发布）；留空无法出版。",
+    "publishConfirm": "确认出版",
+    "publishCancel": "取消",
+    "envCheckTitle": "环境声明未满足",
+    "envMissing": "缺失",
+    "envVersionMismatch": "版本不符（已安装 {installed}）",
+    "envCheckHint": "环境声明只检查不安装：请修正声明或在环境中补齐依赖后重新运行。"
   },
   "workspace": {
     "title": "工作区文件",
@@ -112,5 +134,8 @@
   },
   "workbench": {
     "asyncToggle": "异步运行"
+  },
+  "env": {
+    "unsatisfiedHint": "环境声明未满足：后续代码单元格已拒绝运行（见输出区的缺失清单）。"
   }
 }
