@@ -153,3 +153,55 @@
   制图闭环）分别归并行 P3（#2469 引入文件）、P2（分片残余）、P4（制图面），
   本波只记录不处理；QUALITY_MANIFEST.md 过期项按派生文件对齐（WP5）
   用既有刷新工具处理。
+
+---
+
+# 12-19/20 波（P1 门禁收尾目标）读取记录
+
+> 2026-12-19T13:33Z（gh run list）与 13:41Z（gh run view）两次单次读取（无 --watch、无后台监视）。
+> 基线头部 `d8cd41025`（Merge PR #2476 数据访问契约与 PMTiles，
+> 2026-12-19T11:04Z = 19:04 +0800 合入）。此前 12-18 波六条（#2472–#2477）与热修 #2471 已全部合并，
+> 其运行被队首新推送取代/取消（见 `gh run list`：#2477 及更早的
+> Pipeline/contract/triage 运行均为 completed/cancelled——R1 过期清理语义，
+> 非测试失败）。
+
+## 本波头部运行清单（三条，任务书指定）
+
+| 工作流 | run id | 提交 | 触发 | 读取时间（UTC） | 结论（两次读取一致） |
+|---|---|---|---|---|---|
+| CI/CD Pipeline | **50479554343** | `d8cd41025` | push (#2476) | 2026-12-19T13:41Z | **未完成**（入队 2h37m；14 个 job 物化后全部仍 queued/in-progress，`Independent Production Image Build` 与 `Rollback Deployment` skipped——依赖 job 未成功，符合预期） |
+| contract | **50479554289** | `d8cd41025` | push (#2476) | 2026-12-19T13:41Z | **未完成**（contract (3.12)、contract (3.13) 均 queued） |
+| CI Queue Triage | **50479554390** | `d8cd41025` | push (#2476) | 2026-12-19T13:41Z | **未完成**（guarded job queued；read-only report job 非 push 触发面，skipped） |
+
+- **失败步骤与首批错误行：无**——三条运行均未开始执行（排队），没有产生
+  任何失败步骤或错误日志行。
+- 判读：job 条目已从上一头部的 21 降到 16（8 轻闸 → 3 合并 job 的效果），
+  但账号级执行器仍单并发，头部运行入队 2.5h+ 未抢到执行器——容量问题
+  未解，与 12-17/12-18 两波同型。本波如实记录，后续波次继续单次重读。
+
+## 必检名单变更清单（WP5，给仓库管理员）
+
+只读接口实测（2026-12-19T13:43Z）：
+`gh api repos/{owner}/{repo}/branches/master/protection/required_status_checks`
+→ `["Backend Tests", "Frontend Tests", "Code Quality Check", "Security Scan"]`。
+
+与 production.yml 当前作业显示名逐项对照：
+
+| 必检名 | 现状 | 处置建议 |
+|---|---|---|
+| Backend Tests | **仍匹配**——聚合 job `test-backend-gate`（显示名 `Backend Tests`）复现该上下文名（#2472 后设计如此，shards 显示名带分片号） | 无需动 |
+| Frontend Tests | **仍匹配**——`test-frontend` | 无需动 |
+| Code Quality Check | **仍匹配**——`lint`（key 变了，显示名没变） | 无需动 |
+| **Security Scan** | **已消失**——#2472 把 bandit 并为 `lint`（Code Quality Check）作业内的步骤（`Run Bandit Security Scan`），不再有同名上下文。后果：每个 PR 的该项必检永远等待，近期合并全靠管理员权限绕过 | **从必检名单移除**（bandit 仍是 Code Quality Check 作业的阻塞步骤，语义不丢失） |
+
+建议新增（可选，非必检修复面）：
+
+| 建议加入的作业显示名 | 理由 |
+|---|---|
+| Config Gates (Compose + Transport) | #2472 新建的阻塞闸（吸收原 Validate Compose Configuration + Deploy Transport Config Gate；两者原本都不在必检名单）。在 release-gate.needs 阻塞链上，若希望分支保护独立表达可加入；不加则由 Release Gate 间接承载 |
+
+同批消失但**不在**必检名单、无需处理的上下文名：Validate Compose
+Configuration、Deploy Transport Config Gate、GIS Manifest Strict Gate、
+DB Migration Gate (PostGIS)、Dependency CVE Audit (non-blocking)
+（与 12-18 P1 波 DECISIONS「P1-1」清单一致；本波为只读核对 + 落盘，
+**不修改仓库设置**）。
