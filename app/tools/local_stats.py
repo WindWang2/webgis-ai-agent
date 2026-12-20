@@ -256,7 +256,6 @@ def register_local_stats_tools(registry: ToolRegistry):
         if isinstance(res, dict) and "error" in res and ("未生成" in str(res.get("error")) or "缺失" in str(res.get("error"))):
             # 自动降级至在线高德 POI 检索通道
             try:
-                import httpx
                 from app.core.config import settings
                 from app.utils.coord_transform import gcj02_to_wgs84, wgs84_to_gcj02
                 key = settings.AMAP_API_KEY
@@ -288,12 +287,12 @@ def register_local_stats_tools(registry: ToolRegistry):
                     from app.core.egress import assert_egress_allowed
 
                     assert_egress_allowed(endpoint, dependency_id="amap_place")
-                    # WP4 出站收口：SSRF 预检 + 统一 UA（拒绝落入 except 走本地回退）。
+                    # R1 收口（2026-12-19）：SSRF 预检 + 连接期地址钉扎
+                    # （safe_httpx_get；拒绝落入 except 走本地回退）。
                     from app.core.network import get_base_headers
-                    from app.services.data_fabric.security import DataFabricSecurity
+                    from app.services.data_fabric.security import safe_httpx_get
 
-                    DataFabricSecurity.validate_url(endpoint, allow_private=False)
-                    resp = httpx.get(
+                    resp = safe_httpx_get(
                         endpoint,
                         params=params,
                         timeout=10.0,

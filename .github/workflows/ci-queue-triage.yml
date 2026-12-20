@@ -103,6 +103,23 @@ jobs:
             python scripts/ci_queue_triage.py --rules "${TRIAGE_RULES}"
           fi
 
+      - name: Merged-PR master-arrival guard (push, report-only)
+        # 2026-12-19：#2470 形态守卫 —— PR 显示已合并但合并目标是功能分支、
+        # 且合并发生在该分支合入 master 之后，修复没有落到主干（靠 #2471
+        # 人工移植）。对最近 7 天 merged PR 逐一判定 head 是否为 origin/master
+        # 祖先；base ≠ master 且 head 不在主干上的列为「丢失」，让作业失败并
+        # 在作业摘要列出。只报告：不自动改写或关闭任何 PR。
+        # checkout 默认 depth=1，先补全 master 历史供 merge-base 判定；
+        # 已丢失 PR 的 head 只活在功能分支上（分支可能已删），脚本按 SHA
+        # 补取（GitHub allowAnySHA1InWant）。
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch origin master
+          python scripts/check_merged_prs_on_master.py --master-ref origin/master --summary
+
   # ── 定时触发：只读报告（无 actions:write，结构上不可能取消）──
   triage-readonly-report:
     name: CI Queue Triage (read-only report)

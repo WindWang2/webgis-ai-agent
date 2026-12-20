@@ -11,7 +11,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db, SessionLocal
-from app.core.auth import actor_ids, get_current_user, get_current_user_optional, get_owner_token
+from app.core.auth import (
+    CurrentUser,
+    actor_ids,
+    get_current_user,
+    get_current_user_optional,
+    get_owner_token,
+)
 from app.models.project import WorkflowRun
 from app.services.map_product_service import MapProductService
 from app.services.project_service import ProjectService
@@ -71,7 +77,7 @@ def create_project(
     # 写路径须认证 (data_fabric.py '状态变更须认证' 原则): 匿名不可建
     # ownerless 项目（否则全体可写）。projects:write 由
     # apply_declared_write_scopes 按矩阵挂上（F-SEC-01），viewer 会被 403。
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ProjectResponse:
     user_id, org_id = actor_ids(user)
     project = ProjectService.create_project(
@@ -90,7 +96,7 @@ def list_projects(
     limit: Optional[int] = Query(None, ge=1, le=200, description="Page size (default 50, max 200)"),
     offset: int = Query(0, ge=0, description="Row offset"),
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> Page[ProjectSummary]:
     """Paginated list of projects, slim summary payload.
 
@@ -118,7 +124,7 @@ def list_projects(
 def get_project(
     project_id: str,
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> ProjectResponse:
     user_id, org_id = actor_ids(user)
     project = ProjectService.get_project_with_auth(db=db, project_id=project_id, user_id=user_id, org_id=org_id)
@@ -132,7 +138,7 @@ def update_project(
     project_id: str,
     data: ProjectUpdate,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ProjectResponse:
     user_id, org_id = actor_ids(user)
     project = ProjectService.update_project(db=db, project_id=project_id, data=data, user_id=user_id, org_id=org_id)
@@ -146,7 +152,7 @@ def attach_dataset(
     project_id: str,
     data: DatasetAttach,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ProjectDatasetResponse:
     user_id, org_id = actor_ids(user)
     dataset = ProjectService.attach_dataset(db=db, project_id=project_id, attach_data=data, user_id=user_id, org_id=org_id)
@@ -163,7 +169,7 @@ def detach_dataset(
     project_id: str,
     dataset_id: str,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> DatasetDetachResponse:
     user_id, org_id = actor_ids(user)
     success = ProjectService.detach_dataset(db=db, project_id=project_id, dataset_id=dataset_id, user_id=user_id, org_id=org_id)
@@ -178,7 +184,7 @@ def list_datasets(
     limit: Optional[int] = Query(None, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> Page[ProjectDatasetSummary]:
     user_id, org_id = actor_ids(user)
     limit, offset = clamp_pagination(limit, offset)
@@ -197,7 +203,7 @@ def list_artifacts(
     limit: Optional[int] = Query(None, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> Page[ArtifactSummary]:
     user_id, org_id = actor_ids(user)
     limit, offset = clamp_pagination(limit, offset)
@@ -215,7 +221,7 @@ def save_workflow(
     project_id: str,
     data: WorkflowCreate,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> WorkflowResponse:
     user_id, org_id = actor_ids(user)
     try:
@@ -235,7 +241,7 @@ def list_workflows(
     limit: Optional[int] = Query(None, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> Page[WorkflowSummary]:
     user_id, org_id = actor_ids(user)
     limit, offset = clamp_pagination(limit, offset)
@@ -267,7 +273,7 @@ async def run_workflow(
     req: WorkflowRunRequest,
     # SEC-F1: workflow execution dispatches registered tools synchronously —
     # not an anonymous surface (resource exhaustion + tool-echo).
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> WorkflowRunResponse:
     user_id, org_id = actor_ids(user)
     project = await _get_project_for_write_offloaded(
@@ -345,7 +351,7 @@ def list_runs(
         None, pattern="^(pending|running|completed|failed|cancelled)$"
     ),
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> Page[WorkflowRunSummary]:
     user_id, org_id = actor_ids(user)
     limit, offset = clamp_pagination(limit, offset)
@@ -365,7 +371,7 @@ def compare_runs(
     run_a_id: str,
     run_b_id: str,
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> RunComparisonResponse:
     user_id, org_id = actor_ids(user)
     project = ProjectService.get_project_with_auth(db=db, project_id=project_id, user_id=user_id, org_id=org_id)
@@ -399,7 +405,7 @@ def list_workflow_revisions(
     limit: Optional[int] = Query(None, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> Page[WorkflowRevisionSummary]:
     """List immutable workflow revisions (tenant-scoped)."""
     user_id, org_id = actor_ids(user)
@@ -425,7 +431,7 @@ def get_workflow_revision(
     workflow_id: str,
     revision_id: str,
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> WorkflowRevisionResponse:
     user_id, org_id = actor_ids(user)
     revision = ProjectService.get_workflow_revision(
@@ -442,7 +448,7 @@ def get_run_detail(
     project_id: str,
     run_id: str,
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> WorkflowRunResponse:
     """Run detail incl. the reproducibility manifest + fingerprint."""
     user_id, org_id = actor_ids(user)
@@ -459,7 +465,7 @@ async def replay_run(
     project_id: str,
     run_id: str,
     req: RunReplayRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> WorkflowRunResponse:
     """Re-execute a prior run. ``exact`` (default) reuses the frozen graph +
     inputs; ``latest`` runs the current revision with the prior inputs.
@@ -495,7 +501,7 @@ async def rerun_from_step(
     project_id: str,
     run_id: str,
     req: WorkflowRerunRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> WorkflowRunResponse:
     """Incremental re-run (ADR-0092 A5): re-execute ``from_step`` + descendants.
 
@@ -582,7 +588,7 @@ def _promote_run_artifacts_sync(
 async def promote_run_artifacts_endpoint(
     project_id: str,
     run_id: str,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> PromoteArtifactsResponse:
     """Confirm/refresh the durable promotion state of a run's artifacts.
 
@@ -616,7 +622,7 @@ async def promote_run_artifacts_endpoint(
 
 async def _verify_session_access(
     session_id: str,
-    user: Dict[str, Any],
+    user: CurrentUser,
     owner_token: Optional[str],
 ) -> None:
     """Session ownership guard; reuse the main pool or the sync bridge engine."""
@@ -636,7 +642,7 @@ def list_map_products(
     limit: Optional[int] = Query(None, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> Page[MapProductVersionSummary]:
     """Map Product version ledger (ADR-0092 A6) — newest first, slim rows
     (compute_plan/diff/inputs live on the version detail endpoint)."""
@@ -662,7 +668,7 @@ def get_map_product_version(
     project_id: str,
     version_no: int,
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> MapProductVersionResponse:
     user_id, org_id = actor_ids(user)
     project = ProjectService.get_project_with_auth(db=db, project_id=project_id, user_id=user_id, org_id=org_id)
@@ -683,7 +689,7 @@ def diff_map_product_versions(
     from_version_no: int,
     to_version_no: int,
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> MapProductDiffResponse:
     """Pairwise five-dimension diff between ANY two stored product versions
     (version-workspace UI): the 5 booleans + ``analysis_recomputation_expected``
@@ -707,7 +713,7 @@ def record_map_product_version(
     project_id: str,
     req: MapProductVersionCreate,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> MapProductVersionResponse:
     """Record one Map Product version (diff vs previous computed when omitted)."""
@@ -767,7 +773,7 @@ def open_map_product_version(
     project_id: str,
     version_no: int,
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> MapProductOpenResponse:
     """Read-only inspection of a historical version (ADR-0236 open).
 
@@ -794,7 +800,7 @@ async def restore_map_product_version(
     project_id: str,
     version_no: int,
     req: MapProductRestoreRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> MapProductRestoreResponse:
     """Restore a version into a live session (ADR-0236).
@@ -901,7 +907,7 @@ def fork_map_product_version(
     version_no: int,
     req: Optional[MapProductForkRequest] = None,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> MapProductVersionResponse:
     """Fork a new version lineage from a historical version (ADR-0236).
 
@@ -928,7 +934,7 @@ def merge_map_product_versions(
     project_id: str,
     req: MapProductMergeRequest,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> MapProductVersionResponse:
     """Constrained dimension merge (ADR-0236): combine a style-only change
     with an analysis-only change. Both sides moving the same dimension is a
@@ -958,7 +964,7 @@ def merge_map_product_versions(
 async def rerun_map_product_version(
     project_id: str,
     version_no: int,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> MapProductRerunResponse:
     """Rerun the analysis a version represents (ADR-0236): bind version →
     run → first changed step (five-dimension diff drill-down) → incremental
@@ -1086,7 +1092,7 @@ def audit_spatial_quality(
     payload: QualityAuditRequest,
     crs: str = "EPSG:4326",
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> QualityAuditResponse:
     user_id, org_id = actor_ids(user)
     project = ProjectService.get_project_for_write(db=db, project_id=project_id, user_id=user_id, org_id=org_id)
@@ -1106,7 +1112,7 @@ def repair_spatial_dataset(
     # execute_repair → session_data_manager.store — an unauthenticated write
     # into ANY session. Write path ⇒ authenticated (same rule as the other
     # session-writing routes in this file); anonymous callers get 401.
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
     # SEC-08 匿名会话所有权同款凭据：X-Session-Token 请求头（owner_token）。
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> RepairResponse:
@@ -1266,7 +1272,7 @@ def repair_spatial_dataset(
 def get_artifact_lineage(
     artifact_id: str,
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> ArtifactLineageResponse:
     user_id, org_id = actor_ids(user)
     from app.models.project import Artifact
@@ -1309,7 +1315,7 @@ def pin_artifact_endpoint(
     artifact_id: str,
     data: Optional[ArtifactPinRequest] = None,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ArtifactPinResponse:
     """Pin the artifact's head revision (exempt from promotion-store GC)."""
     user_id, org_id = actor_ids(user)
@@ -1336,7 +1342,7 @@ def pin_artifact_endpoint(
 def unpin_artifact_endpoint(
     artifact_id: str,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ArtifactPinResponse:
     """Unpin (clears pinned_at on the head revision)."""
     user_id, org_id = actor_ids(user)
@@ -1363,7 +1369,7 @@ def unpin_artifact_endpoint(
 def clone_artifact_endpoint(
     artifact_id: str,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> ArtifactCloneResponse:
     """Clone-as-pointer: a NEW artifact row referencing the SAME content
     location (no bytes copied — content-addressed BlobStore dedup makes the
@@ -1411,7 +1417,7 @@ def _bounded_items(items: List[Any], bound: int = 64) -> List[Any]:
 def get_project_data_usage(
     project_id: str,
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> DataUsageResponse:
     """Per-project durable data usage + limits + upcoming retention candidates."""
     user_id, org_id = actor_ids(user)
@@ -1465,7 +1471,7 @@ def get_project_data_usage(
 def plan_project_data_gc(
     project_id: str,
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> DataGcPlanResponse:
     """Dry-run GC plan（只读）：**项目域**保留候选 + 项目过滤后的可删 blob
     投影（仅 sha 前缀 + 字节）。
@@ -1555,7 +1561,7 @@ def execute_project_data_gc(
     db: Session = Depends(get_db),
     # review round-1 SEC CRITICAL-2(a)：破坏性路径必须认证（匿名不可触发
     # 任何删除）。
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> DataGcExecuteResponse:
     """Execute a GC round：必须显式 confirm=true（缺省 400）。
 
@@ -1655,7 +1661,7 @@ def _carto_fact_row(fact: object) -> Dict[str, Any]:
 def list_carto_memory(
     project_id: str,
     db: Session = Depends(get_db),
-    user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    user: Optional[CurrentUser] = Depends(get_current_user_optional),
 ) -> CartoMemoryListResponse:
     """项目的全部制图事实（含 stale/conflicted/retired，管理视图）。"""
     user_id, org_id = actor_ids(user)
@@ -1682,7 +1688,7 @@ def retire_carto_fact(
     project_id: str,
     fact_id: str,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> CartoFactActionResponse:
     """撤销一条事实（软删 retired）——用户改主意 / 方案弃用。"""
     user_id, org_id = actor_ids(user)
@@ -1705,7 +1711,7 @@ def activate_carto_fact(
     project_id: str,
     fact_id: str,
     db: Session = Depends(get_db),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
 ) -> CartoFactActionResponse:
     """显式（重）激活一条事实——conflicted/stale 的人工裁决入口。
 
@@ -1738,7 +1744,7 @@ def activate_carto_fact(
 async def save_workspace_snapshot(
     project_id: str,
     req: WorkspaceSnapshotSaveRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> WorkspaceSnapshotSaveResponse:
     """Save a durable workspace snapshot for a live session.
@@ -1780,7 +1786,7 @@ async def save_workspace_snapshot(
 async def list_workspace_snapshots(
     project_id: str,
     session_id: Optional[str] = Query(None, max_length=128),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> WorkspaceSnapshotListResponse:
     """Bounded snapshot list (≤50) for the project (plus the optional
@@ -1812,7 +1818,7 @@ async def inspect_workspace_snapshot(
     project_id: str,
     snapshot_id: str,
     session_id: str = Query(..., max_length=128),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> WorkspaceSnapshotInspectResponse:
     """Inspect = the verify report (liveness + pointer digest integrity).
@@ -1842,7 +1848,7 @@ async def restore_workspace_snapshot(
     project_id: str,
     snapshot_id: str,
     req: WorkspaceSnapshotRestoreRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> WorkspaceSnapshotRestoreResponse:
     """Restore a snapshot into a live session.
@@ -1879,7 +1885,7 @@ async def clone_workspace_snapshot(
     project_id: str,
     snapshot_id: str,
     req: WorkspaceSnapshotCloneRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> WorkspaceSnapshotCloneResponse:
     """Clone a snapshot (manifest copy; cross-session ref semantics are
@@ -1910,7 +1916,7 @@ async def delete_workspace_snapshot(
     project_id: str,
     snapshot_id: str,
     session_id: str = Query(..., max_length=128),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> WorkspaceSnapshotDeleteResponse:
     """Delete exactly one snapshot file (bounded unlink; never a directory
@@ -1937,7 +1943,7 @@ async def delete_workspace_snapshot(
 async def describe_workspace(
     project_id: str,
     session_id: Optional[str] = Query(None, max_length=128),
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
     owner_token: Optional[str] = Depends(get_owner_token),
 ) -> WorkspaceDescribeResponse:
     """Workspace inventory (§十五): snapshot count, artifact summary by

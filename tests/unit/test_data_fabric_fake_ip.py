@@ -31,6 +31,30 @@ def test_fake_ip_exemption_is_precise(host, ip, want):
     assert sec._public_source_fake_ip_allowed(host, ip) is want
 
 
+@pytest.mark.parametrize(
+    "ip,want",
+    [
+        # R6 收口（2026-12-19）：198.18.0.0/15 全段 + mihomo fake-ip-range6
+        # fdfe:dcba:9876::/64 的边界用例。
+        ("198.18.0.0", True),    # /15 下边界
+        ("198.18.255.255", True),  # 旧 /16 上边界（回归）
+        ("198.19.0.0", True),    # R6 补段下边界
+        ("198.19.255.255", True),  # /15 上边界
+        ("198.20.0.1", False),   # /15 之外（公网单播段）→ 不豁免
+        ("198.17.255.255", False),  # /15 之下（公网单播段）→ 不豁免
+        ("fdfe:dcba:9876::1", True),   # mihomo pool6 下边界
+        ("fdfe:dcba:9876:0:ffff:ffff:ffff:ffff", True),  # mihomo pool6 上边界
+        ("fdfe:dcba:9877::1", False),  # /64 之外的相邻 ULA → 不豁免
+        ("2001:2::1", True),           # RFC 5180 段（回归）
+        ("fd00::1", False),            # 一般 ULA（非代理池）→ 不豁免
+        ("fe80::1", False),            # 链路本地 → 不豁免
+    ],
+)
+def test_fake_ip_segment_boundaries_r6(ip, want):
+    """网段边界：只补代理专用保留段，其他私网地址照旧拒绝。"""
+    assert sec._public_source_fake_ip_allowed("api.worldbank.org", ip) is want
+
+
 def test_validate_url_allows_public_source_fake_ip(monkeypatch):
     """白名单公开域名解析到 fake-ip（v4 + v6）→ validate_url 放行。"""
     monkeypatch.setattr(
@@ -68,3 +92,33 @@ def test_env_extends_public_hosts(monkeypatch):
     assert sec._public_source_fake_ip_allowed("x.opendata.example", "2001:2::151") is True
     # 非 fake-ip 段即使在扩展白名单里也仍拦
     assert sec._public_source_fake_ip_allowed("data.example.org", "192.168.1.1") is False
+
+
+def test_env_extension_dual_condition_both_sides_pinned(monkeypatch):
+    """R4 钉死：环境扩展只加主机，放行必须「白名单主机 ∧ fake-ip 段」同时成立。
+
+    只满足其一时不放行（四个方向逐一钉住）；扩展也不改变豁免网段本身。
+    """
+    # ① 只有白名单主机（内置），IP 不在 fake-ip 段 → 不放行
+    assert sec._public_source_fake_ip_allowed("api.worldbank.org", "192.168.1.1") is False
+    assert sec._public_source_fake_ip_allowed("api.worldbank.org", "127.0.0.1") is False
+    # ② 只有白名单主机（环境扩展），IP 不在 fake-ip 段 → 不放行
+    monkeypatch.setenv("DATA_FABRIC_PUBLIC_HOSTS", "selfhost.example")
+    assert sec._public_source_fake_ip_allowed("selfhost.example", "10.0.0.9") is False
+    assert sec._public_source_fake_ip_allowed("selfhost.example", "fd00::1") is False
+    # ③ 只有 fake-ip 段（新网段也是），主机不在白名单 → 不放行
+    assert sec._public_source_fake_ip_allowed("random.example", "198.19.1.1") is False
+    assert sec._public_source_fake_ip_allowed("random.example", "fdfe:dcba:9876::1") is False
+    # ④ 环境扩展主机 + fake-ip 段（两条件同时成立）→ 放行
+    assert sec._public_source_fake_ip_allowed("selfhost.example", "198.19.1.1") is True
+    assert sec._public_source_fake_ip_allowed("selfhost.example", "2001:2::9") is True
+    # ⑤ 扩展只作用于主机集合：豁免网段本身不随 env 变化
+    assert {str(n) for n in sec._FAKE_IP_NETWORKS} == {
+        "198.18.0.0/15",
+        "2001:2::/48",
+        "fdfe:dcba:9876::/64",
+    }
+    # ⑥ 元数据主机名不受任何豁免（含扩展）：validate_url 主机名门先行
+    monkeypatch.setenv("DATA_FABRIC_PUBLIC_HOSTS", "metadata.google.internal")
+    with pytest.raises(DataFabricSecurityError):
+        sec.DataFabricSecurity.validate_url("https://metadata.google.internal/x")

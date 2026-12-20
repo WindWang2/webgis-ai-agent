@@ -337,9 +337,12 @@ async def _vlm_judge(snapshot: Dict[str, Any]) -> List[Dict[str, Any]]:
         ],
     }
     from app.core.egress import guarded_async_client
+    from app.services.chat.model_runtime.egress_gate import provider_pinning_hook
 
+    # ADR-0355 WP2：legacy VLM 通道同样钉在配置 provider origin。
     async with guarded_async_client(
-        dependency_id="visual_judge", timeout=httpx.Timeout(timeout_s)
+        dependency_id="visual_judge", timeout=httpx.Timeout(timeout_s),
+        event_hooks={"request": [provider_pinning_hook(base_url)]},
     ) as client:
         response = await client.post(
             base_url.rstrip("/") + "/chat/completions",
