@@ -133,6 +133,8 @@ _PUBLIC_DATA_HOSTS_BUILTIN = frozenset({
     "api.gbif.org",                  # GBIF 生物多样性观测
     "api.worldbank.org",             # 世界银行指标
     "api.open-meteo.com",            # Open-Meteo 实时气象
+    "air-quality-api.open-meteo.com",  # Open-Meteo 空气质量（PM2.5/AQI 批量，独立子域）
+    "api.unhcr.org",                 # UNHCR 全球难民/庇护人口统计（免 Key 公开人道主义数据）
     "api.rainviewer.com",            # RainViewer 雷达瓦片元数据
     "tilecache.rainviewer.com",      # RainViewer 雷达回波瓦片
     "www.rainviewer.com",            # RainViewer 官方 dBZ→颜色表
