@@ -270,3 +270,85 @@ def test_stitch_way_rings_merges_rings_when_bridge_way_arrives_late():
     polygon = _relation_polygon_geometry(el)
     assert polygon["type"] == "Polygon"
     assert len(polygon["coordinates"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_osm_boundary_multi_match_is_disclosed_qa11():
+    """qa-classic-gis Open-11: Overpass 全域精确名匹配可命中多个全球同名实体
+    （"San Francisco" 全球 11 个 relation）。信封必须显式披露歧义——multi_match
+    标记 + 候选清单 + correction_hint——而不是静默返回一锅炖，否则下游 dissolve
+    会拼出跨洲怪物边界。"""
+    registry = ToolRegistry()
+    register_osm_tools(registry)
+
+    def _poly(x0, y0, x1, y1):
+        return {"type": "Polygon", "coordinates": [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}
+
+    multi_fc = {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "geometry": _poly(-122.52, 37.70, -122.35, 37.84),
+             "properties": {"osm_type": "relation", "osm_id": 111968, "name": "San Francisco"}},
+            {"type": "Feature", "geometry": _poly(125.9, 8.4, 126.1, 8.6),
+             "properties": {"osm_type": "relation", "osm_id": 3870466, "name": "San Francisco"}},
+        ],
+    }
+
+    with patch("app.tools.osm._query_overpass", return_value=multi_fc):
+        result = await registry.dispatch("query_osm_boundary", {"name": "San Francisco", "admin_level": 8})
+
+    assert result.get("multi_match") is True, "多实体同名命中必须显式标记 multi_match"
+    cands = result.get("candidates") or []
+    assert len(cands) == 2, "候选清单必须逐实体列出"
+    ids = {c.get("osm_id") for c in cands}
+    assert ids == {111968, 3870466}
+    for c in cands:
+        assert c.get("bbox"), "每个候选必须带 bbox 供消歧"
+    hint = result.get("correction_hint") or ""
+    assert hint, "必须给出消歧引导"
+    assert "bbox" in hint.lower() or "osm_id" in hint.lower()
+
+
+@pytest.mark.asyncio
+async def test_osm_boundary_single_match_not_flagged_qa11():
+    """单实体命中不得误报歧义。"""
+    registry = ToolRegistry()
+    register_osm_tools(registry)
+    single_fc = {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature",
+             "geometry": {"type": "Polygon", "coordinates": [[[-122.52, 37.7], [-122.35, 37.7], [-122.35, 37.84], [-122.52, 37.7]]]},
+             "properties": {"osm_type": "relation", "osm_id": 111968, "name": "San Francisco"}},
+        ],
+    }
+    with patch("app.tools.osm._query_overpass", return_value=single_fc):
+        result = await registry.dispatch("query_osm_boundary", {"name": "San Francisco", "admin_level": 8})
+    assert not result.get("multi_match"), "单实体不得标记 multi_match"
+    assert result.get("count") == 1
+
+
+@pytest.mark.asyncio
+async def test_osm_boundary_bbox_param_scopes_overpass_query_qa11():
+    """bbox 约束参数必须真实进入 Overpass 查询体——消歧的机械通道。"""
+    registry = ToolRegistry()
+    register_osm_tools(registry)
+    captured = {}
+
+    async def fake_query(query, limit=None):
+        captured["query"] = query
+        return {"type": "FeatureCollection", "features": []}
+
+    empty_nom = []
+    async def fake_tracked(name, url, params, **kwargs):
+        return empty_nom
+
+    with patch("app.tools.osm._query_overpass", side_effect=fake_query), \
+         patch("app.tools.osm.tracked_provider_get", side_effect=fake_tracked):
+        await registry.dispatch("query_osm_boundary", {
+            "name": "San Francisco", "admin_level": 8,
+            "bbox": [-122.52, 37.70, -122.35, 37.84],
+        })
+
+    q = captured.get("query") or ""
+    assert "37.7" in q and "-122.52" in q, f"bbox 必须出现在 Overpass 查询体内，实际: {q[:200]}"

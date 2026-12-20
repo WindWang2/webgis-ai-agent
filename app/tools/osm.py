@@ -659,9 +659,10 @@ def register_osm_tools(registry: ToolRegistry):
            param_descriptions={
                "name": "行政区名称，需与 OSM 数据一致。如 '海淀区' '成都市' 'California'",
                "admin_level": "OSM admin_level，中国常用 4(省) / 6(市) / 8(区县)。默认 8",
+               "bbox": "可选 [minx,miny,maxx,maxy] 地理锚定——同名行政区全球重名时消歧（如 'San Francisco' 全球 11 个）",
            },
            capabilities=["admin_boundary_query"])
-    async def query_osm_boundary(name: str, admin_level: int = 8) -> dict:
+    async def query_osm_boundary(name: str, admin_level: int = 8, bbox: Optional[list] = None) -> dict:
         from app.services.local_first import try_local_osm_boundary
 
         # Review F5: sync sqlite/pyogrio/GeoPandas chain — keep it off the event loop.
@@ -669,8 +670,14 @@ def register_osm_tools(registry: ToolRegistry):
         if local is not None:
             return local
 
-        # 先尝试 Overpass
-        query = f'relation["admin_level"="{int(admin_level)}"]["name"="{_sanitize_overpass_value(name)}"]->.searchArea;.searchArea out body geom;'
+        # 先尝试 Overpass。qa-classic-gis Open-11：name 精确匹配是全球范围的——
+        # "San Francisco" 可命中 11 个同名 relation（含菲律宾），bbox 锚定是消歧的
+        # 机械通道。Overpass bbox 语法为 (south,west,north,east) 即纬度在前。
+        bbox_clause = ""
+        if bbox and len(bbox) == 4:
+            minx, miny, maxx, maxy = (float(v) for v in bbox)
+            bbox_clause = f"({miny},{minx},{maxy},{maxx})"
+        query = f'relation["admin_level"="{int(admin_level)}"]["name"="{_sanitize_overpass_value(name)}"]{bbox_clause}->.searchArea;.searchArea out body geom;'
         geojson = await _query_overpass(query)
 
         # #773: provenance — which upstream actually produced the polygon.
@@ -719,6 +726,43 @@ def register_osm_tools(registry: ToolRegistry):
                                 "其 admin_level 语义可能与请求不一致。"
                             )
 
+        # qa-classic-gis Open-11：多实体同名命中披露。全域精确名匹配可返回多个
+        # 互不连通的同名行政区（不同 osm_id）——静默返回会让下游 dissolve 拼出
+        # 跨洲怪物边界（实锤：SF 盲区分析差集吞噬全图）。披露 = multi_match 标记
+        # + 逐实体候选清单（含 bbox）+ correction_hint 消歧引导。
+        feats = geojson.get("features", [])
+        entities: dict = {}
+        for f in feats:
+            props = f.get("properties") or {}
+            key = (props.get("osm_type"), props.get("osm_id"))
+            if key[1] is None:
+                continue
+            entities.setdefault(key, []).append(f)
+        multi_match = len(entities) > 1
+        candidates = []
+        if multi_match:
+            for (osm_type, osm_id), group in entities.items():
+                xs: list = []
+                ys: list = []
+
+                def _walk(c):
+                    if isinstance(c, list) and c and isinstance(c[0], (int, float)):
+                        xs.append(c[0])
+                        ys.append(c[1])
+                    elif isinstance(c, list):
+                        for item in c:
+                            _walk(item)
+
+                for f in group:
+                    geom = f.get("geometry") or {}
+                    if geom.get("coordinates"):
+                        _walk(geom["coordinates"])
+                cand = {"osm_type": osm_type, "osm_id": osm_id, "feature_count": len(group)}
+                if xs:
+                    cand["bbox"] = [min(xs), min(ys), max(xs), max(ys)]
+                    cand["center"] = [(min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2]
+                candidates.append(cand)
+
         # #773: provenance stamp (source + fetched_at) on the envelope.
         boundary_result = {
             "type": "boundary_query",
@@ -729,6 +773,14 @@ def register_osm_tools(registry: ToolRegistry):
             "source": source,
             "fetched_at": _utcnow_iso(),
         }
+        if multi_match:
+            boundary_result["multi_match"] = True
+            boundary_result["candidates"] = candidates
+            boundary_result["correction_hint"] = (
+                f"名称 {name!r} 命中 {len(entities)} 个互不相同的同名行政实体（全球重名）。"
+                "切勿整体 dissolve/合并——须先消歧：用 bbox 参数锚定目标区域重新查询"
+                "（bbox=[minx,miny,maxx,maxy]），或按 candidates 中目标实体的 bbox/osm_id 过滤出单一实体。"
+            )
         # #2152：双源皆未命中时显式错误 —— 旧实现返回 count=0 的成功信封，
         # 调用方无法区分「边界不存在」与「查询失败」。
         if boundary_result["count"] == 0:
