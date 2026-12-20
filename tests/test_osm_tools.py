@@ -352,3 +352,31 @@ async def test_osm_boundary_bbox_param_scopes_overpass_query_qa11():
 
     q = captured.get("query") or ""
     assert "37.7" in q and "-122.52" in q, f"bbox 必须出现在 Overpass 查询体内，实际: {q[:200]}"
+
+
+@pytest.mark.asyncio
+async def test_osm_boundary_overpass_exception_falls_back_to_nominatim_qa11():
+    """qa-classic-gis Open-11：Overpass 抛错（全镜像 502/限流）时应与空结果同权
+    走 Nominatim 降级——边界链不因上游抖动整体猝死。provenance 标记必须在案。"""
+    registry = ToolRegistry()
+    register_osm_tools(registry)
+
+    async def boom(*a, **k):
+        raise RuntimeError("Overpass 暂时不可用（频率限制或服务故障），请稍后重试")
+
+    nom_boundary = [{
+        "lat": "37.7", "lon": "-122.4", "name": "San Francisco",
+        "display_name": "San Francisco, California, United States",
+        "geojson": {"type": "Polygon", "coordinates": [[[-122.5, 37.7], [-122.3, 37.7], [-122.3, 37.9], [-122.5, 37.7]]]},
+    }]
+
+    async def fake_tracked(name, url, params, **kwargs):
+        return nom_boundary
+
+    with patch("app.tools.osm._query_overpass", side_effect=boom), \
+         patch("app.tools.osm.tracked_provider_get", side_effect=fake_tracked):
+        result = await registry.dispatch("query_osm_boundary", {"name": "San Francisco", "admin_level": 8})
+
+    assert result.get("source") == "nominatim", f"Overpass 异常必须降级 Nominatim，实际: {result.get('source')} err={result.get('error')}"
+    assert result.get("fallback_note")
+    assert result.get("count") == 1

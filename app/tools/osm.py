@@ -678,7 +678,13 @@ def register_osm_tools(registry: ToolRegistry):
             minx, miny, maxx, maxy = (float(v) for v in bbox)
             bbox_clause = f"({miny},{minx},{maxy},{maxx})"
         query = f'relation["admin_level"="{int(admin_level)}"]["name"="{_sanitize_overpass_value(name)}"]{bbox_clause}->.searchArea;.searchArea out body geom;'
-        geojson = await _query_overpass(query)
+        try:
+            geojson = await _query_overpass(query)
+        except RuntimeError:
+            # qa-classic-gis Open-11：Overpass 全镜像故障/限流时与空结果同权降级
+            # Nominatim——边界链不因上游抖动猝死。provenance 仍由 fallback_note 披露。
+            logger.warning("[OSM] boundary query: overpass raised, degrading to nominatim", exc_info=True)
+            geojson = {"type": "FeatureCollection", "features": []}
 
         # #773: provenance — which upstream actually produced the polygon.
         source = "overpass"
