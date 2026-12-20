@@ -56,7 +56,10 @@ export function resolveCategoryFilterState(
 ): Record<string, (string | number | boolean)[]> {
   const spec = layers.find((l) => l.id === layerId)?.legend_spec;
   const categories = spec && spec.type === "categorical" ? spec.categories : null;
-  const expected = Array.isArray(categories) ? categories.length : null;
+  // qa-classic-gis（Open-13）：bivariate 独处复位上行的全量键集 = n² 类别
+  // 索引 —— 与 categorical 同一"全量=无过滤"清除语义（不留冗余表达式）。
+  const bivariateCount = spec && spec.type === "bivariate" ? (spec.n ?? 0) ** 2 : null;
+  const expected = Array.isArray(categories) ? categories.length : bivariateCount;
   const isFullVisible = expected !== null && visibleKeys.length === expected;
   if (isFullVisible) {
     if (!prev[layerId]) return prev;
