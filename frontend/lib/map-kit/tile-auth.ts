@@ -7,6 +7,7 @@ import {
   refreshAuthToken,
 } from '@/lib/auth/tokenStore';
 import { isFirstPartyUrl } from '@/lib/api/first-party';
+import { API_BASE } from '@/lib/api/config';
 
 /**
  * Data-plane credential injection for MapLibre browser-native fetches.
@@ -39,10 +40,31 @@ import { isFirstPartyUrl } from '@/lib/api/first-party';
  * (`API_BASE === ''` → relative URLs) and dev's absolute origin, comparing
  * origins exactly (never a prefix match).
  */
+// qa-openapi-b2（Open-6 r5/r8 主根因）：dispatch 缝挂载的分析栅格层，源
+// imageRef 是 `ref:raster/<id>` 游标——编译器按设计原样透传（session-agnostic，
+// 注释自述「会话感知重写由编译调用方负责」），但调用方从未存在该重写：游标
+// 以 URL 身份直达浏览器，CSP 把未知 scheme 拦死，栅格分析产物（hillshade/
+// NDVI/terrain）自始没有可视通道。transformRequest 是唯一同时握着会话身份
+// 与每一次 fetch 的缝：在服务路由重写后，URL 落回第一方，鉴权头注入走既有
+// 通道（X-Session-Token，不落 query——与 F-13 同一纪律）。raster_id 字符集
+// 与服务端路由的正则逐位对齐（拒绝即不重写，后端 400 如实反馈）。
+const REF_RASTER_RE = /^ref:raster\/([A-Za-z0-9_-]+)$/;
+
+function rewriteRasterRef(url: string, sessionId: string | null): string {
+  if (!sessionId) return url;
+  const m = REF_RASTER_RE.exec(url);
+  if (!m) return url;
+  // 与 transport.ts 同一 API_BASE 惯例：dev 绝对源（绕过代理直连后端），
+  // prod 空串落根相对（同站反代）。
+  return `${API_BASE}/api/v1/sessions/${encodeURIComponent(sessionId)}/raster/${m[1]}.png`;
+}
+
 export function buildTileTransformRequest(
   getSessionToken: () => string | null,
+  getSessionId?: () => string | null,
 ): (url: string, resourceType?: string) => RequestParameters {
-  return (url: string): RequestParameters => {
+  return (rawUrl: string): RequestParameters => {
+    const url = rewriteRasterRef(rawUrl, getSessionId ? getSessionId() : null);
     if (!isFirstPartyUrl(url)) {
       // Third-party or unknown host: never forward session credentials.
       let basemapUrl = url;

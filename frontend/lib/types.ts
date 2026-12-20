@@ -62,6 +62,13 @@ export interface ChartDataPoint {
   q3?: number;
   min?: number;
   max?: number;
+  /**
+   * qa-openapi-b2（Open-6）：点位地理坐标穿透 —— 沿里程采样类图表
+   * （高程剖面）的 hover 联动载体。仅当生产侧确知采样位置时携带；
+   * 不参与渲染，只供 onHoverPoint 消费方读取。
+   */
+  lon?: number;
+  lat?: number;
 }
 
 /**

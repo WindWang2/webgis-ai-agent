@@ -105,6 +105,30 @@ async def compile_via_cli(mapspec_file: Path, target_out_dir: Path) -> Dict[str,
     }
 
 
+
+def _available_raster_dem_hint(sources: object) -> str:
+    """Open-6 r5 证据：模型 upsert 内联 raster-dem 源后猜错派生 id
+    （layer id ≠ 派生 source id），裸错误无恢复路径。列出 spec 内现有
+    raster-dem 源 id——零个时如实说明，引导先注册源。"""
+    if not isinstance(sources, dict):
+        return ""
+    available = [
+        sid for sid, entry in sources.items()
+        if isinstance(entry, dict) and entry.get("type") == "raster-dem"
+    ]
+    if available:
+        return (
+            "; available raster-dem source(s): "
+            + ", ".join(sorted(available)[:8])
+        )
+    return (
+        "; no raster-dem source exists in the spec yet — register one first "
+        "(e.g. webgis_layer_upsert with inline source {type: raster-dem, "
+        "tiles: [...]}; the derived source id is '<layer-id>-source' unless "
+        "the source object carries an explicit id)"
+    )
+
+
 def validate(mapspec: Dict[str, Any]) -> Dict[str, Any]:
     """Malformed caller structures produce validation errors, never TypeError."""
     try:
@@ -190,6 +214,7 @@ def _validate_structure(mapspec: Dict[str, Any]) -> dict[str, object]:
                 "message": (
                     f"scene.terrain references missing raster-dem source "
                     f"'{terrain_source}'"
+                    + _available_raster_dem_hint(sources)
                 ),
             })
         elif (sources.get(terrain_source) or {}).get("type") != "raster-dem":
@@ -199,6 +224,7 @@ def _validate_structure(mapspec: Dict[str, Any]) -> dict[str, object]:
                     f"scene.terrain source '{terrain_source}' is "
                     f"'{(sources.get(terrain_source) or {}).get('type')}', "
                     f"expected 'raster-dem'"
+                    + _available_raster_dem_hint(sources)
                 ),
             })
 

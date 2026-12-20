@@ -271,7 +271,9 @@ COMPONENT_ABI_META: Dict[str, ComponentABIMeta] = {
         "variant": _f("str", enum=("default", "compact"), default="default",
                       description="剖面面板样式变体"),
         "profileRef": _f("str", max_len=128,
-                         description="ref:profile-* 工件绑定（与 points 二选一）"),
+                         description="ref:profile-* 工件绑定（与 points 二选一；"
+                                     "terrain_profile 产物自动携带逐点 lon/lat，"
+                                     "面板 hover 与地图光标联动）"),
         "unit": _f("str", max_len=8, default="m", description="高程单位"),
         "verticalDatum": _f("str", max_len=32,
                             description="垂直基准（如 EGM96；缺省=未声明）"),

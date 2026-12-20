@@ -30,6 +30,21 @@ from os import PathLike
 from typing import Any, Iterator
 
 
+def raster_opener_http_timeout_s() -> float:
+    """guarded fsspec 远程栅格客户端的 per-request 总超时（秒）。
+
+    Open-6 r1 证据：硬编码 5s 在 fake-ip 代理/跨区高延迟部署下让远程 COG
+    读取事实瘫痪（AWS Open Data 首开实测 17.8s）。``WEBGIS_RASTER_HTTP_TIMEOUT_S``
+    可调，缺省 30s —— 仍是确定上界（fail fast 语义不损；SSRF 防护与超时正交）。
+    """
+    import os
+
+    try:
+        return max(1.0, float(os.environ.get("WEBGIS_RASTER_HTTP_TIMEOUT_S", "30") or 30))
+    except (TypeError, ValueError):
+        return 30.0
+
+
 @contextmanager
 def open_raster(uri: Any, *args: Any, **kwargs: Any) -> Iterator[Any]:
     """Open HTTP rasters through a connection-validated Python range reader.
@@ -72,7 +87,7 @@ def open_raster(uri: Any, *args: Any, **kwargs: Any) -> Iterator[Any]:
 
     filesystem = HTTPFileSystem(
         get_client=safe_fsspec_http_client,
-        client_kwargs={"allow_private": False, "timeout": aiohttp.ClientTimeout(total=5)},
+        client_kwargs={"allow_private": False, "timeout": aiohttp.ClientTimeout(total=raster_opener_http_timeout_s())},
         allow_redirects=False,
         skip_instance_cache=True,
     )

@@ -1,12 +1,11 @@
 'use client';
-import React, { useEffect, useState } from 'react';
-import type { ChartData } from '@/lib/types';
+import React, { useCallback, useEffect } from 'react';
+import type { ChartData, ChartDataPoint } from '@/lib/types';
 import type { MapSpecComponent } from '@/lib/mapspec-compiler/types';
 import { ChartCore } from '@/components/chat/chart-core';
-import {
-  getCachedChartArtifact,
-  loadChartArtifact,
-} from '@/lib/map-components/chart-artifact';
+import { getCachedChartArtifact } from '@/lib/map-components/chart-artifact';
+import { useChartArtifactData } from '@/lib/map-components/use-chart-artifact';
+import { useProfileCursorStore } from '@/lib/store/useProfileCursorStore';
 import { registerComponentRenderer } from './registry';
 import { resolveVariant } from './helpers';
 import { FloatingChrome, usePlacementPatchedComponent } from './floating-chrome';
@@ -41,11 +40,18 @@ const COPY = {
   insufficient: '剖面数据不足',
   loading: '剖面数据加载中…',
   unavailable: '剖面数据不可用（ref 未绑定）',
+  statsMaxPrefix: '最高 ',
+  statsAscentPrefix: '累计爬升 ',
+  statsSeparator: ' · ',
+  statsUnit: 'm',
 };
 
 interface ProfilePoint {
   distance_m: number;
   elevation_m: number;
+  /** qa-openapi-b2（Open-6）：采样点地理坐标（hover 联动载体，可选）。 */
+  lon?: number;
+  lat?: number;
 }
 
 /** 防御式解析 inline points：有限数值对（坏条目剔除，诚实不硬转）。 */
@@ -59,9 +65,40 @@ function parseProfilePoints(raw: unknown): ProfilePoint[] {
     const e = rec['elevation_m'];
     if (typeof d !== 'number' || !Number.isFinite(d)) continue;
     if (typeof e !== 'number' || !Number.isFinite(e)) continue;
-    out.push({ distance_m: d, elevation_m: e });
+    const point: ProfilePoint = { distance_m: d, elevation_m: e };
+    // lon/lat 可选穿透：两者皆有限数值才携带（缺一/坏值 → 不投毒联动）。
+    const lon = rec['lon'];
+    const lat = rec['lat'];
+    if (
+      typeof lon === 'number' && Number.isFinite(lon) &&
+      typeof lat === 'number' && Number.isFinite(lat)
+    ) {
+      point.lon = lon;
+      point.lat = lat;
+    }
+    out.push(point);
   }
   return out;
+}
+
+/**
+ * 剖面统计（Open-6 AC3）：最高海拔 + 累计爬升。只依赖高程序列本身
+ * （value 列），inline/ref 双通道同口径；爬升只累计上升段差分。
+ */
+function profileStats(values: number[]): { maxElevation: number; totalAscent: number } | null {
+  if (values.length < 2) return null;
+  let maxElevation = -Infinity;
+  let totalAscent = 0;
+  for (let i = 0; i < values.length; i += 1) {
+    const v = values[i];
+    if (v > maxElevation) maxElevation = v;
+    if (i > 0) {
+      const delta = v - values[i - 1];
+      if (delta > 0) totalAscent += delta;
+    }
+  }
+  if (!Number.isFinite(maxElevation)) return null;
+  return { maxElevation, totalAscent };
 }
 
 /** 距离轴标签：≥1000m → km（孪生 _profile_to_chart 同口径）。 */
@@ -107,30 +144,32 @@ function ElevationProfilePanelView({ component, ctx }: { component: MapSpecCompo
     ? (options['profileRef'] as string)
     : '';
   const title = profileTitle(verticalDatum);
-  const [fetched, setFetched] = useState<ChartData | null | undefined>(undefined);
+  // D4（qa-openapi-b2）：拉取/重试/cursor 代次订阅收敛至 useChartArtifactData
+  // —— 恢复流 cursor 迟到时 generation 推进驱动重试（修复前永驻 unavailable）。
+  const fetched = useChartArtifactData(profileRef);
 
-  useEffect(() => {
-    if (!profileRef) {
-      setFetched(undefined);
-      return;
+  // hover 联动（Open-6）：点位携带有限 lon/lat → 写光标 store；否则清除
+  // （移出/越界/ref 通道无坐标点 —— 联动优雅降级，绝不错位）。面板自身
+  // 不订阅 store，写入只驱动孤立 overlay 重渲染，无回路。
+  const handleHoverPoint = useCallback((point: ChartDataPoint | null) => {
+    const store = useProfileCursorStore.getState();
+    if (
+      point &&
+      typeof point.lon === 'number' && Number.isFinite(point.lon) &&
+      typeof point.lat === 'number' && Number.isFinite(point.lat)
+    ) {
+      store.setPosition({ lon: point.lon, lat: point.lat });
+    } else {
+      store.clear();
     }
-    // ref 切换：清除旧 fetched，否则短暂显示旧剖面（chart_panel 同款）
-    setFetched(undefined);
-    let alive = true;
-    // .catch 与 chapter-artifact 的 chart 分支同构（#2160）：拒绝（如会话
-    // cursor 读取抛错）时必须落 unavailable 终态 —— 否则 alive 失效、状态
-    // 永驻 loading，文档承诺的「剖面数据不可用」占位不可达，且冒未处理拒绝。
-    loadChartArtifact(profileRef)
-      .then((chart) => {
-        if (alive) setFetched(chart);
-      })
-      .catch(() => {
-        if (alive) setFetched(null);
-      });
+  }, []);
+
+  // 卸载清算：面板消失时光标不得残留（孤儿光标比无联动更误导）。
+  useEffect(() => {
     return () => {
-      alive = false;
+      useProfileCursorStore.getState().clear();
     };
-  }, [profileRef]);
+  }, []);
 
   // 数据通道解析：points 优先（ABI 契约 points/profileRef 二选一）；
   // ref 载荷不足 2 点 = 不可用（诚实降级，不拿单点画"剖面"）。
@@ -141,7 +180,11 @@ function ElevationProfilePanelView({ component, ctx }: { component: MapSpecCompo
       chart: {
         type: 'line',
         title,
-        data: points.map((p) => ({ name: distanceLabel(p.distance_m), value: p.elevation_m })),
+        data: points.map((p) => ({
+          name: distanceLabel(p.distance_m),
+          value: p.elevation_m,
+          ...(p.lon !== undefined && p.lat !== undefined ? { lon: p.lon, lat: p.lat } : {}),
+        })),
         x_label: COPY.xLabel,
         y_label: `${COPY.yLabelPrefix}${unit}${COPY.yLabelSuffix}`,
       },
@@ -185,7 +228,28 @@ function ElevationProfilePanelView({ component, ctx }: { component: MapSpecCompo
           data-datum={verticalDatum || undefined}
           data-unit={unit}
         >
-          <ChartCore chart={state.chart} height={contentHeight(variant, panelHeight)} />
+          {(() => {
+            const stats = profileStats(
+              state.chart.data
+                .map((p) => p.value)
+                .filter((v): v is number => typeof v === 'number' && Number.isFinite(v)),
+            );
+            return stats ? (
+              <div
+                data-testid="elevation-profile-stats"
+                className="px-1 pb-0.5 text-caption text-map-chrome-ink-muted"
+              >
+                {COPY.statsMaxPrefix}{Math.round(stats.maxElevation)}{COPY.statsUnit}
+                {COPY.statsSeparator}
+                {COPY.statsAscentPrefix}{Math.round(stats.totalAscent)}{COPY.statsUnit}
+              </div>
+            ) : null;
+          })()}
+          <ChartCore
+            chart={state.chart}
+            height={contentHeight(variant, panelHeight)}
+            onHoverPoint={handleHoverPoint}
+          />
         </div>
       ) : (
         <div
