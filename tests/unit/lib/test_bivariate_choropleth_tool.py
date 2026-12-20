@@ -52,3 +52,42 @@ def test_fields_must_differ_and_exist():
     assert not res.success
     res2 = bivariate_choropleth_product(_countries(), field_x="gdp", field_y="nonexistent")
     assert not res2.success
+
+
+def test_rotate_palette_never_rewrites_bivariate_structural_colors():
+    """Open-13 r3 冒烟枪：selfheal rotate_palette 把双变量混色阵换成
+    Set1——低对比误报驱动的色带轮换对位结构性色阵是语义全毁。
+    与 visual_healer 修复同纪律：位阵色值不可按 ramp 轮换。"""
+    from app.lib.cartography.selfheal_actions import build_presentation_commit
+    from app.lib.cartography.selfheal_actions import SelfHealActionSpec
+    layer = {
+        "id": "l1",
+        "legend_spec": {
+            "type": "bivariate", "matrix": "BiPurpleOrange",
+            "colors": ["#e8e8f0", "#cac2e0", "#ac9ad0",
+                        "#f0d9c8", "#cfb0a8", "#b08888",
+                        "#f8c0a0", "#d49a78", "#b07050"],
+            "n": 3, "label_a": "A", "label_b": "B",
+            "breaks_a": [1, 2, 3], "breaks_b": [4, 5, 6],
+        },
+        "paint": {"fill-color": {"method": "match", "cases": [["0", "#e8e8f0"]]}},
+    }
+    spec = type("S", (), {"surface": "desired_state", "action_id": "rotate_palette"})()
+    out = build_presentation_commit(spec, layer=layer)
+    assert out is None, "rotate_palette must honestly refuse bivariate structural color arrays"
+
+
+def test_rotate_palette_still_works_for_graduated():
+    """对照：graduated ramp 轮换保持可用。"""
+    from app.lib.cartography.selfheal_actions import build_presentation_commit
+    layer = {
+        "id": "l1",
+        "legend_spec": {
+            "type": "graduated", "palette": "Blues",
+            "palette_colors": ["#deebf7", "#9ecae1", "#3182bd"],
+        },
+        "paint": {"fill-color": {"method": "step", "stops": []}},
+    }
+    spec = type("S", (), {"surface": "desired_state", "action_id": "rotate_palette"})()
+    out = build_presentation_commit(spec, layer=layer)
+    assert out is not None
