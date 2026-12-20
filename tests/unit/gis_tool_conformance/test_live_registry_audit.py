@@ -71,7 +71,11 @@ _CEILINGS = {
     # 69fded76b 定钉树与本树 unbacked 集合逐名比对 +2/-0（新增仅此两
     # 工具，无移除、无漂移），254+2=256。沿用披露进位先例；新增算法链
     # 后应由各自波次回推。
-    "binding_unbacked": 256,
+    # 256→258（qa-classic-gis Open-13/15）：suitability_grid（spatial_stats，
+    # MCDA 网格适宜性）与 bivariate_choropleth（cartography，双变量装配）
+    # —— 均为 deterministic_compute 纯计算面，ABI 元数据完备、声明家族
+    # 语义与既有同型；新增算法链后由对应波次回推。
+    "binding_unbacked": 258,
 }
 
 
