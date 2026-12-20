@@ -839,7 +839,7 @@ def idw_contours(
     geojson: dict,
     value_field: str,
     levels: Any = 8,
-    mode: str = "both",
+    mode: str = "filled_bands",
     power: float = 2.0,
     grid_size: int = 100,
     clip: str = "convex_hull",
@@ -1089,18 +1089,53 @@ def idw_contours(
 
     n_lines = sum(1 for f in out_features if f["properties"]["layer_kind"] == "contour_line")
     n_bands = sum(1 for f in out_features if f["properties"]["layer_kind"] == "contour_band")
+    # 显示契约（kde_contours 同构，qa-classic-gis Open-12 r2 归因）：
+    # 缺 type_hint/legend_spec 的混几何产出会被 converter 落默认蓝 #3b82f6
+    # 平铺（r2 蓝灾实证），agent 被迫 python 拆层重修、原始层滞留双覆盖。
+    # continuous spec 投到 value（线与带共有的中值/等值属性）——带内单值
+    # 常数，interpolate 求值等效阶梯着色。
+    legend_spec = None
+    level_vals = [
+        float(f["properties"]["value"])
+        for f in out_features
+        if isinstance(f.get("properties", {}).get("value"), (int, float))
+    ]
+    if level_vals:
+        try:
+            from app.lib.cartography.thematic_spec import build_continuous_spec
+            legend_spec = build_continuous_spec(
+                min(level_vals), max(level_vals), "YlOrRd", field="value",
+            )
+        except Exception:  # noqa: BLE001
+            legend_spec = None
+
+    # 实级以产出为准（整数级数时由 matplotlib 解析——显式列表之外的诚实值）
+    if isinstance(resolved_levels, list):
+        all_levels = [float(x) for x in resolved_levels]
+    else:
+        all_levels = sorted({round(float(v), 6) for v in level_vals})
+
     fc = {
         "type": "FeatureCollection",
         "features": out_features,
         "count": len(out_features),
+        "type_hint": "isoline_contour",
         "metadata": {
             "samples": int(len(gdf_v)),
             "samples_dropped_nonfinite": dropped,
             "grid": f"{grid_n}x{grid_n}",
             "power": power,
             "clip": clip,
+            "isoline": {
+                "model": "isoline_contour",
+                "levels": all_levels,
+                "unit": unit,
+                "mode": mode,
+            },
         },
     }
+    if legend_spec is not None:
+        fc["legend_spec"] = legend_spec
     summary = (
         f"IDW contours: {n_lines} lines + {n_bands} bands from {len(gdf_v)} samples "
         f"(grid {grid_n}x{grid_n}, power={power}, clipped to convex hull)"
