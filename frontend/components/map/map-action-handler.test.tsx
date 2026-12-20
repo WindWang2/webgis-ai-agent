@@ -1147,8 +1147,26 @@ describe('MapActionHandler', () => {
     expect(popAction).toHaveBeenCalled();
   });
 
-  it('V3: export_map failure → failed ack export_failed', async () => {
+  // D02（11ee02de1，run 50377399420 前端闸红灯）：失败 ACK 透传引擎具体
+  // 错误，泛化 'export_failed' 仅作无 error 字段时的兜底 —— 两个分支都钉住。
+  it('V3: export_map failure → failed ack carries engine-specific error', async () => {
     mockExport.mockResolvedValueOnce({ ok: false, error: 'canvas busy' });
+    actions = [{ command: 'export_map', params: {} }];
+
+    await act(async () => {
+      render(<MapActionHandler />);
+    });
+
+    expect(reportTerminalFn).toHaveBeenCalledWith(
+      expect.objectContaining({ command: 'export_map' }),
+      'failed',
+      expect.objectContaining({ error: 'canvas busy' }),
+    );
+    expect(popAction).toHaveBeenCalled();
+  });
+
+  it('V3: export_map failure without engine error → failed ack falls back to export_failed', async () => {
+    mockExport.mockResolvedValueOnce({ ok: false });
     actions = [{ command: 'export_map', params: {} }];
 
     await act(async () => {
