@@ -29,6 +29,23 @@ export interface PythonRunCreateRequest {
   args?: string[];
   input_refs?: string[];
   timeout_s?: number;
+  /** 环境声明单元格收集的 pip 风格声明行（WP4；只检查不安装）。 */
+  env_requirements?: string[];
+}
+
+/** 环境声明检查的单条未满足项（WP4 结构化披露面）。 */
+export interface PythonEnvMissingItem {
+  name: string;
+  declared: string;
+  /** missing | version_mismatch */
+  reason: string;
+  installed?: string | null;
+}
+
+/** 环境声明检查结果（ok=true 时 missing 为空）。 */
+export interface PythonEnvCheck {
+  ok: boolean;
+  missing: PythonEnvMissingItem[];
 }
 
 export interface PythonStagedInput {
@@ -66,6 +83,8 @@ export interface PythonRunResultResponse {
   stdout_truncated: boolean;
   stderr_truncated: boolean;
   result_data?: unknown;
+  /** 环境声明检查结果（WP4；仅 PYTHON_ENV_UNSATISFIED 时非空）。 */
+  env_check?: PythonEnvCheck | null;
   staged_inputs: PythonStagedInput[];
   created_files: string[];
   modified_files: string[];
@@ -88,6 +107,10 @@ export interface PythonRunDetail {
   code_sha256: string;
   code_bytes: number;
   input_refs: string[];
+  /** 输入与文件投影（WP1：异步轮询与同步同一口径）。 */
+  staged_inputs?: PythonStagedInput[];
+  created_files?: string[];
+  modified_files?: string[];
   exit_code?: number | null;
   duration_ms?: number | null;
   stdout_summary?: string | null;
@@ -201,6 +224,28 @@ export interface PythonFlowWorkflowResponse {
   fingerprint: string;
   steps: Array<{ step_id: string; dependencies: string[]; bound_variables: string[] }>;
   warnings: Array<Record<string, string>>;
+}
+
+/** 产物出版请求（WP5：转发既有出版链，显式 confirm）。 */
+export interface PythonArtifactPublishRequest {
+  ref_id: string;
+  title?: string;
+  confirm: boolean;
+  license?: string;
+  attribution?: string;
+  purpose?: string;
+}
+
+/** 产物出版响应（既有出版链的受理投影；物化由 durable job 完成）。 */
+export interface PythonArtifactPublishResponse {
+  run_id: string;
+  ref_id: string;
+  publication_id: string;
+  product_id: string;
+  version: number;
+  status: string;
+  title: string;
+  job: Record<string, unknown>;
 }
 
 type CommonOptions = { ownerToken?: string | null; signal?: AbortSignal };
@@ -398,6 +443,25 @@ export async function savePythonFlowWorkflow(
       ownerToken: options.ownerToken ?? undefined,
       signal: options.signal,
       label: 'Python flow workflow API error',
+    },
+  );
+}
+
+/** 产物直接出版（WP5：走既有出版链 —— draft + durable publish job + 血缘）。 */
+export async function publishPythonRunArtifact(
+  sessionId: string,
+  runId: string,
+  req: PythonArtifactPublishRequest,
+  options: CommonOptions = {},
+): Promise<PythonArtifactPublishResponse> {
+  return apiFetch<PythonArtifactPublishResponse>(
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/python/runs/${encodeURIComponent(runId)}/publish`,
+    {
+      method: 'POST',
+      body: req,
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: 'Python artifact publish API error',
     },
   );
 }

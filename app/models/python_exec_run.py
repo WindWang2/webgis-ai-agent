@@ -77,6 +77,12 @@ class PythonExecRun(Base):
     #: 产物登记投影（ExportedArtifact.to_dict 列表；冻结快照）。
     outputs = Column(JSON, nullable=True)
     geojson_refs = Column(JSON, nullable=True)
+    #: 本次运行的输入与文件投影（ADR-0354 WP1；异步与同步同一口径）：
+    #: staged_inputs 为 StagedInput.to_dict 列表，created/modified 为工作区
+    #: 相对路径列表（成功路径的快照集合差；失败/取消/超时保持空表）。
+    staged_inputs = Column(JSON, nullable=True)
+    created_files = Column(JSON, nullable=True)
+    modified_files = Column(JSON, nullable=True)
     #: 运行结束后的变量 / 第三方包内省投影（ADR-0348 WP4；不存对象本体）。
     state = Column(JSON, nullable=True)
     #: 结构化 RESULT / 预览图投影（ADR-0348 WP1：异步轮询与同步输出同形）。
@@ -98,4 +104,22 @@ class PythonExecRun(Base):
     )
 
 
-__all__ = ["PythonExecRun", "code_fingerprint"]
+class PythonExecSessionLock(Base):
+    """跨实例会话级运行锁的租约行（ADR-0354 WP3；一行一把锁）。
+
+    语义归 ``app/services/python_exec/run_lock.py`` 所有：INSERT 即取得，
+    ``lease_until`` 过期后其他实例可条件接管（持有者退出锁被释放），
+    持有者以 owner 条件续约 / 释放。
+    """
+
+    __tablename__ = "python_exec_session_locks"
+
+    session_id = Column(String(255), primary_key=True)
+    #: 进程级持有者标识（uuid；跨进程必然不同）。
+    owner = Column(String(128), nullable=False)
+    #: 持锁期间对应的运行（审计投影）。
+    run_id = Column(String(36), nullable=False)
+    lease_until = Column(DateTime, nullable=False)
+
+
+__all__ = ["PythonExecRun", "PythonExecSessionLock", "code_fingerprint"]

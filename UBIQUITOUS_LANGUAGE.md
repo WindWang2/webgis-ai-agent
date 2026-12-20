@@ -393,3 +393,13 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **自动取景（auto framing）** | 宿主随产品结果下发 `zoom_to_bbox`，由前端地图命令桥执行并回报 ACK；只移动相机，不改 desired view。 | 模型取景建议 `viewport_hint`；用户手动取景 |
 | **收尾豁免（closing exemption）** | 收尾窗口打开后，对产品已组装后的最后一次 `webgis_map_product` 落层调用放行，每回合至多一次（可配）。 | 不是关闭收尾窗口；不覆盖落层以外调用 |
 | **表达修复（expression repair）** | 声明比例圆却落成 fill 时，宿主在有界终验中执行一次 fill→circle 与数值半径修复。 | 不改写用户明确指定的填色/热力表达 |
+
+## Python 执行工作台 v3（ADR-0354）
+
+| 术语 | 定义 | 不混淆 |
+|---|---|---|
+| **环境声明单元格 (Environment declaration cell)** | `kind='env'` 的工作簿单元格（ADR-0354 WP4）：声明本工作簿需要的第三方包与版本范围（pip 风格行）。运行代码单元格时服务端做**只读**可用性检查（`importlib.metadata` + packaging SpecifierSet，检查在服务进程 —— 沙箱同解释器前缀）；缺失或版本不符 → typed `PYTHON_ENV_UNSATISFIED` + 结构化缺失清单（missing / version_mismatch）并拒绝运行后续代码单元格。声明文本永不作为代码执行、不进沙箱、绝不安装。 | 包管理器（无安装接口）、依赖面板（那是运行后内省投影）、requirements.txt（不落盘为文件） |
+| **运行锁 (Session run lock)** | 跨实例会话级运行互斥（ADR-0354 WP3）：DB 租约行 `python_exec_session_locks`（session_id PK / owner / run_id / lease_until）；acquire=INSERT（占用时按租约过期接管）、renew=持有者条件续约、release=幂等删除（先 rollback 再释放）。另一实例持锁 → 同步 409 `PYTHON_RUN_LOCK_BUSY` / 异步排队等待（等待期给 queued 行续租约，防被持锁实例的清扫器误扫）；锁存储失联 → 同步 503 / 异步 typed 失败 `PYTHON_RUN_LOCK_UNAVAILABLE`（≠ 锁被占用）；持有者丢失（进程退出 / 租约过期）→ 锁被接管 + 看门狗取消本进程任务并以 `PYTHON_RUN_LOCK_LOST` 披露（用户主动取消优先于该披露）。 | submission_lock（进程内 asyncio 锁，仍保留做单进程 FIFO）、distributed_lock 的 sessionlock（key 空间不同，勿混用）、workspace lock（沙箱执行体锁） |
+| **执行时指纹复核 (Execution-time fingerprint recheck)** | 异步 script_path 运行在认领后、执行前重算工作区脚本指纹与行上 `code_sha256` 比对（ADR-0354 WP2）：不一致 → typed `PYTHON_RUN_FINGERPRINT_MISMATCH` 拒绝执行（不运行被改过的脚本）。inline 代码随内存 payload 不漂移（重算必然一致）；指纹缺席的行诚实放行。 | 代码签名（无身份语义）、审计指纹（同源但复核有拒绝语义） |
+| **产物直接出版 (Direct artifact publish)** | 工作台 GeoJSON 产物经既有出版链出版（ADR-0354 WP5）：`POST /python/runs/{run_id}/publish` 转发 `create_draft` + durable publish job + 血缘补边（`publication:{id}`，inputs=导出 ref + geojson ref）。fresh 会话先离线预演（不落盘）再落最小 spec；已有 spec 不含图层 → typed 422 引导先走制图面板。**出版范围恰为所选产物**：spec 还有其他可投影层 → 422 `PYTHON_PUBLISH_SPEC_HAS_OTHER_LAYERS`（引导地图出版面板选范围）；所选层源失效 → 422 不建任务。表格 / 图表产物 typed 422（无出版按钮）。license 必须由作者显式声明（前端确认表单；后端 `license_unknown` 门与地图出版同一道）。 | 第二套出版流程（不存在——全转发既有链）、导出（download 短时引用 ≠ 对外出版物）、用于制图（生成制图草稿而非出版物）、地图出版面板（多图层范围选择的权威面——工作台入口只出版单个产物） |
+| **轮询恢复 (Polling restore)** | 切 tab / 整页刷新后对在途异步运行的轮询接续（ADR-0354 WP6）：在途清单 `{runId, cellId, sessionId}` 进程内 ref + sessionStorage 双写；挂载时合并恢复——仍 queued/running 以记录自带会话 id 恢复轮询、已终态直接合成结果，两条路径同一数据面（产物经 outputs 端点补齐）；只轮询、不重复提交；完成结果直接落会话缓存（卸载期间完成也不丢）。 | 重新提交（明确禁止）、会话恢复（单元格流跨整页刷新不恢复——模块缓存只覆盖 tab 切换） |

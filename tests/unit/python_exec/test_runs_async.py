@@ -182,18 +182,25 @@ async def test_async_two_submissions_execute_serially_in_submission_order(
 async def test_async_run_detail_polling_shows_lifecycle(
     async_exec_env, owned_headers, controllable_runner, new_session_id
 ):
-    """前端口径：异步提交后经 GET detail 轮询到终态；detail 带 mode=async。"""
+    """前端口径：异步提交后经 GET detail 轮询到终态；detail 带 mode=async。
+
+    确定性写法：让这次运行持锁，等 runner 真正启动后再读 detail（必为
+    ``running``），再放行。直接「POST 后立刻 GET」会与 dispatcher 的认领 /
+    收口竞态 —— 假 runner 默认只持 20ms，负载下 GET 可能已读到终态。
+    """
     client, sessions, _ = async_exec_env
     sid = new_session_id()
     await _make_session(sessions, sid)
     runner = controllable_runner
     calls = runner.calls
+    runner.hold_by_code["poll-1"] = 5.0
     resp = await client.post(RUNS.format(sid) + "?mode=async", headers=owned_headers, json={"code": "poll-1"})
     run_id = resp.json()["run_id"]
+    await _wait_runner_started(calls)
     detail = await client.get(RUNS.format(sid) + "/" + run_id, headers=owned_headers)
     assert detail.status_code == 200
     assert detail.json()["mode"] == "async"
-    assert detail.json()["status"] in ("queued", "running")
+    assert detail.json()["status"] == "running"
     await _release_all(calls)
     assert await wait_terminal(sessions, run_id) == "succeeded"
     detail = await client.get(RUNS.format(sid) + "/" + run_id, headers=owned_headers)

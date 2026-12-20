@@ -116,6 +116,9 @@
     ],
     "zcode/p3-python-workbench-v2-20261217-b828b3f9": [
       "0123"
+    ],
+    "zcode/p5-python-workbench-v3-20261219-d8cd4102": [
+      "0124"
     ]
   },
   "legacy_merged": {
@@ -250,6 +253,11 @@
       "branch": "zcode/p3-python-workbench-v2-20261217-b828b3f9",
       "revision": "0123_python_workbench_v2",
       "down_revision": "0122_ramp_editor_approval_countersign"
+    },
+    "0124": {
+      "branch": "zcode/p5-python-workbench-v3-20261219-d8cd4102",
+      "revision": "0124_python_workbench_v3",
+      "down_revision": "0123_python_workbench_v2"
     }
   }
 }

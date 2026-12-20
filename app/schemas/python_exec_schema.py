@@ -47,6 +47,16 @@ class PythonRunCreateRequest(BaseModel):
         le=120,
         description="可选：墙钟超时秒数（1..120，默认 30）",
     )
+    env_requirements: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "可选：环境声明单元格收集的 pip 风格声明行（如 pandas>=2.0）。"
+            "运行前只做可用性检查（不安装），缺失或版本不符时拒绝运行"
+            "（error_code=PYTHON_ENV_UNSATISFIED，结构化缺失清单在 env_check）。"
+            "数量帽（16 行）由服务层统一 typed 400（PYTHON_ENV_DECLARATION_"
+            "INVALID）—— review：同一违例不设两种 typed 码。"
+        ),
+    )
 
     model_config = {"extra": "forbid"}
 
@@ -74,6 +84,22 @@ class PythonRunArtifactView(BaseModel):
     geojson_ref: Optional[str] = Field(default=None, max_length=256)
 
 
+class PythonEnvMissingItemView(BaseModel):
+    """环境声明检查的单条未满足项（WP4 结构化披露面）。"""
+
+    name: str = Field(max_length=128)
+    declared: str = Field(max_length=256)
+    reason: str = Field(max_length=32, description="missing | version_mismatch")
+    installed: Optional[str] = Field(default=None, max_length=64)
+
+
+class PythonEnvCheckView(BaseModel):
+    """环境声明检查结果（ok=True 时 missing 为空）。"""
+
+    ok: bool
+    missing: List[PythonEnvMissingItemView] = Field(default_factory=list)
+
+
 class PythonRunResultResponse(BaseModel):
     """POST /python/runs 响应：运行终态 + 产物登记投影（同步模型）。"""
 
@@ -91,6 +117,8 @@ class PythonRunResultResponse(BaseModel):
     stdout_truncated: bool = False
     stderr_truncated: bool = False
     result_data: Optional[Any] = None
+    #: 环境声明检查结果（WP4；仅 env_requirements 检查不通过时非空）。
+    env_check: Optional[PythonEnvCheckView] = None
     staged_inputs: List[PythonStagedInputView] = Field(default_factory=list)
     created_files: List[str] = Field(default_factory=list)
     modified_files: List[str] = Field(default_factory=list)
@@ -115,6 +143,10 @@ class PythonRunDetailResponse(BaseModel):
     code_sha256: str = Field(max_length=64)
     code_bytes: int = Field(ge=0)
     input_refs: List[str] = Field(default_factory=list)
+    #: 输入与文件投影（ADR-0354 WP1：异步轮询与同步同一口径）。
+    staged_inputs: List[PythonStagedInputView] = Field(default_factory=list)
+    created_files: List[str] = Field(default_factory=list)
+    modified_files: List[str] = Field(default_factory=list)
     exit_code: Optional[int] = None
     duration_ms: Optional[int] = None
     stdout_summary: Optional[str] = None
@@ -289,3 +321,32 @@ class PythonFlowWorkflowResponse(BaseModel):
     fingerprint: str = Field(default="", max_length=64)
     steps: List[PythonFlowStepView] = Field(default_factory=list)
     warnings: List[dict] = Field(default_factory=list)
+
+
+# ── ADR-0354（工作台 v3）─────────────────────────────────────────────
+
+
+class PythonArtifactPublishRequest(BaseModel):
+    """POST /python/runs/{run_id}/publish 请求体（WP5 产物直接出版）。"""
+
+    ref_id: str = Field(..., min_length=1, max_length=256, description="该运行 outputs 中的产物 ref（ref:export/…）")
+    title: Optional[str] = Field(default=None, max_length=300)
+    confirm: bool = Field(default=False, description="显式确认（对外可见副作用）")
+    license: Optional[str] = Field(default=None, max_length=120, description="许可缺失时发布被阻断（与地图出版同门）")
+    attribution: Optional[str] = Field(default=None, max_length=300)
+    purpose: Optional[str] = Field(default=None, max_length=600)
+
+    model_config = {"extra": "forbid"}
+
+
+class PythonArtifactPublishResponse(BaseModel):
+    """POST /python/runs/{run_id}/publish 响应：既有出版链的受理投影。"""
+
+    run_id: str = Field(max_length=64)
+    ref_id: str = Field(max_length=256)
+    publication_id: str = Field(max_length=64)
+    product_id: str = Field(max_length=64)
+    version: int = Field(ge=1)
+    status: str = Field(max_length=32)
+    title: str = Field(max_length=300)
+    job: dict = Field(default_factory=dict)
