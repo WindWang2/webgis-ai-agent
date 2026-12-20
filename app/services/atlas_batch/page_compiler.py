@@ -35,6 +35,11 @@ _HEADER_FONT_PX_NUMBER = 18
 _GRID_FONT_PX = 14
 _GRID_FONT_PX_LABEL = 13
 
+#: 页号字体族（CJK 优先）：整串落在同一字体 run 才能保证 PDF 文本层的
+#: ``第 n / N 页`` 空格在任意 fontconfig 环境下可提取（CI 实证回归，
+#: 见 inject_page_header 内注释与 test_page_compiler_number_font_family）。
+_PAGE_NUMBER_FONT_FAMILY = "'Noto Sans CJK SC','Noto Sans CJK JP',sans-serif"
+
 _NEIGHBOR_DIR_LABELS = (("n", "N"), ("s", "S"), ("e", "E"), ("w", "W"))
 
 
@@ -79,8 +84,15 @@ def inject_page_header(
             f'<text x="{x}" y="{y2}" text-anchor="end" font-family="sans-serif" '
             f'font-size="15" fill="#475569">{_esc(subtitle[:160])}</text>')
         y2 += 15 + 6
+    # 页号格式契约：``第 n / N 页``（真实空格，见 test_page_compiler_and_qa 与
+    # 旗舰 PDF 层断言）。字体必须 CJK 优先整串同族：weasyprint 对 SVG <text>
+    # 逐字符布局绘制，``sans-serif`` 在 CI runner（Ubuntu fontconfig）上把
+    # Latin 字形解析给 DejaVu Sans，CJK→Latin 字体切换边界处 pypdf 的位移
+    # 推断会丢空格（CI 实证「第 2 / 13 页」被提取为「第2 / 13 页」）。
+    # CJK 字体自带比例 Latin 字形，整串单字体 run 后空格是真实字形，提取稳定。
     lines.append(
-        f'<text x="{x}" y="{y2}" text-anchor="end" font-family="sans-serif" '
+        f'<text x="{x}" y="{y2}" text-anchor="end" '
+        f'font-family="{_PAGE_NUMBER_FONT_FAMILY}" '
         f'font-size="{_HEADER_FONT_PX_NUMBER}" fill="#475569">'
         f'{_esc(f"第 {page_number} / {page_count} 页")}</text>')
     if note:

@@ -167,6 +167,13 @@ async def test_host_closing_step_result_precedes_task_complete_with_ascending_id
 
     async def fake_request(cmd, data=None):
         if cmd == "prompt":
+            # D04（31119bbcd）：空响应守卫会把无正文结算归为 empty_result，
+            # 本用例考察的是收口顺序与事件号单调性，先放行一段正文。
+            await rpc.events.put({
+                "type": "message_update",
+                "message": {"role": "assistant", "content": []},
+                "assistantMessageEvent": {"type": "text_delta", "contentIndex": 0, "delta": "完成"},
+            })
             await _feed_settled(rpc)
     rpc.request = AsyncMock(side_effect=fake_request)
     bridge = PiBridge(rpc=rpc)

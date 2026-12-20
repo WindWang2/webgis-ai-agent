@@ -345,13 +345,19 @@ async def test_spawn_tool_blank_role_fails_closed(tool_registry):
 
 
 def test_spawn_tool_description_documents_role_budgets(tool_registry):
-    """工具描述逐角色披露预算（有界：每角色一行）。"""
+    """角色预算不随说明下发（tier-2 说明护栏 640；WP5 2026-12-19）：
+    按需发现面 = role 参数说明 + 未知 role 的 fail-closed 报错清单。"""
     schemas = tool_registry.get_schemas_subset({"spawn_subagent"})
     desc = schemas[0]["function"]["description"]
+    from app.services.chat.pi_surface_budget_report import DESCRIPTION_LIMIT_TIER2
+    assert len(desc) <= DESCRIPTION_LIMIT_TIER2, len(desc)
+    assert "按需发现" in desc and "role" in desc
+    # 报错清单列出全部可用角色（模型可见的按需查询面；注册后自动可见）
+    with pytest.raises(ValueError) as ei:
+        get_subagent_role("__no_such_role__")
+    listing = str(ei.value)
     for name in SUBAGENT_ROLES:
-        assert name in desc, name
-    assert "墙钟≤90s" in desc                             # doc_crosschecker 的预算
-    assert "只读" in desc
+        assert name in listing, name
 
 
 def test_spawn_tool_no_role_args_unchanged_shape(tool_registry):

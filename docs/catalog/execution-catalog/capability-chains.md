@@ -207,7 +207,7 @@
 
 ## dataset_materialization（远程数据受控物化）
 - status: planned；version: 1.0
-- algorithm `public.observation.materialize`（priority=10；scientific=EXPERIMENTAL）→ tools: gbif_occurrences, weather_current_points
+- algorithm `public.observation.materialize`（priority=10；scientific=EXPERIMENTAL）→ tools: gbif_occurrences, weather_current_points, materialize_dataset, materialize_remote_raster_asset, read_coverage_subset
 
 ## dataset_preparation（导入计划与批次预览）
 - status: planned；version: 1.0
