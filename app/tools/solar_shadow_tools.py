@@ -195,6 +195,31 @@ def register_solar_shadow_tools(registry: ToolRegistry) -> None:
             "layer_id": authored["layer_id"],
             "authoring_failures": authored["failures"],
         })
+        # 组合件闭环：阴影 ref 在本工具内直接绑定 temporal 视图——agent 不必
+        # 猜 ref 身份（r1 四次 bind 全因误传 layer id 被拒的教训）。失败仅披露
+        # 不翻转 success（图层已授权，滑块缺失降级而非全灭）。
+        shadow_ref = next(
+            (l.get("result_ref") for l in authored["layers"]
+             if isinstance(l, dict) and l.get("role") == "solar_shadow"),
+            None,
+        )
+        if shadow_ref:
+            try:
+                from app.services.gis_harness.temporal_products import service as tp
+                bind_res = await tp.bind_temporal_view(
+                    session_id, shadow_ref, layer_id=layer_id,
+                    time_field="time", granularity="hour",
+                )
+                result["temporal_bind"] = {
+                    "status": bind_res.get("status") or ("bound" if bind_res.get("success") else "unknown"),
+                    "ref_id": shadow_ref,
+                    "frame_count": len((bind_res.get("frames") or [])) or (bind_res.get("frame_count") or 0),
+                    "detail": str(bind_res.get("message") or "")[:160],
+                }
+            except Exception as exc:  # noqa: BLE001 — 降级披露不吞层授权
+                result["temporal_bind"] = {"status": "error", "ref_id": shadow_ref, "detail": str(exc)[:160]}
+        else:
+            result["temporal_bind"] = {"status": "no_ref", "detail": "阴影层未产出 result_ref"}
         if authored["layers"] and stats.get("bbox"):
             view = view_for_bbox(stats["bbox"], min_zoom=14.0, max_zoom=17.0)
             cam = await fly_to_command(session_id, view, pitch=45.0)

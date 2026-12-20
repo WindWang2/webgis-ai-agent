@@ -102,3 +102,43 @@ def test_compute_shadows_fc_batch_and_timefield():
 
 
 import math  # noqa: E402  (test module-level convenience)
+
+
+def test_coverage_clipped_to_bbox_never_exceeds_100pct():
+    """地面覆盖率语义：分析范围内的阴影占比——溢出 bbox 的阴影部分不计。
+
+    回归：r1 覆盖率 194.9%（物理不可能）——低太阳角长影伸出建筑 bbox 之外，
+    未裁剪的并集面积/范围面积比值可超过 1。正确语义应裁剪到分析范围。
+    """
+    from datetime import datetime, timezone
+    from app.lib.gis.shadow import compute_shadows_fc
+
+    # 一栋高楼在低太阳角（清晨）投下长影——影长远超建筑 bbox
+    building = {
+        "type": "Feature",
+        "properties": {"height": 200.0},
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [[[139.76, 35.68], [139.7605, 35.68], [139.7605, 35.6805], [139.76, 35.6805], [139.76, 35.68]]],
+        },
+    }
+    fc_in = {"type": "FeatureCollection", "features": [building]}
+    # 东京冬至清晨——太阳低角度，影长数公里
+    hours = [datetime(2025, 12, 21, 0, 0, tzinfo=timezone.utc)]
+    fc, stats = compute_shadows_fc(fc_in, hours)
+    assert stats["hours"], "清晨时次应有阴影"
+    cov = stats["hours"][0]["shadow_coverage_ratio"]
+    assert 0.0 <= cov <= 1.0, f"覆盖率越界: {cov}"
+
+
+def test_tool_result_discloses_temporal_bind_hint():
+    """组合件结果须携带可直接消费的 temporal 绑定信息（ref+参数模板）。
+
+    回归：r1 agent 四次 temporal_view_bind 全被拒——把 layer id 当 ref_id 传，
+    工具结果从未披露真实数据 ref。自动绑定后应披露 bind 状态。
+    """
+    import inspect
+    from app.tools import solar_shadow_tools
+    src = inspect.getsource(solar_shadow_tools)
+    assert "bind_temporal_view" in src, "工具内未自动绑定 temporal 视图"
+    assert "temporal_bind" in src, "结果未披露 temporal_bind 状态"

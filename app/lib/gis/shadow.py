@@ -195,8 +195,12 @@ def compute_shadows_fc(
         # 覆盖率：阴影并集面积 / 分析范围
         coverage = 0.0
         if hour_shadows:
+            from shapely.geometry import box as _bbox_box
             from shapely.ops import unary_union
             union = unary_union(hour_shadows)
+            # 覆盖率语义=分析范围内的地表阴影占比：低太阳角长影溢出 bbox 的部分
+            # 不计入分子（否则物理上可超 100%——r1 实测 194.9%）。
+            union = union.intersection(_bbox_box(*bbox))
             mx2 = 111320.0 * math.cos(math.radians(lat0))
             # 面积（度²→米² 近似）
             coverage = union.area * mx2 * 111320.0 / bbox_area_m2
