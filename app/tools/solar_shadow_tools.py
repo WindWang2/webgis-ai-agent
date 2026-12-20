@@ -134,13 +134,7 @@ def register_solar_shadow_tools(registry: ToolRegistry) -> None:
             return result
         layer_id = "solar-shadows"
         source_id = f"{layer_id}-source"
-        legend = {
-            "type": "categorical",
-            "field": "time",
-            "title": f"建筑地表阴影（{date} 逐时）",
-            "categories": [],
-        }
-        # 组合件：先授权阴影层（垫底）再授权 3D 建筑白模层（居上）——
+# 组合件：先授权阴影层（垫底）再授权 3D 建筑白模层（居上）——
         # source-order 后绘者在上：楼体遮挡落入其 footprint 的阴影
         # （AC4：阴影严格落于地表，不得盖屋顶/糊楼面）。
         buildings_fc = {"type": "FeatureCollection", "features": feats_in}
@@ -149,6 +143,7 @@ def register_solar_shadow_tools(registry: ToolRegistry) -> None:
                 "role": "solar_shadow",
                 "layer": {
                     "id": layer_id,
+                    "name": f"建筑地表阴影（{date} 逐时）",
                     "source": source_id,
                     "type": "fill",
                     "paint": {
@@ -159,7 +154,6 @@ def register_solar_shadow_tools(registry: ToolRegistry) -> None:
                 "source_data": {
                     "geojson": fc,
                     "type_hint": "solar_shadow",
-                    "legend_spec": legend,
                     "algorithm": "building_solar_shadow",
                 },
             },
@@ -167,6 +161,7 @@ def register_solar_shadow_tools(registry: ToolRegistry) -> None:
                 "role": "buildings_3d",
                 "layer": {
                     "id": "buildings-3d",
+                    "name": "建筑白模（3D）",
                     "source": "buildings-3d-source",
                     "type": "fill-extrusion",
                     "paint": {
