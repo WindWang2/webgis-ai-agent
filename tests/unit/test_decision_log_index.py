@@ -232,6 +232,51 @@ def test_verify_detects_stale_index_entry_count(log_path):
     assert verify_decision_log_index(log_path, rebuild=False)
 
 
+def test_same_size_same_mtime_rewrite_invalidates_index_via_content_digest(log_path):
+    """ADR-0355 WP3：size+mtime 组合不够 —— 同字节重写且 mtime 被还原时，
+    必须靠内容摘要识别索引已陈旧（不得返回旧投影）。"""
+    _write_log(log_path, [_row("s1", 1, "tool_a", "2026-12-17T01:00:00+00:00")])
+    rebuild_decision_log_index(log_path)
+    original = log_path.stat()
+    _write_log(log_path, [_row("s1", 1, "tool_b", "2026-12-17T01:00:00+00:00")])
+    assert log_path.stat().st_size == original.st_size
+    os.utime(log_path, ns=(original.st_atime_ns, original.st_mtime_ns))
+    assert log_path.stat().st_mtime_ns == original.st_mtime_ns
+    entries, ok, meta = indexed_session_entries("s1", log_path=log_path)
+    assert ok is True
+    assert meta["rebuilt"] is True
+    assert [e["tool_chosen"] for e in entries] == ["tool_b"]
+
+
+def test_append_between_freshness_reads_rebuilds_and_returns_complete_entries(log_path, monkeypatch):
+    """ADR-0355 WP3 竞争用例：追加发生在入口 stat 预检之后、返回前
+    强指纹读取之前；复核必须失配并当场重建，最终返回含新条目的完整结果。"""
+    import app.services.chat.decision_log_index as idx_mod
+
+    rows = [_row("s1", 1, "tool_a", "2026-12-17T01:00:00+00:00")]
+    _write_log(log_path, rows)
+    assert rebuild_decision_log_index(log_path)["sessions"]["s1"]
+
+    real_fingerprint = idx_mod._source_file_fingerprint
+    appended = _row("s1", 2, "tool_b", "2026-12-17T01:00:05+00:00")
+    calls = {"count": 0, "done": False}
+
+    def _fingerprint_with_append(path):
+        calls["count"] += 1
+        if calls["count"] == 1 and not calls["done"]:
+            calls["done"] = True
+            with log_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(appended, ensure_ascii=False) + "\n")
+        return real_fingerprint(path)
+
+    monkeypatch.setattr(idx_mod, "_source_file_fingerprint", _fingerprint_with_append)
+    entries, scan_ok, meta = indexed_session_entries("s1", log_path=log_path)
+    assert scan_ok is True
+    assert calls["done"] is True
+    assert meta["rebuilt"] is True
+    assert [e["tool_chosen"] for e in entries] == ["tool_a", "tool_b"]
+
+
 # ── ADR-0353 WP6④：消除「检查→查询」之间的追加时间窗 ────────────────
 
 
@@ -272,3 +317,35 @@ def test_no_append_during_query_keeps_index_hit(log_path, monkeypatch):
     entries, scan_ok, meta = indexed_session_entries("s1", log_path=log_path)
     assert scan_ok is True and meta["index_used"] is True and meta["rebuilt"] is False
     assert [e["tool_chosen"] for e in entries] == ["tool_a"]
+
+
+
+def test_hit_path_rechecks_fingerprint_after_query_not_before(log_path, monkeypatch):
+    """调用顺序锁定：命中路径必须先完成 SQLite 查询并物化投影，最后一次
+    源文件强指纹复核发生在查询**之后**——否则「查询与返回之间」的窗口
+    依然开放。spy 记录的事件序必须恰好是 [query, fingerprint]（入口的
+    廉价预检只做 stat，不取指纹）。"""
+    import app.services.chat.decision_log_index as idx_mod
+
+    rows = [_row("s1", 1, "tool_a", "2026-12-17T01:00:00+00:00")]
+    _write_log(log_path, rows)
+    assert rebuild_decision_log_index(log_path)["sessions"]["s1"]
+
+    events = []
+    real_query = idx_mod._query_session_entries
+    real_fingerprint = idx_mod._source_file_fingerprint
+
+    def _query_spy(index_path, session_id):
+        events.append("query")
+        return real_query(index_path, session_id)
+
+    def _fingerprint_spy(path):
+        events.append("fingerprint")
+        return real_fingerprint(path)
+
+    monkeypatch.setattr(idx_mod, "_query_session_entries", _query_spy)
+    monkeypatch.setattr(idx_mod, "_source_file_fingerprint", _fingerprint_spy)
+    entries, scan_ok, meta = indexed_session_entries("s1", log_path=log_path)
+    assert scan_ok is True and meta["index_used"] is True and meta["rebuilt"] is False
+    assert entries
+    assert events == ["query", "fingerprint"]

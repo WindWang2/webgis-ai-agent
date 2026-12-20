@@ -332,6 +332,27 @@ def test_json_check_only_stays_single_guardrail_document(monkeypatch, capsys):
     assert set(doc) == {"ok", "violations", "param_violations"}
 
 
+def test_json_mode_diverts_guardrail_human_noise_to_stderr(monkeypatch, capsys):
+    """ADR-0355 WP5：--check/--report/--json 同给时 stdout 仍只有单个
+    JSON 文档；护栏违例的人类可读行与状态行必须走 stderr（不混排、不丢失）。"""
+    import sys
+
+    cli = _stub_budget_cli(monkeypatch)
+    monkeypatch.setattr(cli, "_guardrail_check",
+                        lambda _catalog: (1, ["OVER  demo_tool (tier-2): 700 chars > limit 640"]))
+    monkeypatch.setattr(sys, "argv", [
+        "pi_tool_description_budget.py", "--check", "--report", "--json"])
+    assert cli.main() == 1
+    captured = capsys.readouterr()
+    doc = json.loads(captured.out)  # stdout 必须仍是单 JSON 文档
+    assert doc["ok"] is False
+    assert doc["report"] == {"cases": {}}
+    assert "OVER  demo_tool" not in captured.out
+    assert "description guardrail" not in captured.out
+    assert "OVER  demo_tool" in captured.err
+    assert "description guardrail: FAIL" in captured.err
+
+
 def test_json_report_only_stays_single_report_document(monkeypatch, capsys):
     import sys
 

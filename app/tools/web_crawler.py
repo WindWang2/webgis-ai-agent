@@ -100,7 +100,13 @@ def _ddg_search(query: str, limit: int) -> dict:
         return {"error": "duckduckgo_search 库未安装"}
     try:
         results = []
-        with DDGS(timeout=_DDG_TIMEOUT_S) as ddgs:
+        # WP4 出站收口（2026-12-19）：DDGS 库内传输不经 Python 出站策略
+        # （primp 客户端无 transport/resolver 注入点，唯一可传 knob 是
+        # proxy 字符串）——配置了部署代理时经代理出网（代理是部署方出站
+        # 策略的执行点）；未配置时直连。目标主机清单由
+        # tests/unit/test_ddgs_transport_exemption.py 钉死不扩大。
+        proxy = settings.HTTPS_PROXY or settings.HTTP_PROXY or None
+        with DDGS(timeout=_DDG_TIMEOUT_S, proxy=proxy) as ddgs:
             for r in ddgs.text(keywords=query, region="cn-zh", max_results=limit):
                 results.append({
                     "title": r.get("title", ""),

@@ -284,3 +284,40 @@ async def test_generic_merge_exception_gets_its_own_reason_code(monkeypatch):
     assert codes == [ARTIFACT_MERGE_FAILED]
     assert report["failures"][0]["stage"] == "merge"
     assert report["failure_counts"] == {ARTIFACT_MERGE_FAILED: 1}
+
+
+@pytest.mark.asyncio
+async def test_lineage_diagnostic_failure_does_not_undercount_saved_merge(
+    fake_store, monkeypatch,
+):
+    """ADR-0355 WP4：产物登记保存成功后，血缘诊断阶段抛错不得把
+    ``merged`` 打回 0 —— 计数是已落账事实；诊断失败只在诊断字段以
+    ``artifact_merge_diagnostic_failed`` 披露。"""
+    import app.services.artifact_registry as ar
+
+    await _register("src", "ref:geojson-diag-count", producer_tool="tool_a")
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("diagnostic index corrupted")
+
+    # raising=False：修复前该 seam 尚不存在，红灯落在行为断言而不是
+    # monkeypatch 自身；修复后生产路径必须调用它。
+    monkeypatch.setattr(
+        ar, "_diagnose_lineage_failures", _boom, raising=False)
+    report = await merge_session_artifacts("target", "src")
+    assert report["merged"] == 1
+    assert report["lineage_diagnostics"] == {
+        "available": False,
+        "reason_code": "artifact_merge_diagnostic_failed",
+    }
+    assert "artifact_merge_diagnostic_failed" in _failure_codes(report)
+    assert report["failure_counts"]["artifact_merge_diagnostic_failed"] == 1
+    # 诊断级 failure 与条目级 failure 同构键集（artifact_id/input 显式
+    # 为 None 而非缺席），机器消费方无需按 reason_code 分支键的存在性。
+    diag_failures = [i for i in report["failures"]
+                     if i.get("reason_code") == "artifact_merge_diagnostic_failed"]
+    assert diag_failures and all(
+        "artifact_id" in i and "input" in i and i["artifact_id"] is None
+        for i in diag_failures)
+    records = await _load_records("target", fake_store)
+    assert "ref:geojson-diag-count" in records

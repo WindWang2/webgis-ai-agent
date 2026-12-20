@@ -686,11 +686,12 @@ def _session_artifact_types_snapshot() -> list[str]:
             # 中（线程内无运行 loop），可经共享 run_sync 桥消费 async ledger。
             # 若调用方直接把本同步函数放进主 loop（预算报告/测试），绝不嵌套
             # loop；关闭未消费 coroutine，证据诚实缺席，避免 RuntimeWarning。
+            caller_in_loop = True
             try:
                 asyncio.get_running_loop()
             except RuntimeError:
-                pass
-            else:
+                caller_in_loop = False
+            if caller_in_loop:
                 records_or_coro.close()
                 return []
             from app.core.async_runner import run_sync

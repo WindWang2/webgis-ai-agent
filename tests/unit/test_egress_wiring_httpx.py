@@ -53,6 +53,7 @@ async def test_llm_pool_denies_public_base_url_before_connect(monkeypatch):
                 json={"model": "x", "messages": []},
             )
         assert excinfo.value.dependency_id == "llm_chat"
+        assert len(client.event_hooks.get("request") or []) == 2
     finally:
         await registry.aclose_all()
 
@@ -74,13 +75,14 @@ async def test_llm_pool_allows_private_llm_endpoint(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_llm_pool_unrestricted_has_no_hook(monkeypatch):
+async def test_llm_pool_unrestricted_has_provider_pinning_but_no_global_guard(monkeypatch):
     _set_unrestricted(monkeypatch)
     registry = LLMHttpClientRegistry()
     client = await registry.acquire("https://api.stepfun.com/v1")
     try:
-        # cloud 默认：client 未挂 event hook（零行为变化）。
-        assert not client.event_hooks.get("request")
+        # ADR-0355：cloud/unrestricted 也有 provider origin pinning（1 个 hook），
+        # 但全局 allowlist 守卫不叠加（无第二个 hook）。
+        assert len(client.event_hooks.get("request") or []) == 1
     finally:
         await registry.aclose_all()
 

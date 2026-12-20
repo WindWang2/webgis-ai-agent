@@ -959,6 +959,8 @@ class MergeSourceReport(TypedDict, total=False):
     artifacts_skipped_conflicts: int
     artifacts_failed: List[dict[str, object]]
     artifacts_failure_counts: dict[str, int]
+    #: ADR-0355 WP4：血缘诊断自身失败时的降级披露；缺席=诊断完整。
+    artifacts_lineage_diagnostics: dict[str, object]
     #: 检查点不合并 —— 对来源检查点的 revalidate 披露（只读，typed 四态）。
     checkpoint_revalidate: dict[str, object]
     #: decision_log 扫描 IO 失败分型（与事实 0 区分，review P2-5 同纪律）。
@@ -1291,6 +1293,9 @@ async def merge_fork_sessions(
         ]
         report["artifacts_failure_counts"] = dict(
             artifact_report.get("failure_counts") or {})
+        lineage_diag = artifact_report.get("lineage_diagnostics")
+        if isinstance(lineage_diag, dict):
+            report["artifacts_lineage_diagnostics"] = dict(lineage_diag)
 
         # (a) 决策日志：全量扫描（append-only → 扫描序稳定），按 ts 升序
         # 归并追加；新条目以「内容+位置」指纹判重。

@@ -4,7 +4,7 @@
    "content_fingerprint": "18585a687962b842315654b339f79752a96a79ee05739a6b0afdbb7056efe46a",
    "generator": "app/services/chat/pi_strict_hygiene.py",
    "generator_version": 1,
-   "input_fingerprint": "a6e400ba0b1cd691791d5d9434e332aa29a04520352cb9dfde21dff1eab9198a",
+   "input_fingerprint": "552911195aa204c7d01ff4a88c5b6a4f7186189d4d221c6ef3115550c28310da",
    "inputs": [
     "app/services/chat/pi_strict_hygiene.py",
     "app/services/chat/pi_native_surface.py"
@@ -12,7 +12,7 @@
    "scope": "global"
   },
   "docs/integration/RELEASE_READINESS.json": {
-   "content_fingerprint": "d847345732ca8452aaa721be90485ef84ad2e3995020642f1feec7c780a4c43c",
+   "content_fingerprint": "79c21d95a7f35969af45c61e0e6926bc217f2f3927258ee6a973c74c01794c79",
    "generator": "scripts/gen_release_readiness.py",
    "generator_version": 1,
    "input_fingerprint": "0173339dc96a438f8db10bfcb5df40941695d03ff1111850948ef666926495f5",
@@ -22,7 +22,7 @@
    "scope": "global"
   },
   "docs/integration/RELEASE_READINESS.md": {
-   "content_fingerprint": "d2443a6f722dee44b920b392bc830a354ef6369e81c8a1be77a82bf6376be4e1",
+   "content_fingerprint": "ab518edc649a489814062749c2f79c5c5cdd6e3155fb740268d25f4772f362d3",
    "generator": "scripts/gen_release_readiness.py",
    "generator_version": 1,
    "input_fingerprint": "0173339dc96a438f8db10bfcb5df40941695d03ff1111850948ef666926495f5",
@@ -45,7 +45,7 @@
    "content_fingerprint": "ac962f3a27bb10e39ca8f5a86fc64067927e5ebee392cf42296c5f6d8113aef1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "ff12645ca39b7e449f6b3ec6e76f9e3a85c5ab06e7412e3d81083020dfff4958",
+   "input_fingerprint": "c31931b5306a27f4b3ebf5040f5ea9717aa8f4d6d54834614d846c2e9b74f6a4",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -153,7 +153,7 @@
    "content_fingerprint": "95739298ee4fde358d134f3b4241ad2303a32c35021ad0ab32efd3a21e3d47c1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "ff12645ca39b7e449f6b3ec6e76f9e3a85c5ab06e7412e3d81083020dfff4958",
+   "input_fingerprint": "c31931b5306a27f4b3ebf5040f5ea9717aa8f4d6d54834614d846c2e9b74f6a4",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"

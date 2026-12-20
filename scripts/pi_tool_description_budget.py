@@ -146,11 +146,14 @@ def main() -> int:
                 "param_violations": param_description_guardrail_violations(
                     catalog.registry),
             }
-        else:
-            if lines:
-                print("\n".join(lines))
-            print("description guardrail: "
-                  + ("FAIL" if rc else "OK (tier1<=512, tier2<=640; param<=240/200/160 chars)"))
+        # ADR-0355 WP5：JSON 模式下 stdout 只能是机器文档；护栏的
+        # 人类可读诊断/状态不丢弃，统一改道 stderr。非 JSON 形态不变。
+        human_out = sys.stderr if args.json else sys.stdout
+        if lines:
+            print("\n".join(lines), file=human_out)
+        print("description guardrail: "
+              + ("FAIL" if rc else "OK (tier1<=512, tier2<=640; param<=240/200/160 chars)"),
+              file=human_out)
         if not args.report:
             if args.json and guardrail_doc is not None:
                 print(json.dumps(guardrail_doc, ensure_ascii=False, indent=2))

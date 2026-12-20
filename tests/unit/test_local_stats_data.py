@@ -705,11 +705,12 @@ async def test_poi_online_fallback_preserves_string_bbox(stats_env, monkeypatch)
         captured.update(endpoint=endpoint, params=params, headers=headers or {})
         return Response()
 
-    monkeypatch.setattr("httpx.get", fake_get)
-    # WP4 出站收口后 amap 回退在 httpx.get 前过 SSRF 预检；离线确定化：伪 DNS
-    # 给出公网答案（真私网答案会拒绝并落回本地路径）。
+    # R1 收口（2026-12-19）后 amap 回退经 safe_httpx_get（validate_url 预检 +
+    # 连接期地址钉扎）；离线确定化：stub 新接缝 + 伪 DNS 给出公网答案
+    # （真私网答案会拒绝并落回本地路径）。
     import app.services.data_fabric.security as _fabric_security
 
+    monkeypatch.setattr(_fabric_security, "safe_httpx_get", fake_get)
     monkeypatch.setattr(
         _fabric_security.DataFabricSecurity,
         "_resolve_all",
