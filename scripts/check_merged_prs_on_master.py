@@ -28,6 +28,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -105,8 +106,8 @@ def classify(
     prs: list[MergedPr],
     *,
     master_ref: str,
-    is_ancestor,
-    is_patch_restored=None,
+    is_ancestor: Callable[[str, str], bool],
+    is_patch_restored: Callable[[str, str], bool] | None = None,
 ) -> list[Verdict]:
     """纯判定核心：is_ancestor(sha, master_ref) 由调用方注入（git / 测试桩）。
 
