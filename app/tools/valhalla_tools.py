@@ -189,6 +189,7 @@ def register_valhalla_tools(registry: ToolRegistry) -> None:
         ),
         tier=2,
         domains=["network", "dataset"],
+        capabilities=["service_area", "accessibility"],
         side_effect="state_mutation",
         network=True,
         deterministic=False,
