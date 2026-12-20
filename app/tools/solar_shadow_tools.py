@@ -9,8 +9,8 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
-from typing import Any, MutableMapping, Optional, Sequence
+from datetime import datetime, timezone
+from typing import Any, MutableMapping
 
 from app.tools.layer_authoring import author_layers, fly_to_command, view_for_bbox
 from app.tools.registry import ToolRegistry, tool
@@ -199,8 +199,8 @@ def register_solar_shadow_tools(registry: ToolRegistry) -> None:
         # 猜 ref 身份（r1 四次 bind 全因误传 layer id 被拒的教训）。失败仅披露
         # 不翻转 success（图层已授权，滑块缺失降级而非全灭）。
         shadow_ref = next(
-            (l.get("result_ref") for l in authored["layers"]
-             if isinstance(l, dict) and l.get("role") == "solar_shadow"),
+            (entry.get("result_ref") for entry in authored["layers"]
+             if isinstance(entry, dict) and entry.get("role") == "solar_shadow"),
             None,
         )
         if shadow_ref:

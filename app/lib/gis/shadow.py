@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
 from app.lib.gis.solar import _sun_position
 
@@ -150,7 +150,8 @@ def compute_shadows_fc(
             seq = ring[0] if ring and isinstance(ring[0], (list, tuple)) and isinstance(ring[0][0], (list, tuple)) else ring
             for xy in (seq if isinstance(seq, list) else []):
                 if isinstance(xy, (list, tuple)) and len(xy) >= 2 and isinstance(xy[0], (int, float)):
-                    lons.append(xy[0]); lats.append(xy[1])
+                    lons.append(xy[0])
+                    lats.append(xy[1])
     if not lons:
         return {"type": "FeatureCollection", "features": []}, {"hours": [], "error": "no geometry"}
     bbox = [min(lons), min(lats), max(lons), max(lats)]

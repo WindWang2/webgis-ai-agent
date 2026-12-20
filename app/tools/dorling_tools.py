@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Any, Dict, List, Mapping, MutableMapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, MutableMapping, Sequence, Tuple
 
 from app.tools.layer_authoring import author_layers, fly_to_command, view_for_bbox
 from app.tools.registry import ToolRegistry, tool
@@ -178,7 +178,8 @@ def register_dorling_tools(registry: ToolRegistry) -> None:
         # 投影锚点 + 图幅尺度 → 最大半径
         for r in rows:
             r["x"], r["y"] = mercator_project(r["lon"], r["lat"])
-        xs = [r["x"] for r in rows]; ys = [r["y"] for r in rows]
+        xs = [r["x"] for r in rows]
+        ys = [r["y"] for r in rows]
         diag = math.hypot(max(xs) - min(xs), max(ys) - min(ys))
         max_radius = max(20000.0, diag * _MAX_RADIUS_RATIO)
         radii_map = radius_scale([(r["id"], r["value"]) for r in rows], max_radius_m=max_radius)
