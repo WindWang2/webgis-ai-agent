@@ -39,15 +39,16 @@
 - WP3-B：探针取证命令与 6 次全量 lane 数据记录于 DECISIONS.md D3。
 - 收尾门：`pnpm run typecheck` 退出码 **0**（1 次）；`pnpm run lint`（`eslint . --max-warnings 0`）退出码 **0**（1 次）；`ruff check app/ tests/ main.py manage.py` → **All checks passed!** 退出码 0（各 1 次，符合节流纪律）。
 - 关键 Oracle 验证连续两遍一致：page_compiler 单测 10 passed ×2；map-action-handler 71 passed ×2；perf 三遍 14 passed；旗舰双环境各 1 passed。
+- 2026-12-20 追加 hardening：page_compiler 用例改 XML 精确解析后 10 passed；perf 文件新增 `test_wide_container_budget_one_does_not_divide_by_zero` 后 **15 passed**（13.36s）；旗舰 CI-sim fontconfig 再跑 1 passed。页题字体扩面实验失败后已撤回（DECISIONS D1），未改变已验证的页号修复。
 
 ## Review 意见与清偿（Independent Review）
 
 - Reviewer：独立对抗 review subagent（只读，与实现者隔离；自建 33 载荷 × 9 预算 = 297 组合差分对账独立复验等价性）；结论：**ACCEPT**（P0 ×0 / P1 ×0 / P2 ×2 / P3 ×3）。
 - 逐条清偿：
-  - `P2-1` 同类注入文本裸 sans-serif（同一丢空格机制）→ 记录为已知限制入 DECISIONS.md D1（闸门只断言页号，扩面超最小接触面），后续扩展路径已写明；
+  - `P2-1` 同类注入文本裸 sans-serif（同一丢空格机制）→ 记录为已知限制入 DECISIONS.md D1；2026-12-20 追加实验证明单一 CJK 字体栈仍不能恢复页题中间点两侧空格，已撤回扩面，后续须单独设计；
   - `P2-2` 回归用例缺字体族顺序断言 → 已修复：新增 ③ 顺序契约断言（CJK 在 fallback 前，防 Ubuntu runner 排序复发），10 passed 重验；
   - `P3-1` 零样本兜底漏 `+ remaining` → 已修复：补齐与兄弟分支一致，重跑等价性 0 差异 + 单测 15 passed + perf 第四遍 14 passed（40 null 估值 162→202，真值 240）；
-  - `P3-2` 测试解析在病态输入下可能误选元素 → 接受现状（输入自控，审查者实测稳定）；
+  - `P3-2` 测试解析在病态输入下可能误选元素 → 已修复（2026-12-20）：改用 ElementTree 精确匹配页号元素文本；
   - `P3-3` REVIEW.md 缺失 → 已落盘（引用闭环）。
 - 未清偿项：无。
 - 审查者独立验证：json_size 等价性 297 组合 0 差异 + HEAD 11 处 ZeroDivisionError 全修复、旗舰/perf/单测/前端/typecheck 全绿重跑、ElementTree XML 合法性、溯源抽查（e7276987 源码 / D02 diff / exportCommands 契约行）全部与声明一致。全文见 REVIEW.md。

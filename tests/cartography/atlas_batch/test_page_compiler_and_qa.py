@@ -1,4 +1,6 @@
 """页头注入与 QA 门测试（纯函数面）。"""
+import xml.etree.ElementTree as ET
+
 import pytest
 
 from app.services.atlas_batch.page_compiler import inject_page_header
@@ -44,7 +46,7 @@ def test_page_compiler_number_font_family_and_format():
     weasyprint 逐字符绘制 SVG 文本，``sans-serif`` 在 Ubuntu fontconfig
     （CI runner）下把 Latin 字形给 DejaVu Sans，CJK→Latin 边界处 pypdf
     位移推断丢空格 —— PDF 文本层被提取为「第2 / 13 页」，旗舰验收红。
-    本用例钉住两个不变量：格式字符串与 CJK 优先字体族。
+    本用例钉住三个不变量：格式字符串、CJK 优先字体族、族顺序。
     """
     out = inject_page_header(
         '<svg width="1188" height="840"></svg>', page_number=2, page_count=13,
@@ -52,16 +54,20 @@ def test_page_compiler_number_font_family_and_format():
         atlas_title="成都市各区小学分布图册")
     # ① 排版规范：页号文本层格式（真实空格，数字与斜杠两侧各一空格）
     assert "第 2 / 13 页" in out
-    # ② 字体契约：页号 <text> 显式 CJK 优先族（拒绝裸 sans-serif）
+    # ② 字体契约：用 XML 解析精确选中页号元素（review P3-2）。不要按
+    # ``out.split("<text")`` 的字符串分块——title/subtitle 若也含页号字串
+    # 时会误选；精确匹配 ``element.text == 页号`` 才与渲染语义一致。
+    root = ET.fromstring(out)
     number_el = next(
-        line for line in out.split("<text") if "第 2 / 13 页" in line)
-    assert "Noto Sans CJK SC" in number_el, "页号字体必须 CJK 优先（整串同字体 run）"
-    assert "sans-serif" in number_el, "CJK 缺席时回退 sans-serif，不得硬失败"
+        el for el in root.iter("text") if el.text == "第 2 / 13 页")
+    font_family = number_el.get("font-family", "")
+    assert "Noto Sans CJK SC" in font_family, "页号字体必须 CJK 优先（整串同字体 run）"
+    assert "sans-serif" in font_family, "CJK 缺席时回退 sans-serif，不得硬失败"
     # ③ 顺序契约（review P2-2）：CJK 在 fallback 之前——若 fontconfig 把
     # sans-serif 排到前面（Ubuntu runner），Latin 字形被 DejaVu 截走，
     # CI 的 CJK→Latin run 边界丢空格即复发。钉顺序而不只钉在场。
-    cjk_pos = number_el.index("Noto Sans CJK SC")
-    fallback_pos = number_el.index("sans-serif")
+    cjk_pos = font_family.index("Noto Sans CJK SC")
+    fallback_pos = font_family.index("sans-serif")
     assert cjk_pos < fallback_pos, "字体族必须 CJK 优先、sans-serif 兜底（顺序不可倒置）"
 
 
