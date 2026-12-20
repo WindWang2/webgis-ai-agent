@@ -145,24 +145,48 @@ def register_solar_shadow_tools(registry: ToolRegistry) -> None:
             "title": f"建筑地表阴影（{date} 逐时）",
             "categories": [],
         }
-        authored = await author_layers(session_id, [{
-            "role": "solar_shadow",
-            "layer": {
-                "id": layer_id,
-                "source": source_id,
-                "type": "fill",
-                "paint": {
-                    "fill-color": "#1a1a40",
-                    "fill-opacity": 0.42,
+        # 组合件：先授权 3D 建筑白模层（fill-extrusion，height 字段已归一），
+        # 再授权阴影层——一次调用两样核心视觉（Open-20 AC2 的 pitch 白模天际线）。
+        buildings_fc = {"type": "FeatureCollection", "features": feats_in}
+        authored = await author_layers(session_id, [
+            {
+                "role": "buildings_3d",
+                "layer": {
+                    "id": "buildings-3d",
+                    "source": "buildings-3d-source",
+                    "type": "fill-extrusion",
+                    "paint": {
+                        "color": "#d8d5cf",
+                        "opacity": 0.92,
+                        "height": {"method": "field", "field": "height"},
+                        "base": 0,
+                    },
+                },
+                "source_data": {
+                    "geojson": buildings_fc,
+                    "type_hint": "building_footprint",
+                    "algorithm": "query_osm_buildings",
                 },
             },
-            "source_data": {
-                "geojson": fc,
-                "type_hint": "solar_shadow",
-                "legend_spec": legend,
-                "algorithm": "building_solar_shadow",
+            {
+                "role": "solar_shadow",
+                "layer": {
+                    "id": layer_id,
+                    "source": source_id,
+                    "type": "fill",
+                    "paint": {
+                        "fill-color": "#1a1a40",
+                        "fill-opacity": 0.42,
+                    },
+                },
+                "source_data": {
+                    "geojson": fc,
+                    "type_hint": "solar_shadow",
+                    "legend_spec": legend,
+                    "algorithm": "building_solar_shadow",
+                },
             },
-        }])
+        ])
         result.update({
             "layer_ids": authored["layer_ids"],
             "layers": authored["layers"],
