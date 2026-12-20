@@ -3,7 +3,7 @@
 > 本文件由 `python scripts/gen_quality_manifest.py` 从各 registry 与测试引用索引派生，请勿手改。唯一事实源：ToolRegistry / AlgorithmRegistry / CapabilityRegistry / ArtifactTypeRegistry / RecipeRegistry 与 tests/ 源码本身。
 
 - Manifest 版本：**2**
-- 内容指纹：`4c0274952cce1f7e…`
+- 内容指纹：`1e18e6d49ed31999…`
 
 ## 总览
 
@@ -11,7 +11,7 @@
 |---|---|---|---|
 | tools | 696 | 696 | 0 |
 | algorithms | 276 | 205 | 0 |
-| capabilities | 238 | 151 | 0 |
+| capabilities | 238 | 152 | 0 |
 | artifact_types | 24 | 24 | 0 |
 | recipes | 166 | 166（conformance 由 workflow 闸保护） | 0 |
 

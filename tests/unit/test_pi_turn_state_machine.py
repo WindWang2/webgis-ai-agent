@@ -355,6 +355,13 @@ async def _feed_tool_turn(rpc):
     await rpc.events.put({"type": "agent_start"})
     await rpc.events.put({"type": "tool_execution_start", "toolCallId": "call-1"})
     await rpc.events.put({"type": "tool_execution_end", "toolCallId": "call-1"})
+    # D04（31119bbcd）：无用户可见正文的 agent_settled 被空响应守卫归为
+    # empty_result；相位轨迹考察的是 TOOL_WAIT⇀RUNNING⇀SETTLING，先放行正文。
+    await rpc.events.put({
+        "type": "message_update",
+        "message": {"role": "assistant", "content": []},
+        "assistantMessageEvent": {"type": "text_delta", "contentIndex": 0, "delta": "完成"},
+    })
     await rpc.events.put({"type": "agent_end", "willRetry": False})
     await rpc.events.put({"type": "agent_settled"})
 

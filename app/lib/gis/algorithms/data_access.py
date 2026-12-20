@@ -111,7 +111,15 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
             input_artifact_types=[],
             output_artifact_type="point_feature_set",
             geometry_requirements=["point"],
-            tool_candidates=["gbif_occurrences", "weather_current_points"],
+            # dataset_materialization 声明面的三个物化工具（capability 描述符
+            # 自述的 provider 面）：远程查询/COG 资产/OGC Coverage 的显式预算
+            # 窗口读取与本地 ref 物化。补链让「声明 ↔ 算法派生面」一致，
+            # 消除疑似误声明（governance hint：修声明或为该工具注册算法链）。
+            tool_candidates=[
+                "gbif_occurrences", "weather_current_points",
+                "materialize_dataset", "materialize_remote_raster_asset",
+                "read_coverage_subset",
+            ],
             cpu_cost="low", memory_cost="medium", io_cost="high",
             preferred_execution_policy="ASYNC",
             algorithm_family="data_access",
