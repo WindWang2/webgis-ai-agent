@@ -1,3 +1,80 @@
+# SHARD RED LIST — 2026-12-19 波次重写（基线 `d8cd41025` + 本波 diff；2026-12-20 最终六分片实测）
+
+> **取数**：按 CI 分片清单执行 `python scripts/backend_test_shards.py --shard N` + `pytest -n 2 --dist loadfile --no-cov --timeout=180 --timeout-method=thread -m "not perf and not cartography and not real_services" -q -rfE`，`PYTHONFAULTHANDLER=1`，单分片 60 分钟帽。分片 1 连续两遍；2–6 各一遍。原始日志/junitxml：`/tmp/p2-20261219/final-shards/`；worker 崩溃诊断：`/tmp/p2-20261219/diag-shard1/`。
+>
+> **归属方法**：失败集按 junitxml 逐案提取；每个失败项在当前头部单文件定向复核，必要时用纯净 `d8cd41025` 对照。**最终失败并集 2 例，分别归属 P1 与 P6；无归属失败项 = 0。** 本波所有权面 12 项清偿；P1 debt baseline 与 P6 日期炸弹按禁触边界如实留红。
+
+## 一、六分片总账（最终代码态）
+
+| 分片 | 结果 | 失败数 | worker 崩溃 | 归属 |
+|---|---|---|---|---|
+| 1A | **7694 passed / 24 skipped（45:36）** | 0 | 0 | — |
+| 1B | **7693 passed / 25 skipped（50:56）** | 0 | 0 | —；与 1A 失败集同为空集，skip ±1 为环境探测 |
+| 2 | **6983 passed / 14 skipped / 5 xfailed（40:20）** | 0 | 0 | — |
+| 3 | **6086 passed / 29 skipped / 1 failed（51:46）** | 1 | 0 | P1：`test_debt_ratchet::test_checked_in_baseline_passes` |
+| 4（最终复跑） | **5891 passed / 35 skipped / 1 xfailed（38:26）** | 0 | 0 | —；首轮 quality report stale 与 manage CLI `-11` 均未在最终复跑重现（见 §四） |
+| 5 | **6140 passed / 47 skipped / 1 failed（39:09）** | 1 | 0 | P6：`test_session_fork_merge::test_merge_decisions_appended_by_ts_with_source_annotation` 日期炸弹；纯净 `d8cd41025` 同红 |
+| 6 | **5860 passed / 53 skipped（19:18）** | 0 | 0 | — |
+| **合计（7 个最终读数）** | **46347 passed / 2 failed / 227 skipped / 6 xfailed** | **2** | **0** | **P1 ×1 + P6 ×1；无归属 = 0** |
+
+## 二、16 项去重残余逐项对账
+
+| # | 12-19 清单项 | 终态 | 证据 / 处置 |
+|---|---|---|---|
+| 1 | `test_pi_sse_idempotency` ×2 | **本波清偿** | D04 空正文结算契约：夹具补最小 `text_delta`；断言逐字不变；文件 5 passed |
+| 2 | `test_pi_stream_nonstream_parity` ×1 | **本波清偿** | 同 D04；fake_request 补正文；文件 8 passed |
+| 3 | `test_pi_turn_state_machine` ×1 | **本波清偿** | 同 D04；共享 `_feed_tool_turn` 补正文；文件 19 passed |
+| 4 | `test_pi_bridge_nested_no_progress` ×2 | **本波清偿** | D03 只读豁免：顶层改用 `qa_mutate`，嵌套保持 pure `qa_read`；文件 3 passed |
+| 5 | `test_review_settle_timeout_bridge[True]` ×1 | **本波清偿** | D04：流式脚本补正文以进入 completed 拒答降级腿；文件 2 passed |
+| 6 | `test_chaos_v3::test_worker_loss_sweeps_and_allows_retry` ×1 | **本波清偿** | `_hyper_stale_find` 补 `cutoff` 同口径转发；播种真实陈旧心跳；新增 sweep×心跳竞态与 legacy 探针；文件 8 passed |
+| 7 | `test_capability_binding_governance` ×1 | **本波清偿** | `public.observation.materialize.tool_candidates` 补三物化工具；suspected_misdeclaration **20→17**，上限 17 未动；文件 21 passed |
+| 8 | `test_tool_description_guardrail` ×2 | **本波清偿** | 角色预算表移出 spawn_subagent 说明，改按需发现；注册说明 **762→220**，护栏 640 未动；分片态 25 passed |
+| 9 | `test_debt_ratchet` ×1 | **留红归属 P1** | 纯净 `d8cd41025` 同红且读数逐字节相同：dict_str_any 9654>9526(+128)、except_silent 358>354(+4)，per-file/god_modules 全同；本波零恶化，基线文件禁触 |
+| 10 | `test_foundation_v2_infra` ×2 | **已清偿** | 一例 #2473–#2477 跨波清偿；残余 benchmark manifest parity 随本波派生链再生清偿；文件 60 passed |
+| 11 | `test_cancellation_resource_certification` ×1 | **已由 #2473–#2477 清偿** | WP1 定向已绿；最终分片保持绿 |
+| 12 | `test_determinism_certification` ×1 | **已由 #2473–#2477 清偿** | WP1 定向已绿；最终分片保持绿 |
+
+**对账结论**：16 项 = 本波清偿 12 + P1 留红 1 + 已由跨波清偿 3。最终六分片失败并集为 P1 debt ratchet 与 P6 日期炸弹各 1 例；本波所有权面残余 0。
+
+## 三、WP6 worker 崩溃结论（根因已定，环境侧修复）
+
+- 历史转储中的 `Garbage-collecting` 是中断现场，不是根因。普通配置与 `PYTHONMALLOC=debug` 均在 shard 1 尾部同一簇复现（`tests/integration/modelops/*` + `test_rag_embedding_offline`）；最小 xdist 可确定性复现。
+- `LD_DEBUG=libs,reloc` 终帧为 `libtorch_cpu.so` relocation → glibc `elf_machine_rela_relative` 断言，进程 exit 127；独立 `import torch` 同红。faulthandler 文件 0 字节与 Python `except Exception` 无法捕获，符合 native loader abort 形态。
+- 根因：按 lock 从 PyPI 安装的 `torch==2.16.0` CUDA 13 wheel 与本机 glibc 动态链接器不兼容；上一波可用环境为 `torch==2.16.0+cu132`。模型后端 lazy probe 按设计 import torch，loader assert 直接终止进程 → xdist `node down`。
+- 修复仅限 venv：`uv pip install --python .venv/bin/python --reinstall --no-deps 'torch==2.16.0+cu132' --index-url https://download.pytorch.org/whl/cu132`。`requirements.lock` 与仓库代码零改动。
+- 验收：原失败两例 2 passed；毒源簇 xdist 21 passed / 1 skipped / 0 crash；最终分片 1A/1B 连续两遍 **0 failed / 0 crash**。历史 `PYTEST_GC_FREEZE=1` 不能规避 native loader abort，不再作为本根因的验收缓解。
+
+## 四、最终复跑期间新披露项
+
+- **分片 4 首轮 manage CLI 子进程 `-11`**：首次分片观测到 `test_create_admin_unreachable_postgres_fails_without_traceback` 子进程 SIGSEGV（非 xdist worker 崩溃）。隔离单例 PASS、全文件 **7 passed**，最终分片 4 复跑结果见总账。未获得原生转储，**不宣称已定位该一次性 `-11` 的根因，也不以重跑掩盖**；保留首轮原始失败记录。
+- **分片 4 首轮 quality report stale**：review 后 manifest 已再生但下游 `QUALITY_REPORT.json` 漏级联；补跑 `gen_quality_report.py` + 账本 `--update` 后 fresh，最终分片结果见总账。
+- **分片 5 失败项**：`test_session_fork_merge::test_merge_decisions_appended_by_ts_with_source_annotation` 单文件同红，纯净 `d8cd41025` 同红。根因是断言 `original_ts.startswith("2026-12-1")` 的日期炸弹：fork 诞生条目使用真实时钟，2026-12-20 已不再匹配。该测试文件与 `app/services/chat/session_fork.py` 本波零改动，按 P6 禁触边界留红归属。
+
+## 五、Debt Ratchet（P1，基线只减不增）
+
+| 规则 | 当前 / 基线 | 结论 |
+|---|---|---|
+| dict_str_any | 9654 / 9526（+128） | 与纯净 `d8cd41025` 逐字节相同；本波零净增 |
+| except_silent | 358 / 354（+4） | 与纯净基线相同；本波零净增 |
+| unannotated_defs per-file | series_production 2>0、jobs/store 8>7、python_exec/runs 1>0 | 与纯净基线相同；P1/P3/P5 禁触面 |
+| god_modules | agent_pi_bridge / pi_agent_harness 增长项 | 与纯净基线相同；P6 并波面 |
+
+本波未修改 `scripts/debt_ratchet_baseline.json` 或任何结构性能基线。结构性能门 **7 passed / 1 skipped**。
+
+## 六、纪律与证据
+
+- 最终修改面回归（10 个测试文件）：121 passed；manage CLI 全文件 7 passed；文档/派生闸（manifest、quality report、artifact graph、absolute-file-links）24 passed。
+- `tests/test_api_auth_required.py tests/test_import_boundaries.py` → 59 passed。
+- `uvx ruff check app/ tests/ main.py manage.py` → All checks passed!
+- `git diff --check origin/master...HEAD` → 通过。
+- 禁触面扫描：`requirements.lock`、debt/结构基线、工作流、`CHANGELOG.md`、`.goal-loop-ledger.md`、P3/P4/P5/P6/P7 产品面均零改动。
+- planning：`planning/GOAL-20261219-P2-SHARD-RESIDUALS-ZERO/{BASELINE,PLAN,DECISIONS,DEDUP_MATRIX,LEDGER,REVIEW,PR_BODY}.md`。
+- 构建节流：中间过程全部单文件定向；分片全量仅收尾（分片 1×2 + 分片 2–6 各 1）；不构建前端；`-n 2`；并行度 ≤2。
+
+---
+
+## 历史存档：2026-12-19 版（原文保留；其数字不进入上方结论）
+
 # SHARD RED LIST — 2026-12-19 重写（基线 `fe917e044` + 本波 diff；最终六分片实测）
 
 > **取数**：最终代码态按 CI 分片清单执行 `python scripts/backend_test_shards.py --shard N` + `pytest -n 2 --dist loadfile --no-cov --timeout=180 --timeout-method=thread -m "not perf and not cartography and not real_services" -q -rfE`，`PYTHONFAULTHANDLER=1`，单分片 60 分钟帽。分片 1 连续两遍（崩溃口径，显式 `PYTEST_GC_FREEZE=1` opt-in 缓解），分片 2/3/5 各一遍（默认 GC 配置）；分片 4 在 scenario_candidates 测试契约修正后补跑，分片 6 在 geocompute 时序断言修正后补跑，总账采用补跑读数。原始日志/junitxml：`/tmp/p2-20261218/final3-{a,b,c}/`、`/tmp/p2-20261218/final4-postfix/` 与 `/tmp/p2-20261218/final6-postfix/`。

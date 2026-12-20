@@ -53,3 +53,24 @@
 
 - 12-17 与 12-19 两度转储均为 GC pass 内段错误，落点漂移（注册期 / 纯 pytest 栈）→ 进程级损坏，非单点。已排除假设沿用 12-18 波 D10（registry 无 __del__/weakref/atexit、非断言失败、非调度超时、非本波引入）。
 - 本波取证：分片 1 诊断遍（`PYTHONMALLOC=debug` + `PYTHONFAULTHANDLER=1` + `ulimit -c unlimited`，默认 GC 配置不启用 freeze）先行后台运行；若复现 → 分配栈/原生 backtrace 定位损坏对象；若不复现 → 以收尾分片 1 两遍（无崩溃口径）+ 取证方法披露收束。
+
+## D7 WP6 根因定论：PyTorch CUDA 13 wheel × 本机 glibc 动态链接器断言（环境侧，非产品回归）
+
+- **取证链**：普通配置与 `PYTHONMALLOC=debug` 均在 shard 1 尾部同一簇（`tests/integration/modelops/*` + `test_rag_embedding_offline`）复现；最小 xdist（5 文件）7 秒确定性复现；faulthandler 直写 0 字节 → 非 Python 层异常；`LD_DEBUG=libs,reloc` 抓到终帧：
+  `relocation processing: .../torch/lib/libtorch_cpu.so` →
+  `Inconsistency detected by ld.so: ... elf_machine_rela_relative: Assertion 'ELFW(R_TYPE) (reloc->r_info) == R_X86_64_RELATIVE' failed!`，进程 exit 127。
+- **独立复现**：`.venv/bin/python -c 'import torch'` 同样 exit 127；换回上一波已验证的 `torch==2.16.0+cu132` 构建后 import 正常，原失败两例 2 passed，毒源簇 xdist 21 passed / 1 skipped / 0 crash。
+- **根因**：本 worktree 按 lock 从 PyPI 装到 `torch==2.16.0`（CUDA 13 wheel），该 wheel 的 `libtorch_cpu.so` 在本机 glibc 上触发动态链接器重定位断言；上一波可用环境为同版本 `2.16.0+cu132`（CUDA 13.2 wheel）。模型后端 lazy probe（`app/lib/modelops/backends.py:122-130`）按设计 import torch，但 glibc assert 直接 abort 进程，Python `except Exception` 无法捕获 → xdist `node down`。**不是 GC 损坏、不是产品代码回归、不是本波 diff 引入。**
+- **修复**：仅修复执行环境（`uv pip install --reinstall --no-deps torch==2.16.0+cu132 --index-url https://download.pytorch.org/whl/cu132`）；`requirements.lock` 与仓库代码零改动。CI/其他环境若装到可用 wheel 不受影响；本机后续分片使用修正环境。
+- **历史缓解评价**：`PYTEST_GC_FREEZE=1` 不能规避 native loader abort（本波双遍 freeze 仍 9 node down），因此不再作为本根因的验收缓解；验收以修正环境 + 分片 1 两遍零崩溃为准。
+
+## D8 WP7 新披露 P6 日期炸弹：按禁触边界留红，不改测试或产品
+
+- 分片 5 唯一失败 `test_session_fork_merge::test_merge_decisions_appended_by_ts_with_source_annotation` 在当前头单文件同红，纯净 `d8cd41025` 同红。断言 `original_ts.startswith("2026-12-1")` 对 fork 诞生条目（真实时钟）在 2026-12-20 起必然失败；排序与来源注解断言本身通过，失败点是测试日期炸弹。
+- 处置裁决：不改 `tests/unit/test_session_fork_merge.py` 与 `app/services/chat/session_fork.py`（P6 禁触面），不把 P6 日期断言改宽；在红灯清单与 PR body 如实留红归属。备选「把前缀改成 ISO 解析」被否——虽可加强，但越 P6 所有权边界且超出 16 项任务面。
+- 结果：最终六分片失败并集 2 = P1 debt ratchet + P6 日期炸弹；无归属 = 0。
+
+## D9 分片 4 首轮 manage CLI 子进程 `-11`：保留记录，不宣称根治
+
+- 首次分片观测 `test_create_admin_unreachable_postgres_fails_without_traceback` 子进程 SIGSEGV；非 xdist worker 崩溃，无 faulthandler/core 转储。隔离单例 PASS、全文件 7 passed，最终分片 4 复跑 5891 passed / 0 failed。
+- 口径：不把「后续绿」写成根因已消除；无原生转储，无法区分瞬时 native teardown 崩溃与环境因素。首轮记录保留，最终读数采用完整分片复跑，不修改测试或产品。

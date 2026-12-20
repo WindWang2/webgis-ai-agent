@@ -176,7 +176,7 @@
    "scope": "global"
   },
   "docs/quality/quality-report.json": {
-   "content_fingerprint": "21afafdbe48a9b766287c6227b58e1eb851b81491f623579d62c214696b64945",
+   "content_fingerprint": "a2273dcfc5066b218c109efa76caa1a679c7b89ae8391554843c65ebde6ab771",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
    "input_fingerprint": "d027938e82ccfd80b8658f75aa4b54028b69c7332aa337e9f8ff293b10877329",

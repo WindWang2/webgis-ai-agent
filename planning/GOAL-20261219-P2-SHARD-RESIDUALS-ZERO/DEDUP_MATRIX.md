@@ -33,6 +33,6 @@
 ## 三、本波改动文件清单（预期 diff 面）
 
 - 产品：`app/tools/subagent.py`（WP5）、`app/lib/gis/algorithms/data_access.py`（WP4）
-- 测试：`tests/unit/test_pi_sse_idempotency.py`、`tests/unit/test_pi_stream_nonstream_parity.py`、`tests/unit/test_pi_turn_state_machine.py`、`tests/unit/test_pi_bridge_nested_no_progress.py`、`tests/unit/test_review_settle_timeout_bridge.py`、`tests/fixtures/chaos.py`、`tests/quality/test_chaos_v3.py`、`tests/unit/test_subagent_team_v4.py`、`tests/unit/test_specialist_data_compute.py`
-- 派生（本波漂移再生）：`docs/quality/QUALITY_MANIFEST.md`、`docs/quality/quality-manifest.json`、`docs/quality/quality-report.json`（若链级联）、`docs/quality/certifications/*.md` ×4、`docs/science/BENCHMARK_MANIFEST.md`、`docs/quality/generated-artifacts.json`
+- 测试：`tests/unit/test_pi_sse_idempotency.py`、`tests/unit/test_pi_stream_nonstream_parity.py`、`tests/unit/test_pi_turn_state_machine.py`、`tests/unit/test_pi_bridge_nested_no_progress.py`、`tests/unit/test_review_settle_timeout_bridge.py`、`tests/fixtures/chaos.py`、`tests/quality/test_chaos_v3.py`、`tests/unit/gis/test_capability_binding_governance.py`、`tests/unit/test_subagent_team_v4.py`、`tests/unit/test_specialist_data_compute.py`
+- 派生（本波漂移再生）：`docs/quality/QUALITY_MANIFEST.md`、`docs/quality/quality-manifest.json`、`docs/quality/quality-report.json`、`docs/quality/certifications/*.md` ×4（账本 input_fingerprint）、`docs/science/BENCHMARK_MANIFEST.md`、`docs/catalog/execution-catalog/*` ×3、`docs/quality/generated-artifacts.json`
 - 文档：`docs/quality/SHARD_RED_LIST.md`（重写）、`planning/GOAL-20261219-P2-SHARD-RESIDUALS-ZERO/*`

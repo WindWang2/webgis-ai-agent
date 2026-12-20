@@ -29,4 +29,4 @@
 
 ## 二、P1 派生物残余的处置口径
 
-`test_debt_ratchet`（P1 基线文件）与 `test_foundation_v2_infra::test_benchmark_manifest_matches_registry_projection`（P1 ALGORITHM_CATALOG / BENCHMARK_MANIFEST 派生物）按任务书边界**不修**：基线文件与派生文件归 P1（流水线与派生文件那条），本目标不改。红灯清单重写时逐项如实归属，无归属失败项仍为 0。
+`test_debt_ratchet`（P1 基线文件）按任务书边界**不修**：基线文件归 P1，本目标不改。`test_foundation_v2_infra::test_benchmark_manifest_matches_registry_projection` 原归 P1 派生物；WP1 后本波只再生自身代码/测试改动引入的派生漂移（D5，#2477 先例），该例随 BENCHMARK_MANIFEST 再生顺带清偿，reviewer 独立复跑文件 60 passed。红灯清单重写时逐项如实归属；最终另披露 P6 `test_session_fork_merge` 日期炸弹 1 例（非 16 项之一，纯净 `d8cd41025` 同红，P6 禁触面留红）。

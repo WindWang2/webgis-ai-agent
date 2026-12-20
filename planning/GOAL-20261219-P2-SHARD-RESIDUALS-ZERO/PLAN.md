@@ -12,7 +12,7 @@ P1 归属面如实留红归属。工作包顺序执行，每轮单一改动 → 
 - **WP3 作业丢失清扫**：chaos 注入与生产同 cutoff 口径 + worker-loss 播种真实陈旧心跳 + 新增清扫×心跳竞态用例。
 - **WP4 能力误声明棘轮**：核对声明/派生面 → 补算法链（扩既有描述符 tool_candidates，零派生漂移）→ 20→17，上限不动。
 - **WP5 工具说明护栏**：角色预算表移出说明、按需发现；契约测试同步；注入态 762→≤640。
-- **派生链**：本波漂移（manifest×2 + certifications×4 + BENCHMARK_MANIFEST）按 #2477 先例再生（refresh_derived_artifacts.py），账本 --update。
+- **派生链**：本波漂移（manifest×2 + certifications ×4 账本指纹 + BENCHMARK_MANIFEST + execution-catalog ×3）按 #2477 先例再生（refresh_derived_artifacts.py），账本 --update。
 - **WP6 worker 崩溃**：诊断遍（PYTHONMALLOC=debug + faulthandler + core）先行；收尾分片 1 两遍无崩溃为口径；预算内未定 → 如实披露假设排除清单与取证方法。
 - **WP7 六分片实测**：`backend_test_shards.py --shard N` + `pytest -n 2 --dist loadfile --no-cov --timeout=180 --timeout-method=thread -m "not perf and not cartography and not real_services" -q -rfE`，分片 1×2 + 分片 2–6 各 1（单分片 60min 帽）；SHARD_RED_LIST.md 重写为当前头部实测版。
 - **WP8 回归保护**：本波修改的测试文件各再跑一遍（两遍一致）；debt_ratchet check + 结构性能门；`test_api_auth_required.py` + `test_import_boundaries.py`；ruff check app/ tests/ main.py manage.py。
