@@ -113,3 +113,35 @@ def test_fill_color_sanitized_double_hash():
     assert _sanitize_fill_color("fd8d3c") == "#fd8d3c"
     assert _sanitize_fill_color("") == ""
     assert _sanitize_fill_color(None) == ""
+
+
+def test_merged_features_sorted_by_area_descending_across_modes():
+    """跨模式合并后全局面接降序：骑行大环垫底，步行小环在上不被遮盖。
+
+    MapLibre source-order 渲染先绘者垫底——pedestrian 先 normalize（小环）、
+    bicycle 后 extend（大环）时大环压小环。回归：r4 combined 视图步行环不可见。
+    """
+    from app.tools.valhalla_tools import normalize_valhalla_fc
+
+    def ring(costing: str, minutes: int, size: float) -> dict:
+        # size 为边长尺度（度）——面积随 size² 增长
+        return {
+            "type": "Feature",
+            "properties": {"contour": minutes, "fillColor": "3182bd"},
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[[0, 0], [size, 0], [size, size], [0, size], [0, 0]]],
+            },
+        }
+
+    ped = normalize_valhalla_fc({"features": [ring("pedestrian", m, s) for m, s in ((5, 0.01), (10, 0.02), (15, 0.03))]}, costing="pedestrian")
+    bike = normalize_valhalla_fc({"features": [ring("bicycle", m, s) for m, s in ((5, 0.05), (10, 0.1), (15, 0.2))]}, costing="bicycle")
+    merged = {"type": "FeatureCollection", "features": ped["features"] + bike["features"]}
+
+    from app.tools.valhalla_tools import sort_features_global_area_desc
+    sort_features_global_area_desc(merged)
+    areas = [f["properties"]["area_km2"] for f in merged["features"]]
+    assert areas == sorted(areas, reverse=True), f"全局面积降序未保证: {areas}"
+    # 步行 5 分钟环（最小）必须在最末（渲染最上层）
+    last = merged["features"][-1]["properties"]
+    assert last["costing"] == "pedestrian" and last["minutes"] == 5

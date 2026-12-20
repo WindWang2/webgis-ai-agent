@@ -155,6 +155,19 @@ def normalize_valhalla_fc(raw: Any, *, costing: str) -> JsonDict:
     return {"type": "FeatureCollection", "features": out}
 
 
+def sort_features_global_area_desc(fc: JsonDict) -> None:
+    """跨模式合并 FC 全局面接降序就位（in-place）——大环垫底小环在上。
+
+    单模式 normalize 只保证 contour 降序；多模式 extend 后骑行大环会压在
+    步行小环之上（source-order 后绘者居上）。area_km2 已在 normalize 逐环
+    测地计算，此处按它全局重排。
+    """
+    feats = fc.get("features")
+    if not isinstance(feats, list):
+        return
+    feats.sort(key=lambda f: -float((f.get("properties") or {}).get("area_km2") or 0.0))
+
+
 def ring_band_stats(fc: Mapping[str, Any]) -> JsonDict:
     """按模式分组的环带统计：环带序列、最大覆盖面积、总面积对照。"""
     stats: JsonDict = {}
@@ -264,6 +277,8 @@ def register_valhalla_tools(registry: ToolRegistry) -> None:
                 continue
             fc = normalize_valhalla_fc(res, costing=mode)
             merged.extend(fc["features"])
+        fc_merged: JsonDict = {"type": "FeatureCollection", "features": merged}
+        sort_features_global_area_desc(fc_merged)
         if not merged:
             return {
                 "success": False, "code": "network",
