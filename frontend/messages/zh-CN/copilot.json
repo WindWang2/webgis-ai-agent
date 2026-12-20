@@ -16,5 +16,6 @@
   "useChoice": "用{label}",
   "confirmCandidates": "确认选择（{count}）",
   "constraintHint": "面积约束 {hint}",
-  "startSketchBox": "在地图上框选"
+  "startSketchBox": "在地图上框选",
+  "kindMcdaWeights": "选址权重推演"
 }
