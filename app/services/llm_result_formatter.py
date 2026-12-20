@@ -563,7 +563,10 @@ def slim_tool_result(result: Any, result_str: str, session_geojson_ref: Optional
         # 突破上下文预算。
         return _serialize_under_budget(slim, required=required)
 
-    if not required and len(result_str.encode("utf-8")) <= MSG_MAX_BYTES and not _has_nonfinite_float(result):
+    # ui_actions 携带者不得直通——result_str 是含 ui_actions 的预序列化全文
+    # （widget 通道永不进 LLM 上下文）；落入下方 dict 投影安全剥离。
+    _carries_ui_actions = isinstance(result, dict) and "ui_actions" in result
+    if not _carries_ui_actions and not required and len(result_str.encode("utf-8")) <= MSG_MAX_BYTES and not _has_nonfinite_float(result):
         return result_str
 
     if isinstance(result, dict):
@@ -572,7 +575,8 @@ def slim_tool_result(result: Any, result_str: str, session_geojson_ref: Optional
         if is_direct_fc:
             geojson = result
 
-        slim = {k: v for k, v in result.items() if k not in ("geojson", "image", "features")}
+        # ui_actions 是 widget 挂载通道（ADR-0194），绝不进 LLM 上下文。
+        slim = {k: v for k, v in result.items() if k not in ("geojson", "image", "features", "ui_actions")}
 
         if isinstance(geojson, dict) and "features" in geojson:
             features = geojson["features"]
