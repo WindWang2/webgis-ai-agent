@@ -376,8 +376,8 @@ async def _kill_process_tree(
         for pid in descendants:
             try:
                 os.kill(pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError, OSError):
-                pass
+            except (ProcessLookupError, PermissionError, OSError) as exc:
+                logger.debug("descendant kill skipped pid=%s: %s", pid, exc)
         if proc.returncode is None:
             try:
                 proc.kill()

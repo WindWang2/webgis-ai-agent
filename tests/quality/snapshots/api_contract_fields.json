@@ -147,6 +147,11 @@
   "message": "string",
   "status": "string"
  },
+ "DELETE /api/v1/projects/{project_id}/notification-subscriptions/{subscription_id}": {
+  "__model__": "NotificationSubscriptionDeleteResponse",
+  "deleted_id": "string",
+  "success": "boolean"
+ },
  "DELETE /api/v1/projects/{project_id}/runtime-snapshots/{snapshot_id}": {
   "__model__": "RuntimeSnapshotDeleteResponse",
   "deleted": "boolean",
@@ -1782,6 +1787,23 @@
  },
  "GET /api/v1/projects/{project_id}/map-products/{version_no}/open": {
   "__model__": "MapProductOpenResponse"
+ },
+ "GET /api/v1/projects/{project_id}/notification-subscriptions": {
+  "__model__": "NotificationSubscriptionListResponse",
+  "items": "array<NotificationSubscriptionView>",
+  "project_id": "string",
+  "success": "boolean"
+ },
+ "GET /api/v1/projects/{project_id}/notification-subscriptions/{subscription_id}": {
+  "__model__": "NotificationSubscriptionMutationResponse",
+  "secret": "null|string",
+  "subscription": "NotificationSubscriptionView",
+  "success": "boolean"
+ },
+ "GET /api/v1/projects/{project_id}/notification-subscriptions/{subscription_id}/deliveries": {
+  "__model__": "NotificationDeliveryListResponse",
+  "items": "array<NotificationDeliveryView>",
+  "success": "boolean"
  },
  "GET /api/v1/projects/{project_id}/runs": {
   "__model__": "Page_WorkflowRunSummary_",
@@ -4768,6 +4790,17 @@
   "restored_version_no": "integer",
   "source_version_no": "integer"
  },
+ "POST /api/v1/projects/{project_id}/notification-deliveries/{delivery_id}/redeliver": {
+  "__model__": "NotificationRedeliverResponse",
+  "delivery": "NotificationDeliveryView",
+  "success": "boolean"
+ },
+ "POST /api/v1/projects/{project_id}/notification-subscriptions [201]": {
+  "__model__": "NotificationSubscriptionCreateResponse",
+  "secret": "string",
+  "subscription": "NotificationSubscriptionView",
+  "success": "boolean"
+ },
  "POST /api/v1/projects/{project_id}/quality-audit": {
   "__model__": "QualityAuditResponse"
  },
@@ -5690,6 +5723,12 @@
   "__model__": "ApprovalRoleSetResponse",
   "grant": "ApprovalRoleGrantView",
   "project_id": "string",
+  "success": "boolean"
+ },
+ "PUT /api/v1/projects/{project_id}/notification-subscriptions/{subscription_id}": {
+  "__model__": "NotificationSubscriptionMutationResponse",
+  "secret": "null|string",
+  "subscription": "NotificationSubscriptionView",
   "success": "boolean"
  },
  "PUT /api/v1/projects/{project_id}/template-subscriptions/{subscription_id}": {

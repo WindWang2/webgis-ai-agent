@@ -81,6 +81,14 @@ def classify_exception(exc: BaseException) -> FailureKind:
     """Classify HTTP and transport errors using the provider failure vocabulary."""
     import httpx
 
+    # ADR-0355 WP2：provider origin pinning 是策略性不可用（不是网络事故）。
+    # 惰性 import 避免 model_runtime 包初始化环（routing ↔ llm_client）。
+    from app.services.chat.model_runtime.egress_gate import (
+        ProviderEgressPinningError,
+    )
+
+    if isinstance(exc, ProviderEgressPinningError):
+        return FailureKind.PROVIDER_UNAVAILABLE
     if isinstance(exc, httpx.HTTPStatusError):
         try:
             body = exc.response.text

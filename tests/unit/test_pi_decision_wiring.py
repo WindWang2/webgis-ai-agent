@@ -24,6 +24,25 @@ TIE_QUERY = "某区域学校可达性与服务范围变化分析"
 DOWNGRADE_QUERY = "成都各区小学密度每平方公里，有哪些风险"
 #:  - 唯一胜者（候选 <2，不出题）
 UNIQUE_QUERY = "成都小学分布"
+ZERO_CANDIDATE_QUERY = "帮我分析一下当前地图上的数据情况"
+
+_TIE_A = ("r_a", "accessibility_analysis", 30, 3)
+_TIE_B = ("r_b", "change_detection", 30, 3)
+
+
+def _patch_full_tie_decision(monkeypatch):
+    """把任务裁决补丁成两个 (specificity, span) 全平级可行候选。
+
+    真实规则表刻意特异（当前语料无全平级）；WP1 起只有这种决策点才会
+    产生真实 classify 调用，因此传输/采纳路径必须用合成平级显式构造。
+    """
+    from app.services.gis_harness import intent_semantic as semantic
+    from app.services.gis_harness.intent_semantic import TaskDecision
+
+    decision = TaskDecision(task="accessibility_analysis", fallback=False,
+                            matched_rules=["r_a"],
+                            candidates=[_TIE_A, _TIE_B])
+    monkeypatch.setattr(semantic, "decide_task", lambda _query: decision)
 
 
 class ScriptedTransport:
@@ -97,17 +116,20 @@ def test_unique_winner_not_asked():
     assert new_intent.task == intent.task
 
 
-def test_span_distinguished_winner_not_overridden():
-    """候选同特异性(30)但 decide_task 已按 span 分出胜负 → assist 采纳的
-    「另一个平分候选」不得覆盖 span 胜者（裁决序权威在确定性规则）。"""
+def test_span_distinguished_rules_decidable_zero_classification_call():
+    """WP1 成本边界：候选同特异性但 span 已分胜负 → 规则可裁决，
+    不出题、零真实分类调用（不再先问 classifier 再由闸拒绝）。"""
     intent = _resolve(TIE_QUERY)
     assert intent.task == "accessibility_analysis"
+    transport = ScriptedTransport("change_detection")
+    assist = pd.DecisionAssist(transport, enabled=True, model_ref="stub/x")
     new_intent, meta = _run(assist_map_request_intent(
-        TIE_QUERY, intent, assist=_assist("change_detection")))
+        TIE_QUERY, intent, assist=assist))
     entry = meta["assists"][0]
-    assert entry["status"] == pd.STATUS_ACCEPTED  # provider 答案本身合法
-    assert entry["applied"] is False              # 但闸拒绝覆盖
-    assert entry["response_id"] == "resp-wiring-1"
+    assert transport.contexts == []
+    assert entry["status"] == pd.STATUS_REJECTED
+    assert entry["reason_code"] == pd.REASON_NOT_APPLICABLE
+    assert entry["applied"] is False
     assert new_intent.task == "accessibility_analysis"
     assert new_intent.hint_applied == intent.hint_applied
 
@@ -153,24 +175,32 @@ def test_full_tie_applies_with_derived_recompute_and_audit():
     assert _apply_clarification_default(intent, "rogue_task", outcome) is False
 
 
-def test_downgrade_attempt_rejected_by_specificity_gate():
+def test_specificity_decided_rules_decidable_zero_classification_call():
+    """特异性已分胜负同样是规则可裁决：不出题、零真实调用。
+    特异性闸本身仍由 test_pi_decision.py 的合成候选直接锁定。"""
     intent = _resolve(DOWNGRADE_QUERY)
     assert intent.task == "risk_exposure"  # SPEC_DECISION(40) 胜出
+    transport = ScriptedTransport("analytical_density")
+    assist = pd.DecisionAssist(transport, enabled=True, model_ref="stub/x")
     new_intent, meta = _run(assist_map_request_intent(
-        DOWNGRADE_QUERY, intent, assist=_assist("analytical_density")))
+        DOWNGRADE_QUERY, intent, assist=assist))
     entry = meta["assists"][0]
-    # assist 采纳了（provider 答案合法），但 38 < 40 特异性闸拒绝应用
-    assert entry["status"] == pd.STATUS_ACCEPTED
+    assert transport.contexts == []
+    assert entry["status"] == pd.STATUS_REJECTED
+    assert entry["reason_code"] == pd.REASON_NOT_APPLICABLE
     assert entry["applied"] is False
     assert new_intent.task == "risk_exposure"
 
 
-def test_unavailable_transport_falls_back_deterministically():
+def test_unavailable_transport_falls_back_deterministically(monkeypatch):
+    _patch_full_tie_decision(monkeypatch)
+
     class Down:
         async def classify(self, model_ref, context):
             raise pd.DecisionTransportUnavailable(model_ref)
 
     intent = _resolve(TIE_QUERY)
+    assert intent.task == "accessibility_analysis"
     assist = pd.DecisionAssist(Down(), enabled=True, model_ref="stub/x")
     new_intent, meta = _run(assist_map_request_intent(TIE_QUERY, intent,
                                                       assist=assist))
@@ -187,8 +217,9 @@ def test_clarification_default_not_created_without_existing_question():
     assert meta["assists"][0].get("clarification_default_applied") is None
 
 
-def test_out_of_set_choice_never_applied():
+def test_out_of_set_choice_never_applied(monkeypatch):
     """rogue provider 答案（不在候选闭集）→ 拒绝应用（unknown_choice）。"""
+    _patch_full_tie_decision(monkeypatch)
     intent = _resolve(TIE_QUERY)
     new_intent, meta = _run(assist_map_request_intent(
         TIE_QUERY, intent, assist=_assist("rogue_task")))
@@ -196,3 +227,121 @@ def test_out_of_set_choice_never_applied():
     assert entry["status"] == pd.STATUS_REJECTED
     assert entry["reason_code"] == pd.REASON_UNKNOWN_CHOICE
     assert new_intent.task == "accessibility_analysis"
+
+
+def test_zero_candidate_or_non_decision_style_query_zero_classification_call():
+    """零候选/非决策类输入不进分类路径（WP1 成本边界）。"""
+    intent = _resolve(ZERO_CANDIDATE_QUERY)
+    transport = ScriptedTransport("anything")
+    assist = pd.DecisionAssist(transport, enabled=True, model_ref="stub/x")
+    new_intent, meta = _run(assist_map_request_intent(
+        ZERO_CANDIDATE_QUERY, intent, assist=assist))
+    assert transport.contexts == []
+    assert meta["assists"][0]["reason_code"] == pd.REASON_NOT_APPLICABLE
+    assert new_intent.task == intent.task
+
+
+def test_full_tie_is_asked_and_tied_choice_applies(monkeypatch):
+    """真正的规则未裁决点（全平级 ≥2）才出题；平级选择经闸采纳并审计。"""
+    _patch_full_tie_decision(monkeypatch)
+    intent = _resolve(TIE_QUERY)
+    assert intent.task == "accessibility_analysis"
+    transport = ScriptedTransport("change_detection")
+    assist = pd.DecisionAssist(transport, enabled=True, model_ref="stub/x")
+    new_intent, meta = _run(assist_map_request_intent(
+        TIE_QUERY, intent, assist=assist))
+    entry = meta["assists"][0]
+    assert len(transport.contexts) == 1
+    assert entry["status"] == pd.STATUS_ACCEPTED
+    assert entry["applied"] is True
+    assert new_intent.task == "change_detection"
+    assert any(h.startswith("decision_assist:change_detection")
+               for h in new_intent.hint_applied)
+
+
+def test_turn_budget_exceeded_falls_back_and_is_disclosed(monkeypatch):
+    """同一 RuntimeContext turn 内第二个不同决策点超限 → typed 回落并披露。"""
+    from app.core.runtime_context import bind_runtime_context
+
+    _patch_full_tie_decision(monkeypatch)
+    transport = ScriptedTransport("accessibility_analysis")
+    assist = pd.DecisionAssist(transport, enabled=True, model_ref="stub/x",
+                               max_calls_per_turn=1)
+    with bind_runtime_context(session_id="sess-budget", turn_id="turn-budget"):
+        first_intent = _resolve(TIE_QUERY)
+        _first, first_meta = _run(assist_map_request_intent(
+            TIE_QUERY, first_intent, assist=assist, scope="sess-budget"))
+        second_query = TIE_QUERY + "（第二个决策点）"
+        second_intent = _resolve(second_query)
+        second_intent, second_meta = _run(assist_map_request_intent(
+            second_query, second_intent, assist=assist, scope="sess-budget"))
+    assert len(transport.contexts) == 1
+    assert first_meta["assists"][0]["status"] == pd.STATUS_ACCEPTED
+    second = second_meta["assists"][0]
+    assert second["status"] == pd.STATUS_REJECTED
+    assert second["reason_code"] == pd.REASON_BUDGET_EXCEEDED
+    assert second["decision_assist_unavailable"] == pd.REASON_BUDGET_EXCEEDED
+    assert second_intent.task == "accessibility_analysis"
+
+
+def test_no_turn_context_budget_is_conservative_and_does_not_reset(monkeypatch):
+    """无 RuntimeContext turn 时预算桶退化为 ``session\\x1fno-turn`` 且在
+    调用序列间**不重置**——不能靠反复在无 turn 上下文里发起调用来绕过
+    每回合真实调用上限。"""
+    _patch_full_tie_decision(monkeypatch)
+    transport = ScriptedTransport("accessibility_analysis")
+    assist = pd.DecisionAssist(transport, enabled=True, model_ref="stub/x",
+                               max_calls_per_turn=1)
+    # 两次调用都不绑定 RuntimeContext → 共用同一 no-turn 保守桶
+    first_intent = _resolve(TIE_QUERY)
+    _first, first_meta = _run(assist_map_request_intent(
+        TIE_QUERY, first_intent, assist=assist, scope="sess-noturn"))
+    second_query = TIE_QUERY + "（另一决策点）"
+    second_intent = _resolve(second_query)
+    second_intent, second_meta = _run(assist_map_request_intent(
+        second_query, second_intent, assist=assist, scope="sess-noturn"))
+    assert len(transport.contexts) == 1  # 只有第一次触网
+    assert first_meta["assists"][0]["status"] == pd.STATUS_ACCEPTED
+    second = second_meta["assists"][0]
+    assert second["status"] == pd.STATUS_REJECTED
+    assert second["reason_code"] == pd.REASON_BUDGET_EXCEEDED
+    assert second_intent.task == "accessibility_analysis"
+
+
+def test_same_context_second_turn_hits_cache_without_new_call(monkeypatch):
+    """相同上下文跨回合命中结果缓存：不消耗新回合预算、零新增真实调用。"""
+    from app.core.runtime_context import bind_runtime_context
+
+    _patch_full_tie_decision(monkeypatch)
+    transport = ScriptedTransport("accessibility_analysis")
+    assist = pd.DecisionAssist(transport, enabled=True, model_ref="stub/x",
+                               max_calls_per_turn=1)
+    for turn_id in ("turn-1", "turn-2"):
+        with bind_runtime_context(session_id="sess-cache", turn_id=turn_id):
+            intent = _resolve(TIE_QUERY)
+            _new_intent, meta = _run(assist_map_request_intent(
+                TIE_QUERY, intent, assist=assist, scope="sess-cache"))
+        assert meta["assists"][0]["status"] == pd.STATUS_ACCEPTED
+    assert len(transport.contexts) == 1
+
+
+def test_applied_reflects_merge_guard_rejection_not_classifier_proposal(monkeypatch):
+    """classifier 平级采纳只是提案；merge_intent_hints 保护栏拒绝时，
+    decision meta 的 ``applied`` 必须是 False（不得把未落账翻转披露成已应用）。"""
+    from app.services.gis_harness import intent_semantic as semantic
+    from app.services.gis_harness.intent_semantic import TaskDecision
+
+    protected_tie = TaskDecision(
+        task="risk_exposure", fallback=False, matched_rules=["r_a"],
+        candidates=[("r_a", "risk_exposure", 30, 3),
+                    ("r_b", "change_detection", 30, 3)])
+    monkeypatch.setattr(semantic, "decide_task", lambda _query: protected_tie)
+    intent = _resolve(TIE_QUERY)
+    assert intent.task == "risk_exposure"
+    new_intent, meta = _run(assist_map_request_intent(
+        TIE_QUERY, intent, assist=_assist("change_detection")))
+    entry = meta["assists"][0]
+    assert entry["status"] == pd.STATUS_ACCEPTED
+    assert entry["applied"] is False
+    assert new_intent.task == "risk_exposure"
+    assert any("rejected" in h for h in new_intent.hint_applied)

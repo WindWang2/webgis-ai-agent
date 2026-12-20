@@ -17,7 +17,8 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from datetime import datetime
+from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -25,6 +26,10 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import actor_ids, get_current_user
 from app.core.database import get_db
+from app.models.workflow_notification_outbound import (
+    WorkflowNotificationDelivery,
+    WorkflowNotificationSubscription,
+)
 from app.services.workflow_runtime import notification_delivery as ND
 
 router = APIRouter(
@@ -35,7 +40,7 @@ router = APIRouter(
 
 # ── 视图投影（绝不泄 digest）─────────────────────────────────────────
 
-class SubscriptionView(BaseModel):
+class NotificationSubscriptionView(BaseModel):
     id: str
     project_id: str
     workflow_id: Optional[str] = None
@@ -50,30 +55,30 @@ class SubscriptionView(BaseModel):
     updated_at: str = ""
 
 
-class SubscriptionCreateResponse(BaseModel):
+class NotificationSubscriptionCreateResponse(BaseModel):
     success: bool = True
-    subscription: SubscriptionView
+    subscription: NotificationSubscriptionView
     secret: str  # 明文仅此一次——此后永不可得（digest 落库）
 
 
-class SubscriptionMutationResponse(BaseModel):
+class NotificationSubscriptionMutationResponse(BaseModel):
     success: bool = True
-    subscription: SubscriptionView
+    subscription: NotificationSubscriptionView
     secret: Optional[str] = None  # 仅 rotate_secret 时回吐
 
 
-class SubscriptionListResponse(BaseModel):
+class NotificationSubscriptionListResponse(BaseModel):
     success: bool = True
     project_id: str
-    items: List[SubscriptionView] = Field(default_factory=list)
+    items: List[NotificationSubscriptionView] = Field(default_factory=list)
 
 
-class SubscriptionDeleteResponse(BaseModel):
+class NotificationSubscriptionDeleteResponse(BaseModel):
     success: bool = True
     deleted_id: str
 
 
-class DeliveryView(BaseModel):
+class NotificationDeliveryView(BaseModel):
     id: str
     subscription_id: str
     notification_id: str
@@ -88,17 +93,17 @@ class DeliveryView(BaseModel):
     created_at: str = ""
 
 
-class DeliveryListResponse(BaseModel):
+class NotificationDeliveryListResponse(BaseModel):
     success: bool = True
-    items: List[DeliveryView] = Field(default_factory=list)
+    items: List[NotificationDeliveryView] = Field(default_factory=list)
 
 
-class RedeliverResponse(BaseModel):
+class NotificationRedeliverResponse(BaseModel):
     success: bool = True
-    delivery: DeliveryView
+    delivery: NotificationDeliveryView
 
 
-class SubscriptionCreateRequest(BaseModel):
+class NotificationSubscriptionCreateRequest(BaseModel):
     channel: str = "webhook"
     target_url: str
     workflow_id: Optional[str] = None
@@ -106,7 +111,7 @@ class SubscriptionCreateRequest(BaseModel):
     severities: List[str] = Field(default_factory=list)
 
 
-class SubscriptionUpdateRequest(BaseModel):
+class NotificationSubscriptionUpdateRequest(BaseModel):
     target_url: Optional[str] = None
     workflow_id: Optional[str] = None
     event_types: Optional[List[str]] = None
@@ -115,7 +120,7 @@ class SubscriptionUpdateRequest(BaseModel):
     rotate_secret: bool = False
 
 
-def _fmt_ts(value) -> str:
+def _fmt_ts(value: datetime | None) -> str:
     if value is None:
         return ""
     try:
@@ -124,39 +129,41 @@ def _fmt_ts(value) -> str:
         return str(value)
 
 
-def _subscription_view(row) -> Dict[str, Any]:
+def _subscription_view(
+    row: WorkflowNotificationSubscription,
+) -> NotificationSubscriptionView:
     """投影纪律：digest/created_by 不出视图。"""
-    return {
-        "id": row.id,
-        "project_id": row.project_id,
-        "workflow_id": row.workflow_id,
-        "channel": row.channel,
-        "target_url": row.target_url,
-        "event_types": list(row.event_types or []),
-        "severities": list(row.severities or []),
-        "enabled": bool(row.enabled),
-        "handshake_state": row.handshake_state or "",
-        "handshake_attempted_at": _fmt_ts(row.handshake_attempted_at),
-        "created_at": _fmt_ts(row.created_at),
-        "updated_at": _fmt_ts(row.updated_at),
-    }
+    return NotificationSubscriptionView(
+        id=row.id,
+        project_id=row.project_id,
+        workflow_id=row.workflow_id,
+        channel=row.channel,
+        target_url=row.target_url,
+        event_types=list(row.event_types or []),
+        severities=list(row.severities or []),
+        enabled=bool(row.enabled),
+        handshake_state=row.handshake_state or "",
+        handshake_attempted_at=_fmt_ts(row.handshake_attempted_at),
+        created_at=_fmt_ts(row.created_at),
+        updated_at=_fmt_ts(row.updated_at),
+    )
 
 
-def _delivery_view(row) -> Dict[str, Any]:
-    return {
-        "id": row.id,
-        "subscription_id": row.subscription_id,
-        "notification_id": row.notification_id,
-        "chain_seq": int(getattr(row, "chain_seq", 0) or 0),
-        "status": row.status,
-        "attempt_count": int(row.attempt_count or 0),
-        "last_reason_code": row.last_reason_code,
-        "last_http_status": row.last_http_status,
-        "last_error": row.last_error,
-        "delivered_at": _fmt_ts(row.delivered_at),
-        "next_attempt_at": _fmt_ts(row.next_attempt_at),
-        "created_at": _fmt_ts(row.created_at),
-    }
+def _delivery_view(row: WorkflowNotificationDelivery) -> NotificationDeliveryView:
+    return NotificationDeliveryView(
+        id=row.id,
+        subscription_id=row.subscription_id,
+        notification_id=row.notification_id,
+        chain_seq=int(getattr(row, "chain_seq", 0) or 0),
+        status=row.status,
+        attempt_count=int(row.attempt_count or 0),
+        last_reason_code=row.last_reason_code,
+        last_http_status=row.last_http_status,
+        last_error=row.last_error,
+        delivered_at=_fmt_ts(row.delivered_at),
+        next_attempt_at=_fmt_ts(row.next_attempt_at),
+        created_at=_fmt_ts(row.created_at),
+    )
 
 
 def _raise_delivery_error(exc: Exception) -> None:
@@ -169,20 +176,20 @@ def _raise_delivery_error(exc: Exception) -> None:
     raise exc
 
 
-def _ids(user: Dict[str, object]):
+def _ids(user: Dict[str, object]) -> tuple[Optional[str], Optional[int]]:
     user_id, org_id = actor_ids(user)
     return user_id, org_id if isinstance(org_id, int) else None
 
 
 @router.post(
     "/notification-subscriptions",
-    response_model=SubscriptionCreateResponse, status_code=201)
+    response_model=NotificationSubscriptionCreateResponse, status_code=201)
 def create_notification_subscription(
     project_id: str,
-    req: SubscriptionCreateRequest,
+    req: NotificationSubscriptionCreateRequest,
     db: Session = Depends(get_db),
     user: Dict[str, object] = Depends(get_current_user),
-) -> SubscriptionCreateResponse:
+) -> NotificationSubscriptionCreateResponse:
     """创建订阅（上限+词表+URL 出站校验+握手门控；明文密钥回吐一次）。"""
     user_id, org_id = _ids(user)
     try:
@@ -193,16 +200,16 @@ def create_notification_subscription(
             severities=req.severities)
     except Exception as exc:
         _raise_delivery_error(exc)
-    return SubscriptionCreateResponse(
-        subscription=SubscriptionView(**_subscription_view(row)), secret=plaintext)
+    return NotificationSubscriptionCreateResponse(
+        subscription=_subscription_view(row), secret=plaintext)
 
 
-@router.get("/notification-subscriptions", response_model=SubscriptionListResponse)
+@router.get("/notification-subscriptions", response_model=NotificationSubscriptionListResponse)
 def list_notification_subscriptions(
     project_id: str,
     db: Session = Depends(get_db),
     user: Dict[str, object] = Depends(get_current_user),
-) -> SubscriptionListResponse:
+) -> NotificationSubscriptionListResponse:
     """项目订阅清单（created_at 正序）。"""
     user_id, org_id = _ids(user)
     try:
@@ -210,20 +217,20 @@ def list_notification_subscriptions(
             db, project_id=project_id, user_id=user_id, org_id=org_id)
     except Exception as exc:
         _raise_delivery_error(exc)
-    return SubscriptionListResponse(
+    return NotificationSubscriptionListResponse(
         project_id=project_id,
-        items=[SubscriptionView(**_subscription_view(r)) for r in rows])
+        items=[_subscription_view(r) for r in rows])
 
 
 @router.get(
     "/notification-subscriptions/{subscription_id}",
-    response_model=SubscriptionMutationResponse)
+    response_model=NotificationSubscriptionMutationResponse)
 def get_notification_subscription(
     project_id: str,
     subscription_id: str,
     db: Session = Depends(get_db),
     user: Dict[str, object] = Depends(get_current_user),
-) -> SubscriptionMutationResponse:
+) -> NotificationSubscriptionMutationResponse:
     """单条读取（跨项目一律 404 不泄露存在性）。"""
     user_id, org_id = _ids(user)
     try:
@@ -232,20 +239,20 @@ def get_notification_subscription(
             user_id=user_id, org_id=org_id)
     except Exception as exc:
         _raise_delivery_error(exc)
-    return SubscriptionMutationResponse(
-        subscription=SubscriptionView(**_subscription_view(row)))
+    return NotificationSubscriptionMutationResponse(
+        subscription=_subscription_view(row))
 
 
 @router.put(
     "/notification-subscriptions/{subscription_id}",
-    response_model=SubscriptionMutationResponse)
+    response_model=NotificationSubscriptionMutationResponse)
 def update_notification_subscription(
     project_id: str,
     subscription_id: str,
-    req: SubscriptionUpdateRequest,
+    req: NotificationSubscriptionUpdateRequest,
     db: Session = Depends(get_db),
     user: Dict[str, object] = Depends(get_current_user),
-) -> SubscriptionMutationResponse:
+) -> NotificationSubscriptionMutationResponse:
     """部分更新（url/密钥变更→强制重握手；握手未过不启用）。"""
     user_id, org_id = _ids(user)
     try:
@@ -257,19 +264,19 @@ def update_notification_subscription(
             enabled=req.enabled, rotate_secret=req.rotate_secret)
     except Exception as exc:
         _raise_delivery_error(exc)
-    return SubscriptionMutationResponse(
-        subscription=SubscriptionView(**_subscription_view(row)), secret=rotated)
+    return NotificationSubscriptionMutationResponse(
+        subscription=_subscription_view(row), secret=rotated)
 
 
 @router.delete(
     "/notification-subscriptions/{subscription_id}",
-    response_model=SubscriptionDeleteResponse)
+    response_model=NotificationSubscriptionDeleteResponse)
 def delete_notification_subscription(
     project_id: str,
     subscription_id: str,
     db: Session = Depends(get_db),
     user: Dict[str, object] = Depends(get_current_user),
-) -> SubscriptionDeleteResponse:
+) -> NotificationSubscriptionDeleteResponse:
     """删除订阅（投递行随灭——配置面同生命周期）。"""
     user_id, org_id = _ids(user)
     try:
@@ -278,19 +285,19 @@ def delete_notification_subscription(
             user_id=user_id, org_id=org_id)
     except Exception as exc:
         _raise_delivery_error(exc)
-    return SubscriptionDeleteResponse(deleted_id=subscription_id)
+    return NotificationSubscriptionDeleteResponse(deleted_id=subscription_id)
 
 
 @router.get(
     "/notification-subscriptions/{subscription_id}/deliveries",
-    response_model=DeliveryListResponse)
+    response_model=NotificationDeliveryListResponse)
 def list_subscription_deliveries(
     project_id: str,
     subscription_id: str,
     limit: int = 20,
     db: Session = Depends(get_db),
     user: Dict[str, object] = Depends(get_current_user),
-) -> DeliveryListResponse:
+) -> NotificationDeliveryListResponse:
     """投递历史（倒序最近若干条；归属校验经订阅）。"""
     user_id, org_id = _ids(user)
     try:
@@ -299,19 +306,19 @@ def list_subscription_deliveries(
             user_id=user_id, org_id=org_id, limit=limit)
     except Exception as exc:
         _raise_delivery_error(exc)
-    return DeliveryListResponse(
-        items=[DeliveryView(**_delivery_view(r)) for r in rows])
+    return NotificationDeliveryListResponse(
+        items=[_delivery_view(r) for r in rows])
 
 
 @router.post(
     "/notification-deliveries/{delivery_id}/redeliver",
-    response_model=RedeliverResponse)
+    response_model=NotificationRedeliverResponse)
 def redeliver_notification_delivery(
     project_id: str,
     delivery_id: str,
     db: Session = Depends(get_db),
     user: Dict[str, object] = Depends(get_current_user),
-) -> RedeliverResponse:
+) -> NotificationRedeliverResponse:
     """手动重投（写面守卫，append-only）：新链行落账（chain_seq+1）、commit 后入队、前行历史保留。"""
     user_id, org_id = _ids(user)
     try:
@@ -320,4 +327,4 @@ def redeliver_notification_delivery(
             user_id=user_id, org_id=org_id)
     except Exception as exc:
         _raise_delivery_error(exc)
-    return RedeliverResponse(delivery=DeliveryView(**_delivery_view(row)))
+    return NotificationRedeliverResponse(delivery=_delivery_view(row))

@@ -27,7 +27,7 @@ import logging
 import secrets as secrets_mod
 import uuid
 from datetime import datetime, timezone as dt_timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Literal, Optional, Tuple, TypedDict
 
 from sqlalchemy.orm import Session
 
@@ -56,7 +56,7 @@ from app.models.workflow_notification_outbound import (
     WorkflowNotificationDelivery,
     WorkflowNotificationSubscription,
 )
-from app.models.workflow_notifications import NOTIFICATION_TYPES
+from app.models.workflow_notifications import NOTIFICATION_TYPES, WorkflowNotification
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +102,27 @@ class DeliveryError(Exception):
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
         self.detail = detail
+
+
+class HandshakeInfo(TypedDict, total=False):
+    status: int
+    error: str
+    echo: bool
+
+
+HandshakePerformer = Callable[..., Tuple[bool, HandshakeInfo]]
+
+
+class DeliveryOutcome(TypedDict, total=False):
+    result: Literal[
+        "row_missing", "skipped", "failed", "retry", "success",
+        "row_missing_retry", "row_missing_terminal",
+    ]
+    delivery_id: str
+    reason: str
+    status: str | int | None
+    delay: int
+    attempts: int
 
 
 def _utcnow() -> datetime:
@@ -250,7 +271,7 @@ def perform_handshake(
     secret_digest: str,
     *,
     http_post: Optional[Callable[..., Tuple[int, str]]] = None,
-) -> Tuple[bool, Dict[str, Any]]:
+) -> Tuple[bool, HandshakeInfo]:
     """带挑战握手：POST {"type","challenge"}——2xx 且回显 challenge 才过。"""
     challenge = secrets_mod.token_hex(8)
     body = json.dumps(
@@ -329,7 +350,7 @@ def _cap_count(db: Session, project_id: str) -> int:
 def _run_handshake_gate(
     target_url: str,
     secret_digest: str,
-    handshake_performer: Optional[Callable[..., Tuple[bool, Dict[str, Any]]]],
+    handshake_performer: Optional[HandshakePerformer],
 ) -> Tuple[str, bool]:
     """握手门控：通过 → (verified, 可启用)；未过 → (failed, 强制禁用)。
 
@@ -352,7 +373,7 @@ def create_subscription(
     event_types: Optional[List[str]] = None,
     severities: Optional[List[str]] = None,
     secret: Optional[str] = None,
-    handshake_performer: Optional[Callable] = None,
+    handshake_performer: Optional[HandshakePerformer] = None,
     url_validator: Optional[Callable[[str], str]] = None,
 ) -> Tuple[WorkflowNotificationSubscription, str]:
     """创建订阅（写守卫 + 上限 + 词表 + URL 出站校验 + 握手门控）。
@@ -433,12 +454,12 @@ def update_subscription(
     user_id: Optional[str],
     org_id: Optional[int],
     target_url: Optional[str] = None,
-    workflow_id: Optional[Any] = None,
+    workflow_id: Optional[str] = None,
     event_types: Optional[List[str]] = None,
     severities: Optional[List[str]] = None,
     enabled: Optional[bool] = None,
     rotate_secret: bool = False,
-    handshake_performer: Optional[Callable] = None,
+    handshake_performer: Optional[HandshakePerformer] = None,
     url_validator: Optional[Callable[[str], str]] = None,
 ) -> Tuple[WorkflowNotificationSubscription, Optional[str]]:
     """部分更新（写守卫）。url/密钥变更 → 强制重握手；启用请求在
@@ -521,7 +542,10 @@ def severity_for_type(notification_type: str) -> str:
     return SEVERITY_BY_TYPE.get(notification_type, SEVERITY_INFO)
 
 
-def _matches(subscription: WorkflowNotificationSubscription, notification) -> bool:
+def _matches(
+    subscription: WorkflowNotificationSubscription,
+    notification: WorkflowNotification,
+) -> bool:
     """订阅×事件匹配矩阵：enabled∧verified∧webhook + 类型/严重/工作流过滤。"""
     if not subscription.enabled or subscription.handshake_state != HANDSHAKE_VERIFIED:
         return False
@@ -554,7 +578,7 @@ def _enqueue_celery(delivery_id: str, countdown: float) -> None:
 
 def fanout_notification(
     db: Session,
-    notification,
+    notification: WorkflowNotification,
     *,
     enqueue: Optional[Callable[[str, float], None]] = None,
 ) -> int:
@@ -609,7 +633,7 @@ def fanout_notification(
     return created
 
 
-def build_event_payload(notification) -> str:
+def build_event_payload(notification: WorkflowNotification) -> str:
     """事件投递载荷（引用式——与通知表 payload_json 同一哲学）。"""
     created = notification.created_at
     body = {
@@ -635,7 +659,7 @@ def deliver_one(
     *,
     http_post: Optional[Callable[..., Tuple[int, str]]] = None,
     enqueue: Optional[Callable[[str, float], None]] = None,
-) -> Dict[str, Any]:
+) -> DeliveryOutcome:
     """单次投递尝试（幂等状态机）：
 
     - 行缺席 → row_missing（worker 自愈语义由 celery 任务体消费）；
@@ -874,7 +898,7 @@ from app.services.task_queue import celery_app  # noqa: E402
 
 
 @celery_app.task(name="app.services.workflow_runtime.notification_delivery.deliver")
-def workflow_notification_deliver(delivery_id: str, missing_attempt: int = 0) -> Dict[str, Any]:
+def workflow_notification_deliver(delivery_id: str, missing_attempt: int = 0) -> DeliveryOutcome:
     """投递任务体：行缺席自愈 + 委托 deliver_one（状态机唯一事实源）。
 
     行缺席两种命运：事务提交窗口内（fanout countdown 5s 未覆盖的慢事务）

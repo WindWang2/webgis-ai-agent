@@ -14,6 +14,9 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import Select
+
+from app.models.db_model import AnalysisTask
 
 from app.core.auth import actor_ids, get_current_user
 
@@ -35,7 +38,9 @@ def _require_user(user: dict) -> tuple[Optional[str], object, Optional[str]]:
     return user_id, org_id, role
 
 
-def _owned_series_job_stmt(job_id: int, owner_id: Optional[str]):
+def _owned_series_job_stmt(
+    job_id: int, owner_id: Optional[str],
+) -> Select:
     """SELECT one job constrained by the durable-job ownership predicate.
 
     This route has no owner-token dependency; ``owner_id`` alone is the
@@ -43,7 +48,6 @@ def _owned_series_job_stmt(job_id: int, owner_id: Optional[str]):
     """
     from sqlalchemy import and_, select
 
-    from app.models.db_model import AnalysisTask
     from app.services.jobs.store import _ownership_predicate
 
     return select(AnalysisTask).where(
@@ -54,7 +58,9 @@ def _owned_series_job_stmt(job_id: int, owner_id: Optional[str]):
     )
 
 
-def _series_job_for_owner(record, owner_id: Optional[str]):
+def _series_job_for_owner(
+    record: Optional[AnalysisTask], owner_id: Optional[str],
+) -> Optional[AnalysisTask]:
     """Return ``record`` when its creator is ``owner_id``, else None.
 
     Same creator arm as ``_ownership_predicate`` (normalized id). A
