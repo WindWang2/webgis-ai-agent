@@ -8,8 +8,11 @@ from typing import Optional
 from app.tools.registry import ToolRegistry, tool
 from app.lib.geo_processor.core import safe_parse as safe_parse_geojson
 from app.tools.strict_schema_types import (
+    BboxArg,
+    DictListArg,
     GeoJSONArg,
     LevelsArg,
+    OptDictArg,
     OptNumListArg,
 )
 from app.lib.geo_processor.core import extract_declared_crs
@@ -91,6 +94,39 @@ def _backend_selection_diagnostic(algorithm_id: str, feature_count: Optional[int
         )
     except Exception:  # noqa: BLE001 — 诊断是 additive，不阻塞主结果
         return None
+
+
+def build_suitability_widget_actions(mcda_meta: dict, top_n: int = 3) -> list:
+    """suitability_grid 结果的 ui_actions.mount_widget 块（qa-classic-gis Open-15）。
+
+    payload 携带因子权重表（name/label/effect/weight）——前端滑块零往返
+    重算的唯一事实源；层绑定由部件端发现（sub_* 属性扫描），结果 ref
+    在工具返回时刻尚不存在，无法预绑。
+    """
+    factors = []
+    for f in (mcda_meta or {}).get("factors") or []:
+        if not isinstance(f, dict) or not f.get("name"):
+            continue
+        factors.append({
+            "name": str(f["name"]),
+            "label": str(f.get("label") or f["name"]),
+            "effect": str(f.get("effect") or "attract"),
+            "weight": float(f.get("weight") or 1.0),
+        })
+    if not factors:
+        return []
+    return [{
+        "action": "mount_widget",
+        "widget": {
+            "widget_id": "mcda-weights",
+            "kind": "mcda_weights",
+            "title": "选址权重推演",
+            "payload": {
+                "factors": factors,
+                "top_n": int(top_n),
+            },
+        },
+    }]
 
 def register_spatial_stats_tools(registry: ToolRegistry):
 
@@ -675,7 +711,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
                "geojson": "点要素集 GeoJSON 或引用(ref:xxx)，须含数值属性字段",
                "value_field": "要插值的数值属性字段名（如 'pm25' 'temperature'）",
                "levels": "等值面级数（整数，默认 8）或显式数值等级列表（如 [12, 35, 55, 150]）",
-               "mode": "几何模式：'lines'/'filled_bands'/'both'（默认 both）",
+               "mode": "几何模式：'filled_bands'（缺省，分级色带）/'lines'（等值线层）/'both'（仅数据态用，勿直接落图）",
                "power": "IDW 幂次（默认 2.0，越大越局部化）",
                "unit": "物理单位注记（如 'µg/m³' '°C'）",
            },
@@ -690,7 +726,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="ref_offload",
            failure_modes=("invalid_args", "missing_data", "memory"))
     @cached_tool(ttl=86400)
-    def idw_contours(geojson: GeoJSONArg, value_field: str, levels: LevelsArg = 8, mode: str = "both", power: float = 2.0, unit: str = "") -> dict:
+    def idw_contours(geojson: GeoJSONArg, value_field: str, levels: LevelsArg = 8, mode: str = "filled_bands", power: float = 2.0, unit: str = "") -> dict:
         res = SpatialAnalyzer.idw_contours(geojson, value_field, levels=levels, mode=mode, power=power, unit=unit)
         if not res.success:
             return std_error_response(
@@ -701,6 +737,54 @@ def register_spatial_stats_tools(registry: ToolRegistry):
         result_dict = res.data
         if isinstance(result_dict, dict) and result_dict.get("type") == "FeatureCollection":
             result_dict = trim_features(result_dict)
+        return result_dict
+
+    @tool(registry, name="suitability_grid",
+           description=(
+               "多因子加权叠加选址适宜性评价（MCDA weighted overlay）：规则网格 + proximity 子分 + 权重合成 + 排除区掩膜 + Top-N 推荐。"
+               "✅ 用于：经典选址分析——'靠近 X（正向）、远离 Y（竞争回避）、剔除 Z（禁建区）'型问题；"
+               "输出网格每格携带各因子归一化子分（sub_<name>，0~1）与 0~100 综合分 composite，"
+               "前端权重滑块可用同一线性公式零往返实时重算。"
+               "\n❌ 不要用于：连续场插值 — 用 idw_interpolation；纯密度 — 用 kde_surface。"
+               "\n关键约束：attract=近高远低 / repel=远高近低，线性衰减到 decay_m；"
+               "排除区相交格 excluded=true 且 composite=null（禁建诚实，不伪装低分）；"
+               "因子 features 接受内联 GeoJSON 或 ref: 引用（透明解引用）。"
+           ),
+           tier=2, domains=["statistics"],
+           param_descriptions={
+               "bounds": "评价范围 [minx, miny, maxx, maxy]（WGS84 经纬度）",
+               "cell_size": "网格边长（米，如 150/200）",
+               "factors": "因子列表 [{'name','effect'(attract/repel),'decay_m','weight','features'}]——features 为 GeoJSON 或 ref:",
+               "exclusions": "可选：绝对排除区要素（水体/公园等，GeoJSON 或 ref:）——相交格禁建",
+               "weights": "可选：因子名→权重覆写（缺省用因子自带 weight）",
+               "top_n": "推荐候选数（默认 3，贪心降序+最小间距压制防连片）",
+           },
+           side_effect="deterministic_compute",
+           network=False,
+           deterministic=True,
+           latency_class="slow",
+           memory_class="heavy",
+           scale_class="large",
+           tags=("选址", "适宜性", "mcda", "weighted overlay", "加权叠加", "suitability", "网格评价"),
+           output_semantic_type="geojson_fc",
+           result_size_policy="ref_offload",
+           failure_modes=("invalid_args", "missing_data", "memory"))
+    @cached_tool(ttl=86400)
+    def suitability_grid(bounds: BboxArg, cell_size: float, factors: DictListArg, exclusions: GeoJSONArg = None, weights: OptDictArg = None, top_n: int = 3) -> dict:
+        res = SpatialAnalyzer.suitability_overlay(bounds, cell_size, factors, exclusions=exclusions, weights=weights, top_n=top_n)
+        if not res.success:
+            return std_error_response(
+                res.summary, code="VALIDATION_ERROR",
+                error_type=res.error_type or "ValueError",
+                correction_hint=res.correction_hint,
+            )
+        result_dict = res.data
+        if isinstance(result_dict, dict) and result_dict.get("type") == "FeatureCollection":
+            result_dict = trim_features(result_dict)
+        if isinstance(result_dict, dict):
+            actions = build_suitability_widget_actions(result_dict.get("mcda"), top_n=top_n)
+            if actions:
+                result_dict["ui_actions"] = actions
         return result_dict
 
     @tool(registry, name="voronoi_polygons",

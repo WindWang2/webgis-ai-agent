@@ -356,6 +356,27 @@ class SpatialAnalyzer:
         return _kde_contours(features, levels=levels, bandwidth=bandwidth, mode=mode, unit=unit)
 
     @classmethod
+    @spatial_operator(name="MCDA suitability overlay")
+    def suitability_overlay(
+        cls,
+        bounds: Any,
+        cell_size: float,
+        factors: Any,
+        exclusions: Any = None,
+        weights: Any = None,
+        top_n: int = 3,
+    ) -> GeoAnalysisResult:
+        from app.lib.geo_analysis.suitability import suitability_overlay as _impl
+        return _impl(
+            bounds=tuple(float(v) for v in bounds),
+            cell_size=float(cell_size),
+            factors=factors,
+            exclusions=exclusions,
+            weights=weights,
+            top_n=int(top_n),
+        )
+
+    @classmethod
     @spatial_operator(name="IDW contour")
     def idw_contours(
         cls,
