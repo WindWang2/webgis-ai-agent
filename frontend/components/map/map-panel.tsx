@@ -2090,6 +2090,20 @@ export function MapPanel({
     return handlers
   }, [layers, handleCategoryFilterChange])
 
+  // qa-classic-gis（Open-13 AC4）：chrome 双变量矩阵点击独处 —— spec 层
+  // id → hud 层（_mapspecLayerId 绑定）→ 类别索引键集上行，与浮动图例
+  // 同一过滤通道（keys = 行主序 class 索引；null = 全量复位）。
+  const handleBivariateSolo = useCallback((specLayerId: string, classIndex: number | null) => {
+    const all = useHudStore.getState().layers
+    const hud = all.find((l) => l._mapspecLayerId === specLayerId) ?? all.find((l) => l.id === specLayerId)
+    if (!hud) return
+    const n = (hud.legend_spec as { n?: number } | undefined)?.n ?? 3
+    const keys = classIndex === null
+      ? Array.from({ length: n * n }, (_, i) => i)
+      : [classIndex]
+    handleCategoryFilterChange(hud.id, keys)
+  }, [handleCategoryFilterChange])
+
   const decorProps = useMemo(() => ({
     zoom: decorState.zoom,
     centerLat: decorState.centerLat,
@@ -2416,6 +2430,7 @@ export function MapPanel({
           bearing={decorProps.bearing}
           bounds={decorProps.bounds}
           spec={committedSpec}
+          onBivariateSolo={handleBivariateSolo}
         />
       )}
 

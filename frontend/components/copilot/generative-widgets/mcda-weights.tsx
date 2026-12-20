@@ -12,6 +12,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { WidgetSpec } from '@/lib/copilot/affordance';
 import { useHudStore } from '@/lib/store/useHudStore';
+import { apiFetch } from '@/lib/api/transport';
+import { getSessionIdentity } from '@/lib/store/session-identity';
 
 interface FactorSpec {
   name: string;
@@ -163,7 +165,6 @@ export function McdaWeightsWidget({
   const [fetchState, setFetchState] = useState<'idle' | 'loading' | 'error' | 'ready'>('idle');
   const updateLayer = useHudStore((s) => s.updateLayer);
   const layers = useHudStore((s) => s.layers);
-  const sessionId = useHudStore((s) => (s as unknown as { sessionId?: string }).sessionId);
   const throttleRef = useRef<number>(0);
 
   // 网格层定位：layer_ref 优先，否则携带 mcda 子分属性的首个层（_refId 数据通道）
@@ -199,19 +200,24 @@ export function McdaWeightsWidget({
     }
     const normalized = refId.startsWith('ref:') ? refId : `ref:${refId}`;
     setFetchState('loading');
-    const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : '';
-    fetch(`/api/v1/layers/data/${encodeURIComponent(normalized)}${qs}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+    let cancelled = false;
+    const { sessionId, ownerToken } = getSessionIdentity();
+    apiFetch(
+      `/api/v1/layers/data/${encodeURIComponent(normalized)}?session_id=${encodeURIComponent(sessionId ?? '')}`,
+      { ownerToken: ownerToken ?? undefined, label: 'MCDA grid data error' },
+    )
       .then((fc) => {
-        if (fc && Array.isArray(fc.features)) {
+        if (cancelled) return;
+        if (fc && Array.isArray((fc as GridFC).features)) {
           setBaseData(fc as GridFC);
           setFetchState('ready');
         } else {
           setFetchState('error');
         }
       })
-      .catch(() => setFetchState('error'));
-  }, [targetLayer, baseData, sessionId]);
+      .catch(() => { if (!cancelled) setFetchState('error'); });
+    return () => { cancelled = true; };
+  }, [targetLayer, baseData]);
 
   const applyWeights = useCallback((next: Record<string, number>) => {
     if (!targetLayer || !baseData) return;

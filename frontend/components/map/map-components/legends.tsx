@@ -44,6 +44,19 @@ function legendForComponent(
   ctx: RendererContext,
   variant: string = 'academic',
 ): LegendSpec | undefined {
+  return resolveLegendBinding(component, ctx, variant)?.legend;
+}
+
+/**
+ * qa-classic-gis（Open-13）：图例的层绑定解析（legend + spec 层 id）。
+ * chrome 矩阵的点击独处需要知道过滤哪一层——显式 layerId 绑定优先，
+ * 兜底发现同口径返回命中层 id。
+ */
+function resolveLegendBinding(
+  component: MapSpecComponent,
+  ctx: RendererContext,
+  variant: string = 'academic',
+): { legend: LegendSpec; layerId?: string } | undefined {
   const spec = ctx.spec;
   const visible = (l: unknown) => isLayerEffectivelyVisible(
     l as never, ctx.pendingPresentation, ctx.pendingRemoved, ctx.visibleMountSpecIds,
@@ -53,7 +66,7 @@ function legendForComponent(
     const layer = spec.layers.find((l) => l.id === layerId) as unknown as { legend_spec?: LegendSpec } | undefined;
     // 绑定层已被收起（轮次聚焦/用户隐藏）→ 图例自弃，不做幽灵图例。
     if (layer && !visible(layer)) return undefined;
-    if (layer?.legend_spec) return layer.legend_spec;
+    if (layer?.legend_spec) return { legend: layer.legend_spec, layerId };
   }
   // D2（qa-openapi-b2 Open-8）：categorical_legend 的 authored options.items
   // （模型复合图例意图，如四类灾害合并卡）此前从不进渲染 —— layerId 空时
@@ -80,11 +93,13 @@ function legendForComponent(
       if (categories.length > 0) {
         const title = options?.['title'];
         return {
-          type: 'categorical',
-          field: '',
-          title: typeof title === 'string' && title.trim() !== '' ? title : undefined,
-          categories,
-        } as unknown as LegendSpec;
+          legend: {
+            type: 'categorical',
+            field: '',
+            title: typeof title === 'string' && title.trim() !== '' ? title : undefined,
+            categories,
+          } as unknown as LegendSpec,
+        };
       }
     }
   }
@@ -106,8 +121,8 @@ function legendForComponent(
     if (!visible(l)) return false;
     const ls = (l as unknown as { legend_spec?: { type?: string } }).legend_spec;
     return ls != null && (types.length === 0 || types.includes(String(ls.type ?? '')));
-  }) as unknown as { legend_spec?: LegendSpec } | undefined;
-  return found?.legend_spec;
+  }) as unknown as { id?: string; legend_spec?: LegendSpec } | undefined;
+  return found?.legend_spec ? { legend: found.legend_spec, layerId: found.id } : undefined;
 }
 
 // W5（ADR-0120）：条目推导收敛至 legend-model 单源 —— 本函数保持签名作为
@@ -160,7 +175,13 @@ interface G41Cell {
   col_interval?: { label: string } | null;
 }
 
-function BivariateMatrix({ legend, title }: { legend: LegendSpec; title?: string }) {
+function BivariateMatrix({ legend, title, onCellSolo }: {
+  legend: LegendSpec;
+  title?: string;
+  /** qa-classic-gis（Open-13 AC4）：点击格独处上行（classIndex 行主序；
+   *  null = 复位）。缺席 = 纯静态呈现（导出/无交互宿主语义诚实）。 */
+  onCellSolo?: (classIndex: number | null) => void;
+}) {
   // V4：3×3 双变量色阵（行=变量 B，列=变量 A；颜色与 paint match 逐格同源）
   const raw = legend as unknown as {
     colors?: string[];
@@ -185,11 +206,37 @@ function BivariateMatrix({ legend, title }: { legend: LegendSpec; title?: string
   const hasCells = Array.isArray(raw.cells) && raw.cells.length === n * n;
   const cells: G41Cell[] = hasCells
     ? (raw.cells as G41Cell[])
-    : Array.from({ length: n * n }, (_, i) => ({
-        class_index: i, color: colors[i], count: -1,
-        row_interval: null, col_interval: null,
-      }));
+    // Open-13：兼容路径（无 canonical cells）——legend.colors 是行主序
+    // （ib 低在前），屏幕须 ib 高居上（与浮动 BivariateLegend/导出 chrome
+    // 同朝向）——按屏幕序重排：ib 高→低自上而下、ia 低→高从左到右。
+    : (() => {
+        const order: number[] = [];
+        for (let ib = n - 1; ib >= 0; ib--) {
+          for (let ia = 0; ia < n; ia++) order.push(ib * n + ia);
+        }
+        return order.map((i) => ({
+          class_index: i, color: colors[i], count: -1,
+          row_interval: null, col_interval: null,
+        }));
+      })();
   const rowArrow = raw.axes?.row?.arrow === 'down' ? '↓' : '↑';
+  // Open-13：独处态本地持有（与浮动 BivariateLegend 同纪律）——spec 身份
+  // 变化重置，陈旧独处不得过滤新数据。屏幕序与浮动组件同构：ib 高居上。
+  const interactive = typeof onCellSolo === 'function';
+  const [solo, setSolo] = React.useState<number | null>(null);
+  const specKey = `${n}:${colors.join(',')}:${labelA}:${labelB}`;
+  const prevSpecKeyRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    setSolo(null);
+    if (prevSpecKeyRef.current !== null && interactive) onCellSolo?.(null);
+    prevSpecKeyRef.current = specKey;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [specKey]);
+  const clickCell = (classIndex: number) => {
+    const next = solo === classIndex ? null : classIndex;
+    setSolo(next);
+    onCellSolo?.(next);
+  };
   return (
     <div data-testid="spec-chrome-bivariate-legend" className="map-chrome absolute z-30 rounded-chrome px-2 py-1.5 bottom-8 left-2" data-component-anchor>
       {title && <div className="text-micro font-medium text-map-chrome-ink">{title}</div>}
@@ -197,19 +244,40 @@ function BivariateMatrix({ legend, title }: { legend: LegendSpec; title?: string
         <div className="flex items-center gap-1">
           <span className="w-4 text-right text-micro text-map-chrome-ink-muted" aria-hidden>{rowArrow}{labelB.slice(0, 4)}</span>
           <div className="grid gap-px" style={{ gridTemplateColumns: `repeat(${n}, 14px)` }}>
-            {cells.map((c, i) => (
-              hasCells ? (
-                <span key={i} aria-hidden className="h-3.5 w-3.5"
-                  data-g41-cell={c.class_index}
-                  data-g41-count={c.count}
-                  data-g41-empty={c.empty ? 'true' : undefined}
-                  title={`#${c.class_index} · ${c.col_interval?.label ?? ''} / ${c.row_interval?.label ?? ''} · n=${c.count}`}
-                  style={{ background: c.color }} />
-              ) : (
-                <span key={i} aria-hidden className="h-3.5 w-3.5"
-                  style={{ background: c.color }} />
-              )
-            ))}
+            {cells.map((c, i) => {
+              const shared = {
+                'data-g41-cell': hasCells ? c.class_index : undefined,
+                'data-g41-count': hasCells ? c.count : undefined,
+                'data-g41-empty': hasCells && c.empty ? 'true' : undefined,
+                title: hasCells
+                  ? `#${c.class_index} · ${c.col_interval?.label ?? ''} / ${c.row_interval?.label ?? ''} · n=${c.count}`
+                  : undefined,
+              } as const;
+              if (!interactive) {
+                return (
+                  <span key={i} aria-hidden className="h-3.5 w-3.5"
+                    {...shared}
+                    style={{ background: c.color }} />
+                );
+              }
+              const isSolo = solo === c.class_index;
+              const dimmed = solo !== null && !isSolo;
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  data-testid="biv-cell"
+                  data-class-index={c.class_index}
+                  data-solo={solo === null ? undefined : isSolo ? 'true' : 'false'}
+                  aria-label={`bivariate class ${c.class_index}`}
+                  aria-pressed={isSolo}
+                  className="h-3.5 w-3.5 cursor-pointer border-0 p-0 transition-opacity hover:ring-1 hover:ring-map-chrome-ink"
+                  {...shared}
+                  style={{ background: c.color, opacity: dimmed ? 0.25 : 1 }}
+                  onClick={() => clickCell(c.class_index)}
+                />
+              );
+            })}
           </div>
         </div>
         <div className="flex items-center gap-1 text-micro text-map-chrome-ink-muted">
@@ -476,7 +544,8 @@ function formatLegendValue(v: number): string {
 
 function LegendRenderer(component: MapSpecComponent, ctx: RendererContext) {
   const variant = resolveVariant(component, 'academic');
-  const legend = legendForComponent(component, ctx, variant);
+  const binding = resolveLegendBinding(component, ctx, variant);
+  const legend = binding?.legend;
   if (!legend) return null;
   // V4：composite 变体显式要求多图层复合（优先于单图层类型分派）
   if (variant === 'composite') {
@@ -485,7 +554,13 @@ function LegendRenderer(component: MapSpecComponent, ctx: RendererContext) {
   // V4：双变量色阵图例 —— legend.type === 'bivariate'（bivariate_choropleth
   // / bivariate_raster 的 legend_spec 同源投影）
   if (legend.type === 'bivariate') {
-    return <BivariateMatrix legend={legend} title={(legend as unknown as { title?: string }).title} />;
+    // qa-classic-gis（Open-13 AC4）：交互宿主（ctx.onBivariateSolo 在场）
+    // 且层绑定可知时点击独处上行；spec 层 id 在此直传——hud 映射由宿主
+    // 负责（chrome 不知 hud 层模型）。
+    const onCellSolo = ctx.onBivariateSolo && binding?.layerId
+      ? (classIndex: number | null) => ctx.onBivariateSolo?.(binding.layerId as string, classIndex)
+      : undefined;
+    return <BivariateMatrix legend={legend} title={(legend as unknown as { title?: string }).title} onCellSolo={onCellSolo} />;
   }
   // G41：可靠性双通道图例必须有具体误差量名/单位/level/方向/缺失，
   // 不能只输出一条没有量名的透明梯度（专用渲染器，不落通用条目卡）。

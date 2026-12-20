@@ -33,9 +33,12 @@ interface ChromeProps {
   spec: MapSpec | null;
   /** P3：真实地理 bounds（graticule live 渲染；缺席时渲染器自弃）。 */
   bounds?: { west: number; south: number; east: number; north: number };
+  /** qa-classic-gis（Open-13）：双变量矩阵点击独处上行（spec 层 id +
+   *  行主序类别索引/null 复位）。缺席 = chrome 矩阵纯静态。 */
+  onBivariateSolo?: (specLayerId: string, classIndex: number | null) => void;
 }
 
-export const MapSpecChrome = React.memo(function MapSpecChrome({ components, zoom, centerLat, bearing, spec, bounds }: ChromeProps) {
+export const MapSpecChrome = React.memo(function MapSpecChrome({ components, zoom, centerLat, bearing, spec, bounds, onBivariateSolo }: ChromeProps) {
   // Workspace V2（Goal C5）：停靠中的面板实例由 PanelDockHost 渲染，
   // chrome 面跳过（同一实例不双渲染）。dock 归属是工作区状态 —— 语义
   // 组件真相（placement/enabled）不受影响。
@@ -86,6 +89,7 @@ export const MapSpecChrome = React.memo(function MapSpecChrome({ components, zoo
     pendingPresentation: getPendingPresentation(),
     pendingRemoved: getPendingRemoved(),
     visibleMountSpecIds,
+    onBivariateSolo,
   };
 
   return (
