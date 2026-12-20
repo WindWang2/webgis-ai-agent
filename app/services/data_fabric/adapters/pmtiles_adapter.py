@@ -15,6 +15,7 @@ PMTiles Data Source Adapter — V2 (ADR-0094 Wave F)
   VECTOR_TILE result mode 返回诚实 tile-strategy descriptor。
 - V2：normalize → plan → 执行；QueryResult 附 plan/evidence。
 """
+import json
 import logging
 import os
 import struct
@@ -78,6 +79,19 @@ INLINE_TILE_BYTES = int(os.getenv("PMTILES_INLINE_TILE_BYTES", str(64 * 1024)))
 MAX_ROOT_DIR_DECOMPRESSED_BYTES = 4 * 1024 * 1024
 MAX_LEAF_DIR_DECOMPRESSED_BYTES = 16 * 1024 * 1024
 MAX_TILE_DECOMPRESSED_BYTES = max(MAX_TILE_BYTES, 64 * 1024 * 1024)
+# metadata 段（ADR-0352 WP3）：传输与解压输出各自封顶（真实元数据为
+# KB 量级 JSON；上限只为拒绝病态归档，不影响任何合法输入）。
+MAX_METADATA_BYTES = 8 * 1024 * 1024
+MAX_METADATA_DECOMPRESSED_BYTES = 32 * 1024 * 1024
+
+
+class MetadataCodecUnavailable(Exception):
+    """metadata 段内部压缩的解码器不可用（zstd 无锁内依赖；brotli 可选包缺席）。
+
+    触发方（``_decompress_metadata`` / ``_bounded_brotli_decompress``）据此刻
+    ``metadata_status="partial"`` + ``metadata_note="codec_unavailable:<codec>"``
+    的部分元数据披露 —— 如实缺失，绝不猜测字段（ADR-0352 D4/D7）。
+    """
 
 
 def _encode_varint(value: int) -> bytes:
@@ -141,6 +155,55 @@ def _bounded_gzip_decompress(buf: bytes, max_out: int) -> bytes:
     if not d.eof:
         raise ValueError("truncated gzip stream in PMTiles archive")
     return bytes(out)
+
+
+def _bounded_brotli_decompress(buf: bytes, max_out: int) -> bytes:
+    """brotli 解压（可选依赖 ``brotli``，requirements.lock 内既有），输出硬上限。
+
+    优先 ``Decompressor.process`` 流式产出：压缩输入分小块喂入，解压输出
+    逐段累计并**每段做 cap 检查** —— brotli 的 ``process`` 无 ``max_length``
+    参数（与 gzip 通道的 ``max_length`` 分块不同），单次调用的膨胀上界只能
+    靠输入块粒度约束（坏档在撑爆内存之前就被拒绝到块级粒度）；可选包缺席 →
+    ``MetadataCodecUnavailable``（部分元数据披露），绝不静默伪造。
+    """
+    try:
+        import brotli
+    except ImportError as e:
+        raise MetadataCodecUnavailable("brotli") from e
+    decompressor = getattr(brotli, "Decompressor", None)
+    if decompressor is None:
+        # 无流式 API 的 brotli 实现不做一次性解压（解压炸弹无输出上限）。
+        raise MetadataCodecUnavailable("brotli:streaming_api")
+    d = decompressor()
+    out = bytearray()
+    try:
+        for i in range(0, len(buf), _BROTLI_FEED_CHUNK):
+            out += d.process(buf[i: i + _BROTLI_FEED_CHUNK])
+            if len(out) > max_out:
+                raise ValueError(
+                    f"decompressed PMTiles metadata ({len(out)} bytes) exceeds cap {max_out}"
+                )
+            # 喂空串抽干内部缓冲（Python brotli 的 process 一次只吐有限输出）。
+            while not d.is_finished():
+                more = d.process(b"")
+                if not more:
+                    break
+                out += more
+                if len(out) > max_out:
+                    raise ValueError(
+                        f"decompressed PMTiles metadata ({len(out)} bytes) exceeds cap {max_out}"
+                    )
+    except MetadataCodecUnavailable:
+        raise
+    except ValueError:
+        raise
+    except Exception as e:  # noqa: BLE001 — brotli.error → 统一 typed ValueError
+        raise ValueError(f"corrupt brotli stream in PMTiles metadata: {e}") from e
+    return bytes(out)
+
+
+#: brotli 流式喂入块大小（P2-1：约束单次 process 的膨胀粒度）。
+_BROTLI_FEED_CHUNK = 64 * 1024
 
 
 def _bounded_stream_read(resp, length: int, chunk_size: int = STREAM_CHUNK_SIZE) -> bytes:
@@ -450,6 +513,140 @@ class PMTilesAdapter(GeospatialDataSourceAdapter):
             "(brotli/zstd need an optional codec dependency)"
         )
 
+    # ── metadata 段读取（ADR-0352 WP3）───────────────────────────────────
+
+    @staticmethod
+    def _decompress_metadata(buf: bytes, internal_compression: str) -> bytes:
+        """metadata 段解压（spec §3.2：internal compression 适用于 metadata）。
+
+        gzip → 有界 gzip；none → 原样；brotli → 锁内可选包（有界）；
+        zstd/未知 → ``MetadataCodecUnavailable``（部分元数据披露，绝不猜测）。
+        """
+        if internal_compression == "gzip":
+            return _bounded_gzip_decompress(buf, MAX_METADATA_DECOMPRESSED_BYTES)
+        if internal_compression in ("none", "unknown"):
+            return buf
+        if internal_compression == "brotli":
+            return _bounded_brotli_decompress(buf, MAX_METADATA_DECOMPRESSED_BYTES)
+        raise MetadataCodecUnavailable(
+            "zstd" if internal_compression == "zstd"
+            else f"internal_compression:{internal_compression}")
+
+    @staticmethod
+    def _normalize_metadata_document(doc: Any, tile_type: str) -> Dict[str, Any]:
+        """metadata JSON → 归一披露载荷（D7 词表：full/partial + missing + note）。
+
+        只提取 spec §5 定义的键（name/description/attribution/type/version/
+        encoding/vector_layers）；vector_layers 须为 TileJSON 3.0 形状（对象数组，
+        含 ``id``）。期望键随 tile_type 而定：MVT 必含 ``vector_layers``（spec §5
+        MUST），栅格只期望 ``attribution``。缺哪项列哪项，绝不补造。
+        """
+        expected = ["attribution"]
+        if tile_type in ("MVT", "MapLibre MVT"):
+            expected = ["vector_layers", "attribution"]
+
+        if not isinstance(doc, dict):
+            return {
+                "metadata_status": "partial",
+                "metadata_missing": sorted(expected),
+                "metadata_note": "metadata_not_object",
+                "name": None, "description": None, "attribution": None,
+                "vector_layers": [], "vector_field_count": 0,
+            }
+
+        def _s(key: str) -> Optional[str]:
+            v = doc.get(key)
+            return v if isinstance(v, str) else None
+
+        raw_layers = doc.get("vector_layers")
+        layers: List[Dict[str, Any]] = []
+        field_count = 0
+        if isinstance(raw_layers, list):
+            for layer in raw_layers:
+                if not isinstance(layer, dict):
+                    continue
+                layer_id = layer.get("id")
+                if not isinstance(layer_id, str) or not layer_id:
+                    continue
+                fields = layer.get("fields")
+                norm_fields: Dict[str, str] = {}
+                if isinstance(fields, dict):
+                    for fname, ftype in fields.items():
+                        if isinstance(fname, str):
+                            norm_fields[fname] = (
+                                ftype if isinstance(ftype, str) else "unknown")
+                field_count += len(norm_fields)
+                entry: Dict[str, Any] = {"id": layer_id, "fields": norm_fields}
+                if isinstance(layer.get("description"), str):
+                    entry["description"] = layer["description"]
+                layers.append(entry)
+
+        present = []
+        if layers:
+            present.append("vector_layers")
+        if _s("attribution"):
+            present.append("attribution")
+        missing = sorted(k for k in expected if k not in present)
+        return {
+            "metadata_status": "full" if not missing else "partial",
+            "metadata_missing": missing,
+            "metadata_note": None,
+            "name": _s("name"),
+            "description": _s("description"),
+            "attribution": _s("attribution"),
+            "type": _s("type"),
+            "version": _s("version"),
+            "vector_layers": layers,
+            "vector_field_count": field_count,
+        }
+
+    def _read_metadata_section(self, hdr: Dict[str, Any]) -> Dict[str, Any]:
+        """读 header 的 metadata 区段 → 归一披露载荷（解压/解析失败 → partial）。"""
+        sections = hdr["sections"]
+        meta = sections["metadata"]
+        note: Optional[str] = None
+        doc: Any = None
+        if meta["length"] <= 0:
+            note = "metadata_section_absent"
+        elif meta["length"] > MAX_METADATA_BYTES:
+            note = "metadata_too_large"
+        else:
+            try:
+                raw = self._read_range(
+                    meta["offset"], meta["length"],
+                    cap=MAX_METADATA_BYTES, what="metadata")
+                text = self._decompress_metadata(raw, hdr["internal_compression"])
+                doc = json.loads(text.decode("utf-8"))
+            except MetadataCodecUnavailable as e:
+                note = f"codec_unavailable:{e}"
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                note = "metadata_not_json"
+            except Exception:  # noqa: BLE001 — 坏流/坏区段（zlib.error、截断等）同走披露
+                note = "metadata_unreadable"
+        payload = self._normalize_metadata_document(doc, hdr["tile_type"])
+        if note is not None:
+            payload["metadata_status"] = "partial"
+            payload["metadata_note"] = note
+        return payload
+
+    def read_metadata(self) -> Dict[str, Any]:
+        """数据集元数据读取（per-endpoint 缓存；demo/无端点 → 如实 partial）。"""
+        if not self.endpoint:
+            return {
+                "metadata_status": "partial",
+                "metadata_missing": ["vector_layers", "attribution"],
+                "metadata_note": "demo_mode",
+                "name": None, "description": None, "attribution": None,
+                "vector_layers": [], "vector_field_count": 0,
+            }
+        cached = getattr(self, "_pmtiles_metadata", None)
+        if cached is not None and cached[0] == self.endpoint:
+            return cached[1]
+        hdr, _file_size = self._read_header()
+        payload = self._read_metadata_section(hdr)
+        self._pmtiles_metadata = (self.endpoint, payload)
+        return payload
+
     @staticmethod
     def _parse_directory(buf: bytes) -> List[Tuple[int, int, int, int]]:
         """目录 → 有序 entries [(tile_id, offset, length, run_length)]（spec §4.2）。"""
@@ -614,6 +811,7 @@ class PMTilesAdapter(GeospatialDataSourceAdapter):
             "tile_source",
             "range_request",
             "tile_bytes_serving",  # V3：真实 z/x/y 字节读取（read_tile_bytes）
+            "dataset_metadata",    # ADR-0352 WP3：metadata 段（spec §5 JSON）读取
             "no_full_geojson_conversion",
         ]
 
@@ -674,10 +872,18 @@ class PMTilesAdapter(GeospatialDataSourceAdapter):
             if bounds == [0.0, 0.0, 0.0, 0.0]:
                 bounds = None
             center = info["center"] if info["center"] != [0.0, 0.0, 0] else None
+            # ADR-0352 WP3：metadata 段（spec §5 JSON）→ 图层/字段/归属说明；
+            # 解码不可用/段缺失 → 部分元数据披露（partial + missing + note），
+            # 绝不猜测字段。同一 endpoint 的头部与元数据共用读通道与守卫。
+            meta_payload = self._read_metadata_section(info)
+            self._pmtiles_metadata = (self.endpoint, meta_payload)
+            layers = meta_payload.get("vector_layers") or []
+            json_name = meta_payload.get("name")
+            json_desc = meta_payload.get("description")
             return DatasetDescriptor(
                 id=dataset_id,
-                title=os.path.basename(self.endpoint),
-                description=(
+                title=json_name or os.path.basename(self.endpoint),
+                description=json_desc or (
                     f"PMTiles pyramid container ({info['tile_type']}, "
                     f"zoom {info['min_zoom']}-{info['max_zoom']})"
                 ),
@@ -686,9 +892,12 @@ class PMTilesAdapter(GeospatialDataSourceAdapter):
                 data_type="tile",
                 feature_type="tile",
                 srs="EPSG:3857",  # PMTiles 金字塔按 spec 即 web-mercator
+                crs="EPSG:3857",  # 就绪度事实投影（_ref_facts）读 crs
                 bbox=bounds,
                 feature_count=None,  # tile 容器无 feature 概念 → 未知
-                fields=[],
+                fields=[
+                    {"name": layer["id"], "type": "vector_layer"} for layer in layers
+                ],
                 metadata={
                     "tile_type": info["tile_type"],
                     "min_zoom": info["min_zoom"],
@@ -696,6 +905,12 @@ class PMTilesAdapter(GeospatialDataSourceAdapter):
                     "internal_compression": info["internal_compression"],
                     "center": center,
                     "file_size": file_size,
+                    "attribution": meta_payload.get("attribution"),
+                    "vector_layers": layers,
+                    "vector_field_count": meta_payload.get("vector_field_count", 0),
+                    "metadata_status": meta_payload.get("metadata_status"),
+                    "metadata_missing": meta_payload.get("metadata_missing") or [],
+                    "metadata_note": meta_payload.get("metadata_note"),
                     "no_full_geojson_conversion": True,
                     "is_demo": False,
                 },
@@ -861,6 +1076,10 @@ class PMTilesAdapter(GeospatialDataSourceAdapter):
             features=[],
             data=data,
             total_count=1,
+            # ADR-0352 WP2：tile 元数据应答无 feature 行数概念 → 显式未知
+            # （绝不默认 0 占位；evidence.total_matching=1 是「可拉取性」计数，
+            # 与行数语义不同源，见下方 evidence 注释）。
+            total_matching=None,
             returned_count=1,
             payload_type="tile_metadata",
             result_mode=result_mode,

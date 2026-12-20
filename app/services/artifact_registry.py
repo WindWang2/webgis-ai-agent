@@ -52,6 +52,15 @@ LEDGER_ALIAS = "artifacts"
 ARTIFACT_MERGE_SOURCE_ARTIFACT_MISSING = "source_artifact_missing"
 ARTIFACT_MERGE_TARGET_REGISTRATION_CONFLICT = "target_registration_conflict"
 ARTIFACT_MERGE_LINEAGE_EDGE_DUPLICATE = "lineage_edge_duplicate"
+#: 整体读写失败（ADR-0353 WP6③）：账本读/写抛错不再以空报告静默通过，
+#: 按阶段（source_load / target_load / target_save）原因码披露。
+ARTIFACT_MERGE_IO_FAILURE = "artifact_merge_io_failure"
+#: 合并编排的非 IO 异常兜底（ADR-0353 review P1-5）：与 IO 失败分码，
+#: on-call 按「编程/数据形状异常」而非「IO 失败」分诊。
+ARTIFACT_MERGE_FAILED = "artifact_merge_failed"
+#: 血缘诊断阶段的独立失败码（ADR-0355 WP4）：登记复制/保存已经成功
+#: 时，诊断异常不得把合并计数打回 0；只让诊断字段降级。
+ARTIFACT_MERGE_DIAGNOSTIC_FAILED = "artifact_merge_diagnostic_failed"
 
 # 生命周期状态（有限集合）
 A_VALID = "valid"
@@ -704,6 +713,33 @@ def _empty_artifact_merge_report() -> Dict[str, object]:
     }
 
 
+class _ArtifactMergeIOError(RuntimeError):
+    """带阶段的合并整体读写失败（ADR-0353 WP6③；typed，不外泄堆栈）。"""
+
+    def __init__(self, stage: str, cause: BaseException) -> None:
+        super().__init__(f"{stage}: {type(cause).__name__}")
+        self.stage = stage
+        self.cause = cause
+
+
+def _io_failure_artifact_merge_report(
+    stage: str, cause: BaseException,
+) -> Dict[str, object]:
+    """整体读写失败的原因码报告（不再以空报告冒充「source 无产物」）。"""
+    failures: List[Dict[str, object]] = [{
+        "reason_code": ARTIFACT_MERGE_IO_FAILURE,
+        "stage": stage,
+        "detail": str(type(cause).__name__)[:40],
+    }]
+    return {
+        "merged": 0,
+        "skipped_existing": 0,
+        "skipped_conflicts": 0,
+        "failures": failures,
+        "failure_counts": _merge_failure_counts(failures),
+    }
+
+
 def _same_registration(
     source_record: ArtifactRecord,
     target_record: ArtifactRecord,
@@ -718,6 +754,43 @@ def _same_registration(
     desired = ArtifactRecord.from_dict(source_record.to_dict())
     desired.session_id = target_session_id
     return desired == target_record
+
+
+def _diagnose_lineage_failures(
+    source_records: Dict[str, ArtifactRecord],
+    final_ids: set[str],
+    failures: List[Dict[str, object]],
+) -> None:
+    """血缘边诊断（纯诊断，不改变已落账登记；异常由调用方独立分型）。
+
+    在全部可复制条目落地后执行：source 内部前向引用（子产物先于输入
+    产物登记）不误判 missing。重复合并时已存在的同登记条目同样参与
+    诊断 —— 失败事实每次如实披露，不变成静默 skip。
+    """
+    for aid, rec in source_records.items():
+        seen_inputs: set[str] = set()
+        duplicate_reported: set[str] = set()
+        for raw_dep in list(rec.inputs or [])[:16]:
+            dep = str(raw_dep or "")
+            if not dep:
+                continue
+            if dep in seen_inputs and dep not in duplicate_reported:
+                duplicate_reported.add(dep)
+                failures.append({
+                    "artifact_id": aid,
+                    "input": dep,
+                    "reason_code": ARTIFACT_MERGE_LINEAGE_EDGE_DUPLICATE,
+                    "detail": "source registration repeats the same lineage edge",
+                })
+            seen_inputs.add(dep)
+        for dep in sorted(seen_inputs):
+            if dep not in final_ids:
+                failures.append({
+                    "artifact_id": aid,
+                    "input": dep,
+                    "reason_code": ARTIFACT_MERGE_SOURCE_ARTIFACT_MISSING,
+                    "detail": "lineage input is absent from source and target ledgers",
+                })
 
 
 async def merge_session_artifacts(
@@ -741,19 +814,37 @@ async def merge_session_artifacts(
       一致的产物，target 登记胜出、source 条目不覆写；
     - ``lineage_edge_duplicate``：source 登记的 inputs 中同一边重复。
     返回 ``merged/skipped_existing/skipped_conflicts`` 计数与
-    ``failures/failure_counts`` 逐项事实；source 账本缺席/读失败 →
-    ``merged=0``（不产假值）。只写 target，source 账本只读。
+    ``failures/failure_counts`` 逐项事实；登记保存之后的血缘诊断失败
+    不影响 ``merged`` 事实计数，只以 ``artifact_merge_diagnostic_failed``
+    与 ``lineage_diagnostics`` 降级披露（ADR-0355 WP4）。source 账本缺席
+    （成功读到空账本）
+    → ``merged=0`` 空报告（事实 0）；**整体读写失败**（source/target 账本
+    读取或 target 保存抛错，ADR-0353 WP6③）→ ``artifact_merge_io_failure``
+    原因码 + 失败阶段（``source_load``/``target_load``/``target_save``）
+    披露；非 IO 的编排异常走独立原因码 ``artifact_merge_failed``
+    （stage=``merge``）—— 两者都不再以空报告静默通过。只写 target，
+    source 账本只读。
     """
     from app.services.distributed_lock import mutation_session_lock
     from app.services.session_data import session_data_manager as sdm
 
     backend = backend if backend is not None else sdm
-    source_records = await _load_records(source_session_id, backend)
+    try:
+        source_records = await _load_records(source_session_id, backend)
+    except Exception as exc:  # noqa: BLE001 — 读失败按原因码披露（非静默空）
+        logger.warning(
+            "[ArtifactRegistry] merge source load failed target=%s source=%s: %s",
+            target_session_id, source_session_id, type(exc).__name__,
+        )
+        return _io_failure_artifact_merge_report("source_load", exc)
     if not source_records:
         return _empty_artifact_merge_report()
 
     async def _mutate() -> Dict[str, object]:
-        records = await _load_records(target_session_id, backend)
+        try:
+            records = await _load_records(target_session_id, backend)
+        except Exception as exc:  # noqa: BLE001
+            raise _ArtifactMergeIOError("target_load", exc) from exc
         merged = 0
         skipped = 0
         conflicts = 0
@@ -775,55 +866,72 @@ async def merge_session_artifacts(
             records[aid] = new_rec
             merged += 1
         if merged:
-            await _save_records(
-                target_session_id, _evict(records), backend)
-        # 血缘边诊断在全部可复制条目落地后执行：source 内部前向引用
-        # （子产物先于输入产物登记）不误判 missing。重复合并时已存在的
-        # 同登记条目同样参与诊断 —— 失败事实每次如实披露，不变成静默 skip。
+            try:
+                await _save_records(
+                    target_session_id, _evict(records), backend)
+            except Exception as exc:  # noqa: BLE001
+                raise _ArtifactMergeIOError("target_save", exc) from exc
+        # ADR-0355 WP4：计数/保存与诊断拆开。到这里登记复制已经落定
+        # （或无需落盘）；血缘诊断只是派生检查，异常不得进入外层
+        # ``artifact_merge_failed`` 兜底并把已落账 merged 打回 0。
         final_ids = set(records)
-        for aid, rec in source_records.items():
-            seen_inputs: set[str] = set()
-            duplicate_reported: set[str] = set()
-            for raw_dep in list(rec.inputs or [])[:16]:
-                dep = str(raw_dep or "")
-                if not dep:
-                    continue
-                if dep in seen_inputs and dep not in duplicate_reported:
-                    duplicate_reported.add(dep)
-                    failures.append({
-                        "artifact_id": aid,
-                        "input": dep,
-                        "reason_code": ARTIFACT_MERGE_LINEAGE_EDGE_DUPLICATE,
-                        "detail": "source registration repeats the same lineage edge",
-                    })
-                seen_inputs.add(dep)
-            for dep in sorted(seen_inputs):
-                if dep not in final_ids:
-                    failures.append({
-                        "artifact_id": aid,
-                        "input": dep,
-                        "reason_code": ARTIFACT_MERGE_SOURCE_ARTIFACT_MISSING,
-                        "detail": "lineage input is absent from source and target ledgers",
-                    })
+        diagnostic_failure: Optional[Exception] = None
+        try:
+            _diagnose_lineage_failures(source_records, final_ids, failures)
+        except Exception as exc:  # noqa: BLE001 — 诊断面 typed 降级
+            diagnostic_failure = exc
+            failures.append({
+                "artifact_id": None,
+                "input": None,
+                "reason_code": ARTIFACT_MERGE_DIAGNOSTIC_FAILED,
+                "stage": "lineage_diagnostic",
+                "detail": str(type(exc).__name__)[:40],
+            })
         # 纯幂等命中（merged=0）不落盘 —— 避免无谓的 store 覆写。
-        return {
+        report = {
             "merged": merged,
             "skipped_existing": skipped,
             "skipped_conflicts": conflicts,
             "failures": failures,
             "failure_counts": _merge_failure_counts(failures),
         }
+        if diagnostic_failure is not None:
+            report["lineage_diagnostics"] = {
+                "available": False,
+                "reason_code": ARTIFACT_MERGE_DIAGNOSTIC_FAILED,
+            }
+        return report
 
     try:
         async with mutation_session_lock(
                 target_session_id, fail_on_degraded=False):
             return await _mutate()
-    except Exception:  # noqa: BLE001 — 合并失败只影响记录，不影响产物
+    except _ArtifactMergeIOError as exc:
         logger.warning(
-            "[ArtifactRegistry] merge failed target=%s source=%s",
-            target_session_id, source_session_id,
+            "[ArtifactRegistry] merge IO failed target=%s source=%s stage=%s: %s",
+            target_session_id, source_session_id, exc.stage,
+            type(exc.cause).__name__,
         )
-        return _empty_artifact_merge_report()
+        return _io_failure_artifact_merge_report(exc.stage, exc.cause)
+    except Exception as exc:  # noqa: BLE001 — 合并失败只影响记录，不影响产物
+        logger.warning(
+            "[ArtifactRegistry] merge failed target=%s source=%s: %s",
+            target_session_id, source_session_id, type(exc).__name__,
+        )
+        # 非 IO 的通用兜底用独立原因码（review P1-5）：stage=merge 的
+        # io_failure 会误导按「IO 失败」分诊。
+        failures: List[Dict[str, object]] = [{
+            "reason_code": ARTIFACT_MERGE_FAILED,
+            "stage": "merge",
+            "detail": str(type(exc).__name__)[:40],
+        }]
+        return {
+            "merged": 0,
+            "skipped_existing": 0,
+            "skipped_conflicts": 0,
+            "failures": failures,
+            "failure_counts": _merge_failure_counts(failures),
+        }
 
 
 async def register_tool_artifact(

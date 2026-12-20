@@ -5,7 +5,7 @@
 
 覆盖目标书 6 场景：①门控开+传输可用 → classify 计数 ≥1 且决策字段来自
 classify；②超时 → 回落+披露；③门控关 → 计数 0 且决策与基线相同；
-④输出不合规 → 回落+披露；⑤冲突 → 规则优先且 decision meta 双记；
+④输出不合规 → 回落+披露；⑤规则可裁决 → 出题前零调用（冲突前置消除）；
 ⑥kill-switch 生效。另含 2 个解析器纯函数用例（围栏剥离/键位校验）。
 """
 from __future__ import annotations
@@ -30,8 +30,22 @@ from app.services.chat.pi_decision_wiring import (
 from app.services.gis_harness.intent import resolve_map_request_intent
 
 #: 真实查询（test_pi_decision_wiring 实证）：确定性胜者 accessibility_analysis，
-#: 候选含 change_detection（span 已分胜负 → classify 冲突必被闸拒绝）。
+#: 候选含 change_detection（span 已分胜负 → WP1 起不出题、零真实调用）。
 TIE_QUERY = "某区域学校可达性与服务范围变化分析"
+
+_TIE_A = ("r_a", "accessibility_analysis", 30, 3)
+_TIE_B = ("r_b", "change_detection", 30, 3)
+
+
+def _patch_full_tie_decision(monkeypatch):
+    """构造规则无法裁决的全平级决策点（WP1 起唯一会真实 classify 的形态）。"""
+    from app.services.gis_harness import intent_semantic as semantic
+    from app.services.gis_harness.intent_semantic import TaskDecision
+
+    decision = TaskDecision(task="accessibility_analysis", fallback=False,
+                            matched_rules=["r_a"],
+                            candidates=[_TIE_A, _TIE_B])
+    monkeypatch.setattr(semantic, "decide_task", lambda _query: decision)
 
 _FAKE_CONFIG = SimpleNamespace(
     base_url="http://llm.local/v1", model="main-model", api_key="sk-test",
@@ -98,7 +112,8 @@ def _reset_singleton():
 # ── ① 门控开 + 传输可用：classify 计数 ≥1 且决策字段来自 classify ──
 
 
-def test_gate_on_classify_called_and_decision_sourced_from_classify():
+def test_gate_on_classify_called_and_decision_sourced_from_classify(monkeypatch):
+    _patch_full_tie_decision(monkeypatch)
     stub = _StubLLM(_choice_payload("accessibility_analysis"))
     intent = _resolve(TIE_QUERY)
     new_intent, meta = _run(assist_map_request_intent(
@@ -117,7 +132,8 @@ def test_gate_on_classify_called_and_decision_sourced_from_classify():
 # ── ② 超时 → 回落确定性规则 + 披露 ─────────────────────────────────
 
 
-def test_timeout_falls_back_with_disclosure():
+def test_timeout_falls_back_with_disclosure(monkeypatch):
+    _patch_full_tie_decision(monkeypatch)
     stub = _StubLLM(_choice_payload("accessibility_analysis"), delay_s=5.0)
     intent = _resolve(TIE_QUERY)
     new_intent, meta = _run(assist_map_request_intent(
@@ -134,7 +150,13 @@ def test_timeout_falls_back_with_disclosure():
 
 
 def test_gate_off_zero_calls_and_baseline_decision(monkeypatch):
-    monkeypatch.delenv("PI_DECISION_ASSIST", raising=False)
+    """强制关闭（``PI_DECISION_ASSIST=0``）：工厂不建传输、零触达、零行为差。
+
+    ADR-0353 WP5 起未设 = 缺省启用（见
+    ``test_default_on_wires_transport_and_no_provider_without_classifier``）；
+    本测试钉住强制关闭开关的关闭语义。
+    """
+    monkeypatch.setenv("PI_DECISION_ASSIST", "0")
     monkeypatch.delenv("PI_DECISION_CLASSIFIER", raising=False)
     assert build_host_transport() is None            # 工厂不建传输
 
@@ -157,10 +179,37 @@ def test_gate_off_zero_calls_and_baseline_decision(monkeypatch):
         intent, "hint_applied", None)                # 零行为差
 
 
+def test_default_on_wires_transport_and_no_provider_without_classifier(monkeypatch):
+    """ADR-0353 WP5：未设 = 缺省启用 —— 工厂装配传输；classifier 未配置时
+    DecisionAssist 层 ``no_provider`` 诚实回落（不触网、零成本）。"""
+    _patch_full_tie_decision(monkeypatch)
+    monkeypatch.delenv("PI_DECISION_ASSIST", raising=False)
+    monkeypatch.delenv("PI_DECISION_CLASSIFIER", raising=False)
+    monkeypatch.delenv("PI_DECISION_ASSIST_TRANSPORT", raising=False)
+    reset_decision_assist()
+    try:
+        assert build_host_transport() is not None    # 缺省装配传输
+        assist = get_decision_assist()
+        assert assist.enabled is True
+        assert assist._transport is not None
+
+        # classifier 未配置（model_ref 空）→ no_provider，传输层零调用
+        intent = _resolve(TIE_QUERY)
+        new_intent, meta = _run(assist_map_request_intent(TIE_QUERY, intent))
+        entry = meta["assists"][0]
+        assert meta["enabled"] is True
+        assert entry["status"] == pd.STATUS_REJECTED
+        assert entry["decision_assist_unavailable"] == pd.REASON_NO_PROVIDER
+        assert new_intent.task == intent.task        # 确定性结果原样
+    finally:
+        reset_decision_assist()
+
+
 # ── ④ 输出不合规 → 回落 + 披露 ────────────────────────────────────
 
 
-def test_malformed_output_falls_back_with_disclosure():
+def test_malformed_output_falls_back_with_disclosure(monkeypatch):
+    _patch_full_tie_decision(monkeypatch)
     stub = _StubLLM("抱歉，我无法回答这个问题。")
     intent = _resolve(TIE_QUERY)
     new_intent, meta = _run(assist_map_request_intent(
@@ -177,24 +226,22 @@ def test_wrong_answer_key_rejected_as_malformed():
         parse_llm_answer(context, '{"answers": {"other_key": {"choice": "x"}}}')
 
 
-# ── ⑤ 冲突：规则优先 + decision meta 双记 ─────────────────────────
+# ── ⑤ 规则可裁决：冲突在出题前消除（零调用） ─────────────────────
 
 
-def test_conflict_rule_wins_and_both_signals_recorded():
+def test_rules_decidable_conflict_is_precluded_by_zero_call():
+    """WP1 起 span/特异性已分胜负的冲突场景不再产生 classify ——
+    规则优先不是靠事后闸双记，而是在出题前零调用（成本边界）。"""
     stub = _StubLLM(_choice_payload("change_detection"))
     intent = _resolve(TIE_QUERY)
     assert intent.task == "accessibility_analysis"
     new_intent, meta = _run(assist_map_request_intent(
         TIE_QUERY, intent, assist=_assist(_host_transport(stub))))
     entry = meta["assists"][0]
-    assert entry["status"] == pd.STATUS_ACCEPTED     # provider 答案本身合法
-    assert entry["applied"] is False                 # 但闸拒绝覆盖
-    # 双记：classify 信号与确定性结果都进 decision meta
-    assert entry["gate"] == {
-        "classify_choice": "change_detection",
-        "deterministic_task": "accessibility_analysis",
-        "resolved_by": "deterministic_rule",
-    }
+    assert stub.calls == []
+    assert entry["status"] == pd.STATUS_REJECTED
+    assert entry["reason_code"] == pd.REASON_NOT_APPLICABLE
+    assert "gate" not in entry
     assert new_intent.task == "accessibility_analysis"
     assert getattr(new_intent, "hint_applied", None) == getattr(
         intent, "hint_applied", None)
@@ -204,6 +251,7 @@ def test_conflict_rule_wins_and_both_signals_recorded():
 
 
 def test_kill_switch_forces_deterministic_fallback(monkeypatch):
+    _patch_full_tie_decision(monkeypatch)
     monkeypatch.setenv("PI_DECISION_ASSIST", "1")
     monkeypatch.setenv("PI_DECISION_CLASSIFIER", "stub/classifier")
     monkeypatch.setenv("PI_DECISION_ASSIST_TRANSPORT", "none")

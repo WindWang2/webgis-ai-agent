@@ -155,9 +155,10 @@ class TestKillScheduler:
         stats = coord.tick()
         assert stats["reclaimed"] == 1
         row = store.get_run(rid)
-        # reclaim 记账 attempt=1；同一 tick 可能立即重派（queued/leased/running 皆可）
+        # reclaim 记账 attempt=1；同一 tick 可能立即重派，甚至在轻负载下
+        # 同步完成（queued/leased/running/completed 皆可）。
         assert row["attempts"] == 1
-        assert row["status"] in {"queued", "leased", "running"}
+        assert row["status"] in {"queued", "leased", "running", "completed"}
         # reclaim 后调度继续 → completed（延迟心跳不丢任务）
         assert _wait_terminal_ticked(store, coord, rid) == "completed"
 

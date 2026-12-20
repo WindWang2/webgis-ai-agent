@@ -55,7 +55,10 @@ PLATFORM_BINDINGS = {
         "webgis_dorling_cartogram_run",
         "webgis_dorling_cartogram_status",
         "webgis_dorling_cartogram_apply",
-        "webgis_dorling_cartogram_export"],
+        "webgis_dorling_cartogram_export",
+        # 674d5514a（#2462 Open-5）：worldbank_choropleth 声明
+        # capabilities=("thematic_cartography",) 进入平台绑定投影。
+        "worldbank_choropleth"],
     "map_export_publishing": [
         "export_batch_maps", "export_thematic_map",
         "webgis_cartography_status", "webgis_compile_maplibre",

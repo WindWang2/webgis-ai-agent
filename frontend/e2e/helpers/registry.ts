@@ -371,6 +371,10 @@ export const JOURNEYS: JourneyEntry[] = [
   { id: 'j84', file: 'journeys/j84-auto-framing-receipt.journey.ts', title: '宿主自动取景：产品落层→zoom_to_bbox 执行→ACK 回执→会话运行时 turn_closing 可见（mock 档；ADR-0349）', smoke: true, modes: ['mock'], owner: 'p4-visual-loop-closeout' },
   { id: 'j85', file: 'journeys/j85-eval-evidence-board.journey.ts', title: '评估证据看板：五级证据→未评估缺失原因→SVG 规则视觉逐项（mock 档；ADR-0350）', smoke: true, modes: ['mock'], owner: 'p5-eval-loop-visual-rules-goal-satisfaction' },
   { id: 'j86', file: 'journeys/j86-framer-motion-toast.journey.ts', title: 'framer-motion 15 视觉冒烟：toast popLayout 进入可见→退出 inert 不拦截命中→DOM 移除→自动消失→异步 chunk 零报错（mock 档；不入 smoke，按需定向跑）', smoke: false, modes: ['mock'], owner: 'p2-deterministic-residuals-20261217' },
+  { id: 'j87', file: 'journeys/j87-chat-to-atlas-publish.journey.ts', title: '跨功能全链路：对话制图产物→自动取景回执→评估证据看板→两位评审者会签批准→图集发布（mock 档）', smoke: true, modes: ['mock'], owner: 'p4-e2e-cross-feature-journeys-20261218' },
+  { id: 'j88', file: 'journeys/j88-python-to-cartography-template.journey.ts', title: '跨功能全链路：Python 异步运行→GeoJSON 产物入库/上图→分位数 5 级写回 MapSpec→保存样式模板（mock 档）', smoke: true, modes: ['mock'], owner: 'p4-e2e-cross-feature-journeys-20261218' },
+  { id: 'j89', file: 'journeys/j89-schedule-to-notification-cost.journey.ts', title: '跨功能全链路：工作流调度→立即运行→SLA/预算阈值→通知已读→运行成本更新（mock 档）', smoke: true, modes: ['mock'], owner: 'p4-e2e-cross-feature-journeys-20261218' },
+  { id: 'j90', file: 'journeys/j90-data-sources-pmtiles-health.journey.ts', title: '数据源面板：公开数据源健康与缓存命中率 SVG 键盘可达→PMTiles 卡片瓦片元数据披露（范围/缩放级/图层与字段数/归属+就绪度）（mock 档；ADR-0352）', smoke: true, modes: ['mock'], owner: 'p5-data-access-contract-pmtiles-health' },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

@@ -166,6 +166,12 @@ export interface QueryResult {
   has_more?: boolean;
   /** keyset 下一页游标；offset 模式为 null。 */
   next_cursor?: string | null;
+  /**
+   * cursor 分页截断披露原因码（ADR-0352）：不变量 has_more=true ⇒
+   * next_cursor 非空；不能产游标的源在 cursor 端点降级为 has_more=false +
+   * truncated=true + truncation_reason（如 'cursor_unavailable'）。
+   */
+  truncation_reason?: string | null;
   /** 'features' | 'statistics' | 'sample' | 'descriptor' | 'vector_tile' | ... */
   result_mode?: string;
   /** 演示数据（远端不可达时由本地样本充当，诚实标注）。 */
@@ -173,6 +179,35 @@ export interface QueryResult {
   returned_count?: number;
   payload_type?: string;
   execution_time_seconds?: number;
+}
+
+/**
+ * 公开数据源健康与缓存统计（ADR-0352 WP5，GET /public-source-status）。
+ * 时间戳为 epoch 秒；null = 未知（从未发生 / 尚无请求）。
+ */
+export interface PublicSourceHealth {
+  provider: string;
+  consecutive_errors: number;
+  last_success_ts: number | null;
+  last_failure_ts: number | null;
+  /** 熔断退避中（连续失败达阈值且冷静期未过）。 */
+  backoff: boolean;
+  calls_last_minute: number;
+}
+
+export interface PublicApiCacheStats {
+  hits: number;
+  misses: number;
+  /** hits/(hits+misses)；尚无请求时为 null（未知，绝不 0 冒充）。 */
+  hit_rate: number | null;
+  entries: number;
+  oldest_entry_age_s: number | null;
+}
+
+export interface PublicSourceStatus {
+  success: boolean;
+  providers: PublicSourceHealth[];
+  cache: PublicApiCacheStats;
 }
 
 export interface DataFabricHealth {
@@ -450,5 +485,17 @@ export const dataFabricApi = {
         label: DF_LABEL,
       }
     );
+  },
+
+  /**
+   * 公开数据源健康与缓存统计（ADR-0352 WP5）：只读观测面，零副作用。
+   * 5 分钟 Fast Path 缓存不适用（状态会漂移）—— 直连 apiFetch。
+   */
+  async getPublicSourceStatus(opts?: { signal?: AbortSignal }): Promise<PublicSourceStatus> {
+    return apiFetch<PublicSourceStatus>('/api/v1/public-source-status', {
+      credentials: DF_CREDENTIALS,
+      signal: opts?.signal,
+      label: DF_LABEL,
+    });
   },
 };

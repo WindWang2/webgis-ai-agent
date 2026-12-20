@@ -42,16 +42,23 @@ def _request(domain=pd.DOMAIN_TASK_IDENTIFICATION, **kw):
                  {"type": "choice", "instructions": "x",
                   "criteria": {"a": "A", "b": "B"}}),
         candidates=("a", "b"),
-        request_id="dec-test-0001",
+        request_id=kw.pop("request_id", "dec-test-0001"),
         **kw)
 
 
 # ── feature gate ────────────────────────────────────────────────────
 
-def test_disabled_by_default_and_env_gate():
-    assert pd.decision_assist_enabled({}) is False
+def test_enabled_by_default_with_force_off_switch():
+    """ADR-0353 WP5 起缺省启用：未设 = 启用；``=0/false/off`` 强制关闭；
+    ``=1`` 显式启用；未识别取值保守按关闭（不猜）。"""
+    assert pd.decision_assist_enabled({}) is True
+    assert pd.decision_assist_enabled({pd.DECISION_ASSIST_ENV: ""}) is True
     assert pd.decision_assist_enabled({pd.DECISION_ASSIST_ENV: "0"}) is False
+    assert pd.decision_assist_enabled({pd.DECISION_ASSIST_ENV: "false"}) is False
+    assert pd.decision_assist_enabled({pd.DECISION_ASSIST_ENV: "OFF"}) is False
     assert pd.decision_assist_enabled({pd.DECISION_ASSIST_ENV: "1"}) is True
+    assert pd.decision_assist_enabled({pd.DECISION_ASSIST_ENV: "true"}) is True
+    assert pd.decision_assist_enabled({pd.DECISION_ASSIST_ENV: "maybe"}) is False
 
 
 def test_assist_disabled_short_circuits_without_transport_call():
@@ -70,6 +77,34 @@ def test_assist_disabled_short_circuits_without_transport_call():
 def test_task_request_none_when_unique_winner():
     req = pd.build_task_identification_request(
         "成都小学分布", task_candidates=_task_candidates(("a", 5, 4)),
+        matched_task="a")
+    assert req is None
+
+
+def test_task_request_none_when_rules_already_decide_by_span():
+    """ADR-0355 WP1：规则裁决序前两元已分胜负 → 不出题、零真实分类调用。
+    候选数 ≥2 但只有一个是可行胜者（span 5 > 2）。"""
+    req = pd.build_task_identification_request(
+        "某区域学校可达性与服务范围变化分析",
+        task_candidates=_task_candidates(("a", 3, 5), ("b", 3, 2)),
+        matched_task="a")
+    assert req is None
+
+
+def test_task_request_only_full_tie_viable_candidates_are_asked():
+    """只有 (specificity, span) 全平级的可行候选才进闭集；低位候选
+    不占题面（即使总数 ≥2）。"""
+    req = pd.build_task_identification_request(
+        "q", task_candidates=_task_candidates(
+            ("a", 3, 5), ("b", 3, 5), ("c", 3, 2)),
+        matched_task="a")
+    assert req is not None
+    assert req.candidates == ("a", "b")
+
+
+def test_task_request_none_when_lower_specificity_is_not_viable():
+    req = pd.build_task_identification_request(
+        "q", task_candidates=_task_candidates(("a", 5, 2), ("b", 4, 8)),
         matched_task="a")
     assert req is None
 
@@ -271,13 +306,17 @@ def test_assist_generic_transport_error_rejected():
     assert outcome.reason_code == pd.REASON_PROVIDER_ERROR
 
 
-def test_assist_accepts_and_dedupes_same_request():
+def test_assist_accepts_and_caches_same_context_without_second_call():
+    """ADR-0355 WP1：相同上下文的已完成分类结果走有界缓存 ——
+    第二次同 context 直接复用 accepted outcome，不再产生真实调用、
+    也不再以 duplicate 拒绝（in-flight 并发仍按幂等拒绝）。"""
     transport = StubTransport(_choice_result("b", 0.88))
     assist = pd.DecisionAssist(transport, enabled=True, model_ref="x/y")
     first = _run(assist.assist(_request()))
     assert first.ok and first.choice == "b"
     second = _run(assist.assist(_request()))
-    assert second.reason_code == pd.REASON_DUPLICATE
+    assert second.ok and second.choice == "b"
+    assert second.response_id == first.response_id
     assert transport.calls == 1
 
 
@@ -324,6 +363,146 @@ def test_assist_not_applicable_for_none_request():
     assist = pd.DecisionAssist(StubTransport(), enabled=True, model_ref="x/y")
     outcome = _run(assist.assist(None))
     assert outcome.reason_code == pd.REASON_NOT_APPLICABLE
+
+
+# ── ADR-0355 WP1：结果缓存与每回合真实调用上限 ─────────────────────
+
+
+def test_max_calls_per_turn_env_parsing_defaults_to_one():
+    assert pd.decision_assist_max_calls_per_turn({}) == 1
+    assert pd.decision_assist_max_calls_per_turn(
+        {pd.DECISION_ASSIST_MAX_CALLS_ENV: "2"}) == 2
+    assert pd.decision_assist_max_calls_per_turn(
+        {pd.DECISION_ASSIST_MAX_CALLS_ENV: "0"}) == 0
+    assert pd.decision_assist_max_calls_per_turn(
+        {pd.DECISION_ASSIST_MAX_CALLS_ENV: "bogus"}) == 1
+    assert pd.decision_assist_max_calls_per_turn(
+        {pd.DECISION_ASSIST_MAX_CALLS_ENV: "-2"}) == 1
+
+
+def test_per_turn_budget_rejects_second_distinct_real_call_with_disclosure():
+    transport = StubTransport(_choice_result("a", 0.9))
+    assist = pd.DecisionAssist(transport, enabled=True, model_ref="x/y",
+                               max_calls_per_turn=1)
+    first = _run(assist.assist(_request(request_id="dec-turn-1"),
+                               scope="sess", budget_scope="sess\x1fturn-1"))
+    assert first.ok
+    second = _run(assist.assist(_request(request_id="dec-turn-2"),
+                                scope="sess", budget_scope="sess\x1fturn-1"))
+    assert second.status == pd.STATUS_REJECTED
+    assert second.reason_code == pd.REASON_BUDGET_EXCEEDED
+    assert transport.calls == 1
+    third = _run(assist.assist(_request(request_id="dec-turn-3"),
+                               scope="sess", budget_scope="sess\x1fturn-2"))
+    assert third.ok
+    assert transport.calls == 2
+
+
+def test_cache_hit_does_not_consume_per_turn_budget():
+    transport = StubTransport(_choice_result("a", 0.9))
+    assist = pd.DecisionAssist(transport, enabled=True, model_ref="x/y",
+                               max_calls_per_turn=1)
+    first = _run(assist.assist(_request(), scope="sess",
+                               budget_scope="sess\x1fturn-1"))
+    second = _run(assist.assist(_request(), scope="sess",
+                                budget_scope="sess\x1fturn-2"))
+    assert first.ok and second.ok
+    assert transport.calls == 1
+
+
+
+def test_cache_key_includes_full_state_projection():
+    """相同 request_id/query/candidates 但 state 不同 ≠ 相同上下文，
+    不得错配复用分类结果。"""
+    transport = StubTransport(_choice_result("a", 0.9))
+    assist = pd.DecisionAssist(transport, enabled=True, model_ref="x/y",
+                               max_calls_per_turn=2)
+    base = _request()
+    changed = pd.DecisionRequest(
+        domain=base.domain, question_key=base.question_key,
+        question=base.question, candidates=base.candidates,
+        request_id=base.request_id, state={"task_type": "different"},
+        confidence_floor=base.confidence_floor)
+    first = _run(assist.assist(base, scope="sess", budget_scope="sess\x1ft"))
+    second = _run(assist.assist(changed, scope="sess", budget_scope="sess\x1ft"))
+    assert first.ok and second.ok
+    assert transport.calls == 2
+
+
+def test_transport_exception_is_not_cached_as_a_classification_result():
+    """传输异常不是「相同上下文的分类结果」；下一决策点可重试（仍受
+    每回合预算约束），避免瞬时故障被缓存粘滞化。"""
+    transport = StubTransport(exc=RuntimeError("boom"))
+    assist = pd.DecisionAssist(transport, enabled=True, model_ref="x/y",
+                               max_calls_per_turn=2)
+    first = _run(assist.assist(_request(), scope="sess",
+                               budget_scope="sess\x1fturn"))
+    second = _run(assist.assist(_request(), scope="sess",
+                                budget_scope="sess\x1fturn"))
+    assert first.reason_code == pd.REASON_PROVIDER_ERROR
+    assert second.reason_code == pd.REASON_PROVIDER_ERROR
+    assert transport.calls == 2
+
+
+def test_zero_budget_blocks_real_calls_before_transport():
+    class Counting(StubTransport):
+        pass
+
+    transport = Counting(_choice_result("a", 0.9))
+    assist = pd.DecisionAssist(transport, enabled=True, model_ref="x/y",
+                               max_calls_per_turn=0)
+    outcome = _run(assist.assist(_request(), scope="sess",
+                                 budget_scope="sess\x1fturn-1"))
+    assert outcome.status == pd.STATUS_REJECTED
+    assert outcome.reason_code == pd.REASON_BUDGET_EXCEEDED
+    assert transport.calls == 0
+
+
+def test_explicit_negative_constructor_budget_defaults_to_one_not_zero():
+    """显式构造负值与 env 同语义：非法 → 默认 1；只有字面 0 才是禁用。
+    若负值被 clamp 到 0，第一次真实调用就会被预算闸拒绝。"""
+    transport = StubTransport(_choice_result("a", 0.9))
+    assist = pd.DecisionAssist(transport, enabled=True, model_ref="x/y",
+                               max_calls_per_turn=-5)
+    first = _run(assist.assist(_request(request_id="dec-neg-1"),
+                               scope="sess", budget_scope="sess\x1fturn-1"))
+    assert first.ok
+    assert transport.calls == 1
+    second = _run(assist.assist(_request(request_id="dec-neg-2"),
+                                scope="sess", budget_scope="sess\x1fturn-1"))
+    assert second.reason_code == pd.REASON_BUDGET_EXCEEDED
+    assert transport.calls == 1
+
+
+def test_nonserializable_state_is_typed_malformed_not_raised():
+    """DecisionRequest 是公开 frozen dataclass，类型注解无法在运行期阻止
+    不可 JSON 序列化的 state/question；assist() 必须归为 typed malformed
+    拒绝而非抛 TypeError（wiring「任何路径都不抛出」契约）。"""
+    transport = StubTransport(_choice_result("a", 0.9))
+    assist = pd.DecisionAssist(transport, enabled=True, model_ref="x/y")
+    bad = pd.DecisionRequest(
+        domain=pd.DOMAIN_TASK_IDENTIFICATION,
+        question_key="task_choice",
+        question={"type": "choice", "instructions": "x",
+                  "criteria": {"a": "A"}},
+        candidates=("a",),
+        request_id="dec-bad-state",
+        state={"blob": object()},  # type: ignore[dict-item]
+    )
+    outcome = _run(assist.assist(bad))
+    assert outcome.status == pd.STATUS_REJECTED
+    assert outcome.reason_code == pd.REASON_MALFORMED
+    assert transport.calls == 0
+
+
+def test_task_request_invalid_specificity_shape_returns_none_not_raised():
+    """task_candidates 契约上是 int 元组，但公开构建函数不得把 int()
+    转换异常暴露给调用方：无法规整 → 不出题（确定性规则原样胜出）。"""
+    req = pd.build_task_identification_request(
+        "q", task_candidates=[("r1", "a", "not-an-int", 4),
+                              ("r1", "b", 3, 4)],
+        matched_task="a")
+    assert req is None
 
 
 # ── 应用闸（宿主权威） ──────────────────────────────────────────────
@@ -396,7 +575,7 @@ def test_no_payload_leakage_in_projection():
     """出题投影不得携带长文/地理数据——state 只有白名单键。"""
     req = pd.build_task_identification_request(
         "机密长文" * 500,
-        task_candidates=_task_candidates(("a", 3, 4), ("b", 3, 6)),
+        task_candidates=_task_candidates(("a", 3, 4), ("b", 3, 4)),
         matched_task="a",
         state_fields={"scope_name": "成都", "measure_hint": "数量",
                       "raw_query": "机密长文" * 500})

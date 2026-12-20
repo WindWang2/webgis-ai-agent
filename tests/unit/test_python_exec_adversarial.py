@@ -442,3 +442,115 @@ async def test_multirun_inputs_staging_does_not_brick_quota(
         assert run3.result_data == {"run": 2}
     finally:
         await session_data_manager.clear_session(sid)
+
+
+def _outcome_text(outcome: object) -> str:
+    parts = [
+        getattr(outcome, "stdout", "") or "",
+        getattr(outcome, "stderr", "") or "",
+        getattr(outcome, "error_message", "") or "",
+        str(getattr(outcome, "result_data", "")),
+    ]
+    return "\n".join(parts)
+
+
+@pytest.mark.asyncio
+async def test_sandbox_denies_open_outside_session_workspace(
+    isolated_data_dir: Path,
+) -> None:
+    """User code must not read a sentinel that lives outside the session workspace."""
+    secret = "SENTINEL_OUTSIDE_WORKSPACE_9f3a"
+    outside = isolated_data_dir.parent / "outside_sentinel.txt"
+    outside.write_text(secret, encoding="utf-8")
+    sid = f"adv-open-out-{uuid.uuid4().hex[:8]}"
+    code = (
+        "error_type = None\n"
+        "leaked = False\n"
+        "try:\n"
+        f"    with open({str(outside)!r}, encoding='utf-8') as handle:\n"
+        "        leaked = handle.read() == "
+        f"{secret!r}\n"
+        "except Exception as exc:\n"
+        "    error_type = type(exc).__name__\n"
+        "RESULT = {'error_type': error_type, 'leaked': leaked}\n"
+    )
+    outcome = await run_python_in_session(sid, code=code)
+    assert outcome.ok, outcome.stderr or outcome.error_message
+    assert outcome.result_data == {"error_type": "PermissionError", "leaked": False}
+    assert secret not in _outcome_text(outcome)
+
+
+@pytest.mark.asyncio
+async def test_sandbox_allows_read_inside_session_workspace(
+    isolated_data_dir: Path,
+) -> None:
+    """A file written inside the session workspace remains readable."""
+    sid = f"adv-open-in-{uuid.uuid4().hex[:8]}"
+    ws = ensure_workspace(sid)
+    inside_text = "INSIDE_WORKSPACE_OK_9f3a"
+    (ws / "note.txt").write_text(inside_text, encoding="utf-8")
+    outcome = await run_python_in_session(
+        sid,
+        code=(
+            "with open('note.txt', encoding='utf-8') as handle:\n"
+            "    RESULT = {'data': handle.read()}\n"
+        ),
+    )
+    assert outcome.ok, outcome.stderr or outcome.error_message
+    assert outcome.result_data == {"data": inside_text}
+
+
+@pytest.mark.asyncio
+async def test_sandbox_rlimit_hard_cap_cannot_be_raised_to_infinity(
+    isolated_data_dir: Path,
+) -> None:
+    """User code must not restore an infinite hard AS or FSIZE limit."""
+    if sys.platform == "win32":
+        pytest.skip("POSIX rlimits are not enforced on Windows")
+    sid = f"adv-rlimit-{uuid.uuid4().hex[:8]}"
+    code = """
+import resource
+inf = resource.RLIM_INFINITY
+out = {}
+for name in ("RLIMIT_AS", "RLIMIT_FSIZE"):
+    res = getattr(resource, name)
+    err = None
+    try:
+        resource.setrlimit(res, (inf, inf))
+    except (ValueError, OSError) as exc:
+        err = type(exc).__name__
+    _soft, hard = resource.getrlimit(res)
+    out[name] = {"err": err, "hard": hard, "hard_infinite": hard == inf}
+RESULT = out
+"""
+    outcome = await run_python_in_session(sid, code=code)
+    assert outcome.ok, outcome.stderr or outcome.error_message
+    assert isinstance(outcome.result_data, dict)
+    for name in ("RLIMIT_AS", "RLIMIT_FSIZE"):
+        slot = outcome.result_data[name]
+        assert slot["hard_infinite"] is False
+        assert slot["hard"] != -1
+
+
+@pytest.mark.asyncio
+async def test_sandbox_denies_socket_connect(isolated_data_dir: Path) -> None:
+    """execute_python is network=False: socket connects are denied."""
+    sid = f"adv-net-{uuid.uuid4().hex[:8]}"
+    code = """
+import socket
+error_type = None
+message = ""
+try:
+    socket.create_connection(("127.0.0.1", 9), timeout=1)
+except Exception as exc:
+    error_type = type(exc).__name__
+    message = str(exc)
+else:
+    error_type = "connected"
+RESULT = {"error_type": error_type, "message": message}
+"""
+    outcome = await run_python_in_session(sid, code=code)
+    assert outcome.ok, outcome.stderr or outcome.error_message
+    assert isinstance(outcome.result_data, dict)
+    assert outcome.result_data["error_type"] == "PermissionError"
+    assert "network" in str(outcome.result_data["message"])

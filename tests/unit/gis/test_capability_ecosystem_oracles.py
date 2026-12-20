@@ -111,10 +111,29 @@ _DETAIL_KEYS = (
 )
 
 
-def _registry() -> ToolRegistry:
-    """真实 lifespan 注册面（BASELINE §1 同款）：ToolRegistry() + init_tools。"""
+_SHARED_REGISTRY: ToolRegistry | None = None
+
+
+def _registry(*, fresh: bool = False) -> ToolRegistry:
+    """真实 lifespan 注册面（BASELINE §1 同款）：ToolRegistry() + init_tools。
+
+    worker 崩溃加固（12-18 波 WP3）：``init_tools`` 每次为全部工具生成
+    pydantic 动态模型类并逐个 ``model_json_schema()``（重度分配触发 gen0
+    GC）。12-17 波分片 1 曾在本文件的注册路径上于 GC pass 内段错误
+    （转储：shard-1-rerun60.log:89-101，`_registry` → `init_tools` →
+    `register` → pydantic）。本文件原有 18 个调用点各自重建注册面 = 每趟
+    分片多产出 17 份同类垃圾；除 cap_o02（metadata/descriptor cache 变异）
+    与 cap_o03（自身向 registry 注册漂移探针，持久可变面）外，其余调用点
+    只读（ExtensionHost 仅 tool_names 只读）——只读点共享同一实例，垃圾风暴
+    18 份 → 2 份；断言零改动。
+    """
+    global _SHARED_REGISTRY
+    if not fresh and _SHARED_REGISTRY is not None:
+        return _SHARED_REGISTRY
     reg = ToolRegistry()
     init_tools(reg)
+    if not fresh:
+        _SHARED_REGISTRY = reg
     return reg
 
 
@@ -257,7 +276,9 @@ def test_cap_o02_native_verified_requires_conformance_pass():
 def test_cap_o02_external_unavailable_downgrades_verified(monkeypatch):
     """monkeypatch 某工具 descriptor 成 EXTERNAL_UNAVAILABLE 后不得再 native_verified。"""
     assert not MISSING, RED
-    reg = _registry()
+    # 本用例改写 metadata 并重建 descriptor cache；共享 registry 会把这份
+    # EXTERNAL_UNAVAILABLE 描述符泄漏给后续测试，故与 cap_o03 一样走独立实例。
+    reg = _registry(fresh=True)
     snap0 = compile_availability_snapshot(registry=reg)
     verified = [r for r in snap0.records
                 if getattr(r, "availability_status", "") == "native_verified"]
@@ -319,7 +340,8 @@ def test_cap_o03_content_fingerprint_is_stable():
 def test_cap_o03_registry_drift_changes_generation_and_visible_candidates():
     """register 一个临时工具改变 schema 后，代 / 指纹 / 可见候选按代变化。"""
     assert not MISSING, RED
-    reg = _registry()
+    # 本用例向 registry 注册漂移探针（持久可变面）——独立实例，不进共享缓存。
+    reg = _registry(fresh=True)
     snap0 = compile_availability_snapshot(registry=reg)
     names0 = set(reg.tool_names())
 

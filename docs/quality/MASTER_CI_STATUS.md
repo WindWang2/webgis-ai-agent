@@ -73,3 +73,135 @@
   （本文件不做预测性断言，实际让位结果由后续波次重读时如实记录）。
 - 本文件的「未完成」记录在后续波次重读时更新：头部运行一旦跑完，把各 job
   结论、失败步骤与首批错误行补进上表（新增行，不改写历史记录）。
+
+---
+
+# 12-18/19 波（P1 流水线目标）读取记录
+
+> 2026-12-18T16:52Z 首次读取。基线头部已从 `b828b3f9` 前移两次：
+> `e0d31b899`（#2469 信任边界修复，2026-12-18T15:41Z 入队）→
+> `fe917e0448215ec6ab0eb578fcb69e9ecb71db50`（#2471 World Bank SSRF hotfix，
+> 2026-12-18T15:55Z 入队，当前头部）。队列治理（force-cancel 回退）12-17 夜
+> 已落地，本波读取时队列仅剩头部两条运行在排队。
+
+## 本波头部运行清单（三条）
+
+| 工作流 | run id | 提交 | 触发 | 读取时间（UTC） | 结论 |
+|---|---|---|---|---|---|
+| CI/CD Pipeline | **50331978664** | `fe917e044` | push (#2471) | 2026-12-18T16:52Z | **未完成**（status=pending，入队 57 分钟仍无 runner，0 个 job 已物化） |
+| contract | **50331978771** | `fe917e044` | push (#2471) | 2026-12-18T16:52Z | **未完成**（status=queued；contract (3.12)、contract (3.13) 两 job 均 queued） |
+| quality-e2e | （master push 不触发本工作流） | — | — | 2026-12-18T16:52Z | 同一变更的 PR 运行 **50331933322**（分支 hotfix/restore-worldbank-boundary-ssrf-20261218）已跑完，结论 **success**（37m23s） |
+
+### 第 2 次读取（2026-12-18T17:39Z，本波 PR 收尾前）
+
+| 工作流 | run id | 提交 | 结论（本次读取） |
+|---|---|---|---|
+| contract | 50331978771 | `fe917e044` | **success**（completed；与下表 #2469 contract 成功连续第二次绿灯） |
+| CI/CD Pipeline | 50331978664 | `fe917e044` | **未完成**（status=queued；21 个 job 全部 queued 未抢到执行器，入队 1h44m） |
+| CI/CD Pipeline（对照） | 50329322021 | `e0d31b899` | **failure**（completed 终局；失败集见下节，与首读一致） |
+
+- 判读补记：头部 contract 已绿而 Pipeline 21 个 job 连 checkout 都未开始
+  ——单并发执行器被前一提交的 Pipeline（50329322021）占满整段窗口；
+  本波把轻量闸 8→3 合并（29→24 job 条目）正是为了缩短这条串行链。
+  #2469 的遗留分支运行（run 50331933329，PR #2471 hotfix 分支）在
+  12-19 只读分诊实测中被 R1 正确命中（见本波 PR body 摘要）。
+
+补充对照（前一头部 `e0d31b899`，#2469）：
+
+| 工作流 | run id | 读取时间（UTC） | 结论 |
+|---|---|---|---|
+| CI/CD Pipeline | **50329322021** | 2026-12-18T16:52Z | **未完成**（run 级仍 queued，但 13 个 job 已执行完，见下） |
+| contract | **50329322086** | 2026-12-18T16:52Z | **success**（contract (3.12)、contract (3.13) 均成功） |
+
+## run 50329322021 — CI/CD Pipeline（push @ e0d31b899，#2469）
+
+- **结论：未完成**（run 级 status=queued；部分 job 已抢到执行器跑完——
+  这是单并发执行器下 run 级状态与 job 级进度脱节的直接证据）。
+- 各 job 结论（2026-12-18T16:52Z，gh run view）：
+
+  | job | 结论 |
+  |---|---|
+  | DB Migration Gate (PostGIS) / Validate Compose Configuration / API Contract Gate / GIS Manifest Strict Gate / Security Scan / Real Services Smoke (PostGIS + Redis + Celery) | success |
+  | Code Quality Check | **failure**（失败步骤 Run Ruff Check） |
+  | Backend Tests (2) (3) (4) (5) (6) | **failure**（失败步骤 Run Tests with Coverage） |
+  | Cartography & Harness Closed-Loop Gate | **failure**（失败步骤 Run Cartography & Harness Closed-Loop Smoke） |
+  | Backend Tests (1) / Deploy Transport Config Gate / Performance Regression Gate / Frontend Tests / Dependency CVE Audit (non-blocking) / Performance Budget Gate | queued（未开始） |
+  | Independent Production Image Build / Rollback Deployment / Playwright Runtime Validator (nightly) / Seeded Test Order (nightly) / Nightly Heavy Matrix | skipped |
+
+- **失败步骤与首批错误行**（run 未跑完，`gh run view --log` 不可用；
+  以下经 jobs API 部分日志提取）：
+  - Code Quality Check（Run Ruff Check）：
+    `tests/unit/test_job_stale_heartbeat_fence.py:36:14: DTZ001 datetime.datetime() called without a tzinfo argument`
+    ——该文件由 #2469 引入，归并行 P3 修复面，本波不修。
+  - Backend Tests (2)（Run Tests with Coverage，首批 4 条）：
+    `FAILED tests/unit/gis/test_platform_capabilities.py::test_platform_capability_thematic_cartography`（断言不等）、
+    `FAILED tests/quality/test_quality_manifest_gate.py::test_committed_manifest_is_current`（QUALITY_MANIFEST.md 过期）、
+    `FAILED tests/quality/test_chaos_v3.py::test_worker_loss_sweeps_and_allows_retry`（`_hyper_stale_find() got an unexpected keyword argument 'cutoff'`）、
+    `FAILED tests/unit/python_exec/test_runs_sandbox_e2e.py::test_cancel_interrupts_real_process_and_keeps_partial_output`（`PYTHON_RUN_CANCEL_UNREAPED != PYTHON_RUN_CANCELLED`）。
+  - Cartography & Harness Closed-Loop Gate：
+    `FAILED tests/cartography/atlas_batch/test_atlas_flagship_12_districts.py::test_flagship_12_district_atlas`（第 2 页缺页号）。
+  - Backend Tests (3)–(6) 的失败步骤同名（Run Tests with Coverage），
+    日志提取留给 run 跑完后的后续波次，避免在 run 进行中反复拉全量日志。
+
+## 判读（本波）
+
+- 头部两条运行（`fe917e044`）入队 57 分钟仍未抢到执行器，与 12-17 波
+  「run 级 queued 31h+」同型：**容量问题依旧**。本波把 8 个轻量只读闸合并
+  为 3 个 job（见本波 PR 的 DECISIONS.md），直接减少排队 job 数与重复
+  检出/安装次数。
+- `e0d31b899` 已执行 job 中的失败项（ruff DTZ001、Backend Tests 残余、
+  制图闭环）分别归并行 P3（#2469 引入文件）、P2（分片残余）、P4（制图面），
+  本波只记录不处理；QUALITY_MANIFEST.md 过期项按派生文件对齐（WP5）
+  用既有刷新工具处理。
+
+---
+
+# 12-19/20 波（P1 门禁收尾目标）读取记录
+
+> 2026-12-19T13:33Z（gh run list）与 13:41Z（gh run view）两次单次读取（无 --watch、无后台监视）。
+> 基线头部 `d8cd41025`（Merge PR #2476 数据访问契约与 PMTiles，
+> 2026-12-19T11:04Z = 19:04 +0800 合入）。此前 12-18 波六条（#2472–#2477）与热修 #2471 已全部合并，
+> 其运行被队首新推送取代/取消（见 `gh run list`：#2477 及更早的
+> Pipeline/contract/triage 运行均为 completed/cancelled——R1 过期清理语义，
+> 非测试失败）。
+
+## 本波头部运行清单（三条，任务书指定）
+
+| 工作流 | run id | 提交 | 触发 | 读取时间（UTC） | 结论（两次读取一致） |
+|---|---|---|---|---|---|
+| CI/CD Pipeline | **50479554343** | `d8cd41025` | push (#2476) | 2026-12-19T13:41Z | **未完成**（入队 2h37m；14 个 job 物化后全部仍 queued/in-progress，`Independent Production Image Build` 与 `Rollback Deployment` skipped——依赖 job 未成功，符合预期） |
+| contract | **50479554289** | `d8cd41025` | push (#2476) | 2026-12-19T13:41Z | **未完成**（contract (3.12)、contract (3.13) 均 queued） |
+| CI Queue Triage | **50479554390** | `d8cd41025` | push (#2476) | 2026-12-19T13:41Z | **未完成**（guarded job queued；read-only report job 非 push 触发面，skipped） |
+
+- **失败步骤与首批错误行：无**——三条运行均未开始执行（排队），没有产生
+  任何失败步骤或错误日志行。
+- 判读：job 条目已从上一头部的 21 降到 16（8 轻闸 → 3 合并 job 的效果），
+  但账号级执行器仍单并发，头部运行入队 2.5h+ 未抢到执行器——容量问题
+  未解，与 12-17/12-18 两波同型。本波如实记录，后续波次继续单次重读。
+
+## 必检名单变更清单（WP5，给仓库管理员）
+
+只读接口实测（2026-12-19T13:43Z）：
+`gh api repos/{owner}/{repo}/branches/master/protection/required_status_checks`
+→ `["Backend Tests", "Frontend Tests", "Code Quality Check", "Security Scan"]`。
+
+与 production.yml 当前作业显示名逐项对照：
+
+| 必检名 | 现状 | 处置建议 |
+|---|---|---|
+| Backend Tests | **仍匹配**——聚合 job `test-backend-gate`（显示名 `Backend Tests`）复现该上下文名（#2472 后设计如此，shards 显示名带分片号） | 无需动 |
+| Frontend Tests | **仍匹配**——`test-frontend` | 无需动 |
+| Code Quality Check | **仍匹配**——`lint`（key 变了，显示名没变） | 无需动 |
+| **Security Scan** | **已消失**——#2472 把 bandit 并为 `lint`（Code Quality Check）作业内的步骤（`Run Bandit Security Scan`），不再有同名上下文。后果：每个 PR 的该项必检永远等待，近期合并全靠管理员权限绕过 | **从必检名单移除**（bandit 仍是 Code Quality Check 作业的阻塞步骤，语义不丢失） |
+
+建议新增（可选，非必检修复面）：
+
+| 建议加入的作业显示名 | 理由 |
+|---|---|
+| Config Gates (Compose + Transport) | #2472 新建的阻塞闸（吸收原 Validate Compose Configuration + Deploy Transport Config Gate；两者原本都不在必检名单）。在 release-gate.needs 阻塞链上，若希望分支保护独立表达可加入；不加则由 Release Gate 间接承载 |
+
+同批消失但**不在**必检名单、无需处理的上下文名：Validate Compose
+Configuration、Deploy Transport Config Gate、GIS Manifest Strict Gate、
+DB Migration Gate (PostGIS)、Dependency CVE Audit (non-blocking)
+（与 12-18 P1 波 DECISIONS「P1-1」清单一致；本波为只读核对 + 落盘，
+**不修改仓库设置**）。

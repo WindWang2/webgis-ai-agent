@@ -18,6 +18,7 @@ from app.schemas.data_fabric_schema import (
 from app.models.data_fabric import DataSourceModel, CatalogItemModel, MaterializationModel
 from app.services.data_fabric.base_adapter import GeospatialDataSourceAdapter
 from app.services.data_fabric.circuit_breaker import get_breaker_registry
+from app.services.data_fabric.query.cursor_contract import apply_cursor_page_invariant
 from app.services.data_fabric.errors import (
     DataFabricError,
     MATERIALIZATION_FAILED,
@@ -486,7 +487,9 @@ class DataFabricManager:
         # (up to 10k features of arbitrary geometry, no byte cap). The guard
         # does not trust the remote `limit` parameter (servers may ignore it).
         enforce_result_bounds(result.features)
-        return result
+        # ADR-0352 WP1（P2-F-1 遗留收口）：cursor 分页查询强制
+        # 「has_more=True ⇒ next_cursor 非空」；不能产游标的适配器诚实降级。
+        return apply_cursor_page_invariant(result, query_spec)
 
     # ── V3（ADR-0119）：provider mixin 的能力感知流式分发（additive）────
     # 既有 query/materialize 路径逐字节不变；仅当扩展 adapter 声明了
@@ -576,7 +579,8 @@ class DataFabricManager:
         # must respect the hard feature/byte bounds too. materialize() keeps
         # its own (idempotent) enforcement before storing the ref.
         enforce_result_bounds(result.features)
-        return result
+        # ADR-0352 WP1：cursor 分页不变量与 sync 查询漏斗同口径（两面统一）。
+        return apply_cursor_page_invariant(result, query_spec)
 
     @classmethod
     async def materialize_catalog_item(

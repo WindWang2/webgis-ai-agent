@@ -7147,6 +7147,17 @@
       "default": false,
       "title": "Truncated",
       "type": "boolean"
+     },
+     "truncation_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Truncation Reason"
      }
     },
     "required": [
@@ -29800,6 +29811,55 @@
     "title": "PreviewRefreshRequest",
     "type": "object"
    },
+   "PreviewResponse": {
+    "properties": {
+     "degraded": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Degraded",
+      "type": "array"
+     },
+     "estimated_rows_after": {
+      "default": 0,
+      "title": "Estimated Rows After",
+      "type": "integer"
+     },
+     "plan_id": {
+      "title": "Plan Id",
+      "type": "string"
+     },
+     "quality_delta_sample": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Quality Delta Sample",
+      "type": "object"
+     },
+     "sampled_rows": {
+      "default": 0,
+      "title": "Sampled Rows",
+      "type": "integer"
+     },
+     "steps": {
+      "items": {
+       "$ref": "#/components/schemas/PlanStepOut"
+      },
+      "title": "Steps",
+      "type": "array"
+     },
+     "truncated": {
+      "default": false,
+      "title": "Truncated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "plan_id"
+    ],
+    "title": "PreviewResponse",
+    "type": "object"
+   },
    "PrintLayoutAuthorContextClearResponse": {
     "additionalProperties": true,
     "description": "DELETE /author-context 回执（cleared；带墓碑序号时可选字段在场）。",
@@ -34057,6 +34117,45 @@
      }
     },
     "title": "RampCatalogResponse",
+    "type": "object"
+   },
+   "RampEditorPreviewResponse": {
+    "properties": {
+     "colors": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Colors",
+      "type": "array"
+     },
+     "legend_spec": {
+      "additionalProperties": true,
+      "title": "Legend Spec",
+      "type": "object"
+     },
+     "preview": {
+      "additionalProperties": true,
+      "title": "Preview",
+      "type": "object"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "validation": {
+      "$ref": "#/components/schemas/RampValidationModel"
+     },
+     "zero_mutation": {
+      "default": true,
+      "title": "Zero Mutation",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "validation"
+    ],
+    "title": "RampEditorPreviewResponse",
     "type": "object"
    },
    "RampIssueModel": {
@@ -53009,55 +53108,6 @@
     "title": "PreviewRequest",
     "type": "object"
    },
-   "app__schemas__data_preparation_schema__PreviewResponse": {
-    "properties": {
-     "degraded": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Degraded",
-      "type": "array"
-     },
-     "estimated_rows_after": {
-      "default": 0,
-      "title": "Estimated Rows After",
-      "type": "integer"
-     },
-     "plan_id": {
-      "title": "Plan Id",
-      "type": "string"
-     },
-     "quality_delta_sample": {
-      "additionalProperties": {
-       "type": "integer"
-      },
-      "title": "Quality Delta Sample",
-      "type": "object"
-     },
-     "sampled_rows": {
-      "default": 0,
-      "title": "Sampled Rows",
-      "type": "integer"
-     },
-     "steps": {
-      "items": {
-       "$ref": "#/components/schemas/PlanStepOut"
-      },
-      "title": "Steps",
-      "type": "array"
-     },
-     "truncated": {
-      "default": false,
-      "title": "Truncated",
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "plan_id"
-    ],
-    "title": "PreviewResponse",
-    "type": "object"
-   },
    "app__schemas__feature_edit_schema__DatasetCreateRequest": {
     "additionalProperties": false,
     "description": "V01：创建空 typed 矢量数据集。",
@@ -53301,45 +53351,6 @@
      "breaks"
     ],
     "title": "PreviewRequest",
-    "type": "object"
-   },
-   "app__schemas__ramp_editor_schema__PreviewResponse": {
-    "properties": {
-     "colors": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Colors",
-      "type": "array"
-     },
-     "legend_spec": {
-      "additionalProperties": true,
-      "title": "Legend Spec",
-      "type": "object"
-     },
-     "preview": {
-      "additionalProperties": true,
-      "title": "Preview",
-      "type": "object"
-     },
-     "success": {
-      "default": true,
-      "title": "Success",
-      "type": "boolean"
-     },
-     "validation": {
-      "$ref": "#/components/schemas/RampValidationModel"
-     },
-     "zero_mutation": {
-      "default": true,
-      "title": "Zero Mutation",
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "validation"
-    ],
-    "title": "PreviewResponse",
     "type": "object"
    },
    "app__schemas__report_schema__ShareRequest": {
@@ -59838,7 +59849,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/app__schemas__ramp_editor_schema__PreviewResponse"
+         "$ref": "#/components/schemas/RampEditorPreviewResponse"
         }
        }
       },
@@ -76979,7 +76990,7 @@
   },
   "/api/v1/data-fabric/catalog/{item_id}/features": {
    "get": {
-    "description": "目录条目小批 features 分页浏览（W12 数据平面 vNext）。\n\nADR-0047 浏览半边（目录侧）：keyset cursor 翻页（稳定序 = 排序键），\nAgent/前端浏览属性与小批 feature 不再需要一次整包 FeatureCollection。\ncursor 语义沿用 V2 pushdown 管线（CursorPage → adapter keyset）；源不\n支持 keyset 时 ``next_cursor=None, has_more=False`` 诚实降级。响应携带\n``fingerprint`` 供客户端检测翻页中途数据改版。\n\n键集失效（非 uniform 排序键等）→ 400 typed，绝不静默错页。",
+    "description": "目录条目小批 features 分页浏览（W12 数据平面 vNext）。\n\nADR-0047 浏览半边（目录侧）：keyset cursor 翻页（稳定序 = 排序键），\nAgent/前端浏览属性与小批 feature 不再需要一次整包 FeatureCollection。\ncursor 语义沿用 V2 pushdown 管线（CursorPage → adapter keyset）；不变量\n「has_more=True ⇒ next_cursor 非空」在 manager 层强制（ADR-0352）：源\n不支持 keyset 时诚实降级为 ``has_more=False, truncated=True,\ntruncation_reason=\"cursor_unavailable\"``——绝不把「还有后续数据」谎报成\n可继续翻页。响应携带 ``fingerprint`` 供客户端检测翻页中途数据改版。\n\n键集失效（非 uniform 排序键等）→ 400 typed，绝不静默错页。",
     "operationId": "get_catalog_item_features_page_api_v1_data_fabric_catalog__item_id__features_get",
     "parameters": [
      {
@@ -82644,7 +82655,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/app__schemas__data_preparation_schema__PreviewResponse"
+         "$ref": "#/components/schemas/PreviewResponse"
         }
        }
       },
@@ -108225,6 +108236,36 @@
     "tags": [
      "项目工作区",
      "Project Workspace"
+    ]
+   }
+  },
+  "/api/v1/public-source-status": {
+   "get": {
+    "description": "公开数据源健康与缓存统计（只读观测面）。\n\n健康事实来自 ``provider_health``（tracker + fabric bridge 快照中的\n地图 provider 行），缓存统计来自 ``public_api_cache``。两者均为既有\n进程内记账 —— 本端点只读投影，零副作用。",
+    "operationId": "get_public_source_status_api_v1_public_source_status_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Get Public Source Status Api V1 Public Source Status Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Get Public Source Status",
+    "tags": [
+     "公开数据源健康",
+     "Data Fabric / 公开数据源健康"
     ]
    }
   },

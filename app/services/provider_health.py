@@ -17,6 +17,9 @@ PROVIDER_NAMES = frozenset({"amap", "baidu", "tianditu", "overpass", "nominatim"
 class _State:
     consecutive_errors: int = 0
     last_failure_ts: float = 0.0
+    # ADR-0352 WP5：最近成功时间（0.0 = 从未成功）——公开数据源健康面板的
+    # 「最近成功」披露；record_success 打点，snapshot 透出。
+    last_success_ts: float = 0.0
     # 60s 滑动窗口（issue #433）：deque 按 append 顺序（≈时间升序）存放被
     # **放行**的调用时间戳；过期项从左端弹出，均摊 O(1)，长度恒 ≤ 限流阈值，
     # 失败/被拒路径不再无界增长。
@@ -130,11 +133,12 @@ class ProviderHealthTracker:
             return True
 
     async def record_success(self, provider: str) -> None:
-        """请求成功：重置错误计数器，清除熔断标记，并剪枝窗口。"""
+        """请求成功：重置错误计数器，清除熔断标记，打最近成功时间并剪枝窗口。"""
         with self._lock:
             s = self._state.setdefault(provider, _State())
             s.consecutive_errors = 0
             s.circuit_open = False
+            s.last_success_ts = time.time()
             self._prune_window(s, time.time())
 
     async def record_error(self, provider: str, exc: Exception | None = None) -> None:
@@ -172,6 +176,7 @@ class ProviderHealthTracker:
                 out[p] = {
                     "consecutive_errors": s.consecutive_errors,
                     "last_failure_ts": s.last_failure_ts,
+                    "last_success_ts": s.last_success_ts,
                     "circuit_open": s.circuit_open,
                     "calls_last_minute": len(s.call_timestamps),
                     "calls_last_minute_scope": "process",
@@ -209,7 +214,8 @@ class FabricHealthBridge:
     def _entry(self, provider: str) -> dict:
         return self._state.setdefault(
             provider,
-            {"consecutive_errors": 0, "last_failure_ts": 0.0, "circuit_open": False, "calls_last_minute": 0},
+            {"consecutive_errors": 0, "last_failure_ts": 0.0,
+             "last_success_ts": 0.0, "circuit_open": False, "calls_last_minute": 0},
         )
 
     def record_attempt(self, provider: str) -> bool:
@@ -230,10 +236,13 @@ class FabricHealthBridge:
             return True
 
     def record_success(self, provider: str) -> None:
+        import time as _time
+
         with self._lock:
             s = self._entry(provider)
             s["consecutive_errors"] = 0
             s["circuit_open"] = False
+            s["last_success_ts"] = _time.time()
 
     def record_error(self, provider: str, exc: Exception | None = None) -> None:
         import time as _time

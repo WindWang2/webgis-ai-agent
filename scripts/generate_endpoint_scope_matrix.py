@@ -114,6 +114,10 @@ DOMAIN_RULES: dict[str, tuple[str, str] | str] = {
     # 端点但缺域规则，矩阵因此 stale（print-layout 域规则已存在于下方）。
     # 数据面读写（与 data-delivery 同族），按方法分读写。
     "files": ("gis:read", "gis:write"),
+    # ADR-0352 公开数据源健康与缓存统计只读观测面：全局基础设施状态
+    # （非会话作用域），auth-enforcing get_current_user；按族与 data-fabric
+    # 同标法（GET → 读语义）。
+    "public-source-status": ("gis:read", "gis:write"),
     "task-data-supply": ("gis:read", "gis:write"),
     "diagram-symbols": ("gis:read", "gis:write"),
     # G19 类型化字段计算：与准备域同族（会话内数据面读写 + 会话所有权检查）

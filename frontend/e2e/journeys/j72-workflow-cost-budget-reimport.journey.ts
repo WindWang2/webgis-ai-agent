@@ -55,7 +55,7 @@ function costsPayload(withBudget: boolean) {
     budgets: withBudget
       ? [{
           id: 'wbud-j72', scope: 'workflow', project_id: 'p-j', workflow_id: 'wf-j72',
-          threshold_micro_usd: 10_000_000, pause_scheduling: true, enabled: true,
+          threshold_micro_usd: 10_000_000, usage_scope: 'workflow_runs', pause_scheduling: true, enabled: true,
           created_by: 'u-j72', created_at: NOW, updated_at: NOW,
         }]
       : [],
@@ -179,6 +179,7 @@ test.describe('journey-72 工作流成本/预算/重导入幂等 @smoke', () => 
       threshold_micro_usd: 10_000_000,
       workflow_id: 'wf-j72',
       pause_scheduling: true,
+      usage_scope: 'workflow_runs',
     });
 
     // ③ 重导入幂等（API-first 腿）：同 bundle overwrite 连续两次导入 ——

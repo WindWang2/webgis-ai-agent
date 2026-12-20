@@ -35,6 +35,7 @@ import { DatasetDescriptorModal } from './data-sources/dataset-descriptor-modal'
 import { PreviewModal } from './data-sources/preview-modal';
 import { DatasetInspector } from './data-sources/dataset-inspector';
 import { ExplainResultsPanel, type TypedQueryError } from './data-sources/explain-results-panel';
+import { PublicSourcesSection } from './data-sources/public-sources-section';
 import { PrepareFlow } from './data-preparation/prepare-flow';
 import { DataDeliveryDialog } from '@/components/data-delivery/delivery-dialog';
 import type { DeliverySourceRef } from '@/lib/api/data-delivery';
@@ -632,6 +633,8 @@ export function DataSourcesTab({ sessionId, ownerToken }: DataSourcesTabProps) {
                 />
               ))
             )}
+            {/* ADR-0352 WP5：公开数据源健康与缓存统计区（只读观测面）。 */}
+            <PublicSourcesSection />
           </div>
         </div>
       )}

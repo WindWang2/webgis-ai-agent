@@ -701,11 +701,21 @@ async def test_poi_online_fallback_preserves_string_bbox(stats_env, monkeypatch)
                 "cityname": "成都市",
             }]}
 
-    def fake_get(endpoint, params, timeout):
-        captured.update(endpoint=endpoint, params=params)
+    def fake_get(endpoint, params, timeout, headers=None):
+        captured.update(endpoint=endpoint, params=params, headers=headers or {})
         return Response()
 
-    monkeypatch.setattr("httpx.get", fake_get)
+    # R1 收口（2026-12-19）后 amap 回退经 safe_httpx_get（validate_url 预检 +
+    # 连接期地址钉扎）；离线确定化：stub 新接缝 + 伪 DNS 给出公网答案
+    # （真私网答案会拒绝并落回本地路径）。
+    import app.services.data_fabric.security as _fabric_security
+
+    monkeypatch.setattr(_fabric_security, "safe_httpx_get", fake_get)
+    monkeypatch.setattr(
+        _fabric_security.DataFabricSecurity,
+        "_resolve_all",
+        staticmethod(lambda host: ["93.184.216.34"]),
+    )
     reg = ToolRegistry()
     local_stats.register_local_stats_tools(reg)
 
@@ -715,6 +725,8 @@ async def test_poi_online_fallback_preserves_string_bbox(stats_env, monkeypatch)
     assert captured["endpoint"].endswith("/place/polygon")
     assert "polygon" in captured["params"]
     assert "city" not in captured["params"]
+    # 出站策略统一 UA（WP4）：在线回退不再用 httpx 默认 UA。
+    assert captured["headers"].get("User-Agent", "").startswith("WebGIS-AI-Agent")
     assert res["source"] == "amap_online_fallback"
     assert res["count"] == 1
 

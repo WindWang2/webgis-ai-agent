@@ -384,17 +384,18 @@ def test_vendor_root_ignores_invalid_override(tmp_path, monkeypatch):
            "`git submodule update --init vendor/pi` self-skips — the gitlink "
            "metadata assertions above still ran)",
 )
-def test_this_checkout_is_gitlink_at_v180():
-    """本仓库 checkout 自身：vendor/pi 必须已是 gitlink 且 describe=v1.8.0。
+def test_this_checkout_is_gitlink_at_v1100():
+    """本仓库 checkout 自身：vendor/pi 必须已是 gitlink 且 describe=v1.10.0。
 
     这是 #2169 symlink 回归的长期哨兵（ADR-0301 引入，随升级推进 pin：
-    ADR-0307 起 v1.7.0，ADR-0326 起 v1.8.0）：谁再把 gitlink 换回
-    symlink/其他形态，单测车道立即红，不必等 doctor/CI 镜像构建暴露。
+    ADR-0307 起 v1.7.0，ADR-0326 起 v1.8.0，ADR-0353 起 v1.10.0）：谁再把
+    gitlink 换回 symlink/其他形态，单测车道立即红，不必等 doctor/CI 镜像
+    构建暴露。
     """
     pin, source, mode = _expected_pin()
     assert source == "git"
     assert mode == GITLINK_MODE
-    assert pin == "867444aa64f64a5dd69efe74a620530fa5fd37ea"
+    assert pin == "23b38e60d3506a7fefc2b31db65e680f4d7a8350"
     # PI_VENDOR_DIR 开发 override（runbook §4）把入口探针指向另一 checkout：
     # gitlink 真相已在上面断言完毕，探针版本反映的是 override 目标而非本
     # checkout —— 对它断言 pin 版本只会得到与环境相关的假红（review R1-P3-5）。
@@ -406,6 +407,6 @@ def test_this_checkout_is_gitlink_at_v180():
         )
     ident = pi_compat.pi_vendor_identity()
     assert ident.vendor_tree_not_gitlink is False
-    assert ident.observed_version == "1.8.0"
+    assert ident.observed_version == "1.10.0"
     assert ident.observed_version_source == "entry_probe"
     assert ident.manifest_state in ("consistent", "manifest_only", "absent")

@@ -14,6 +14,9 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import Select
+
+from app.models.db_model import AnalysisTask
 
 from app.core.auth import actor_ids, get_current_user
 
@@ -33,6 +36,46 @@ def _require_user(user: dict) -> tuple[Optional[str], object, Optional[str]]:
         raise HTTPException(status_code=401, detail="authentication required")
     role = user.get("role") if isinstance(user, dict) else None
     return user_id, org_id, role
+
+
+def _owned_series_job_stmt(
+    job_id: int, owner_id: Optional[str],
+) -> Select:
+    """SELECT one job constrained by the durable-job ownership predicate.
+
+    This route has no owner-token dependency; ``owner_id`` alone is the
+    proof. Missing and not-owned rows are the same empty result.
+    """
+    from sqlalchemy import and_, select
+
+    from app.services.jobs.store import _ownership_predicate
+
+    return select(AnalysisTask).where(
+        and_(
+            AnalysisTask.id == int(job_id),
+            _ownership_predicate(owner_id, None, None),
+        )
+    )
+
+
+def _series_job_for_owner(
+    record: Optional[AnalysisTask], owner_id: Optional[str],
+) -> Optional[AnalysisTask]:
+    """Return ``record`` when its creator is ``owner_id``, else None.
+
+    Same creator arm as ``_ownership_predicate`` (normalized id). A
+    different creator is not distinguishable from a missing job.
+    """
+    from app.services.jobs.store import normalize_owner_id
+
+    if record is None:
+        return None
+    owner = normalize_owner_id(owner_id)
+    if not owner:
+        return None
+    if normalize_owner_id(getattr(record, "creator_id", None)) != owner:
+        return None
+    return record
 
 
 @router.post("/submit")
@@ -93,11 +136,10 @@ async def get_series_production_job(
 ) -> dict:
     from app.core.database import SessionLocal
 
-    from app.services.jobs.store import DurableJobStore
-
-    _require_user(user)
+    owner, _org_id, _role = _require_user(user)
     with SessionLocal() as db:
-        record = DurableJobStore.get_sync(db, int(job_id))
+        record = db.execute(_owned_series_job_stmt(job_id, owner)).scalar_one_or_none()
+        record = _series_job_for_owner(record, owner)
         if record is None:
             raise HTTPException(status_code=404, detail="job not found")
         result = getattr(record, "result", None)

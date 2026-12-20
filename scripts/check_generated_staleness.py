@@ -7,6 +7,7 @@ app/lib/quality/artifact_graph.py）并与账本比对。
 
 用法：
     python scripts/check_generated_staleness.py           # 检查（stale → exit 1）
+    python scripts/check_generated_staleness.py --check   # 同上（显式旗标别名）
     python scripts/check_generated_staleness.py --update  # 各 gen 再生成后刷新账本
 """
 from __future__ import annotations
@@ -32,7 +33,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--update", action="store_true",
                         help="先在仓库各 gen 脚本再生成之后，刷新账本指纹")
+    parser.add_argument("--check", action="store_true",
+                        help="显式检查模式（与默认无旗标行为一致；与 --update 互斥）")
     args = parser.parse_args()
+    if args.check and args.update:
+        parser.error("--check 与 --update 互斥（--check 即默认检查模式）")
 
     if args.update:
         payload = {

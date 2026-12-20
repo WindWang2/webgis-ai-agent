@@ -220,11 +220,17 @@ class OpenAICompatVLMClient:
 
         payload = build_openai_request(request)
         from app.core.egress import guarded_async_client
+        from app.services.chat.model_runtime.egress_gate import (
+            provider_pinning_hook,
+        )
 
         try:
+            # ADR-0355 WP2：模型出站除全局 egress 守卫外，再钉在运维配置的
+            # provider origin——路径拼接/绝对 URL/重定向不得改写主机。
             async with guarded_async_client(
                 dependency_id="visual_judge",
-                timeout=httpx.Timeout(self.timeout_s), transport=self.transport
+                timeout=httpx.Timeout(self.timeout_s), transport=self.transport,
+                event_hooks={"request": [provider_pinning_hook(self.base_url)]},
             ) as client:
                 response = await client.post(
                     self.base_url + "/chat/completions",
@@ -266,11 +272,16 @@ class GeminiVLMClient:
 
         payload = build_gemini_request(request)
         from app.core.egress import guarded_async_client
+        from app.services.chat.model_runtime.egress_gate import (
+            provider_pinning_hook,
+        )
 
         try:
+            # ADR-0355 WP2：同 OpenAI 兼容通道——钉在配置 provider origin。
             async with guarded_async_client(
                 dependency_id="visual_judge",
-                timeout=httpx.Timeout(self.timeout_s), transport=self.transport
+                timeout=httpx.Timeout(self.timeout_s), transport=self.transport,
+                event_hooks={"request": [provider_pinning_hook(self.base_url)]},
             ) as client:
                 response = await client.post(
                     gemini_endpoint(self.base_url, request.model or self.model),

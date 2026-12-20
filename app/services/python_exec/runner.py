@@ -97,8 +97,8 @@ def _build_sandbox_env(workspace_root: Path, run_tmp_dir: Path) -> dict[str, str
     return env
 
 
-def _create_win32_job_for_pid(pid: int) -> Optional[int]:
-    """Create a Win32 Job Object with ``KILL_ON_JOB_CLOSE`` and assign ``pid`` to it."""
+def _create_win32_job_for_pid(pid: int, memory_bytes: int = 0) -> Optional[int]:
+    """Create a Win32 job with kill-on-close and optional process/job memory caps."""
     if sys.platform != "win32" or pid <= 0:
         return None
     try:
@@ -146,7 +146,13 @@ def _create_win32_job_for_pid(pid: int) -> Optional[int]:
             return None
 
         info = _ExtendedLimitInfo()
-        info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        # KILL_ON_JOB_CLOSE, plus process and job memory when a byte cap is set.
+        limit_flags = 0x2000
+        if memory_bytes > 0:
+            limit_flags |= 0x100 | 0x200  # PROCESS_MEMORY | JOB_MEMORY
+            info.ProcessMemoryLimit = int(memory_bytes)
+            info.JobMemoryLimit = int(memory_bytes)
+        info.BasicLimitInformation.LimitFlags = limit_flags
         ok_set = k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
         if not ok_set:
             k32.CloseHandle(job)
@@ -370,8 +376,8 @@ async def _kill_process_tree(
         for pid in descendants:
             try:
                 os.kill(pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError, OSError):
-                pass
+            except (ProcessLookupError, PermissionError, OSError) as exc:
+                logger.debug("descendant kill skipped pid=%s: %s", pid, exc)
         if proc.returncode is None:
             try:
                 proc.kill()
@@ -640,6 +646,7 @@ async def _run_python_locked(
         "max_result_json_bytes": active_limits.max_result_json_bytes,
         "posix_rlimit_as_bytes": active_limits.posix_rlimit_as_bytes,
         "timeout_s": effective_timeout_s,
+        "allow_network": False,
         "collect_state": collect_state,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -683,7 +690,7 @@ async def _run_python_locked(
             start_new_session=start_new_session,
         )
         if sys.platform == "win32":
-            job_ref[0] = _create_win32_job_for_pid(proc.pid)
+            job_ref[0] = _create_win32_job_for_pid(proc.pid, active_limits.posix_rlimit_as_bytes)
 
         exit_event = asyncio.Event()
         _install_process_exit_hook(proc, exit_event)

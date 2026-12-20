@@ -5,7 +5,7 @@
 > 各域包 `PARAMETER_CONTRACTS`（参数契约）。
 > 再生成：`python scripts/gen_science_catalog.py`。
 
-统计：238 能力 · 274 算法 · 131 参数契约。
+统计：238 能力 · 276 算法 · 131 参数契约。
 
 ## `accessibility` — 网络可达性
 
@@ -307,6 +307,10 @@ staged 导入批次提交为多容器图层与表格（import_batch_commit）。
 
 materialize_dataset / materialize_remote_raster_asset / read_coverage_subset 声明：远程查询/COG 资产/OGC Coverage 的显式预算窗口读取与本地 ref 物化（SSRF 门 + 可取消 + 请求记账）。
 
+- **`public.observation.materialize`** 公开观测点数据物化（GBIF / Open-Meteo）（`native`·成熟度 实验）
+  - 假设：真实公开 API 由后端代理拉取，响应落会话 ref；不伪造观测点；GBIF 限量样本与 Open-Meteo 站点参数均随请求披露
+  - 局限：外部可用性 / 配额 / 传输错误不可控；last-good 复用必须披露，不能冒充新响应；GBIF 样本不是全量；气象站点缺字段时跳过并计数
+
 ## `dataset_preparation` — 导入计划与批次预览
 
 staged 多文件导入的计划配置与批次预览（import_plan_configure/import_batch_preview）。
@@ -363,9 +367,9 @@ VCA 顶点成分分析端元提取（Nascimento & Dias 2005 的简化确定性�
 
 经外部服务商（高德/百度）API 的点对点路径规划（驾车/步行/骑行/公交），返回距离、耗时与路线坐标；依赖服务商 API Key。
 
-- **`network.route_external_api`** 外部路径规划（高德/百度）（`native`·成熟度 实验）
-  - 假设：路线/距离/耗时完全由服务商（高德或百度）路径规划 API 给出，本地不做路网构图；输入为 WGS84 [lng,lat]，由服务商做坐标与路况语义解释
-  - 局限：外部依赖：需 AMAP_API_KEY 或 BAIDU_API_KEY；配额/可达性/口径随服务商；结果含 fetched_at 戳：实时路况敏感，逐次调用不可复现（deterministic=False）；与服务商计费口径一致的路线不与本地路网分析（network.shortest_path）互相 fallback
+- **`network.route_external_api`** 外部路径规划（高德/百度/OSRM）（`native`·成熟度 实验）
+  - 假设：路线/距离由服务商（高德、百度或 OSRM）路径规划 API 给出，本地不做路网构图；输入为 WGS84 [lng,lat]，由服务商做坐标与路况语义解释；route_with_poi 另经 Overpass 取路线 buffer 内真实 POI；耗时按出行方式口径披露
+  - 局限：外部依赖：高德/百度需 API Key；OSRM / Overpass 免 Key 但有配额与可达性限制；结果含 fetched_at 戳或会话缓存：实时路况敏感，逐次调用不可复现（deterministic=False）；公共 OSRM 的 foot/cycling profile 可能是驾车口径；组合工具保留原值并单独估算 / 披露
 
 ## `federated_dataset_query` — 联邦数据集查询
 
@@ -1156,6 +1160,9 @@ DEM/遥感栅格获取。
 - **`raster.source.dem`** DEM 栅格获取（`native`·成熟度 实验）
   - 假设：DEM 拉取（Copernicus 30m）经 STAC/非交互通道
   - 局限：在线数据源：可用性与产品版本不受本库控制（external）
+- **`raster.source.weather_radar`** 公开气象雷达栅格获取（`native`·成熟度 实验）
+  - 假设：RainViewer 帧元数据与瓦片由后端拉取并拼成透明 PNG，官方 dBZ 色表；同帧同范围复用会话缓存；瓦片数有硬上限
+  - 局限：雷达帧有观测延迟；瓦片可用性与第三方字体 / CDN 故障不影响数据真实性披露；超预算时自动降低 zoom，不拆成大量重复叠加层
 
 ## `rate_aggregation` — 率/密度聚合
 

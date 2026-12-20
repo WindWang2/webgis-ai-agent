@@ -108,7 +108,7 @@
     "frontend/test/results/use-result-descriptor.test.ts": 1
   },
   "except_silent": {
-    "app/agent_pi_bridge.py": 23,
+    "app/agent_pi_bridge.py": 22,
     "app/api/routes/auth.py": 1,
     "app/api/routes/config.py": 1,
     "app/api/routes/data_fabric.py": 1,
@@ -168,7 +168,6 @@
     "app/services/chat/continuation_checkpoint.py": 3,
     "app/services/chat/llm_client.py": 1,
     "app/services/chat/model_routing_bridge.py": 2,
-    "app/services/chat/model_runtime/routing.py": 1,
     "app/services/chat/model_runtime/strict_compat.py": 1,
     "app/services/chat/pi_event_mapper.py": 3,
     "app/services/chat/pi_interaction_envelope.py": 1,
@@ -414,7 +413,7 @@
   },
   "unannotated_defs": {
     "app/adapters/gov/gov_data_adapter.py": 1,
-    "app/agent_pi_bridge.py": 7,
+    "app/agent_pi_bridge.py": 6,
     "app/api/routes/_project_route_helpers.py": 2,
     "app/api/routes/batch_runs.py": 4,
     "app/api/routes/brief.py": 1,
@@ -515,7 +514,7 @@
     "app/lib/cartography/multiscale/topology.py": 2,
     "app/lib/cartography/pdf_renderer.py": 4,
     "app/lib/cartography/selfheal_actions.py": 1,
-    "app/lib/cartography/semantic_checks.py": 2,
+    "app/lib/cartography/semantic_checks.py": 1,
     "app/lib/cartography/standards/qa.py": 1,
     "app/lib/cartography/terrain_encoding.py": 1,
     "app/lib/cartography/visual_variables.py": 1,
@@ -565,7 +564,7 @@
     "app/lib/harness/replay/replayer.py": 4,
     "app/lib/harness/replay/scenarios.py": 1,
     "app/lib/harness/replay/triage.py": 1,
-    "app/lib/harness/visual_evaluator.py": 8,
+    "app/lib/harness/visual_evaluator/__init__.py": 8,
     "app/lib/harness/visual_judge/critic_engine.py": 2,
     "app/lib/harness/visual_judge/fake_vlm.py": 1,
     "app/lib/harness/visual_judge/golden_images.py": 12,
@@ -803,7 +802,6 @@
     "app/services/gis_harness/skill_jobs/catalog_views.py": 1,
     "app/services/gis_harness/skill_jobs/contracts.py": 1,
     "app/services/gis_harness/skill_jobs/prepare.py": 1,
-    "app/services/gis_harness/skill_jobs/store.py": 1,
     "app/services/gis_harness/skills/contract.py": 1,
     "app/services/gis_harness/skills/hotpath.py": 1,
     "app/services/gis_harness/skills/loader.py": 1,
@@ -947,7 +945,6 @@
     "app/services/scenario_harness/projection.py": 1,
     "app/services/scenario_harness/store.py": 1,
     "app/services/selection_handles.py": 2,
-    "app/services/series_production/tasks.py": 1,
     "app/services/session_data.py": 4,
     "app/services/session_data_protocol.py": 1,
     "app/services/session_data_redis.py": 6,
@@ -1158,6 +1155,6 @@
     "scripts/situation_inspect.py": 1,
     "scripts/symbology_audit.py": 1
   },
-  "unannotated_defs_pct": 7.06,
-  "dict_str_any": 9526
+  "unannotated_defs_pct": 6.97,
+  "dict_str_any": 9474
 }

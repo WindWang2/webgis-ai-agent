@@ -1194,9 +1194,11 @@ async def get_catalog_item_features_page(
 
     ADR-0047 浏览半边（目录侧）：keyset cursor 翻页（稳定序 = 排序键），
     Agent/前端浏览属性与小批 feature 不再需要一次整包 FeatureCollection。
-    cursor 语义沿用 V2 pushdown 管线（CursorPage → adapter keyset）；源不
-    支持 keyset 时 ``next_cursor=None, has_more=False`` 诚实降级。响应携带
-    ``fingerprint`` 供客户端检测翻页中途数据改版。
+    cursor 语义沿用 V2 pushdown 管线（CursorPage → adapter keyset）；不变量
+    「has_more=True ⇒ next_cursor 非空」在 manager 层强制（ADR-0352）：源
+    不支持 keyset 时诚实降级为 ``has_more=False, truncated=True,
+    truncation_reason="cursor_unavailable"``——绝不把「还有后续数据」谎报成
+    可继续翻页。响应携带 ``fingerprint`` 供客户端检测翻页中途数据改版。
 
     键集失效（非 uniform 排序键等）→ 400 typed，绝不静默错页。
     """
@@ -1251,6 +1253,7 @@ async def get_catalog_item_features_page(
         fingerprint=getattr(item, "fingerprint", None),
         total_matching=result.total_matching,
         truncated=result.truncated,
+        truncation_reason=result.truncation_reason,
     )
 
 

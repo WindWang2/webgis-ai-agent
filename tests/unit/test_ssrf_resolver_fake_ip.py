@@ -32,9 +32,13 @@ class _FakeBase:
         return [{"hostname": host, "host": ip, "port": port} for ip in self._addrs]
 
 
-def _resolver_with_ips(monkeypatch, ips):
+def _resolver_with_ips(monkeypatch, ips, *, fake_ip_exempt: bool = False):
     """返回 async 工厂：在事件循环内构造 SafeResolver（aiohttp DefaultResolver
-    构造期即绑定 running loop），并把其父类解析替换为注入结果。"""
+    构造期即绑定 running loop），并把其父类解析替换为注入结果。
+
+    ``fake_ip_exempt`` 透传给 resolver：豁免是 opt-in（默认 fail-closed），
+    共享 client / create_client_session 工厂已默认开启。
+    """
     import aiohttp
 
     fake = _FakeBase(ips)
@@ -47,16 +51,25 @@ def _resolver_with_ips(monkeypatch, ips):
     )
 
     async def _resolve(host, port):
-        resolver = make_ssrf_safe_resolver()
+        resolver = make_ssrf_safe_resolver(fake_ip_exempt=fake_ip_exempt)
         return await resolver.resolve(host, port)
 
     return _resolve
 
 
 def test_whitelisted_public_host_on_fake_ip_is_allowed(monkeypatch):
-    resolve = _resolver_with_ips(monkeypatch, ["198.18.1.190"])
+    resolve = _resolver_with_ips(monkeypatch, ["198.18.1.190"], fake_ip_exempt=True)
     out = _run(resolve("copernicus-dem-30m.s3.amazonaws.com", 443))
     assert out and out[0]["host"] == "198.18.1.190"
+
+
+def test_connect_time_exemption_is_opt_in(monkeypatch):
+    """resolver 默认不豁免：白名单主机解析到 fake-ip 段仍拦截，须显式
+    ``fake_ip_exempt=True`` 才放行（与 urllib3 mixin / validate_url 的豁免
+    对齐靠工厂层传参，裸 resolver 保持 fail-closed、不扩大攻击面）。"""
+    resolve = _resolver_with_ips(monkeypatch, ["198.18.1.190"])
+    with pytest.raises(DataFabricSecurityError):
+        _run(resolve("copernicus-dem-30m.s3.amazonaws.com", 443))
 
 
 def test_whitelisted_host_on_real_private_ip_still_blocked(monkeypatch):

@@ -72,13 +72,15 @@ def project_worker_algorithms(
                 )
             )
         payload = dict(descriptor)
-        # tool_candidates 引用本 worker 投影的工具：本地名规约为宿主投影名
-        # （worker.tools 里的名字已是命名空间化形态）。
+        # tool_candidates 只保留本 worker 已申报的投影名。本地名经
+        # namespaced_tool_name 规约；规约结果不在 worker.tools 中则丢弃，
+        # 不得回退成原始字符串（否则宿主工具名会进入 AlgorithmRegistry）。
         offered = {str(t.get("name")) for t in worker.tools}
         candidates = []
         for candidate in payload.get("tool_candidates") or []:
             namespaced_candidate = manifest.namespaced_tool_name(str(candidate))
-            candidates.append(namespaced_candidate if namespaced_candidate in offered else candidate)
+            if namespaced_candidate in offered:
+                candidates.append(namespaced_candidate)
         payload["tool_candidates"] = candidates
         payload["id"] = namespaced
         payload.setdefault("runtime_status", "native")

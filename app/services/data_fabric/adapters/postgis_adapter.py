@@ -1006,6 +1006,8 @@ class PostGISAdapter(GeospatialDataSourceAdapter):
                     features=[],
                     data=rows,
                     total_count=len(rows),
+                    # ADR-0352 WP2：聚合行数 ≠ 匹配行数 → 匹配总数显式未知。
+                    total_matching=None,
                     returned_count=len(rows),
                     payload_type="aggregation",
                     result_mode="statistics",
@@ -1034,6 +1036,7 @@ class PostGISAdapter(GeospatialDataSourceAdapter):
                     features=[],
                     data=descriptor.model_dump(),
                     total_count=0,
+                    total_matching=None,
                     returned_count=0,
                     payload_type="descriptor",
                     result_mode="descriptor",
@@ -1056,6 +1059,8 @@ class PostGISAdapter(GeospatialDataSourceAdapter):
                     features=[],
                     data={"tile_strategy": "server_mvt", "tilejson": self._tile_strategy(dataset_id, meta)},
                     total_count=meta.feature_count or 0,
+                    # ADR-0352 WP2：tile 策略应答无 feature 行 → 显式未知。
+                    total_matching=None,
                     returned_count=0,
                     payload_type="vector_tile",
                     result_mode="vector_tile",

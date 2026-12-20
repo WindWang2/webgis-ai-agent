@@ -262,6 +262,50 @@ def test_worker_v3_undeclared_handshake_offer_fails_closed(tmp_path):
     host.reset()
 
 
+def test_project_worker_algorithms_drops_host_tool_candidate():
+    """握手 tool_candidates 中的宿主工具名不得进入已注册算法。"""
+    from types import SimpleNamespace
+
+    from app.extensions_platform.ledger import ProjectionLedger
+    from app.extensions_platform.manifest import GisExtensionManifest
+    from app.extensions_platform.worker.projection_v3 import project_worker_algorithms
+    from app.lib.gis.algorithm_registry import get_algorithm_registry
+
+    manifest = GisExtensionManifest.model_validate(
+        {
+            "id": "v3demo.full",
+            "name": "full",
+            "namespace": "v3demo",
+            "version": "1.0.0",
+            "api_version": "1.2.0",
+            "entry_point": "main",
+            "tools": [{"name": "algo_runner", "description": "runs the demo algorithm"}],
+            "algorithms": [{"id": "demo_algo", "description": "demo algorithm"}],
+        }
+    )
+    worker = SimpleNamespace(
+        tools=[{"name": manifest.namespaced_tool_name("algo_runner")}],
+        algorithms=[
+            {
+                "id": "demo_algo",
+                "name": "demo algorithm",
+                "capabilities": ["count_features"],
+                "tool_candidates": ["algo_runner", "execute_python"],
+            }
+        ],
+    )
+    ledger = ProjectionLedger(extension_id=manifest.id)
+    namespaced = manifest.namespaced_algorithm_id("demo_algo")
+    try:
+        projected = project_worker_algorithms(manifest, ledger, worker, None)
+        assert projected == [namespaced]
+        algo = get_algorithm_registry().get(namespaced)
+        assert algo is not None
+        assert algo.tool_candidates == [manifest.namespaced_tool_name("algo_runner")]
+    finally:
+        ledger.rollback()
+
+
 def test_worker_v3_api_1_1_still_rejects_class_sections(tmp_path):
     """版本门控：api 1.1 + worker + 类实例节 → manifest 层拒绝（V2 语义不变）。"""
     from app.extensions_platform.manifest import GisExtensionManifest

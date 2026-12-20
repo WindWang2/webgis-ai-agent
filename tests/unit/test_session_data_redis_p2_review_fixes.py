@@ -193,3 +193,184 @@ async def test_commit_mapspec_state_unserializable_field_returns_false():
     state_key = store._state_key(sid)
     assert await store._r.hget(state_key, "valid") is None
     assert await store._r.hget(state_key, "invalid") is None
+
+
+def _loads(raw):
+    if isinstance(raw, bytes):
+        raw = raw.decode()
+    return json.loads(raw)
+
+
+class _FencePipe:
+    """Delegates to fakeredis. Records HSETs and whether EXEC committed them."""
+
+    def __init__(self, parent, inner, record):
+        self._parent = parent
+        self._inner = inner
+        self._record = record
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def hset(self, *args, **kwargs):
+        mapping = kwargs.get("mapping")
+        if mapping is not None:
+            self._record["hset_mappings"].append(dict(mapping))
+        return self._inner.hset(*args, **kwargs)
+
+    async def __aenter__(self):
+        await self._inner.__aenter__()
+        return self
+
+    async def __aexit__(self, *exc):
+        return await self._inner.__aexit__(*exc)
+
+    async def execute(self, *args, **kwargs):
+        self._record["executed"] = True
+        self._parent.exec_count += 1
+        if self._parent.exec_count == 1 and self._parent.on_first_exec is not None:
+            await self._parent.on_first_exec()
+        result = await self._inner.execute(*args, **kwargs)
+        self._record["committed"] = True
+        self._parent.committed.extend(self._record["hset_mappings"])
+        return result
+
+
+class _FenceRedis:
+    """fakeredis whose first pipeline EXEC can apply an external HSET first.
+
+    ``committed`` is only HSET mappings whose EXEC returned (WatchError does
+    not count). A retry that refuses the write never reaches EXEC.
+    """
+
+    def __init__(self, inner, on_first_exec=None):
+        self._inner = inner
+        self.on_first_exec = on_first_exec
+        self.exec_count = 0
+        self.committed: list = []
+        self.attempts: list = []
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def pipeline(self, *args, **kwargs):
+        record = {
+            "hset_mappings": [],
+            "executed": False,
+            "committed": False,
+        }
+        self.attempts.append(record)
+        return _FencePipe(
+            self, self._inner.pipeline(*args, **kwargs), record,
+        )
+
+
+@pytest.mark.asyncio
+async def test_commit_mapspec_state_no_conflict_returns_true():
+    store = _store()
+    sid = "sess-mapspec-fence-ok"
+    ok = await store.commit_mapspec_state(sid, {"mapspec": {"v": 1}})
+    assert ok is True
+    stored = _loads(await store._r.hget(store._state_key(sid), "mapspec"))
+    assert stored == {"v": 1}
+
+
+@pytest.mark.asyncio
+async def test_commit_mapspec_state_watch_error_does_not_clobber_newer_fields():
+    """A concurrent HSET of mapspec between WATCH and EXEC must not be overwritten.
+
+    First EXEC raises WatchError after the external write. The retry sees a
+    different field pre-image and must return False without HSETing the stale
+    pre_serialized mapspec (or a sibling field / merged layers).
+    """
+    raw = fakeredis.aioredis.FakeRedis(decode_responses=False)
+    store = RedisSessionStore(redis_url="redis://unused", redis=raw)
+    sid = "sess-mapspec-fence-lost"
+    state_key = store._state_key(sid)
+    await raw.hset(
+        state_key,
+        mapping={
+            "mapspec": json.dumps({"v": 1}),
+            "_cartographic_mutation_revision": json.dumps(1),
+            "layers": json.dumps([{"id": "a", "visible": True}]),
+        },
+    )
+    newer = json.dumps({"v": 9, "from": "set_map_state_fields"})
+
+    async def _external_hset():
+        # set_map_state_fields writes the hash with no WATCH.
+        await raw.hset(state_key, "mapspec", newer)
+
+    fence = _FenceRedis(raw, on_first_exec=_external_hset)
+    store._r = fence
+
+    ok = await store.commit_mapspec_state(
+        sid,
+        {
+            "mapspec": {"v": 1, "stale": True},
+            "_cartographic_mutation_revision": 2,
+        },
+        layer_op=("upsert", "b", {"visible": False}),
+    )
+
+    assert ok is False
+    assert len(fence.attempts) == 2
+    assert fence.attempts[0]["executed"] is True
+    assert fence.attempts[0]["committed"] is False
+    assert fence.attempts[1]["executed"] is False
+    assert fence.attempts[1]["hset_mappings"] == []
+    assert fence.committed == []
+    assert _loads(await raw.hget(state_key, "mapspec")) == {
+        "v": 9,
+        "from": "set_map_state_fields",
+    }
+    assert _loads(await raw.hget(state_key, "_cartographic_mutation_revision")) == 1
+    assert _loads(await raw.hget(state_key, "layers")) == [
+        {"id": "a", "visible": True},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_commit_mapspec_state_retries_layer_merge_when_fields_unchanged():
+    """WatchError from a layers-only write still re-reads and merges."""
+    raw = fakeredis.aioredis.FakeRedis(decode_responses=False)
+    store = RedisSessionStore(redis_url="redis://unused", redis=raw)
+    sid = "sess-mapspec-fence-layers"
+    state_key = store._state_key(sid)
+    await raw.hset(
+        state_key,
+        mapping={
+            "mapspec": json.dumps({"v": 1}),
+            "layers": json.dumps([{"id": "a", "visible": True}]),
+        },
+    )
+
+    async def _external_layers():
+        await raw.hset(
+            state_key,
+            "layers",
+            json.dumps([
+                {"id": "a", "visible": True},
+                {"id": "c", "source": "ws"},
+            ]),
+        )
+
+    fence = _FenceRedis(raw, on_first_exec=_external_layers)
+    store._r = fence
+
+    ok = await store.commit_mapspec_state(
+        sid,
+        {"mapspec": {"v": 1, "committed": True}},
+        layer_op=("upsert", "b", {"visible": False}),
+    )
+
+    assert ok is True
+    assert fence.exec_count == 2
+    assert fence.attempts[1]["committed"] is True
+    assert _loads(await raw.hget(state_key, "mapspec")) == {
+        "v": 1,
+        "committed": True,
+    }
+    layers = _loads(await raw.hget(state_key, "layers"))
+    assert [layer["id"] for layer in layers] == ["a", "c", "b"]
+    assert layers[-1]["visible"] is False

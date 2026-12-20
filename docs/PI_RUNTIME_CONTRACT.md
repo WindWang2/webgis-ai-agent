@@ -398,8 +398,9 @@ dispatch 闸序。nested `mutating` 拒绝时的合法出路：组合结束后�
 - `app/services/chat/pi_decision_assist_transport.py` 的
   `HostDecisionTransport` 实现 `DecisionTransport` Protocol——用既有
   `resolve_llm_config(ModelRole.SPATIAL)` 的 OpenAI 兼容端点做结构化
-  classify。同一端点三元组、同一 `call_llm` 池化 client、同一 egress
-  allowlist hook（零新增网络出口登记）。
+  classify。同一端点三元组、同一 `call_llm` 池化 client；出站同时受
+  provider origin pinning（ADR-0355 §25.2，恒启用）与部署级 egress
+  allowlist hook（allowlist 模式叠加）约束，零新增网络出口登记。
 - provider 无 `response_format` 通道 → prompt 内嵌 JSON 约定 + 剥围栏 +
   首个平衡大括号截取 + 严格形状校验（`parse_llm_answer`）。
 - 资源收紧：`max_tokens=256`、`timeout_s=10s`（请求级 +
@@ -413,8 +414,10 @@ dispatch 闸序。nested `mutating` 拒绝时的合法出路：组合结束后�
 
 | 条件 | 语义 |
 |---|---|
-| `PI_DECISION_ASSIST` 未设（默认） | 传输不装配、零网络、零行为差（与未接线逐字节一致） |
-| `PI_DECISION_ASSIST=1` | `get_decision_assist()` 装配宿主传输（若非 kill-switch） |
+| `PI_DECISION_ASSIST` 未设（**缺省，ADR-0353 WP5 起启用**） | `get_decision_assist()` 装配宿主传输（若非 kill-switch）；classifier 未配置时仍 `no_provider` 诚实回落（不触网、零成本） |
+| `PI_DECISION_ASSIST=0` / `false` / `off`（大小写不敏感） | 强制关闭：传输不装配、零网络、零行为差（与未接线逐字节一致；12-03 接线以来的旧缺省语义保留为显式关闭开关） |
+| `PI_DECISION_ASSIST=1` / `true` / `on` | 显式启用 |
+| `PI_DECISION_ASSIST` 其他取值 | 保守按关闭（不猜） |
 | `PI_DECISION_ASSIST_TRANSPORT=none` | kill-switch：工厂返回 None，强制确定性回落（即使门控开） |
 | `PI_DECISION_CLASSIFIER` 为空 | 宿主闸 `no_provider` 诚实拒绝（不触网） |
 
@@ -422,6 +425,39 @@ dispatch 闸序。nested `mutating` 拒绝时的合法出路：组合结束后�
 工厂装配只影响默认单例。门控/kill-switch/classifier 引用在**单例首次
 创建时一次性读 env**（与既有 enabled/model_ref 行为一致）；运行时改
 env 需进程重启或测试 reset（`reset_decision_assist`）后重建单例。
+
+**真实调用成本边界（ADR-0355 §25.1）**：缺省启用不等于每查询都分类。
+只有 `(specificity, span)` 前两元最高键由至少两个不同任务并列持有时
+才出题；span/specificity 已分胜负、唯一候选、零候选与标题生成等非
+决策查询均零真实调用。相同完整出题上下文命中有界 LRU 结果缓存；
+每回合真实 classify 默认至多 1 次，可由
+`PI_DECISION_ASSIST_MAX_CALLS_PER_TURN` 配置（0 = 禁止真实调用；非法
+值保守回 1），超限以 `budget_exceeded` typed 回落并披露。缓存命中与
+`no_provider` 短路不消耗预算。
+
+### 15.2.1 缺省值评估（ADR-0353 WP5，2026-12-19）
+
+缺省由「未设即关」（12-03 接线以来）改为「未设即启用」的依据——离线
+对照（`tests/unit/chat/test_pi_decision_assist_default_eval.py`，两臂 =
+关闭传输 vs 启用传输 + 行为化 stub，数据快照
+`planning/GOAL-20261218-P6-PI-V1-10-UPGRADE/decision_assist_eval.json`）：
+
+| 指标 | 预设阈值 | 实测 | 判定 |
+|---|---|---|---|
+| 规则回归（开传输后最终任务违反确定性裁决序） | 0 | **0** | 达标 |
+| 朴素任务一致率（两臂最终任务逐案相同） | 不低于关闭传输 | **1.0**（15/15） | 达标 |
+| 健康回落率（`decision_assist_unavailable`/出题数） | ≤ 0.20 | **0.0**（0/4） | 达标 |
+| 失败注入回落率（malformed/exception/unavailable/低置信） | = 1.0（诚实通道） | **1.0**（4/4） | 达标 |
+| 额外耗时 p95（出题案例，stub 30ms 延迟） | ≤ 200 ms | **30.91 ms**（max 30.91，提交快照值） | 达标 |
+
+语料：15 条真实查询（4 条出题 / 11 条唯一胜者或零候选 not_applicable）+
+3 条合成全平级（真实规则表刻意特异、无全平级，只能合成构造）+ 4 条失败
+注入。**已知事实（随数据记录）**：当前规则表下真实查询零采纳翻转——
+`apply_task_choice` 闸只在 ``(specificity, span)`` 全平级时采纳，而规则表
+按设计特异分离；合成全平级桶的采纳路径 1/1 正常工作。即缺省启用在现网
+的真实收益要等规则表出现全平级（或澄清默认项联动）才兑现；此前代价 =
+出题查询的一次有界 classify 尝试（10s 硬截止、单次无重试、失败/超时/
+不合规一律回落并披露）。
 
 ### 15.3 回落与披露语义
 
@@ -1045,7 +1081,9 @@ turn 锁同量级）；超限拒绝新的挂起（取消本次 end_turn 任务 +
 `scripts/pi_tool_description_budget.py --check|--report [--json]`，测量
 单一来源 `pi_surface_budget_report`（与 pi_doctor surface 域 budget
 facts、pi-observability `tool_budget` 块、前端预算区同源防漂移）。超限
-输出给「截断到多少、canonical 面当前被挤出谁」的可读提示。ADR-0347
+输出给「截断到多少、canonical 面当前被挤出谁」的可读提示。ADR-0355
+起 `--json` 模式的 stdout 恒为**单个 JSON 文档**；护栏违例与状态等
+人类可读信息不混入 stdout，统一走 stderr（非 JSON 形态不变）。ADR-0347
 压缩三件历史违例（不改语义，字段描述/summary 承载细节）：
 `webgis_component_update` 1307→615、`spawn_subagent` 1009→压缩（role
 预算清单移入 role 参数描述）、`vector_change_proposal_create` 804→压缩
@@ -1155,11 +1193,15 @@ canonical 密集面会确定性地耗尽保留带。激活按原贪心序在硬�
 `(session_id, fork_merge_source)` 辅助 fork-merge 二级幂等键查询（消费
 方实际走该辅助索引）；索引只携带白名单投影（ts/round/tool/result/
 failure/subset/total 计数与 fork_merge 来源标注），自由文本与完整
-tool_args 不进索引。源日志 append-only，索引以源文件 ``(size, mtime_ns)``
-作廉价 freshness 指纹（覆盖同字节数重写）；缺席、损坏或落后即全量重建
-并在同目录原子替换。fork-merge 与 portable session export 改走索引命中
-路径；索引可删除重建，重建后与源日志逐条一致。索引不是第二事实源：
-任何不一致都以源 JSONL 重建结果为准。
+tool_args 不进索引。源日志 append-only。ADR-0355 起索引有效性指纹为
+``(size, mtime_ns, sha256)``：命中入口仍用 ``(size, mtime_ns)`` 做廉价
+预检，SQLite 投影完整物化后在返回前最后一步做含内容摘要的强复核；
+追加、同字节重写、mtime 被还原/对齐都会失配并当场重建。缺席、损坏或
+落后即全量重建并在同目录原子替换。fork-merge 与 portable session export
+改走索引命中路径；索引可删除重建，重建后与源日志逐条一致。索引不是
+第二事实源：任何不一致都以源 JSONL 重建结果为准。无锁读无法承诺复核
+之后外部世界静止；契约方向是把残余窗压缩到返回动作本身并保守失配，
+绝不返回已检测落后的命中投影。
 
 ### 24.4 fork-merge 产物失败分型（WP4）
 
@@ -1170,7 +1212,11 @@ tool_args 不进索引。源日志 append-only，索引以源文件 ``(size, mti
 - `target_registration_conflict`：target 已有同 artifact_id 但登记事实
   （status/replaces/created_at/inputs/metadata 等）不一致；target 登记胜出，
   source 条目不覆写；
-- `lineage_edge_duplicate`：source 登记的 inputs 中同一血缘边重复。
+- `lineage_edge_duplicate`：source 登记的 inputs 中同一血缘边重复；
+- `artifact_merge_diagnostic_failed`（ADR-0355）：登记复制/保存已经成功
+  后，血缘诊断自身抛错。该失败只影响诊断字段，**不得**把已落账的
+  `artifacts_merged`/totals/merge-index 计数打回 0；报告同时携带
+  `lineage_diagnostics={available:false, reason_code}`。
 
 合并报告的 `artifacts_failed[]` 逐件携带 artifact_id/input/reason_code/detail，
 `artifacts_failure_counts` 按原因码聚合计数；`decisions_merged` 与
@@ -1186,3 +1232,99 @@ tool_args 不进索引。源日志 append-only，索引以源文件 ``(size, mti
 单列 `probe_surface_samples` 与 `last_probe_surface_projection`。pi_doctor
 surface 域 budget facts 单列 `budget_probe_samples`，文本输出携带
 `probe_samples=N`；metrics 关闭或样本缺席时如实为 0/unavailable，不产假值。
+
+## 25. 决策辅助成本边界 / 模型运行时出站强制化 / 索引强复核 / 合并诊断解耦（ADR-0355，pin 不变 v1.10.0）
+
+> 本节是 ADR-0353 缺省启用与残余收口之后的成本与正确性边界。vendor
+> pin（v1.10.0 / gitlink `23b38e60d`）与协议 floor（v1.5.1）均不变；
+> 不改变决策辅助缺省启用、严格模式或回落语义。
+
+### 25.1 决策辅助真实分类调用成本边界（WP1）
+
+真实 classify 只在规则无法实质裁决的决策点发生：`build_task_identification_request`
+先把候选按任务取 `(specificity, span)` 最高键，只有至少两个不同任务并列
+最高键时才构造闭集问题；裁决序前两元已分胜负时不出题。候选数 ≥2 本身
+不再是充分条件，标题生成等非决策查询本就不经过该出题入口。结果缓存键 =
+`(session scope, request_id, canonical 出题上下文 sha256)`，LRU 有界；
+缓存命中零新增传输、零预算消耗。`PI_DECISION_ASSIST_MAX_CALLS_PER_TURN`
+控制每回合真实调用数（未设/非法 = 1；0 = 全部 typed 回落；负数保守回 1）；
+计数键为 ``session\x1fturn``，非 turn 上下文保守落 ``session\x1fno-turn``。
+超限返回 `budget_exceeded`，调用方按既有 rejected 语义回落确定性规则并
+在 decision meta 披露。传输异常不是可缓存结果；真实返回即使因低置信/畸形
+被 typed 拒绝，也可缓存以避免同上下文重复成本。
+
+ADR-0355 离线对照（`planning/GOAL-20261219-P6-PI-DECISION-COST-EGRESS-INDEX/decision_assist_eval.json`）：
+真实语料 15 条 `asked=0 / real_classification_calls=0`（当前规则表无
+全平级，成本边界的预期结果）；规则回归 0、一致率 1.0；合成全平级健康
+桶回落率 0/2，失败注入回落率 4/4；合成出题额外耗时 p95 30.78ms。
+合成全平级采纳路径仍有覆盖（`applied_changes_synthetic_tie` 非空）；
+真实语料零调用不得解读为决策辅助失效，而是规则已能裁决时按设计不花钱。
+
+### 25.2 模型运行时 provider origin 出站强制化（WP2）
+
+模型运行时的 HTTP 出站目标 origin 只能来自运维配置的 provider `base_url`。
+`model_runtime/egress_gate.py` 在池化 `httpx.AsyncClient` 创建时把
+`base_url` 规范化成 `(scheme, host, port)`（默认端口显式化），并给该
+client 挂请求 hook；每个请求在 transport/连接前必须逐字落在同一 origin。
+路径、绝对 URL 或重定向改写 host、scheme 或端口都以
+`ProviderEgressPinningError(provider_host_mismatch)` typed 拒绝；该错误映射为
+`FailureKind.PROVIDER_UNAVAILABLE`，不伪装成普通网络事故。client 显式
+`follow_redirects=False`；即使调用方逐请求要求 follow，跨 origin 重定向
+请求仍会被 hook 拒绝。
+
+运维配置（含运行时管理员 override 解析结果）视为受信来源，私网/回环
+自托管 provider 保持可用。唯一例外是云元数据端点：`169.254.169.254`、
+`metadata.google.internal`（含子域）及 egress 同清单变体——含 NAT64 /
+IPv4-mapped 等 IP 字面量折叠形态——永不构成合法 provider 基址，即使
+误配也在 client 创建前 fail-closed。非 http(s) 或缺 host 的 base_url
+同样 typed 拒绝。该 pinning 在 unrestricted/cloud 模式也恒启用；
+ADR-0197 的全局 allowlist hook 在 allowlist 模式继续叠加，两层防线回答
+不同问题（provider 配置内约束 vs 部署级出网策略），不修改
+`app/core/network.py` 或 data-fabric 出站策略。
+
+覆盖范围是**全部模型出站客户端**：池化 client 之外，ad-hoc 视觉评审
+客户端（`visual_judge` 的 OpenAI 兼容/Gemini 双通道与 legacy
+`visual_evaluator`）经 `guarded_async_client` 的 event_hooks 组合接入
+同一 `provider_pinning_hook`，无未 pinning 的模型出站路径。口径说明：
+pinning 约束请求 authority（scheme+host+port）；部署显式配置的
+`HTTP(S)_PROXY` 环境代理属于运维配置面，转发目标 authority 不变，
+TCP 首跳为代理不在本契约威胁模型内。
+
+### 25.3 决策日志索引返回前强复核（WP3）
+
+索引版本升入 v2。重建时把源文件 `(size, mtime_ns, sha256)` 写入 meta；
+命中路径先用 `(size, mtime_ns)` stat 做廉价预检，查询并完整物化 SQLite
+投影后，把强 freshness 复核作为返回前最后一个文件系统读取动作。强复核
+流式重算源文件 sha256 并比对同一 meta 快照的三元组；两次读取之间的追加、
+同字节重写、mtime 还原都会失配并走当场重建，返回包含新事实的完整结果。
+缺少 sha256 的 v1 索引一律视为陈旧并重建。无锁读不能承诺返回值被调用方
+消费前外部世界不再变化；本契约消除的是「已检测落后仍返回」的命中路径，
+残余窗压缩到返回动作本身。
+
+### 25.4 fork-merge 产物计数与血缘诊断解耦（WP4）
+
+`artifact_registry.merge_session_artifacts` 先完成可复制登记落地与
+`merged/skipped` 计数，再独立执行血缘诊断。诊断异常不再进入整合并兜底
+把报告伪造成 `merged=0`；已保存事实计数、fork-merge totals 与 merge-index
+`last_artifacts_merged` 保持准确。诊断失败以
+`artifact_merge_diagnostic_failed`（stage=`lineage_diagnostic`）进入
+`artifacts_failed/failure_counts`，并在报告与 fork-merge source report 中
+披露 `lineage_diagnostics={available:false, reason_code}`；血缘缺失/冲突/
+重复边的既有三原因码不变。
+
+### 25.5 预算命令行单一模式输出（WP5）
+
+`scripts/pi_tool_description_budget.py` 在 `--json` 模式下的 stdout 恒为
+单个 JSON 文档：`--check --json` 是 guardrail 文档，`--report --json` 是
+report 文档，二者同时启用时仍是既有合并形状
+`{ok, violations, param_violations, report}`（前端与脚本消费形状不变）。
+护栏违例行与 `description guardrail: ...` 状态等人类可读信息一律写 stderr；
+非 JSON 输出形态不变。
+
+### 25.6 上游哨兵复跑（WP6）
+
+`scripts/pi_upstream_sentinel.py --from v1.10.0 --to main` 复跑结果写入
+`docs/PI_UPSTREAM_SENTINEL.md` 新节。`--to main` 解析语义修正为优先
+`origin/main`：上游哨兵评估的是远端主干，本地陈旧 `main` 不得抢先解析。
+pin 与 floor不因哨兵改变；若上游出现比 v1.10.0 更新的正式发布，只按矩阵
+六步另出评估报告，本波不继续升级。

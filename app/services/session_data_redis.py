@@ -931,6 +931,11 @@ class RedisSessionStore(BaseSessionStore):
         到达的并发 layers 写（WS 感知通道，不走分布式锁）触发 WatchError
         重读合并 —— 保留 update/remove_layer_in_state 的合并语义。
 
+        fields 在首次 WATCH 内记下 HGET 预镜像。重试时若任一字段已变（并发
+        set_map_state_fields 不走 WATCH，下一轮 EXEC 可能直接成功），不 HSET
+        这些字段并返回 False，调用方需重建 —— 循环外序列化的旧字节不能覆盖
+        更新的 mapspec。仅 layers 等非字段键变化时预镜像不变，继续合并重试。
+
         layer_op: ("upsert", layer_id, layer_dict) | ("remove", layer_id, None)
                   | ("replace", "", layers_list)。fields 为 Python 对象。
         """
@@ -954,6 +959,8 @@ class RedisSessionStore(BaseSessionStore):
                 session_id, e,
             )
             return False
+        # 首次 WATCH 内读到的字段原像。None = 还没有成功观察过。
+        field_preimage: Optional[dict[str, Any]] = None
         for _attempt in range(3):
             if _attempt:
                 # 小退避 + 抖动：削平 WS 写风暴下的连续碰撞。
@@ -961,6 +968,21 @@ class RedisSessionStore(BaseSessionStore):
             try:
                 async with self._r.pipeline(transaction=True) as pipe:
                     await pipe.watch(state_key)
+                    if fields:
+                        observed: dict[str, Any] = {}
+                        for key in fields:
+                            observed[key] = await pipe.hget(state_key, key)
+                        if field_preimage is None:
+                            field_preimage = observed
+                        elif observed != field_preimage:
+                            # 预镜像已变：放弃整笔写入。只跳过字段、仍 HSET
+                            # layers 会留下 spec/layers 错代。
+                            logger.warning(
+                                "commit_mapspec_state refused stale field write for %s "
+                                "(concurrent update; caller must rebuild)",
+                                session_id,
+                            )
+                            return False
                     payloads: dict[str, str] = dict(pre_serialized)
                     if layer_op is not None:
                         op, layer_id, layer_payload = layer_op
@@ -1000,7 +1022,7 @@ class RedisSessionStore(BaseSessionStore):
                 self._l1_invalidate_session(session_id)
                 return True
             except aioredis.WatchError:
-                continue  # 并发 layers 写 —— 重读合并后重试
+                continue  # 字段预镜像未变时视为并发 layers 写 —— 重读合并后重试
             except (TypeError, ValueError, json.JSONDecodeError) as e:
                 logger.warning(
                     "commit_mapspec_state invalid payload for %s: %s",

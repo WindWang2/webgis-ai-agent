@@ -121,10 +121,14 @@ async def create_client_session(**kwargs) -> aiohttp.ClientSession:
     # 连接期 DNS 钉扎：未显式传入 connector 时强制 SafeResolver。
     # （ADR-0216：实现原件 kernel 化于 app.core.ssrf_http；曾误引
     # app.services.data_fabric.security，构成 core→services 回潮边。）
+    # fake-ip 豁免与 validate_url 同口径（WP4）：白名单公开数据源主机 +
+    # fake-ip 段才放行，真私网与非白名单主机仍拦截。
     if "connector" not in kwargs:
         from app.core.ssrf_http import ssrf_safe_tcp_connector
 
-        kwargs["connector"] = ssrf_safe_tcp_connector(allow_private=allow_private)
+        kwargs["connector"] = ssrf_safe_tcp_connector(
+            allow_private=allow_private, fake_ip_exempt=True
+        )
 
     # 注意：aiohttp.ClientSession 不直接在构造函数中接收 proxy，
     # 但我们可以在这层封装中处理通用的握手逻辑或默认设置。
@@ -267,6 +271,13 @@ async def get_shared_client() -> aiohttp.ClientSession:
     - 避免频繁 TCP 握手，降低延迟
     - 为 ProviderHealthTracker 提供统一的速率计数注入点
     注意：并发量由调用方的 Semaphore / rate limiter 另行约束，非此模块负责。
+
+    WP4 出站收口（2026-12-19）：connector 统一挂 SafeResolver 连接期 DNS
+    钉扎（与 ``create_client_session`` 同语义）——tracked_provider_get /
+    cached_get_json 的全部公开 API 入口（OSRM / 天气 / GBIF / World Bank /
+    Nominatim / Overpass …）此前在 unrestricted 模式下没有任何连接期私网
+    拒绝，预检也不经过 validate_url。fake-ip 代理豁免与 validate_url 同口径
+    （白名单公开数据源主机 + fake-ip 段才放行）。
     """
     global _shared_session, _shared_session_loop
     loop = asyncio.get_running_loop()
@@ -284,7 +295,11 @@ async def get_shared_client() -> aiohttp.ClientSession:
             if sess is not None and sess.closed:
                 _set_loop_session(loop, None)
 
-        conn = aiohttp.TCPConnector(ttl_dns_cache=300, limit=20, limit_per_host=10)
+        from app.core.ssrf_http import ssrf_safe_tcp_connector
+
+        conn = ssrf_safe_tcp_connector(
+            fake_ip_exempt=True, ttl_dns_cache=300, limit=20, limit_per_host=10
+        )
         session_kwargs: dict[str, Any] = {}
         guard_trace = _egress_trace_config_if_active()
         if guard_trace is not None:
