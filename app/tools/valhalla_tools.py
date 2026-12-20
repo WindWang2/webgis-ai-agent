@@ -197,7 +197,7 @@ def register_valhalla_tools(registry: ToolRegistry) -> None:
         memory_class="medium",
         scale_class="small",
         output_semantic_type="json",
-        result_size_policy="ref_offload",
+        result_size_policy="bounded",
         param_descriptions={
             "lat": "中心纬度（WGS84）",
             "lon": "中心经度（WGS84）",

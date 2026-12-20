@@ -101,7 +101,7 @@ def register_dorling_tools(registry: ToolRegistry) -> None:
         memory_class="medium",
         scale_class="medium",
         output_semantic_type="json",
-        result_size_policy="ref_offload",
+        result_size_policy="bounded",
         param_descriptions={
             "geojson": "输入要素（ref:xxx 或 FC）——每要素需数量字段与稳定 id/name",
             "quantity_field": "数量字段名（人口/总量；拒绝率/密度语义）",

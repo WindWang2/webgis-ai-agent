@@ -41,7 +41,7 @@ def register_solar_shadow_tools(registry: ToolRegistry) -> None:
         memory_class="medium",
         scale_class="medium",
         output_semantic_type="json",
-        result_size_policy="ref_offload",
+        result_size_policy="bounded",
         param_descriptions={
             "buildings": "建筑轮廓（ref:xxx 或 FC）——height 字段米；building:levels 可替代（×3.2m）",
             "date": "日期 YYYY-MM-DD（如冬至 2025-12-21）",
