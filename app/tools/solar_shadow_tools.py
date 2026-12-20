@@ -118,13 +118,8 @@ def register_solar_shadow_tools(registry: ToolRegistry) -> None:
         cov = [h["shadow_coverage_ratio"] for h in stats["hours"]]
         result: JsonDict = {
             "success": True,
-            "summary": (
-                f"{date} UTC {hs:02d}:00–{he:02d}:00 逐时阴影：{n_feat} 个阴影多边形"
-                f"（{len(feats_in)} 栋建筑 × {len(hours)} 时次）；地面覆盖率 "
-                f"{min(cov):.1%}–{max(cov):.1%}。高度估算占比 {est_ratio:.0%}"
-                f"（levels×3.2m 或缺省 12m）。time 字段 epoch ms 已就绪，"
-                f"配 temporal_view_bind 得逐时滑块。"
-            ),
+            # summary 占位——绑定完成后按真实状态覆写（防误导 agent 重复调用）
+            "summary": "",
             "shadow_feature_count": n_feat,
             "hour_stats": stats["hours"],
             "estimated_height_ratio": est_ratio,
@@ -209,6 +204,9 @@ def register_solar_shadow_tools(registry: ToolRegistry) -> None:
                 bind_res = await tp.bind_temporal_view(
                     session_id, shadow_ref, layer_id=layer_id,
                     time_field="time", granularity="hour",
+                    # 幂等语义：重复调用本工具会重授权同 id 图层（数据换新），
+                    # force 重绑到新 ref 保持层/帧一致（防 r2 式多层堆积失真）。
+                    force=True,
                 )
                 result["temporal_bind"] = {
                     "status": bind_res.get("status") or ("bound" if bind_res.get("success") else "unknown"),
@@ -220,6 +218,18 @@ def register_solar_shadow_tools(registry: ToolRegistry) -> None:
                 result["temporal_bind"] = {"status": "error", "ref_id": shadow_ref, "detail": str(exc)[:160]}
         else:
             result["temporal_bind"] = {"status": "no_ref", "detail": "阴影层未产出 result_ref"}
+        bind_state = (result.get("temporal_bind") or {}).get("status")
+        if bind_state == "bound":
+            n_frames = (result.get("temporal_bind") or {}).get("frame_count") or 0
+            bind_txt = f"逐时滑块已自动绑定（{n_frames} 帧）——时间轴已就绪，不要再调 temporal_view_bind 或重复调用本工具。"
+        else:
+            bind_txt = "time 字段 epoch ms 已就绪，需配 temporal_view_bind 得逐时滑块。"
+        result["summary"] = (
+            f"{date} UTC {hs:02d}:00–{he:02d}:00 逐时阴影：{n_feat} 个阴影多边形"
+            f"（{len(feats_in)} 栋建筑 × {len(hours)} 时次）；地面覆盖率 "
+            f"{min(cov):.1%}–{max(cov):.1%}。高度估算占比 {est_ratio:.0%}"
+            f"（levels×3.2m 或缺省 12m）。{bind_txt}"
+        )
         if authored["layers"] and stats.get("bbox"):
             view = view_for_bbox(stats["bbox"], min_zoom=14.0, max_zoom=17.0)
             cam = await fly_to_command(session_id, view, pitch=45.0)
