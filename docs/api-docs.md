@@ -1662,6 +1662,18 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `GET` | `/api/v1/projects/{project_id}/workflow-notifications` | List Workflow Notifications | NotificationListResponse |
 | `POST` | `/api/v1/projects/{project_id}/workflow-notifications/{notification_id}/read` | Mark Workflow Notification Read | NotificationReadResponse |
 
+### Notification Subscriptions
+
+| 方法 | 路径 | 说明 | 响应模型 |
+|---|---|---|---|
+| `POST` | `/api/v1/projects/{project_id}/notification-subscriptions` | Create Notification Subscription | NotificationSubscriptionCreateResponse |
+| `GET` | `/api/v1/projects/{project_id}/notification-subscriptions` | List Notification Subscriptions | NotificationSubscriptionListResponse |
+| `GET` | `/api/v1/projects/{project_id}/notification-subscriptions/{subscription_id}` | Get Notification Subscription | NotificationSubscriptionMutationResponse |
+| `PUT` | `/api/v1/projects/{project_id}/notification-subscriptions/{subscription_id}` | Update Notification Subscription | NotificationSubscriptionMutationResponse |
+| `DELETE` | `/api/v1/projects/{project_id}/notification-subscriptions/{subscription_id}` | Delete Notification Subscription | NotificationSubscriptionDeleteResponse |
+| `GET` | `/api/v1/projects/{project_id}/notification-subscriptions/{subscription_id}/deliveries` | List Subscription Deliveries | NotificationDeliveryListResponse |
+| `POST` | `/api/v1/projects/{project_id}/notification-deliveries/{delivery_id}/redeliver` | Redeliver Notification Delivery | NotificationRedeliverResponse |
+
 ### Workflow Webhooks
 
 | 方法 | 路径 | 说明 | 响应模型 |
@@ -2009,6 +2021,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：1022（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：1029（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

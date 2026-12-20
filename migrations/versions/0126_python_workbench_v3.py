@@ -1,7 +1,7 @@
-"""0124: python 执行工作台 v3 — 输入/文件投影列 + 跨实例会话运行锁表（ADR-0354）。
+"""0126: python 执行工作台 v3 — 输入/文件投影列 + 跨实例会话运行锁表（ADR-0354）。
 
-Revision ID: 0124_python_workbench_v3
-Revises: 0123_python_workbench_v2
+Revision ID: 0126_python_workbench_v3
+Revises: 0124_notification_subscriptions_deliveries
 
 additive 幂等 DDL（0121/0123 同款守卫，可在 create_all 开发库上重复执行）；
 两方言（SQLite/PostgreSQL）等价；无数据回填。
@@ -19,8 +19,8 @@ from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 
-revision: str = "0124_python_workbench_v3"
-down_revision: Union[str, Sequence[str], None] = "0123_python_workbench_v2"
+revision: str = "0126_python_workbench_v3"
+down_revision: Union[str, Sequence[str], None] = "0124_notification_subscriptions_deliveries"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -37,13 +37,13 @@ import logging
 import os
 import re
 import time
-import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Literal, Optional
 
 from app.services.session_data import session_data_manager
 from app.lib.numpy_json import numpy_json_default as _numpy_json_default
 from app.services.session_data_protocol import is_unavailable_ref
+from app.services.tool_dispatch_raster import mount_inline_raster_source
 from app.services.mapspec_committed_revision import (
     echo_committed_revision,
     map_revision_before,
@@ -1563,6 +1563,11 @@ class ToolDispatchService:
                     result["read_back_hint"] = (
                         f"完整结果经 data_ref 读取；如需进一步分析/筛选，"
                         f"把对应参数设为 \"{analysis_ref}\"。")
+            # Mount inline raster contracts and strip ndarray payloads before
+            # the result crosses the LLM JSON boundary.
+            result = await mount_inline_raster_source(
+                result, session_id=session_id, tool_name=tool_name,
+            )
             # H-1: a Redis outage makes store() return the unavailable-ref
             # sentinel (``ref:redis-unavailable-…``) per the session-data
             # protocol. Treating that sentinel as a real ref authored a MapSpec

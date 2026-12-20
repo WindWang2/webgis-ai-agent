@@ -42,6 +42,31 @@ export function resolveFilterState(
   return { ...prev, [layerId]: ranges };
 }
 
+/**
+ * qa-openapi-b2（Open-7/8）：categorical 图例点击过滤的对账纯判定 ——
+ * 与 resolveFilterState 同纪律：键集恰好覆盖 spec 全部类别（全可见/
+ * 规格重置）→ 移除该层过滤键；其余一律保留（含全关闭的空键集 ——
+ * adapter 的 in/literal 空数组求值 false，正确渲染"全部隐藏"）。
+ */
+export function resolveCategoryFilterState(
+  prev: Record<string, (string | number | boolean)[]>,
+  layerId: string,
+  visibleKeys: (string | number | boolean)[],
+  layers: Layer[],
+): Record<string, (string | number | boolean)[]> {
+  const spec = layers.find((l) => l.id === layerId)?.legend_spec;
+  const categories = spec && spec.type === "categorical" ? spec.categories : null;
+  const expected = Array.isArray(categories) ? categories.length : null;
+  const isFullVisible = expected !== null && visibleKeys.length === expected;
+  if (isFullVisible) {
+    if (!prev[layerId]) return prev;
+    const next = { ...prev };
+    delete next[layerId];
+    return next;
+  }
+  return { ...prev, [layerId]: visibleKeys };
+}
+
 /** Identity of spec-driven 3D camera (mode + explicit pitch/bearing/transition).
  *  Layer toggles bump liveGeneration but must not easeTo north-up (#1385 F01).
  *  G3D05：terrain 身份（source/exaggeration）并入 —— 仅改夸张系数也必须
@@ -230,6 +255,7 @@ import {
 } from "@/lib/layers/filter-evidence"
 import { useCartographicObservation } from "@/lib/hooks/use-cartographic-observation"
 import { HoverTooltipOverlay } from "./hover-tooltip-overlay"
+import { ProfileCursorOverlay } from "./profile-cursor-overlay"
 import { useFeatureSelection } from "@/lib/hooks/use-feature-selection"
 // F13（ADR-0261 D4）：可见层 pin 生命周期随地图在场激活 —— 模块级
 // HUD store 订阅（与 tab 显隐无关），会话切换自动 sweep 旧会话 pin。
@@ -352,6 +378,13 @@ export function MapPanel({
       && paneNeedsDetachedHost(s.comparison?.panes?.left),
   )
   const comparisonSessionRef = useRef(sessionId)
+  // transformRequest 的会话身份活读（与 sessionTokenRef 同一纪律）：
+  // react-maplibre 不会在 prop 变化时重挂 transformRequest，构造期捕获的
+  // sessionId 在跨会话切换后永久陈旧——ref:raster 重写会钉死首发会话。
+  const liveSessionIdRef = useRef(sessionId)
+  useEffect(() => {
+    liveSessionIdRef.current = sessionId ?? null
+  }, [sessionId])
   useEffect(() => {
     if (comparisonSessionRef.current === sessionId) return
     comparisonSessionRef.current = sessionId
@@ -360,6 +393,9 @@ export function MapPanel({
     useHudStore.getState().exitComparison?.('spec')
   }, [sessionId])
   const [activeFilters, setActiveFilters] = useState<Record<string, number[][]>>({})
+  // qa-openapi-b2（Open-7/8）：categorical 图例点击过滤的可见键集（与
+  // graduated 的 ranges 平行通道 —— 类别语义不挤 number[][]）。
+  const [activeCategoryFilters, setActiveCategoryFilters] = useState<Record<string, (string | number | boolean)[]>>({})
   // Workspace V2（Goal D3）：chart→map 类别选择 → per-layer MapLibre 过滤
   // 表达式（与图例 activeFilters 同一 compose/reconcile 通道）。成本语义：
   // source 引用不变（零重拉/零数据重建），但 filter 变化会触发该层的
@@ -580,12 +616,19 @@ export function MapPanel({
   // MapLibre transformRequest re-apply).
   const transformRequest = useCallback(
     (url: string, resourceType?: string) =>
-      buildTileTransformRequest(() => ownerToken ?? sessionTokenRef?.current ?? null)(url, resourceType),
-    [ownerToken, sessionTokenRef],
+      buildTileTransformRequest(
+        () => ownerToken ?? sessionTokenRef?.current ?? null,
+        () => liveSessionIdRef.current ?? sessionId ?? null,
+      )(url, resourceType),
+    [ownerToken, sessionTokenRef, sessionId],
   )
 
   const handleFilterChange = useCallback((layerId: string, ranges: number[][]) => {
     setActiveFilters((prev) => resolveFilterState(prev, layerId, ranges, useHudStore.getState().layers))
+  }, [])
+
+  const handleCategoryFilterChange = useCallback((layerId: string, visibleKeys: (string | number | boolean)[]) => {
+    setActiveCategoryFilters((prev) => resolveCategoryFilterState(prev, layerId, visibleKeys, useHudStore.getState().layers))
   }, [])
 
   // When a layer is removed or its spec fingerprint changes, any
@@ -595,7 +638,12 @@ export function MapPanel({
     const nextKeys: Record<string, string> = {}
     for (const l of layers) {
       const ls: any = l.legend_spec
-      nextKeys[l.id] = ls ? `${l._mapspecFingerprint ?? ''}:${ls.breaks?.join(',') ?? ''}:${ls.field ?? ''}` : ''
+      // qa-openapi-b2：categorical 的类别键集并入身份 —— 同字段重分类
+      // （键集变化）必须失效陈旧可见键过滤，否则新数据被旧键集错杀。
+      const catKeys = ls?.type === 'categorical'
+        ? (ls.categories ?? []).map((c: { key: unknown }) => String(c.key)).join(',')
+        : ''
+      nextKeys[l.id] = ls ? `${l._mapspecFingerprint ?? ''}:${ls.breaks?.join(',') ?? ''}:${ls.field ?? ''}:${catKeys}` : ''
     }
     const prevKeys = prevSpecKeysRef.current
     let changed = false
@@ -614,6 +662,16 @@ export function MapPanel({
     if (changed) {
       setActiveFilters((prev) => {
         let next: Record<string, number[][]> | null = null
+        for (const id of toDelete) {
+          if (prev[id]) {
+            if (!next) next = { ...prev }
+            delete next[id]
+          }
+        }
+        return next ?? prev
+      })
+      setActiveCategoryFilters((prev) => {
+        let next: Record<string, (string | number | boolean)[]> | null = null
         for (const id of toDelete) {
           if (prev[id]) {
             if (!next) next = { ...prev }
@@ -1037,7 +1095,7 @@ export function MapPanel({
     if (!runtimeRef.current) return
     const spec0 = composeLiveMapSpec(
       getCommittedMapSpec(),
-      { layers, processLayers, activeFilters, selectionFilters, is3D },
+      { layers, processLayers, activeFilters, activeCategoryFilters, selectionFilters, is3D },
       getPendingPresentation(),
       getPendingRemoved(),
     )
@@ -1154,7 +1212,7 @@ export function MapPanel({
       // #1008：reconcile 失败的裸 console.error 泄漏内部细节 → devOnly。
       .catch((e) => devOnly.error("[map] reconcile failed", e))
     return () => { alive = false }
-  }, [layers, processLayers, activeFilters, selectionFilters, is3D, liveGeneration, refSourcesGeneration, temporalLiveGeneration, mapReady, currentMapStyle, runtimeRecoveryGeneration, syncInteractiveIds, sessionId, ownerToken, sessionTokenRef, issueCartographicObservation, buildSceneTerrainOptions, tMap])
+  }, [layers, processLayers, activeFilters, activeCategoryFilters, selectionFilters, is3D, liveGeneration, refSourcesGeneration, temporalLiveGeneration, mapReady, currentMapStyle, runtimeRecoveryGeneration, syncInteractiveIds, sessionId, ownerToken, sessionTokenRef, issueCartographicObservation, buildSceneTerrainOptions, tMap])
 
   // Runtime V4（§14）：过滤命中证据 —— settle 后对「有过滤的内联层」做有界
   // 单遍计数（≤20k 要素；MVT/超限层如实 unknown），latest-wins 记录进
@@ -1170,7 +1228,7 @@ export function MapPanel({
       if (filterEvidenceSessionRef.current !== settledSession) return // 会话已切换
       const spec = composeLiveMapSpec(
         getCommittedMapSpec(),
-        { layers, processLayers, activeFilters, selectionFilters, is3D },
+        { layers, processLayers, activeFilters, activeCategoryFilters, selectionFilters, is3D },
         getPendingPresentation(),
         getPendingRemoved(),
       )
@@ -1202,7 +1260,7 @@ export function MapPanel({
       recordFilterEvidence(entries, { pruneTo: new Set(layers.map((l) => l.id).filter((id) => filtersByFamily.has(id))) })
     }, 400)
     return () => clearTimeout(t)
-  }, [layers, processLayers, activeFilters, selectionFilters, is3D, liveGeneration, sessionId])
+  }, [layers, processLayers, activeFilters, activeCategoryFilters, selectionFilters, is3D, liveGeneration, sessionId])
 
 
   const setViewport = useHudStore((s: HudState) => s.setViewport)
@@ -2008,6 +2066,24 @@ export function MapPanel({
     return handlers
   }, [layers, handleFilterChange])
 
+  // qa-openapi-b2（Open-7/8）：categorical 图例的 per-layer 键集处理器 ——
+  // 与 graduated 同款的身份稳定 memo（闭包修剪纪律一致）。
+  const legendKeysHandlersRef = useRef<Record<string, (keys: (string | number | boolean)[]) => void>>({})
+  const legendKeysHandlers = useMemo(() => {
+    const handlers: Record<string, (keys: (string | number | boolean)[]) => void> = {}
+    const liveIds = new Set(layers.map((l) => l.id))
+    for (const id of Object.keys(legendKeysHandlersRef.current)) {
+      if (!liveIds.has(id)) delete legendKeysHandlersRef.current[id]
+    }
+    for (const l of layers) {
+      if (!legendKeysHandlersRef.current[l.id]) {
+        legendKeysHandlersRef.current[l.id] = (keys) => handleCategoryFilterChange(l.id, keys)
+      }
+      handlers[l.id] = legendKeysHandlersRef.current[l.id]
+    }
+    return handlers
+  }, [layers, handleCategoryFilterChange])
+
   const decorProps = useMemo(() => ({
     zoom: decorState.zoom,
     centerLat: decorState.centerLat,
@@ -2248,6 +2324,9 @@ export function MapPanel({
           layersMapRef={layersMapRef}
           visible={!poiPanel && !selectedFeature && !scene3dPick}
         />
+        {/* 剖面 hover 联动光标（qa-openapi-b2 / Open-6）：孤立订阅 store，
+            60fps 悬停只重渲染本 Marker —— 与 HoverTooltipOverlay 同纪律。 */}
+        <ProfileCursorOverlay />
       </Map>
         )}
         {/* 指令处理器留在主图之外：对比左窗格绑定历史来源时主图被卸载，队列
@@ -2298,6 +2377,7 @@ export function MapPanel({
             name: l.name,
             legendSpec: l.legend_spec!,
             onFilterChange: legendFilterHandlers[l.id],
+            onFilterKeysChange: legendKeysHandlers[l.id],
             flashing: focusLayerId === l.id,
             symbolAsset: (l as { symbol_asset?: Record<string, unknown> })
               .symbol_asset ?? null,

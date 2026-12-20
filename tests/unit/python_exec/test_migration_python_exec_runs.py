@@ -14,7 +14,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 MIGRATION = REPO / "migrations" / "versions" / "0121_python_exec_runs.py"
 MIGRATION_V2 = REPO / "migrations" / "versions" / "0123_python_workbench_v2.py"
-MIGRATION_V3 = REPO / "migrations" / "versions" / "0124_python_workbench_v3.py"
+MIGRATION_V3 = REPO / "migrations" / "versions" / "0126_python_workbench_v3.py"
 ALLOC = REPO / "migrations" / ".alloc.json"
 
 
@@ -129,14 +129,14 @@ def test_alloc_reservation_0123():
     assert reservation["branch"] == branch
 
 
-def test_alloc_reservation_0124():
-    """0124（ADR-0354）段位登记：本波唯一所有（多线防撞号纪律）。"""
+def test_alloc_reservation_0126():
+    """0126（ADR-0354）段位登记：p5 在 p7 的 0124/0125 之后领号。"""
     data = json.loads(ALLOC.read_text(encoding="utf-8"))
     branch = "zcode/p5-python-workbench-v3-20261219-d8cd4102"
-    assert branch in data["segments"] and "0124" in data["segments"][branch]
-    reservation = data["reservations"]["0124"]
-    assert reservation["revision"] == "0124_python_workbench_v3"
-    assert reservation["down_revision"] == "0123_python_workbench_v2"
+    assert branch in data["segments"] and "0126" in data["segments"][branch]
+    reservation = data["reservations"]["0126"]
+    assert reservation["revision"] == "0126_python_workbench_v3"
+    assert reservation["down_revision"] == "0124_notification_subscriptions_deliveries"
     assert reservation["branch"] == branch
 
 

@@ -170,6 +170,41 @@
     "lineVersion": "upstream version v{version} available",
     "errors": {
       "fallback": "Notification list request failed"
+    },
+    "subscriptions": {
+      "title": "Outbound subscriptions",
+      "load": "Load subscriptions",
+      "empty": "No subscriptions yet — events will be pushed to your webhook once created.",
+      "listAria": "Subscription list",
+      "create": "Create subscription",
+      "creating": "Creating…",
+      "urlAria": "Webhook target URL",
+      "urlPlaceholder": "https://example.com/hook",
+      "typesLegend": "Event types",
+      "severitiesLegend": "Severities",
+      "severity_info": "Info",
+      "severity_warning": "Warning",
+      "severity_critical": "Critical",
+      "secretOnce": "Secret (shown only once — save it now): {secret}",
+      "state_verified": "Verified",
+      "state_pending": "Pending",
+      "state_failed": "Handshake failed",
+      "enabledOn": "Enabled",
+      "enabledOff": "Disabled",
+      "toggleAria": "Toggle subscription",
+      "delete": "Delete",
+      "deleteAria": "Delete subscription",
+      "rotate": "Rotate secret",
+      "rotateAria": "Rotate secret",
+      "deliveries": "Deliveries",
+      "deliveriesAria": "Expand delivery history",
+      "deliveryEmpty": "No deliveries yet",
+      "redeliver": "Redeliver",
+      "redeliverAria": "Manually redeliver this delivery",
+      "createdNote": "Subscription created — handshake {state}.",
+      "emailNote": "The email digest channel is not implemented — this repository has no mail-sending configuration or implementation; registered honestly. Webhook is the only outbound channel.",
+      "scopeAllTypes": "all types",
+      "scopeAllSeverities": "all severities"
     }
   }
 }

@@ -995,3 +995,37 @@ def test_inferred_single_colour_legend_skips_boundary_layers():
     legend = _categorical_legend_for_layer(matched)
     assert legend["title"] == "risk" and legend["field"] == "risk"
     assert [c["label"] for c in legend["categories"]] == ["high", "low"]
+
+
+@pytest.mark.asyncio
+async def test_map_product_preserves_elevation_profile_panel(registry, clean_session):
+    """qa-openapi-b2（Open-6 实证）：terrain_profile 伴生缝 upsert 的
+    elevation_profile 面板在后续 webgis_map_product 整表重组合中被静默
+    抹掉（#1068(E-7) 保护白名单只覆盖 chart_panel/statistics_panel）。
+    分析伴生面板与用户浮动面板同属 additive 组件，必须同等存活。"""
+    from app.services.mapspec_store import mapspec_store
+
+    # 预置：模拟 terrain_profile 缝的伴生 upsert。
+    pre = await mapspec_store.patch_component(
+        clean_session,
+        component_id="elevation-profile",
+        component_type="elevation_profile",
+        options={"profileRef": "ref:profile-test0001", "unit": "m"},
+        upsert=True,
+        actor="tool:terrain_profile",
+    )
+    assert pre.get("success") is True
+
+    ref = await session_data_manager.store(clean_session, _point_fc(60), prefix="geojson")
+    res = await registry.dispatch(
+        "webgis_map_product",
+        {"query": "成都小学的分布情况", "session_id": clean_session,
+         "primary_ref": ref, "title": "成都市小学分布"},
+        session_id=clean_session,
+    )
+    assert res["success"] is True
+    spec = await mapspec_store.get_mapspec(clean_session)
+    ids = [c.get("id") for c in (spec.get("layout") or {}).get("components") or []]
+    assert "elevation-profile" in ids, (
+        f"elevation_profile 伴生面板被产品重组合抹掉: {ids}"
+    )

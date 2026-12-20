@@ -13,7 +13,11 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
  *     全局 store 写；终止（up/cancel/lostcapture/blur/折叠）恰好提交一次。
  */
 
-const counters = vi.hoisted(() => ({ chatRenders: 0, chatThrows: false }));
+const counters = vi.hoisted(() => ({
+  chatRenders: 0,
+  chatThrows: false,
+  chatProps: {} as Record<string, unknown>,
+}));
 
 /**
  * jsdom 没有 PointerEvent 构造器，fireEvent.pointer* 会退化成裸 Event ——
@@ -58,8 +62,9 @@ vi.mock('@/lib/store/useHudStore', () => ({
 // 重依赖 tab 全部打桩，只验证 ContextPanel 自身的编排逻辑。
 // ChatTab 带渲染计数 —— 拖拽性能断言用（活动 tab 不得逐 pointermove 重渲染）。
 vi.mock('@/components/sidebar/chat-tab', () => ({
-  ChatTab: () => {
+  ChatTab: (props: Record<string, unknown>) => {
     counters.chatRenders += 1;
+    counters.chatProps = props;
     if (counters.chatThrows) throw new Error('boom');
     return <div data-testid="tab-chat" />;
   },
@@ -107,6 +112,7 @@ describe('ContextPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     counters.chatRenders = 0;
+    counters.chatProps = {};
     store.activeLeftTab = 'chat';
     store.leftPanelOpen = true;
     store.sidebarWidth = 320;
@@ -132,6 +138,28 @@ describe('ContextPanel', () => {
     expect(screen.queryByTestId('tab-layers')).not.toBeInTheDocument();
     expect(screen.queryByTestId('tab-tasks')).not.toBeInTheDocument();
   });
+
+  // D10 复验回归（r2 矩阵实证）：桌面档 ChatTab 必须同样拿到
+  // turnActive / onTurnMessage —— 此前只有 mobile 档转发，桌面档
+  // turnActive 恒 undefined → SessionModelSelector 的 turn 结束用量复核
+  // 与运行中追加指令两条链路在桌面布局全部静默失效（徽标永挂「累计 0」）。
+  it.each(['desktop', 'mobile'] as const)(
+    'forwards turnActive + onTurnMessage to ChatTab in %s layout',
+    (mode) => {
+      const onTurnMessage = vi.fn();
+      render(
+        <ContextPanel
+          {...baseProps}
+          layoutMode={mode}
+          turnActive={true}
+          onTurnMessage={onTurnMessage}
+        />,
+      );
+      expect(screen.getByTestId('tab-chat')).toBeInTheDocument();
+      expect(counters.chatProps.turnActive).toBe(true);
+      expect(counters.chatProps.onTurnMessage).toBe(onTurnMessage);
+    },
+  );
 
   it('switches content + header meta when the active tab changes', () => {
     store.activeLeftTab = 'layers';

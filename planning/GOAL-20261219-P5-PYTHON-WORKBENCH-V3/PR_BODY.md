@@ -22,7 +22,7 @@
 - **WP5 产物直接出版（转发既有出版链）**：新模块 `publish.py` + `POST /sessions/{sid}/python/runs/{run_id}/publish`。`plan_publication_from_session` → `create_draft` → publish_blockers / license 门 → `submit_durable_job`（同一 durable 任务类型）→ 血缘补边 `publication:{id}`。工作台特有：fresh 会话先用真实规划链对**未保存**的 spec 离线预演再落最小 spec（不残留）；**出版范围恰为所选产物**（既有链的 `selected_layer_ids` 不限制快照层——spec 还有其他可投影层 → 422 `PYTHON_PUBLISH_SPEC_HAS_OTHER_LAYERS` 引导地图出版面板；建草稿后再核对一次快照层）；会话内互斥封住跨 ref 并发错配；表格 / 图表产物 typed 422 且前端不渲染出版按钮。**前端入口是确认表单**（标题 + 必填 license）：作者门是出版链的真实不变量，由作者显式声明（DECISIONS D9）。
 - **WP6 界面收尾**：同步取消 = 前端经 `GET /runs?status=running` 发现 run_id（响应头方案会破坏并发 409 契约，弃用——DECISIONS D5），发现窗口内按钮禁用（不回退 stale id）；轮询恢复 = 在途清单进程内 ref + sessionStorage 双写（只写本会话记录），挂载时同步占位后合并恢复，只轮询不重提交；两条恢复路径共用 `resultFromDetail`；完成结果直接落模块缓存（切 tab 期间完成不丢、不留 running 僵尸单元格）；错误区透出后端 typed 文案。
 - 关键契约：投影 = 终态收口单一函数；指纹 = 提交 / 复核同源；锁 = acquire 过期接管 / renew 丢失检测 / 任何出口释放；env = 只读、服务进程、声明不进沙箱；出版 = 零第二流程、作者门不绕过、范围恰为所选产物。详见 ADR-0354 与 DECISIONS D1–D14。
-- 新增：`app/services/python_exec/{run_lock,env_check,publish}.py`、`migrations/versions/0124_python_workbench_v3.py`、后端测试 ×5、`frontend/e2e/journeys/j91-python-env-async-publish.journey.ts`、`docs/adr/0354-python-workbench-v3.md`。
+- 新增：`app/services/python_exec/{run_lock,env_check,publish}.py`、`migrations/versions/0126_python_workbench_v3.py`、后端测试 ×5、`frontend/e2e/journeys/j91-python-env-async-publish.journey.ts`、`docs/adr/0354-python-workbench-v3.md`。
 - 修改：`runs.py` / `executor.py` / routes / schema / model / `tests/unit/python_exec/conftest.py`（对齐生产 `expire_on_commit=False`）/ 工作台前端（`workbench.tsx`、`outputs.tsx`、`cell.tsx`、`workbench-cache.ts`、`lib/api/python-exec.ts`）/ `registry.ts`（**末尾 1 行**）/ `messages/{zh-CN,en-US}/pythonWorkbench.json`（**仅新增 23 键**，零删除零修改）/ 词表 / CONTEXT / 用户指南 zh+en / 派生面（api-docs、scope 矩阵、RELEASE_READINESS、openapi 与契约字段快照——gen 脚本刷新）/ 一条 v2 存量用例改确定性写法（`test_runs_async.py`，+9/−2）。
 
 ## 验证命令与输出摘要（Test Evidence）
@@ -32,7 +32,7 @@
 - `pytest tests/test_api_auth_required.py --no-cov -q` → **42 passed**（`PUBLIC_MUTATING_ALLOWLIST` 零新增；新端点在 scope 矩阵登记为 `session:write, N, N`）
 - `pytest tests/unit/test_python_exec_adversarial.py --no-cov -q` → 11 passed + 1 failed（`test_orphaned_grandchild_holding_pipes…` 本机孙进程存活断言，**干净 master 同口径复现**，CI 专属 lane 覆盖）
 - `ruff check app/ tests/ main.py manage.py` → **All checks passed**
-- 迁移（SQLite）：`alembic upgrade head` 全链 → 单头 `0124_python_workbench_v3`；`downgrade 0123_python_workbench_v2` 对称（锁表 + 三列移除、v2 列保留）；重升与幂等重跑正常；`python scripts/alloc_migration.py --check` → **OK（115）**
+- 迁移（SQLite）：`alembic upgrade head` 全链 → 单头 `0126_python_workbench_v3`；`downgrade 0124_notification_subscriptions_deliveries` 对称（锁表 + 三列移除、v2 列保留）；重升与幂等重跑正常；`python scripts/alloc_migration.py --check` → **OK（115）**
 - `python scripts/refresh_derived_artifacts.py --check` → 除 `lockfile-freshness`（本机缺 `uv` 的环境限制；CI 有）外全部 PASS；OpenAPI 快照经 `API_SNAPSHOT_UPDATE=1` 刷新后 `test_api_compatibility.py` **15 passed**
 - `pnpm run typecheck` → 退出码 0；`pnpm run lint` → 退出码 0
 - `pnpm run test:ci --maxWorkers=2` → **7695 passed**，1 failed（`map-action-handler`「V3: export_map failure」：隔离单跑同样 69 passed / 1 failed 的确定性失败，**干净 master 同口径复现**，P3 占用面，不引用本波任何文件），1 expected fail

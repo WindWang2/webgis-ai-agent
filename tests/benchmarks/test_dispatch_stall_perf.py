@@ -96,6 +96,22 @@ def test_estimate_budget_hit_is_traceable():
 
 
 @pytest.mark.perf
+def test_wide_container_budget_one_does_not_divide_by_zero():
+    """宽容器以 budget==1 进入时零样本防护（HEAD 预存除零回归）。
+
+    估计器入口自减 1 后 `_sampled` 尚未采到任何 entry，旧实现走
+    `cost / sampled` 抛 ZeroDivisionError；修复后必须给出有限、正值的
+    结构权重估计，并保留预算耗尽标记。
+    """
+    from app.tools.registry import _estimate_json_bytes
+
+    budget = [1]
+    est = _estimate_json_bytes(list(range(10_000)), _budget=budget)
+    assert budget[0] <= 0
+    assert est > 0
+
+
+@pytest.mark.perf
 @pytest.mark.asyncio
 async def test_dispatch_100k_result_stall_bounded():
     """End-to-end dispatch stall: result_bytes on the event loop must stay budgeted.

@@ -239,7 +239,8 @@ status / job）在工作台 hint 区披露；失败时出版链的引导文案�
 
 ## 迁移
 
-0124（`0124_python_workbench_v3`，down = 0123）：python_exec_runs 加
+0126（`0126_python_workbench_v3`，down = 0124_notification_subscriptions_deliveries）：
+python_exec_runs 加
 `staged_inputs` / `created_files` / `modified_files`（JSON nullable）+
 新表 `python_exec_session_locks`。additive 幂等 DDL（0121/0123 同款
 守卫），两方言等价，无数据回填。迁移号已领（`.alloc.json` 段位

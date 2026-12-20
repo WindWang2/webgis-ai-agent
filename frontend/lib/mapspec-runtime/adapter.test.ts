@@ -804,3 +804,60 @@ describe("source-shape robustness", () => {
     expect(events.some((e) => e.id === "heat-unknown")).toBe(true);
   });
 });
+
+describe("categorical legend filter（qa-openapi-b2 / Open-7/8）", () => {
+  const categorical = {
+    type: "categorical" as const,
+    field: "status",
+    categories: [
+      { key: "ok", color: "#22c55e", label: "正常" },
+      { key: "empty", color: "#ef4444", label: "缺车" },
+      { key: "full", color: "#eab308", label: "满桩" },
+    ],
+  };
+  const catLayer = () => baseLayer({
+    legend_spec: categorical as never,
+    source: fc(pointFeature({ status: "ok" })),
+  });
+
+  it("activeCategoryFilters 编译为 in/literal 表达式并入 AND 链", () => {
+    const spec = hudStateToMapSpec({
+      layers: [catLayer()],
+      processLayers: {},
+      activeFilters: {},
+      activeCategoryFilters: { L1: ["ok"] },
+      is3D: false,
+    } as never);
+    const circle = spec.layers.find((l) => l.type === "circle")!;
+    expect(JSON.stringify(circle.filter)).toContain('"in"');
+    expect(JSON.stringify(circle.filter)).toContain('"status"');
+    expect(JSON.stringify(circle.filter)).toContain('"ok"');
+    // 几何基座仍在（AND 组合不丢 $type 守卫）
+    expect(JSON.stringify(circle.filter)).toContain('"all"');
+  });
+
+  it("activeCategoryFilters 缺席 → filter 无类别项（行为不变）", () => {
+    const spec = hudStateToMapSpec({
+      layers: [catLayer()],
+      processLayers: {},
+      activeFilters: {},
+      is3D: false,
+    });
+    const circle = spec.layers.find((l) => l.type === "circle")!;
+    expect(JSON.stringify(circle.filter ?? [])).not.toContain('"in"');
+  });
+
+  it("可见键集 = 全量类别 → 由调用方清除条目（adapter 不重复发明全量语义）", () => {
+    // 纪律注：全量可见 = 无过滤，清除职责在 resolveCategoryFilterState
+    // （map-panel 侧纯函数）；adapter 只对在案条目诚实编译。
+    const spec = hudStateToMapSpec({
+      layers: [catLayer()],
+      processLayers: {},
+      activeFilters: {},
+      activeCategoryFilters: {},
+      is3D: false,
+    } as never);
+    const circle = spec.layers.find((l) => l.type === "circle")!;
+    expect(JSON.stringify(circle.filter ?? [])).not.toContain('"in"');
+  });
+});

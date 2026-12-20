@@ -1,15 +1,13 @@
 'use client';
 import { bboxIntersects, geometryBBox } from '@/lib/utils/geo';
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useSyncExternalStore } from 'react';
 import type { ChartData } from '@/lib/types';
 import type { MapSpecComponent } from '@/lib/mapspec-compiler/types';
 import { useHudStore } from '@/lib/store/useHudStore';
 import { adaptChartData } from '@/lib/chart-adapter';
 import { ChartCore } from '@/components/chat/chart-core';
-import {
-  getCachedChartArtifact,
-  loadChartArtifact,
-} from '@/lib/map-components/chart-artifact';
+import { getCachedChartArtifact } from '@/lib/map-components/chart-artifact';
+import { useChartArtifactData } from '@/lib/map-components/use-chart-artifact';
 import { registerComponentRenderer } from './registry';
 import { resolveVariant } from './helpers';
 import { FloatingChrome, usePlacementPatchedComponent } from './floating-chrome';
@@ -162,24 +160,9 @@ function ChartPanelView({ component, ctx }: { component: MapSpecComponent; ctx?:
   const chartRef = typeof options['chartRef'] === 'string' && options['chartRef'].trim()
     ? (options['chartRef'] as string)
     : '';
-  const [fetched, setFetched] = useState<ChartData | null | undefined>(undefined);
-
-  useEffect(() => {
-    if (!chartRef) {
-      setFetched(undefined);
-      return;
-    }
-    // ref 切换：清除旧 fetched，否则短暂显示旧图
-    setFetched(undefined);
-    let alive = true;
-    // 缓存命中（含其他面板已拉取）时 loadChartArtifact 兑现同一结果
-    loadChartArtifact(chartRef).then((chart) => {
-      if (alive) setFetched(chart);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [chartRef]);
+  // D4（qa-openapi-b2）：与 elevation_profile 同一 cursor 竞态缺陷 ——
+  // 拉取/重试/代次订阅收敛至 useChartArtifactData（恢复流 cursor 迟到可重试）。
+  const fetched = useChartArtifactData(chartRef);
 
   const state: ChartState = React.useMemo(() => chartRef ? refChartState(chartRef, fetched) : inlineChartState(patched), [chartRef, fetched, patched]);
 

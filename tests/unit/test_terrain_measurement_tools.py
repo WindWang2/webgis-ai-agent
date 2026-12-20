@@ -309,3 +309,39 @@ def test_measurement_tool_negative_paths(tmp_path, terrain_tools):
     many = [[1.5 + i * 0.01, 0.5] for i in range(300)]
     with pytest.raises(ValueError, match="too many points"):
         terrain_tools._tools["terrain_profile"](str(path), many)
+
+
+def _geographic_plane_tif(tmp_path, n=12):
+    """EPSG:4326 平面 DEM：每像元 0.01°，高程随行列线性上升。"""
+    dem = 100.0 * np.add.outer(np.arange(n), np.arange(n)).astype(float)
+    tf = (0.01, 0.0, 138.70, 0.0, -0.01, 35.40)  # 富士山麓一带原点
+    path = tmp_path / "plane_geo.tif"
+    _write_tif(path, dem, tf, crs="EPSG:4326")
+    return path
+
+
+def test_terrain_profile_chart_points_carry_lonlat_when_geographic(tmp_path, terrain_tools):
+    """qa-openapi-b2（Open-6）：地理 CRS 下 profile_chart 逐点携带 lon/lat ——
+    前端剖面 hover→地图光标联动的唯一坐标载体（ref 工件通道穿透）。
+    投影 CRS 则诚实缺席（不错位投影坐标冒充经纬度）。"""
+    path = _geographic_plane_tif(tmp_path)
+    res = terrain_tools._tools["terrain_profile"](
+        str(path), [[138.715, 35.385], [138.795, 35.385]]
+    )
+    assert res["success"] is True
+    chart = res["profile_chart"]["chart"]
+    assert len(chart["data"]) >= 2
+    for pt in chart["data"]:
+        assert "lon" in pt and "lat" in pt, f"点位缺坐标: {pt}"
+        assert 138.70 <= pt["lon"] <= 138.82
+        assert 35.28 <= pt["lat"] <= 35.40
+    # 里程单调（与 distance 语义一致 —— lon/lat 必须对位正确的采样点）
+    first, last = chart["data"][0], chart["data"][-1]
+    assert first["lon"] < last["lon"]  # 东行线路 lon 递增
+
+    # 投影 CRS：无 lon/lat 键（诚实降级 —— crs_agnostic 工具不伪造经纬度）
+    proj_path = _plane_tif(tmp_path)
+    res_proj = terrain_tools._tools["terrain_profile"](str(proj_path), [[1.5, 0.5], [9.5, 0.5]])
+    assert res_proj["success"] is True
+    for pt in res_proj["profile_chart"]["chart"]["data"]:
+        assert "lon" not in pt and "lat" not in pt

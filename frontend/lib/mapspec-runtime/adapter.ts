@@ -67,6 +67,11 @@ export interface HudToSpecInput {
   layers: Layer[];
   processLayers: Record<string, GeoJSONFeatureCollection>;
   activeFilters: Record<string, number[][]>;
+  /** qa-openapi-b2（Open-7/8）：categorical 图例点击过滤的 per-layer
+   *  可见类别键集。与 activeFilters（graduated 数值区间）平行通道 ——
+   *  类别语义不是数值区间，绝不挤进 number[][] 扭曲类型。全量可见 =
+   *  条目缺席（清除语义在上游纯函数，adapter 只诚实编译在案条目）。 */
+  activeCategoryFilters?: Record<string, (string | number | boolean)[]>;
   /** Workspace V2（Goal D3）：chart→map 类别选择的 per-layer MapLibre
    *  表达式（transient 选择态的渲染投影 —— 不进 MapSpec desired state，
    *  只随 live compose 生效；清除即消失）。 */
@@ -281,7 +286,7 @@ function extrusionEvidenceOf(layer: Layer, profile: GeometryProfile): {
 }
 
 export function hudStateToMapSpec(input: HudToSpecInput): MapSpec {
-  const { layers, processLayers, activeFilters, selectionFilters, is3D } = input;
+  const { layers, processLayers, activeFilters, activeCategoryFilters, selectionFilters, is3D } = input;
   // review P2-4：每遍重建证据环 —— 快照 = 当前 reconcile 的真实门控结果。
   sceneEvidenceRing = [];
   const sources: Record<string, MapSpecSource> = {};
@@ -378,6 +383,13 @@ export function hudStateToMapSpec(input: HudToSpecInput): MapSpec {
       if (filterField && filterRanges) {
         const rangeFilters = filterRanges.map((range: number[]) => ["all", [">=", ["get", filterField], range[0]], ["<", ["get", filterField], range[1]]]);
         parts.push(["any", ...rangeFilters]);
+      }
+      // qa-openapi-b2（Open-7/8）：categorical 图例可见键集 → in/literal
+      // 成员过滤（与数值区间同一 AND 组合面；键类型原样进 literal ——
+      // 字符串/数值/布尔类别键皆忠实匹配，不做字符串化扭曲）。
+      const categoryKeys = activeCategoryFilters?.[layer.id];
+      if (filterField && categoryKeys) {
+        parts.push(["in", ["get", filterField], ["literal", categoryKeys]]);
       }
       // Workspace V2（Goal D3）：共享选择的类别过滤（chart→map 高亮）——
       // 与图例过滤同一 AND 组合面。

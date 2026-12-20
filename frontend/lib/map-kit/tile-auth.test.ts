@@ -43,6 +43,38 @@ beforeEach(() => {
 });
 
 describe('buildTileTransformRequest', () => {
+  // qa-openapi-b2（Open-6 r5/r8 主根因）：dispatch 缝挂载的分析栅格层，其
+  // imageRef 是 ref:raster/<id> 游标——编译器按设计原样透传（session-agnostic），
+  // 浏览器把 ref: 当陌生 scheme 直接 CSP 拦死，栅格分析产物自始没有可视通道。
+  // transformRequest 是唯一的会话感知重写缝：ref → 签名服务路由（SEC-08 同源
+  // 鉴权经既有 X-Session-Token 头注入，URL 不嵌 token）。
+  it('rewrites ref:raster/<id> cursor to the session raster serving route', () => {
+    const transform = buildTileTransformRequest(() => 'anon-owner-token-abc', () => 'sess-abc');
+    const result = transform('ref:raster/compute_terrain_c06014392afa', 'Image');
+    expect(result.url).toBe(tileUrl('/api/v1/sessions/sess-abc/raster/compute_terrain_c06014392afa.png'));
+    expect(result.headers).toEqual({ 'X-Session-Token': 'anon-owner-token-abc' });
+  });
+
+  it('does not rewrite ref:raster when session id is unavailable', () => {
+    const transform = buildTileTransformRequest(() => 'tok', () => null);
+    const result = transform('ref:raster/x1', 'Image');
+    expect(result.url).toBe('ref:raster/x1');
+  });
+
+  it('rejects ref:raster ids outside the plain-identifier charset', () => {
+    const transform = buildTileTransformRequest(() => 'tok', () => 'sess-abc');
+    for (const bad of ['ref:raster/..%2f..', 'ref:raster/a/b', 'ref:raster/a.png', 'ref:raster/']) {
+      const result = transform(bad, 'Image');
+      expect(result.url).toBe(bad);
+    }
+  });
+
+  it('leaves non-ref URLs untouched even with a session id getter', () => {
+    const transform = buildTileTransformRequest(() => null, () => 'sess-abc');
+    const url = tileUrl('/api/v1/layers/data/ref:geojson-123/tiles/4/5/6.mvt?session_id=sess-1');
+    expect(transform(url, 'Tile').url).toBe(url);
+  });
+
   it('injects X-Session-Token header for anonymous sessions with owner_token', () => {
     const transform = buildTileTransformRequest(() => 'anon-owner-token-abc');
     const url = tileUrl('/api/v1/layers/data/ref:geojson-123/tiles/4/5/6.mvt?session_id=sess-1');

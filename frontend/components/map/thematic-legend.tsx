@@ -12,11 +12,13 @@ import { devOnly } from "@/lib/utils/logger";
 interface Props {
   spec: LegendSpec | null | undefined;
   onFilterChange?: (visibleBreaks: number[][]) => void;
+  /** qa-openapi-b2（Open-7/8）：categorical 图例点击过滤（可见键集上行）。 */
+  onFilterKeysChange?: (visibleKeys: (string | number | boolean)[]) => void;
   /** G40：同层符号资产绑定（类别/统一 swatch 同语义消费；缺席不变） */
   symbolAsset?: Record<string, unknown> | null;
 }
 
-export const ThematicLegend = React.memo(function ThematicLegend({ spec, onFilterChange, symbolAsset }: Props) {
+export const ThematicLegend = React.memo(function ThematicLegend({ spec, onFilterChange, onFilterKeysChange, symbolAsset }: Props) {
   if (!spec) return null;
   switch (spec.type) {
     case 'graduated':
@@ -24,7 +26,7 @@ export const ThematicLegend = React.memo(function ThematicLegend({ spec, onFilte
     case 'continuous':
       return <ContinuousLegend spec={spec} />;
     case 'categorical':
-      return <CategoricalLegend spec={spec} symbolAsset={symbolAsset} />;
+      return <CategoricalLegend spec={spec} symbolAsset={symbolAsset} onFilterKeysChange={onFilterKeysChange} />;
     case 'divergent':
       return <DivergentLegend spec={spec} />;
     case 'bivariate':

@@ -55,6 +55,39 @@ function legendForComponent(
     if (layer && !visible(layer)) return undefined;
     if (layer?.legend_spec) return layer.legend_spec;
   }
+  // D2（qa-openapi-b2 Open-8）：categorical_legend 的 authored options.items
+  // （模型复合图例意图，如四类灾害合并卡）此前从不进渲染 —— layerId 空时
+  // 兜底发现只会抓到首个 auto 单行图例。对齐 statistics_panel 消费
+  // options.stats.items 的 authored 先例：显式 layerId 绑定仍最优先
+  // （live 联动过滤语义），items 次之，兜底发现最后。畸形条目（非对象/
+  // 无 label）剔除；全部畸形时回落兜底发现，不静默空卡。
+  if (component.type === 'categorical_legend') {
+    const options = (component as unknown as { options?: Record<string, unknown> }).options;
+    const items = options?.['items'];
+    if (Array.isArray(items) && items.length > 0) {
+      const categories: Array<{ key: string; color: string; label: string }> = [];
+      for (const item of items) {
+        if (!item || typeof item !== 'object') continue;
+        const label = (item as { label?: unknown }).label;
+        if (typeof label !== 'string' || label.trim() === '') continue;
+        const color = (item as { color?: unknown }).color;
+        categories.push({
+          key: label,
+          label,
+          color: typeof color === 'string' ? color : '',
+        });
+      }
+      if (categories.length > 0) {
+        const title = options?.['title'];
+        return {
+          type: 'categorical',
+          field: '',
+          title: typeof title === 'string' && title.trim() !== '' ? title : undefined,
+          categories,
+        } as unknown as LegendSpec;
+      }
+    }
+  }
   // V4：legend 类型自动发现扩展 —— bivariate/continuous 色阵与连续色带
   // 也参与兜底发现（显式 layerId 绑定仍优先）。
   // 注：'continuous' 不进发现词表 —— legendEntries 无 continuous 分支

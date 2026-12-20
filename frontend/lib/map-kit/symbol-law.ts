@@ -350,6 +350,9 @@ export type SymbolLawEventKind =
   | "layout-visibility-invalid"
   // symbol 的 halo paint 键误写进 layout 时的归位披露。
   | "misplaced-layout-paint-key"
+  // D1（qa-openapi-b2）：symbol 专属 layout 键（text-*/icon-*/symbol-*）落在
+  // 非 symbol 层时按层型剥除的披露 —— MapLibre 否则 addLayer 校验拒收整层。
+  | "layout-key-type-invalid"
   // v1.6（方向 5）：语义缩放表达窗口的编译/运行时证据面。
   | "representation-declared"
   | "representation-cluster-multi-window"
