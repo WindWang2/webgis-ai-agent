@@ -40,3 +40,27 @@ def test_slim_tool_result_excludes_ui_actions():
     payload = slim_tool_result(result, result_str, "ref:geojson-abc")
     assert "ui_actions" not in payload, f"ui_actions leaked into llm payload: {payload[:300]}"
     assert "mount_widget" not in payload
+"""red: cache-miss 降级路径须从 pi 回声的 details 嵌套层提取 ui_actions。"""
+import json
+import sys
+
+
+def test_fallback_extracts_from_nested_details():
+    from app.services.chat.pi_event_mapper import _handle_tool_execution_end
+    widget_block = {"action": "mount_widget", "widget": {
+        "kind": "mcda_weights", "widget_id": "w1", "title": "t",
+        "payload": {"layer_ref": "ref:x", "factors": []},
+    }}
+    # vendor pi 回声形状：result = {content: [...], details: {...ui_actions 在此}}
+    event = {
+        "toolName": "suitability_grid",
+        "toolCallId": "tc-1",
+        "isError": False,
+        "result": {
+            "content": [{"type": "text", "text": "{\"success\": true}"}],
+            "details": {"success": True, "ui_actions": [widget_block]},
+        },
+    }
+    out = _handle_tool_execution_end(event, "sess-1", None)
+    assert out is not None
+    assert "event: ui_action" in out, f"ui_action event missing in miss-path output: {out[:300]}"

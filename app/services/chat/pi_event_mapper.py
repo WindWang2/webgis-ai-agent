@@ -470,6 +470,10 @@ def _handle_tool_execution_end(event: dict, session_id: str, cache_lookup: Optio
         "result": slim,
     })))
     _append_widget_events(events, result, session_id)
+    # vendor pi 回声形状 result={content, details}——ui_actions 嵌在 details
+    # （宿主 PiToolResponse.details 原样回传）。顶层提取空手时深入一层。
+    if isinstance(result, dict) and isinstance(result.get("details"), dict):
+        _append_widget_events(events, result["details"], session_id)
     return "".join(events)
 
 
