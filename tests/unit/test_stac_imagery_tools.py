@@ -106,3 +106,44 @@ def test_register_stac_imagery_tools():
     reg = ToolRegistry()
     register_stac_imagery_tools(reg)
     assert reg.has("stac_imagery_search")
+
+
+# ─── ui_actions 云量滑块（ADR-0194 histogram_slider 复用）───────────────
+
+def test_cloud_histogram_widget_emitted_with_real_bins():
+    """目录条目 → histogram_slider mount_widget：bins 真实分布、单位 %、
+    breaks 初始为过滤上限。"""
+    from app.tools.stac_imagery_tools import build_cloud_slider_actions
+    items = [
+        {"id": "a", "cloud_cover": 5.0},
+        {"id": "b", "cloud_cover": 15.0},
+        {"id": "c", "cloud_cover": 25.0},
+        {"id": "d", "cloud_cover": 55.0},
+        {"id": "e", "cloud_cover": 85.0},
+    ]
+    actions = build_cloud_slider_actions(items, max_cloud=40.0)
+    assert len(actions) == 1
+    w = actions[0]["widget"]
+    assert actions[0]["action"] == "mount_widget"
+    assert w["kind"] == "histogram_slider"
+    p = w["payload"]
+    assert p["field"] == "eo:cloud_cover"
+    assert p["min"] == 0 and p["max"] == 100
+    assert p["unit"] == "%"
+    assert p["breaks"] == [40.0]
+    # bins 覆盖全量程且计数与真实分布一致
+    total = sum(b["count"] for b in p["bins"])
+    assert total == 5
+    assert all(b["hi"] > b["lo"] for b in p["bins"])
+
+
+def test_cloud_histogram_widget_empty_items_no_action():
+    from app.tools.stac_imagery_tools import build_cloud_slider_actions
+    assert build_cloud_slider_actions([], max_cloud=40.0) == []
+
+
+def test_cloud_histogram_title_carries_place():
+    from app.tools.stac_imagery_tools import build_cloud_slider_actions
+    items = [{"id": "a", "cloud_cover": 5.0}]
+    actions = build_cloud_slider_actions(items, max_cloud=30.0, place_label="旧金山湾区")
+    assert "旧金山湾区" in actions[0]["widget"]["title"]

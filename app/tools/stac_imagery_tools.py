@@ -152,6 +152,54 @@ def quicklook_overlay_payload(item: Mapping[str, Any], *, opacity: float = _OVER
     }
 
 
+def build_cloud_slider_actions(
+    items: Sequence[Mapping[str, Any]],
+    *,
+    max_cloud: float,
+    place_label: str = "",
+    bin_count: int = 10,
+) -> List[JsonDict]:
+    """目录条目云量分布 → ui_actions.mount_widget（histogram_slider，ADR-0194）。
+
+    复用 Open-15 suitability_grid 的部件授权缝：工具结果携带 ui_actions，
+    SSE mapper 经 validate_widget_spec 下发前端。用户拖动断点应用后
+    widget_reply 唤醒 agent 重跑 stac_imagery_search(max_cloud=新值)——
+    目录与叠加层同步刷新（Open-18 AC3）。bins 是真实目录云量分布，
+    绝不虚构。
+    """
+    clouds = [float(it["cloud_cover"]) for it in items
+              if isinstance(it, Mapping) and it.get("cloud_cover") is not None]
+    if not clouds:
+        return []
+    nbins = max(4, min(20, int(bin_count)))
+    width = 100.0 / nbins
+    bins: List[JsonDict] = []
+    for i in range(nbins):
+        lo = i * width
+        hi = (i + 1) * width
+        # 右端闭区间仅最后一格（云量 100 必须落格）
+        cnt = sum(1 for c in clouds if (lo <= c < hi) or (i == nbins - 1 and c == hi))
+        bins.append({"lo": round(lo, 2), "hi": round(hi, 2), "count": cnt})
+    label = str(place_label or "").strip()
+    title = f"{label}云量过滤" if label else "云量过滤"
+    return [{
+        "action": "mount_widget",
+        "widget": {
+            "widget_id": "stac-cloud-filter",
+            "kind": "histogram_slider",
+            "title": title,
+            "payload": {
+                "field": "eo:cloud_cover",
+                "bins": bins,
+                "breaks": [float(max_cloud)],
+                "min": 0.0,
+                "max": 100.0,
+                "unit": "%",
+            },
+        },
+    }]
+
+
 def register_stac_imagery_tools(registry: ToolRegistry) -> None:
     @tool(
         registry,
@@ -243,6 +291,11 @@ def register_stac_imagery_tools(registry: ToolRegistry) -> None:
             "best_item": {"id": best["id"], "datetime": best["datetime"][:10], "cloud_cover": best["cloud_cover"]},
             "overlay": overlay,
         }
+        # ADR-0194：云量直方图滑块部件（Open-18 AC3）——用户拖断点应用
+        # → widget_reply 唤醒重跑本工具（max_cloud=新值）→ 目录/叠加同步刷新。
+        slider_actions = build_cloud_slider_actions(items, max_cloud=float(max_cloud), place_label=label)
+        if slider_actions:
+            result["ui_actions"] = slider_actions
         if not session_id:
             result["warnings"] = ["缺少 session_id：未授权图层"]
             return result
