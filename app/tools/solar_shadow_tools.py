@@ -140,10 +140,29 @@ def register_solar_shadow_tools(registry: ToolRegistry) -> None:
             "title": f"建筑地表阴影（{date} 逐时）",
             "categories": [],
         }
-        # 组合件：先授权 3D 建筑白模层（fill-extrusion，height 字段已归一），
-        # 再授权阴影层——一次调用两样核心视觉（Open-20 AC2 的 pitch 白模天际线）。
+        # 组合件：先授权阴影层（垫底）再授权 3D 建筑白模层（居上）——
+        # source-order 后绘者在上：楼体遮挡落入其 footprint 的阴影
+        # （AC4：阴影严格落于地表，不得盖屋顶/糊楼面）。
         buildings_fc = {"type": "FeatureCollection", "features": feats_in}
         authored = await author_layers(session_id, [
+            {
+                "role": "solar_shadow",
+                "layer": {
+                    "id": layer_id,
+                    "source": source_id,
+                    "type": "fill",
+                    "paint": {
+                        "fill-color": "#1a1a40",
+                        "fill-opacity": 0.42,
+                    },
+                },
+                "source_data": {
+                    "geojson": fc,
+                    "type_hint": "solar_shadow",
+                    "legend_spec": legend,
+                    "algorithm": "building_solar_shadow",
+                },
+            },
             {
                 "role": "buildings_3d",
                 "layer": {
@@ -161,24 +180,6 @@ def register_solar_shadow_tools(registry: ToolRegistry) -> None:
                     "geojson": buildings_fc,
                     "type_hint": "building_footprint",
                     "algorithm": "query_osm_buildings",
-                },
-            },
-            {
-                "role": "solar_shadow",
-                "layer": {
-                    "id": layer_id,
-                    "source": source_id,
-                    "type": "fill",
-                    "paint": {
-                        "fill-color": "#1a1a40",
-                        "fill-opacity": 0.42,
-                    },
-                },
-                "source_data": {
-                    "geojson": fc,
-                    "type_hint": "solar_shadow",
-                    "legend_spec": legend,
-                    "algorithm": "building_solar_shadow",
                 },
             },
         ])
