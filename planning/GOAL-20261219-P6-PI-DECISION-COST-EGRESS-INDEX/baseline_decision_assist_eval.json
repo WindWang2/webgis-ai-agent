@@ -1,0 +1,158 @@
+{
+ "thresholds": {
+  "regressions": 0,
+  "healthy_fallback_rate": 0.2,
+  "injected_fallback_rate": 1.0,
+  "added_latency_p95_ms": 200.0
+ },
+ "metrics": {
+  "corpus": {
+   "real": 15,
+   "asked": 4,
+   "synthetic_tie": 3,
+   "injected": 4
+  },
+  "consistency": {
+   "regressions": [],
+   "naive_task_identity": 1.0,
+   "applied_changes_real": [],
+   "applied_changes_synthetic_tie": [
+    "合成平级-采纳"
+   ]
+  },
+  "fallback": {
+   "healthy_unavailable": 0,
+   "healthy_rate": 0.0,
+   "injected_unavailable": 4,
+   "injected_rate": 1.0
+  },
+  "latency_ms": {
+   "p50": 30.4,
+   "p95": 34.51,
+   "max": 34.51,
+   "stub_latency_s": 0.03
+  },
+  "real_query_detail": [
+   {
+    "query": "某区域学校可达性与服务范围变化分析",
+    "asked": true,
+    "status": "accepted",
+    "reason_code": "",
+    "final_task": "accessibility_analysis",
+    "unavailable": false
+   },
+   {
+    "query": "成都各区小学密度每平方公里，有哪些风险",
+    "asked": true,
+    "status": "accepted",
+    "reason_code": "",
+    "final_task": "risk_exposure",
+    "unavailable": false
+   },
+   {
+    "query": "对比成都各区县的医院分布热点，评估通勤可达性，并结合遥感 NDVI 影像",
+    "asked": true,
+    "status": "accepted",
+    "reason_code": "",
+    "final_task": "accessibility_analysis",
+    "unavailable": false
+   },
+   {
+    "query": "找出洪水高风险区并给出疏散路线",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "risk_exposure",
+    "unavailable": false
+   },
+   {
+    "query": "查一下这个流域的降雨量和径流变化趋势",
+    "asked": true,
+    "status": "accepted",
+    "reason_code": "",
+    "final_task": "temporal_trend",
+    "unavailable": false
+   },
+   {
+    "query": "标记出所有在建工地并评估噪声影响范围",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "proximity_analysis",
+    "unavailable": false
+   },
+   {
+    "query": "对比两个商圈的人流量和业态构成",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "categorical_distribution",
+    "unavailable": false
+   },
+   {
+    "query": "成都小学分布",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "distribution_overview",
+    "unavailable": false
+   },
+   {
+    "query": "北京小学分布",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "distribution_overview",
+    "unavailable": false
+   },
+   {
+    "query": "帮我算一下从 A 到 B 的最短路径，看看开车多久能到",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "network_route",
+    "unavailable": false
+   },
+   {
+    "query": "展示这十年间该区域的地表覆盖变化",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "change_detection",
+    "unavailable": false
+   },
+   {
+    "query": "评估新地铁站对周边居民出行的影响",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "proximity_analysis",
+    "unavailable": false
+   },
+   {
+    "query": "生成区域人口密度分级专题图",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "distribution_overview",
+    "unavailable": false
+   },
+   {
+    "query": "帮我分析一下当前地图上的数据情况",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "distribution_overview",
+    "unavailable": false
+   },
+   {
+    "query": "分析城市热岛效应与绿地覆盖的关系",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "distribution_overview",
+    "unavailable": false
+   }
+  ]
+ }
+}

@@ -23,7 +23,7 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import Table, delete, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -137,7 +137,7 @@ async def is_lock_held_by_other(
     return lease_until is not None and lease_until > _utcnow()
 
 
-def _lock_table():
+def _lock_table() -> Table:
     from app.models.python_exec_run import PythonExecSessionLock
 
     return PythonExecSessionLock.__table__

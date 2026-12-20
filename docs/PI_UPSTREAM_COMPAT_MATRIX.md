@@ -416,7 +416,7 @@ C25 之外的 stderr 新行形态。
 |---|---|---|---|
 | H38 | **参数描述护栏** | registerTool schema/parameters 无宿主预算概念（C7 形状面） | 参数描述按工具参数个数分级封顶 240/200/160 字符；超限提示精确到 tool.param 与超出字符数；当前注册面超限项清零，工具说明护栏旁路收口 |
 | H39 | **密集面尾部按需激活** | 上游无宿主 tier/budget 编排概念 | tier-2 尾部候选仅在 declared-domain hit 或精确工具名命中时按需消耗保留带激活；激活仍在硬预算内按序贪心装入，装不下不激活并逐项披露 `missing_chars`；未命中保持不进首轮 |
-| H40 | **决策日志只读索引** | decision_log 是宿主可观测性面，无上游对应物 | JSONL 写入格式与事实源不变；派生 SQLite 索引按 `(session_id, round)` 建键、`(size,mtime_ns)` freshness、可整体重建；fork-merge 与会话导出只读命中会话投影；重建后与源日志逐条一致 |
+| H40 | **决策日志只读索引** | decision_log 是宿主可观测性面，无上游对应物 | JSONL 写入格式与事实源不变；派生 SQLite 索引按 `(session_id, round)` 建键、可整体重建；freshness 在 ADR-0355 升级为 `(size,mtime_ns,sha256)` 返回前强复核（见 §4.16 H52）；fork-merge 与会话导出只读命中会话投影；重建后与源日志逐条一致 |
 | H41 | **合并产物失败分型 / 探测指标隔离** | 产物血缘与 metrics 均为宿主编排面 | 产物血缘重建失败三原因码（`source_artifact_missing` / `target_registration_conflict` / `lineage_edge_duplicate`）逐项披露，不混入决策条目失败；`pi-doctor` / `pi-observability` / 预算 CLI 探测会话不进生产 last-wins 投影，探测样本数单列 |
 | H42 | **哨兵复跑** | main（`fd7f04d39`，v1.10.0-2543）领先 4422 commits；无新正式 release tag；协议四文档零 diff；隔离构建 + pi_doctor + 双契约测试（23 passed）全 PASS | 不升 pin（`867444aa6`）、不动 floor（`v1.5.1`）；评估报告 = PI_UPSTREAM_SENTINEL.md §12 |
 
@@ -432,9 +432,25 @@ C25 之外的 stderr 新行形态。
 | H43 | **协议面零漂移升级** | 协议四文档（json/rpc/rpc-commands/rpc-extension-ui）与 `modes/rpc` 源码全区间逐字节零 diff；`constrained-sampling.ts` 零 diff；`appendUsage`（types.ts:1830）/fork/get_tree/事件词表零变化；engines.node 不变 | 升级零适配（唯一改动 = checkout gitlink 哨兵测试随 pin 推进）；严格清单 CI 双闸绿（manifest 零漂移）；契约 23 passed、golden 零变化；预算字段与升级前逐字节一致 |
 | H44 | **扩展 API 纯新增甄别** | v1.9.0：`ToolInfo.outputSchema` + Provider*ModelConfig 迁 provider-composer（re-export 修复）；v1.9.1：`SystemPromptModel` re-export；v1.10.0：`registerPendingNamespace`/`getPendingNamespaces`/`PendingNamespace`（C36）；**Breaking：codemode `reachesTools` 返回空**（晚期注册扩展需改用 pending namespace） | outputSchema/SystemPromptModel：no-consumer；reachesTools Breaking 不触及宿主（`rg` 零命中，扩展 load() 一次性注册，非晚期注册）；C36 受控实验后 no-consumer（见 H45）；main 的 `directCallError` 未发布 → 禁止消费，不进快照（17 项能力表不变） |
 | H45 | **C36 registerPendingNamespace 受控实验** | v1.10.0 新通道：声明「工具在路上的命名空间」（`<ns>__<tool>` 命名契约；codemode 区列 connecting；脚本调用等待至多 1 分钟；MCP 内置扩展同款） | 实验活体证明时序契约（pending_declared → session_start〔rpc 模式由 new_session 触发，C18 补充事实〕→ ready → registered）+ 两模式首轮模型声明面逐名一致；**预算余量增加 = 0**（宿主预算由 ToolCatalog 投影治理，与 vendor 注册时机解耦）→ 判据不成立，不保留生产开关，只保留评估结论与回归用例（test_pi_pending_namespace_budget_probe）；未来晚期注册消费入口在扩展侧（index.mjs，另行成 PR） |
-| H46 | **决策辅助缺省值评估** | 无上游依赖（宿主传输面，DECISION_MODEL_CLASSIFY 能力 v1.6.1 不变） | 离线对照（15 真实 + 3 合成全平级 + 4 失败注入，两臂各一遍）：规则回归 0、朴素一致率 1.0（≥ 关闭传输）、健康回落率 0.0 ≤ 0.20、注入回落率 1.0（诚实通道）、额外耗时 p95 = 30.91 ms ≤ 200 ms（提交快照值） → 阈值全达标 → **缺省改为启用**（`PI_DECISION_ASSIST` 未设 = 启用；`=0/false/off` 强制关闭保留；`=none` 传输 kill-switch 不变）；classifier 未配置仍 `no_provider` 诚实回落（不触网零成本）；已知事实：当前规则表真实查询零采纳翻转（全平级不存在），数据与结论入 PI_RUNTIME_CONTRACT §15 |
-| H47 | **预算护栏残余收口** | 无上游依赖（宿主治理面） | ①参数护栏递归嵌套内层字段（`param.inner`/`param[].inner`/`param.<additional>` + anyOf/oneOf/allOf 分支，深度 6 + visited 环防御，沿用工具级分级上限；生产面 +8 行零违例）；②预算 CLI `--json` 恒单 JSON 文档（双模式合并 `{ok,violations,param_violations,report}`）；③fork-merge 整体读写失败按阶段原因码披露（`artifact_merge_io_failure` + stage，空账本事实 0 可区分）；④决策日志索引查询后同快照复核消除追加时间窗（失配落重建）；四项各有用例，预算余量与升级前逐字节一致 |
+| H46 | **决策辅助缺省值评估** | 无上游依赖（宿主传输面，DECISION_MODEL_CLASSIFY 能力 v1.6.1 不变） | 离线对照（15 真实 + 3 合成全平级 + 4 失败注入，两臂各一遍）：规则回归 0、朴素一致率 1.0（≥ 关闭传输）、健康回落率 0.0 ≤ 0.20、注入回落率 1.0（诚实通道）、额外耗时 p95 = 30.91 ms ≤ 200 ms（提交快照值） → 阈值全达标 → **缺省改为启用**（`PI_DECISION_ASSIST` 未设 = 启用；`=0/false/off` 强制关闭保留；`=none` 传输 kill-switch 不变）；classifier 未配置仍 `no_provider` 诚实回落（不触网零成本）；已知事实：当前规则表真实查询零采纳翻转（全平级不存在），数据与结论入 PI_RUNTIME_CONTRACT §15；真实调用成本边界在 ADR-0355 收敛（见 §4.16 H49） |
+| H47 | **预算护栏残余收口** | 无上游依赖（宿主治理面） | ①参数护栏递归嵌套内层字段（`param.inner`/`param[].inner`/`param.<additional>` + anyOf/oneOf/allOf 分支，深度 6 + visited 环防御，沿用工具级分级上限；生产面 +8 行零违例）；②预算 CLI `--json` 恒单 JSON 文档（双模式合并 `{ok,violations,param_violations,report}`；ADR-0355 再把人类可读噪声限定到 stderr，见 H54）；③fork-merge 整体读写失败按阶段原因码披露（`artifact_merge_io_failure` + stage，空账本事实 0 可区分；诊断/计数解耦见 H53）；④决策日志索引查询后同快照复核消除检查→查询追加时间窗（返回前强复核见 H52）；四项各有用例，预算余量与升级前逐字节一致 |
 | H48 | **哨兵复跑** | main（`1d5e811fe`）领先 2829 commits、无新正式 release tag（v1.10.0 仍最新）；协议四文档零 diff；隔离构建 PASS（缓存键 `843110b7616ae3bb` 播种）+ doctor 全 PASS + 契约 23 passed | pin 已在本波升到 v1.10.0（`23b38e60d`）、floor 不动（`v1.5.1`）；main 未发布 → 本波不再继续升（任务书口径）；评估报告 = PI_UPSTREAM_SENTINEL.md §13 |
+
+## 4.16 决策成本边界 / provider 出站 pinning / 索引强复核 / 合并诊断解耦（pin 不变 v1.10.0；ADR-0355，2026-12-19）
+
+> 延续 §4.7–§4.15 体例（gitlink `23b38e60d` 不动；上游哨兵复跑见
+> PI_UPSTREAM_SENTINEL.md 新增节）。本波全部是宿主成本/正确性边界，
+> 协议面与能力快照（17 项）零变化。
+
+| # | 项 | 上游事实（v1.10.0 实读） | 宿主裁决 |
+|---|---|---|---|
+| H49 | **决策辅助真实分类成本边界** | `models.classify` 能力面不变（C22；宿主传输不经 vendor codemode） | 只有 `(specificity, span)` 最高键由至少两个不同任务并列时才出题；span/specificity 已分胜负与非决策查询零真实调用；完整上下文 LRU 结果缓存；`PI_DECISION_ASSIST_MAX_CALLS_PER_TURN` 默认 1（0=禁止、非法=1），超限 `budget_exceeded` typed 回落；缺省启用不关闭、严格回落不弱化 |
+| H50 | **模型运行时 provider origin pinning** | 无上游依赖（宿主 HTTP runtime 面） | 全部模型出站客户端恒钉运维配置 `base_url` 的 `(scheme,host,port)`：池化 httpx client（chat/标题/分类/连通性）+ ad-hoc 视觉评审客户端（visual_judge OpenAI/Gemini、legacy visual_evaluator，经 event_hooks 组合同一 hook）；路径/绝对 URL/重定向改写 host 一律 typed `provider_host_mismatch`；`follow_redirects=false`，显式 follow 也不能跨 origin；私网自托管基址可用；云元数据端点（含子域与 NAT64/IPv4-mapped 折叠）即使误配也 fail-closed；与 ADR-0197 全局 allowlist 叠加而非替代；authority  pinning 不约束运维显式配置的代理首跳 |
+| H51 | **pinning 失败分型** | 无上游依赖 | `ProviderEgressPinningError` 封闭 reason（`invalid_provider_base_url`/`provider_host_mismatch`/`metadata_blocked`）映射 `FailureKind.PROVIDER_UNAVAILABLE`；错误只携带 origin 三元组，不泄漏 query/credential |
+| H52 | **决策日志索引强 freshness** | decision_log 是宿主可观测性面，无上游对应物 | 索引 v2 指纹 `(size,mtime_ns,sha256)`；入口廉价 stat 预检，投影完整物化后返回前强复核；两次读取之间追加或同字节+mtime 还原重写会失配并当场重建；无锁读残余窗压缩到返回动作本身，方向保守 |
+| H53 | **fork-merge 计数/诊断解耦** | fork/merge 编排为宿主面，无上游对应物 | 产物登记保存后的血缘诊断异常不影响 `artifacts_merged`/totals/merge-index 事实计数；新增 `artifact_merge_diagnostic_failed` + `lineage_diagnostics.available=false` 披露；既有三类血缘失败码不变 |
+| H54 | **预算 CLI 单模式输出** | 无上游依赖（宿主治理面） | `--json` stdout 恒单 JSON 文档（check/report/合并形状不变）；护栏人类可读行与状态统一 stderr；`--check --report --json` 混排用例锁定 |
+| H55 | **哨兵复跑与 main 解析** | main 为未发布 rev 时禁止升 pin（矩阵 §3.6） | `--to main` 优先解析 `origin/main`，本地陈旧 main 不得抢先；复跑结果写入 PI_UPSTREAM_SENTINEL.md 新节；pin 保持 v1.10.0、floor 保持 v1.5.1 |
 
 ## 5. 版本历史
 

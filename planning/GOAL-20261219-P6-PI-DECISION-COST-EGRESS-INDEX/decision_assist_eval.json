@@ -1,0 +1,260 @@
+{
+ "thresholds": {
+  "regressions": 0,
+  "healthy_fallback_rate": 0.2,
+  "injected_fallback_rate": 1.0,
+  "added_latency_p95_ms": 200.0
+ },
+ "metrics": {
+  "corpus": {
+   "real": 15,
+   "asked": 0,
+   "real_asked": 0,
+   "real_classification_calls": 0,
+   "synthetic_tie": 4,
+   "synthetic_healthy": 2,
+   "injected": 4
+  },
+  "consistency": {
+   "regressions": [],
+   "naive_task_identity": 1.0,
+   "applied_changes_real": [],
+   "applied_changes_synthetic_tie": [
+    "合成平级-采纳"
+   ]
+  },
+  "fallback": {
+   "healthy_unavailable": 0,
+   "healthy_rate": 0.0,
+   "healthy_denominator": 2,
+   "injected_unavailable": 4,
+   "injected_rate": 1.0
+  },
+  "latency_ms": {
+   "p50": 30.78,
+   "p95": 30.78,
+   "max": 30.78,
+   "real_p50": 0.11,
+   "real_p95": 1.59,
+   "measurement": "synthetic_full_tie_decision_points",
+   "stub_latency_s": 0.03
+  },
+  "real_query_detail": [
+   {
+    "query": "某区域学校可达性与服务范围变化分析",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "accessibility_analysis",
+    "unavailable": false,
+    "transport_calls": 0
+   },
+   {
+    "query": "成都各区小学密度每平方公里，有哪些风险",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "risk_exposure",
+    "unavailable": false,
+    "transport_calls": 0
+   },
+   {
+    "query": "对比成都各区县的医院分布热点，评估通勤可达性，并结合遥感 NDVI 影像",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "accessibility_analysis",
+    "unavailable": false,
+    "transport_calls": 0
+   },
+   {
+    "query": "找出洪水高风险区并给出疏散路线",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "risk_exposure",
+    "unavailable": false,
+    "transport_calls": 0
+   },
+   {
+    "query": "查一下这个流域的降雨量和径流变化趋势",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "temporal_trend",
+    "unavailable": false,
+    "transport_calls": 0
+   },
+   {
+    "query": "标记出所有在建工地并评估噪声影响范围",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "proximity_analysis",
+    "unavailable": false,
+    "transport_calls": 0
+   },
+   {
+    "query": "对比两个商圈的人流量和业态构成",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "categorical_distribution",
+    "unavailable": false,
+    "transport_calls": 0
+   },
+   {
+    "query": "成都小学分布",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "distribution_overview",
+    "unavailable": false,
+    "transport_calls": 0
+   },
+   {
+    "query": "北京小学分布",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "distribution_overview",
+    "unavailable": false,
+    "transport_calls": 0
+   },
+   {
+    "query": "帮我算一下从 A 到 B 的最短路径，看看开车多久能到",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "network_route",
+    "unavailable": false,
+    "transport_calls": 0
+   },
+   {
+    "query": "展示这十年间该区域的地表覆盖变化",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "change_detection",
+    "unavailable": false,
+    "transport_calls": 0
+   },
+   {
+    "query": "评估新地铁站对周边居民出行的影响",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "proximity_analysis",
+    "unavailable": false,
+    "transport_calls": 0
+   },
+   {
+    "query": "生成区域人口密度分级专题图",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "distribution_overview",
+    "unavailable": false,
+    "transport_calls": 0
+   },
+   {
+    "query": "帮我分析一下当前地图上的数据情况",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "distribution_overview",
+    "unavailable": false,
+    "transport_calls": 0
+   },
+   {
+    "query": "分析城市热岛效应与绿地覆盖的关系",
+    "asked": false,
+    "status": "rejected",
+    "reason_code": "not_applicable",
+    "final_task": "distribution_overview",
+    "unavailable": false,
+    "transport_calls": 0
+   }
+  ],
+  "synthetic_tie_detail": [
+   {
+    "query": "合成平级-同胜者",
+    "asked": true,
+    "status": "accepted",
+    "reason_code": "",
+    "final_task": "accessibility_analysis",
+    "unavailable": false,
+    "applied": false,
+    "transport_calls": 1
+   },
+   {
+    "query": "合成平级-采纳",
+    "asked": true,
+    "status": "accepted",
+    "reason_code": "",
+    "final_task": "change_detection",
+    "unavailable": false,
+    "applied": true,
+    "transport_calls": 1
+   },
+   {
+    "query": "合成平级-越集拒绝",
+    "asked": true,
+    "status": "rejected",
+    "reason_code": "unknown_choice",
+    "final_task": "accessibility_analysis",
+    "unavailable": true,
+    "applied": false,
+    "transport_calls": 1
+   },
+   {
+    "query": "合成平级-低置信回落",
+    "asked": true,
+    "status": "rejected",
+    "reason_code": "low_confidence",
+    "final_task": "accessibility_analysis",
+    "unavailable": true,
+    "applied": false,
+    "transport_calls": 1
+   }
+  ],
+  "injected_detail": [
+   {
+    "query": "注入-malformed",
+    "asked": true,
+    "status": "rejected",
+    "reason_code": "missing_answer",
+    "final_task": "accessibility_analysis",
+    "unavailable": true,
+    "transport_calls": 1
+   },
+   {
+    "query": "注入-exception",
+    "asked": true,
+    "status": "rejected",
+    "reason_code": "provider_error",
+    "final_task": "accessibility_analysis",
+    "unavailable": true,
+    "transport_calls": 1
+   },
+   {
+    "query": "注入-unavailable",
+    "asked": true,
+    "status": "unavailable",
+    "reason_code": "no_provider",
+    "final_task": "accessibility_analysis",
+    "unavailable": true,
+    "transport_calls": 1
+   },
+   {
+    "query": "注入-低置信",
+    "asked": true,
+    "status": "rejected",
+    "reason_code": "low_confidence",
+    "final_task": "accessibility_analysis",
+    "unavailable": true,
+    "transport_calls": 1
+   }
+  ]
+ }
+}

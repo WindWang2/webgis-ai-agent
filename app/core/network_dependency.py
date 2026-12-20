@@ -246,7 +246,13 @@ def _dependencies() -> Tuple[NetworkDependency, ...]:
         NetworkDependency(
             id="web_search_ddgs",
             category="web_search",
-            description="DuckDuckGo 网页检索（duckduckgo-search 库内部建连）",
+            description=(
+                "DuckDuckGo 网页检索（duckduckgo-search 库内部建连）。WP4 收口"
+                "（2026-12-19）：primp 客户端无 transport 注入点，配置部署代理时"
+                "经代理出网；目标主机 {www.bing.com, duckduckgo.com, "
+                "html.duckduckgo.com, lite.duckduckgo.com} 清单由 "
+                "tests/unit/test_ddgs_transport_exemption.py 钉死不扩大"
+            ),
             endpoint="https://duckduckgo.com",
             constant_endpoint="https://duckduckgo.com",
             call_sites=("app/tools/web_crawler.py（DDGS）",),

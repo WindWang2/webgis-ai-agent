@@ -151,7 +151,16 @@ def _git_bytes(vendor_dir: Path, rev: str, rel_path: str) -> bytes | None:
 
 
 def _resolve_rev(vendor_dir: Path, ref: str) -> str:
-    for candidate in (ref, f"origin/{ref}", f"refs/tags/{ref}"):
+    # ADR-0355 WP6：只有 ``main`` 这种上游主干 sentinel 入口以远端跟踪
+    # 分支为准；本地 ``main`` 常常是构建/升级留下的陈旧 checkout，若
+    # 先试本地分支会静默评估旧主干。正式版本 ref 保持原有本地/tag 优先
+    # 语义（tag 是发布精确锚点，本波不扩大解析行为变化面）。
+    candidates = (
+        (f"origin/{ref}", ref, f"refs/tags/{ref}")
+        if ref == "main"
+        else (ref, f"origin/{ref}", f"refs/tags/{ref}")
+    )
+    for candidate in candidates:
         rc, out, _err, _ = _run(
             ["git", "-C", str(vendor_dir), "rev-parse", "--verify", f"{candidate}^{{commit}}"],
             cwd=REPO_ROOT,

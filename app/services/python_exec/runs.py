@@ -233,7 +233,7 @@ async def _finalize_row(
     return bool(result.rowcount)
 
 
-def _session_factory():
+def _session_factory() -> AsyncSession:
     """异步会话工厂（执行器协程用；测试经 ``database.AsyncSessionLocal`` 注入）。"""
     from app.core import database
 
@@ -295,7 +295,10 @@ async def _release_run_lock(
     try:
         await db.rollback()
     except Exception:  # noqa: BLE001 — 会话已不可用
-        pass
+        logger.warning(
+            "[python_exec_runs] lock release rollback failed (%s) run=%s",
+            stage, run_id, exc_info=True,
+        )
     try:
         await run_lock.release_session_run_lock(db, session_id, owner=owner)
     except Exception:  # noqa: BLE001 — 租约本身兜底过期
@@ -428,7 +431,10 @@ def _script_fingerprint(
                 raw = script_file.read_bytes()
                 return hashlib.sha256(raw).hexdigest(), len(raw)
         except Exception:  # noqa: BLE001 — 指纹是审计增值面，读取失败不阻断
-            pass
+            logger.warning(
+                "[python_exec_runs] script fingerprint unavailable session=%s script_path=%s",
+                session_id[:16], script_path, exc_info=True,
+            )
     return "", 0
 
 
@@ -712,8 +718,12 @@ async def create_run(
         lock_watcher.cancel()
         try:
             await lock_watcher
-        except (asyncio.CancelledError, Exception):  # noqa: BLE001 — 看门狗收尾不阻断
-            pass
+        except asyncio.CancelledError:
+            logger.debug("[python_exec_runs] lock watcher cancelled run=%s", row.id)
+        except Exception:  # noqa: BLE001 — 看门狗收尾不阻断
+            logger.warning(
+                "[python_exec_runs] lock watcher failed run=%s", row.id, exc_info=True,
+            )
         # 释放尽力而为：会话不可用（如关停取消）时不以异常取代取消。
         await _release_run_lock(
             db, session_id, owner=lock_owner, run_id=str(row.id), stage="sync-final"
@@ -996,8 +1006,12 @@ async def execute_queued_run(payload: executor.QueuedPayload) -> None:
                     lock_watcher.cancel()
                     try:
                         await lock_watcher
-                    except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                        pass
+                    except asyncio.CancelledError:
+                        logger.debug("[python_exec_runs] lock watcher cancelled run=%s", run_id)
+                    except Exception:  # noqa: BLE001 — 看门狗收尾不阻断
+                        logger.warning(
+                            "[python_exec_runs] lock watcher failed run=%s", run_id, exc_info=True,
+                        )
                 # 释放尽力而为：会话不可用（如关停取消）时不以异常取代取消。
                 await _release_run_lock(
                     db, payload.session_id, owner=lock_owner, run_id=run_id, stage="queued-final"

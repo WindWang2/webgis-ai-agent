@@ -29,11 +29,13 @@ import asyncio
 import hashlib
 import logging
 import weakref
-from typing import Any, Dict, Optional, Sequence
+from typing import Literal, Optional, Sequence, TypedDict
 
+from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import artifact_registry
+from app.services.publication.contract import PublicationMeta
 from app.services.publication.service import PublicationRequestError
 from app.services.python_exec import runs as run_store
 
@@ -44,6 +46,64 @@ _PUBLICATION_DISPLAY_NAME = "Python 工作台出版"
 
 #: 建草稿时拒绝发布的硬阻断（与 ``create_draft`` 的判定同一集合）。
 _HARD_SNAPSHOT_REASONS = frozenset({"mapspec_invalid", "snapshot_budget_exceeded"})
+
+
+class _MinimalMapSpecSource(TypedDict):
+    type: Literal["geojson"]
+    ref_id: str
+    name: str
+
+
+class _MinimalMapSpecLayer(TypedDict):
+    id: str
+    name: str
+    source: str
+    type: Literal["circle"]
+    visible: bool
+    paint: dict[str, int | str]
+
+
+class _MinimalMapSpec(TypedDict):
+    version: Literal["2"]
+    meta: dict[str, str]
+    sources: dict[str, _MinimalMapSpecSource]
+    layers: list[_MinimalMapSpecLayer]
+
+
+class _PublicationLayerPlan(TypedDict):
+    layer_id: str
+    projectable: bool
+    blocker: dict[str, JsonValue] | None
+
+
+class _PublicationPlanPayload(TypedDict):
+    layers: list[_PublicationLayerPlan]
+
+
+class _PublicationBundle(TypedDict):
+    plan: _PublicationPlanPayload
+    spec: dict[str, JsonValue]
+    hydrated: dict[str, dict[str, JsonValue]]
+
+
+class _JobSubmissionResult(TypedDict):
+    status: str
+    job_id: str
+    task_id: Optional[str]
+    idempotent_reuse: bool
+    message: str
+
+
+class _PublishRunResult(TypedDict):
+    run_id: str
+    ref_id: str
+    publication_id: str
+    product_id: str
+    version: int
+    status: str
+    title: str
+    job: _JobSubmissionResult
+
 
 #: 会话内出版互斥：fresh 路径的「落最小 spec → 对 store 复核 → 建草稿」在
 #: 本进程内原子（并发双击 / 双标签页不同 ref 时，后写者覆盖 spec 后先到
@@ -63,7 +123,7 @@ def _stable_suffix(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:10]
 
 
-def _minimal_spec(geojson_ref: str, *, title: str) -> Dict[str, Any]:
+def _minimal_spec(geojson_ref: str, *, title: str) -> _MinimalMapSpec:
     """fresh 会话的最小合法 MapSpec（validate_spec_schema 可过；hydrate 走 ref）。"""
     suffix = _stable_suffix(geojson_ref)
     source_id = f"src-pyexec-{suffix}"
@@ -92,7 +152,7 @@ def _minimal_spec(geojson_ref: str, *, title: str) -> Dict[str, Any]:
 
 
 def _find_layer_for_ref(
-    spec: Dict[str, Any], geojson_ref: str
+    spec: dict[str, JsonValue], geojson_ref: str
 ) -> Optional[tuple[str, str]]:
     """既有 spec 中查找 (source_id, layer_id)：source 引用该 ref 且有图层指向它。"""
     sources = spec.get("sources") if isinstance(spec.get("sources"), dict) else {}
@@ -114,7 +174,7 @@ def _find_layer_for_ref(
     return None
 
 
-def _gate_selected_layers(plan: Dict[str, Any], selected_layer_ids: Sequence[str]) -> None:
+def _gate_selected_layers(plan: _PublicationPlanPayload, selected_layer_ids: Sequence[str]) -> None:
     """精确范围门：出版范围必须**恰为**所选层（任何写入之前过门）。
 
     既有链的 ``plan.publishable`` 对全部层求 any —— 既不保证所选层可投影，
@@ -150,7 +210,7 @@ def _gate_selected_layers(plan: Dict[str, Any], selected_layer_ids: Sequence[str
         )
 
 
-def _preflight_snapshot(planned: Dict[str, Any], meta: Any) -> None:
+def _preflight_snapshot(planned: _PublicationBundle, meta: PublicationMeta) -> None:
     """离线预演建草稿的快照构建（纯函数，不写库）。
 
     把 ``create_draft`` 内才抛的硬阻断（预算超限 / 快照红线）前移到任何
@@ -192,13 +252,12 @@ async def publish_run_artifact(
     license_note: Optional[str] = None,
     attribution: Optional[str] = None,
     purpose: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> _PublishRunResult:
     """运行产物 → 既有出版链（draft + durable publish job + 血缘边）。
 
     typed 错误经 ``PublicationRequestError``（与 publications 路由同一
     翻译面：reason + message + status_code）。
     """
-    from app.services.publication.contract import PublicationMeta
     from app.services.publication.service import (
         create_draft,
         license_blocker_if_missing,
@@ -257,7 +316,7 @@ async def publish_run_artifact(
         )
 
     spec = await mapspec_store.get_mapspec(session_id)
-    fresh_spec: Optional[Dict[str, Any]] = None
+    fresh_spec: Optional[_MinimalMapSpec] = None
     if spec is None:
         fresh_spec = _minimal_spec(geojson_ref, title=resolved_title)
         selected_layer_ids = [str(fresh_spec["layers"][0]["id"])]
@@ -383,7 +442,7 @@ async def publish_run_artifact(
     }
 
 
-async def _submit_publish_job(*, publication_id: str, title: str, session_id: str) -> dict:
+async def _submit_publish_job(*, publication_id: str, title: str, session_id: str) -> _JobSubmissionResult:
     from app.services.jobs.lifecycle import JobKind
     from app.services.jobs.submit import submit_durable_job
     from app.services.publication.tasks import run_publication_publish

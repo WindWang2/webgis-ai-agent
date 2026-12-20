@@ -508,3 +508,48 @@ fallback_signal_live_sample_capture` 在 armed 运行时写入，每次覆盖）
 - **四栏裁决**：已消费协议零漂移；新能力无已确认必接（全部未发布候选）；
   破坏性变化无协议面破坏；项目策略 = pin 保持 `23b38e60d`/v1.10.0、
   floor 保持 `v1.5.1`。
+
+## 14. 哨兵复跑：`v1.10.0` → `main`（2026-12-19，GOAL-20261219-P6 / ADR-0355 WP6）
+
+> 工具：`python scripts/pi_upstream_sentinel.py --from v1.10.0 --to main`
+> （隔离克隆，串行；报告原文 =
+> `planning/GOAL-20261219-P6-PI-DECISION-COST-EGRESS-INDEX/sentinel-v1.10.0-to-main-20261219.md`）。
+> pin（`23b38e60d` / v1.10.0）与 floor（`v1.5.1`）**均不变**。
+> 本波修正哨兵解析语义：`--to main` 优先 `origin/main`，本地陈旧
+> `main` 不得抢先；本节数据以远端主干 `c7b378863` 为准。
+
+### 14.1 上游事实（2026-12-19 实测，报告生成 2026-12-19T14:41:45Z）
+
+- 已发布 tag 仍以 **v1.10.0** 为最新（`git tag --sort=-version:refname`
+  前四：v1.10.0 / v1.9.1 / v1.9.0 / v1.8.0；**无 v1.10.x 后继或 v1.11+**）；
+  `origin/main` = `c7b378863ce470e8224c479f6f8eb3f8df391dc1`
+  （`v1.10.0-2950-gc7b378863`，**无正式 release tag —— 未发布 rev，
+  禁止升 pin**）；v1.10.0 → main 领先 **2950 commits** / 5063 files；
+- **协议四文档（json/rpc/rpc-commands/rpc-extension-ui）逐字节零 diff**；
+  `modes/rpc` 源码无变更 —— 已消费协议面零漂移；
+- `coding-agent` 元数据 `1.10.0` → `1.10.0`；`engines.node >=22.19.0`
+  不变；`typescript 7.0.2` → `7.1.1-rc` 是 main 构建输入漂移（隔离构建
+  实测 PASS，不构成宿主协议破坏）。
+
+### 14.2 隔离验证实测
+
+| 步骤 | v1.10.0 → main |
+|---|---|
+| 1. 隔离构建 | PASS（rc=0，bundle=ready，18.05s；model-data 缓存键 `843110b7616ae3bb` 播种） |
+| 2. pi_doctor | vendor=WARN（隔离 checkout 与主仓 pin 不一致的预期口径）+ build/extension/surface/rpc/env/continuation 全 PASS（mode=native，25.49s） |
+| 3. 契约测试 | 23 passed / 138.27s（总步骤 140.66s） |
+| 4. PI_JOURNEY_E2E | 未在哨兵默认路径执行（进入升级 PR 前补跑） |
+| 5. C 项逐条复核 | 四文档 0-byte diff=true；`coding_agent_core_ext` 31 文件（含 `agent-session.ts` +41/−8、`agent-session-runtime.ts` +17/−4、`extensions/types.ts` +10/−1、`session-manager.ts` +18/−7、`package.json` +2/−2）待正式 release notes 甄别（保留 `[ ]`） |
+| 6. 发布守卫 | main 无正式 tag → 禁止升 pin |
+
+### 14.3 四栏裁决与六步义务（矩阵 §3/§4 口径）
+
+- **已消费协议**：零 diff —— v1.10.0 消费面在当前 main 全部保持；
+- **新能力**：无已确认的宿主必接能力（`coding_agent_core_ext` 变更全部
+  仍属未发布候选，待正式 release notes 甄别）；
+- **破坏性变化**：无协议面破坏；`typescript 7.1.1-rc` 仅记录为上游构建
+  输入漂移，隔离构建/诊断/契约已实测通过；
+- **项目策略**：**不升 pin（`23b38e60d` / v1.10.0）、不改 floor
+  （`v1.5.1`）**。自 §13 以来无新正式 release tag —— 无新升级对象，
+  矩阵 §3 六步义务不新增；若后续发布 v1.10.x 后继或 v1.11+，另出评估
+  报告，本波不继续升级。
