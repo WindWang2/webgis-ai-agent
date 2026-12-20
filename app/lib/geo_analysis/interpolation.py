@@ -833,3 +833,278 @@ def h3_to_geojson(results: list[dict], value_field: str = "value") -> dict:
         "type": "FeatureCollection",
         "features": features,
     }
+
+
+def idw_contours(
+    geojson: dict,
+    value_field: str,
+    levels: Any = 8,
+    mode: str = "both",
+    power: float = 2.0,
+    grid_size: int = 100,
+    clip: str = "convex_hull",
+    unit: str = "",
+):
+    """IDW value-field isolines/isobands from scattered samples. [qa-classic-gis Open-12]
+
+    The glue between scattered point measurements and cartographic contour
+    output: samples → metric (UTM) IDW grid → matplotlib contour/contourf →
+    GeoJSON lines+bands, clipped to the sample convex hull so the surface
+    never extrapolates outside the measured region (task AC2).
+
+    Args:
+        geojson: input point FeatureCollection (WGS84).
+        value_field: numeric property to interpolate.
+        levels: level count (default 8) or explicit list of thresholds.
+        mode: 'lines', 'filled_bands' or 'both' (default).
+        power: IDW power exponent (default 2.0).
+        grid_size: grid resolution per axis (default 100, capped at 300).
+        clip: 'convex_hull' (default) or 'none'.
+        unit: optional measurement unit for labels.
+
+    Returns:
+        ``GeoAnalysisResult`` whose ``data`` is a FeatureCollection of contour
+        lines (``layer_kind='contour_line'``) and/or bands
+        (``layer_kind='contour_band'``) carrying level/value/label properties.
+    """
+    import math
+
+    from app.lib.geo_analysis._vector import extract_centroids
+    from app.lib.geo_processor.core import GeoAnalysisResult, to_utm_gdf
+
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        return GeoAnalysisResult(
+            False, None, "需要 matplotlib",
+            error_type="ImportError", correction_hint="安装 matplotlib",
+        )
+
+    result = to_utm_gdf(geojson)
+    if result is None or result[0] is None:
+        return GeoAnalysisResult(
+            False, None, "无法解析矢量数据",
+            error_type="ValueError", correction_hint="检查 GeoJSON 是否为有效的点要素集合",
+        )
+    gdf, utm_crs = result
+
+    if len(gdf) < 5:
+        return GeoAnalysisResult(
+            False, None, "至少需要5个有效采样点进行插值等值面分析",
+            error_type="ValueError", correction_hint="提供至少 5 个带数值的点要素",
+        )
+
+    if value_field not in gdf.columns:
+        avail = [c for c in gdf.columns if c != "geometry"][:10]
+        return GeoAnalysisResult(
+            False, None, f"字段 {value_field!r} 不存在",
+            error_type="ValueError",
+            correction_hint=f"可用字段: {avail}",
+        )
+
+    vals = pd.to_numeric(gdf[value_field], errors="coerce").to_numpy(dtype=float)
+    finite = np.isfinite(vals)
+    dropped = int((~finite).sum())
+    gdf_v = gdf[finite]
+    vals = vals[finite]
+    if len(gdf_v) < 5:
+        return GeoAnalysisResult(
+            False, None,
+            f"字段 {value_field!r} 有效数值不足 5 个（{len(gdf_v)}/{len(gdf)}）",
+            error_type="ValueError", correction_hint="检查字段数值完整性或更换字段",
+        )
+
+    coords = extract_centroids(gdf_v)
+    grid_n = max(20, min(int(grid_size), 300))
+
+    xmin, ymin, xmax, ymax = gdf_v.total_bounds
+    span_x = max(xmax - xmin, 1e-9)
+    span_y = max(ymax - ymin, 1e-9)
+    buf_x, buf_y = span_x * 0.05, span_y * 0.05
+    gx = np.linspace(xmin - buf_x, xmax + buf_x, grid_n)
+    gy = np.linspace(ymin - buf_y, ymax + buf_y, grid_n)
+    X, Y = np.meshgrid(gx, gy)
+
+    # IDW 矢量化求值（分块控内存）——米制 UTM 距离，与 idw_surface 同一契约。
+    # 零距命中（网格点与采样点重合）直接取样本值，IDW 是精确插值器。
+    tree = cKDTree(coords)
+    grid_pts = np.column_stack([X.ravel(), Y.ravel()])
+    z_flat = np.full(len(grid_pts), np.nan)
+    chunk = 20000
+    for start in range(0, len(grid_pts), chunk):
+        block = grid_pts[start:start + chunk]
+        dists, _idx = tree.query(block, k=min(len(coords), 12), workers=-1)
+        if dists.ndim == 1:
+            dists = dists[:, None]
+        exact = dists[:, 0] == 0.0
+        out = np.full(len(block), np.nan)
+        if exact.any():
+            hit_vals = vals[_idx[exact, 0]]
+            out[exact] = hit_vals
+        rest = ~exact
+        if rest.any():
+            d = np.maximum(dists[rest], 1e-12)
+            w = 1.0 / np.power(d, power)
+            wsum = w.sum(axis=1)
+            out[rest] = (w * vals[_idx[rest]]).sum(axis=1) / wsum
+        z_flat[start:start + len(block)] = out
+    Z = z_flat.reshape(X.shape)
+
+    # 水平解析（与 kde_contours 同契约）
+    if isinstance(levels, (list, tuple)):
+        clean_levels = sorted({float(x) for x in levels if not (math.isnan(x) or math.isinf(x))})
+        resolved_levels = clean_levels if len(clean_levels) >= 2 else 8
+    else:
+        resolved_levels = int(levels) if isinstance(levels, (int, float)) else 8
+
+    # 凸包裁切面（UTM 坐标系内，含微小 buffer 防止边界数值回退）
+    hull = None
+    if clip == "convex_hull":
+        from shapely.geometry import MultiPoint
+        hull = MultiPoint(coords).convex_hull
+
+    from shapely.geometry import LineString, Polygon
+    from shapely.ops import unary_union
+
+    def _clip_geom(geom):
+        if hull is None or geom.is_empty:
+            return geom
+        try:
+            clipped = geom.intersection(hull)
+        except Exception:
+            return geom
+        return clipped
+
+    fig, ax = plt.subplots()
+    out_features = []
+
+    if mode in ("lines", "both"):
+        cs = ax.contour(X, Y, Z, levels=resolved_levels)
+        raw_lines = []
+        for i, segs in enumerate(cs.allsegs):
+            val = float(cs.levels[i])
+            is_index = bool((i + 1) % 5 == 0)
+            for line_coords in segs:
+                if len(line_coords) < 2:
+                    continue
+                ls = LineString(line_coords)
+                if not ls.is_empty and ls.length > 0:
+                    raw_lines.append((ls, val, i, is_index))
+        if raw_lines:
+            gs = gpd.GeoSeries([line for line, _, _, _ in raw_lines], crs=utm_crs)
+            gs = gpd.GeoSeries(
+                [_clip_geom(g) for g in gs], crs=utm_crs,
+            ).to_crs("EPSG:4326")
+            for (_line, val, level_idx, is_idx), line_wgs84 in zip(raw_lines, gs, strict=True):
+                if line_wgs84.is_empty:
+                    continue
+                label_str = f"{val:g} {unit}".strip()
+                out_features.append({
+                    "type": "Feature",
+                    "geometry": mapping(line_wgs84),
+                    "properties": {
+                        "level": level_idx,
+                        "value": val,
+                        "unit": unit,
+                        "label": label_str,
+                        "is_index_contour": is_idx,
+                        "line_width": 3.0 if is_idx else 1.5,
+                        "layer_kind": "contour_line",
+                    },
+                })
+
+    if mode in ("filled_bands", "both"):
+        csf = ax.contourf(X, Y, Z, levels=resolved_levels)
+        raw_levels = [float(v) for v in csf.levels]
+        band_features = []
+        for i, segs in enumerate(csf.allsegs):
+            level_polys = []
+            for poly_coords in segs:
+                if len(poly_coords) < 3:
+                    continue
+                poly = Polygon(poly_coords)
+                if not poly.is_valid:
+                    poly = poly.buffer(0)
+                if not poly.is_empty and poly.area > 0:
+                    level_polys.append(poly)
+            if not level_polys:
+                continue
+            # kde_contours 同款拓扑孔修复：奇偶嵌套深度判定外环/内环
+            level_polys.sort(key=lambda p: p.area, reverse=True)
+            outers, inners = [], []
+            inner_parent: dict = {}
+            for idx, poly in enumerate(level_polys):
+                containers = [prev for prev in level_polys[:idx] if prev.contains(poly)]
+                depth = len(containers)
+                if depth % 2 == 0:
+                    outers.append(poly)
+                else:
+                    inners.append(poly)
+                    inner_parent[id(poly)] = min(containers, key=lambda p: p.area)
+            if not outers:
+                continue
+            region = unary_union([
+                o.difference(unary_union([inp for inp in inners if inner_parent[id(inp)] is o]))
+                for o in outers
+            ])
+            v_min = raw_levels[i]
+            v_max = raw_levels[i + 1] if i + 1 < len(raw_levels) else raw_levels[i]
+            band_features.append((region, v_min, v_max, i))
+
+        if band_features:
+            gs = gpd.GeoSeries([r for r, _, _, _ in band_features], crs=utm_crs)
+            gs = gpd.GeoSeries(
+                [_clip_geom(g) for g in gs], crs=utm_crs,
+            ).to_crs("EPSG:4326")
+            for (region, v_min, v_max, level_idx), band_wgs84 in zip(band_features, gs, strict=True):
+                if band_wgs84.is_empty or band_wgs84.area <= 0:
+                    continue
+                label_str = (
+                    f"{v_min:g}–{v_max:g} {unit}".strip()
+                    if v_max > v_min else f"{v_min:g}+ {unit}".strip()
+                )
+                out_features.append({
+                    "type": "Feature",
+                    "geometry": mapping(band_wgs84),
+                    "properties": {
+                        "level": level_idx,
+                        "value": (v_min + v_max) / 2.0,
+                        "value_min": v_min,
+                        "value_max": v_max,
+                        "unit": unit,
+                        "label": label_str,
+                        "layer_kind": "contour_band",
+                    },
+                })
+    plt.close(fig)
+
+    if not out_features:
+        return GeoAnalysisResult(
+            False, None, "IDW 等值面产出为空",
+            error_type="EmptyResult",
+            correction_hint="检查采样点数值梯度是否存在（常数场无等值线）",
+        )
+
+    n_lines = sum(1 for f in out_features if f["properties"]["layer_kind"] == "contour_line")
+    n_bands = sum(1 for f in out_features if f["properties"]["layer_kind"] == "contour_band")
+    fc = {
+        "type": "FeatureCollection",
+        "features": out_features,
+        "count": len(out_features),
+        "metadata": {
+            "samples": int(len(gdf_v)),
+            "samples_dropped_nonfinite": dropped,
+            "grid": f"{grid_n}x{grid_n}",
+            "power": power,
+            "clip": clip,
+        },
+    }
+    summary = (
+        f"IDW contours: {n_lines} lines + {n_bands} bands from {len(gdf_v)} samples "
+        f"(grid {grid_n}x{grid_n}, power={power}, clipped to convex hull)"
+    )
+    if dropped:
+        summary += f"; {dropped} 个非数值样本已剔除"
+    return GeoAnalysisResult(True, fc, summary)

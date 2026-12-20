@@ -663,6 +663,46 @@ def register_spatial_stats_tools(registry: ToolRegistry):
             result_dict = trim_features(result_dict)
         return result_dict
 
+    @tool(registry, name="idw_contours",
+           description=(
+               "IDW 值场插值等值线/等值面一条龙：离散采样点+数值字段 → 反距离权重插值 → 平滑等值线+分级等值面带。"
+               "✅ 用于：PM2.5/气温/降水等连续场制图——输出带数值注记属性的等值线与按凸包裁切的等值面。"
+               "\n❌ 不要用于：点密度分布 — 用 kde_contours（密度语义不同）；原始插值网格 — 用 idw_interpolation。"
+               "\n关键约束：输出严格裁切在采样点凸包内（不外推）；至少 5 个有效数值采样点。"
+           ),
+           tier=2, domains=["statistics"],
+           param_descriptions={
+               "geojson": "点要素集 GeoJSON 或引用(ref:xxx)，须含数值属性字段",
+               "value_field": "要插值的数值属性字段名（如 'pm25' 'temperature'）",
+               "levels": "等值面级数（整数，默认 8）或显式数值等级列表（如 [12, 35, 55, 150]）",
+               "mode": "几何模式：'lines'/'filled_bands'/'both'（默认 both）",
+               "power": "IDW 幂次（默认 2.0，越大越局部化）",
+               "unit": "物理单位注记（如 'µg/m³' '°C'）",
+           },
+           side_effect="deterministic_compute",
+           network=False,
+           deterministic=True,
+           latency_class="slow",
+           memory_class="heavy",
+           scale_class="large",
+           tags=("等值线", "等值面", "idw", "插值", "contour", "isolines", "isobands"),
+           output_semantic_type="geojson_fc",
+           result_size_policy="ref_offload",
+           failure_modes=("invalid_args", "missing_data", "memory"))
+    @cached_tool(ttl=86400)
+    def idw_contours(geojson: GeoJSONArg, value_field: str, levels: LevelsArg = 8, mode: str = "both", power: float = 2.0, unit: str = "") -> dict:
+        res = SpatialAnalyzer.idw_contours(geojson, value_field, levels=levels, mode=mode, power=power, unit=unit)
+        if not res.success:
+            return std_error_response(
+                res.summary, code="VALIDATION_ERROR",
+                error_type=res.error_type or "ValueError",
+                correction_hint=res.correction_hint,
+            )
+        result_dict = res.data
+        if isinstance(result_dict, dict) and result_dict.get("type") == "FeatureCollection":
+            result_dict = trim_features(result_dict)
+        return result_dict
+
     @tool(registry, name="voronoi_polygons",
            description="生成 Voronoi (泰森多边形/Thiessen多边形)，将空间按最近邻原则划分为势力范围",
            tier=2, domains=["statistics"],

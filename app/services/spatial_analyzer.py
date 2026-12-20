@@ -356,6 +356,26 @@ class SpatialAnalyzer:
         return _kde_contours(features, levels=levels, bandwidth=bandwidth, mode=mode, unit=unit)
 
     @classmethod
+    @spatial_operator(name="IDW contour")
+    def idw_contours(
+        cls,
+        features: Any,
+        value_field: str,
+        levels: Any = 8,
+        mode: str = "both",
+        power: float = 2.0,
+        grid_size: int = 100,
+        clip: str = "convex_hull",
+        unit: str = "",
+        callback: Optional[Callable] = None,
+    ) -> GeoAnalysisResult:
+        from app.lib.geo_analysis.interpolation import idw_contours as _idw_contours_impl
+        return _idw_contours_impl(
+            features, value_field, levels=levels, mode=mode, power=power,
+            grid_size=grid_size, clip=clip, unit=unit,
+        )
+
+    @classmethod
     @spatial_operator(name="Voronoi tessellation")
     def voronoi_polygons(
         cls,
