@@ -3,17 +3,21 @@
 ``tool_decisions.jsonl`` 仍是唯一事实源，写入格式不变。本模块把既有
 线性扫描沉淀为可重建的 SQLite 派生索引：按 ``session_id`` 与 ``round``
 建复合索引，分叉合并与会话导出只读取命中会话的投影行，不再为单次
-查询扫描/解析全量日志。自由文本与完整 ``tool_args`` 不进索引。
+查询解析/投影全量 JSONL；新鲜命中仍需流式读取源字节计算 sha256
+（correctness-first 指纹成本），但不解析行、不重建投影。自由文本与
+完整 ``tool_args`` 不进索引。
 
 索引文件与源日志同目录、同名 ``.index.sqlite``。有效性指纹 =
-``(size, mtime_ns)``：日志是 append-only，追加必然增大文件；mtime
-再覆盖「同字节数重写/替换」的运维边界，同指纹才视为没有新增事实。
-索引损坏、缺席或落后于追加时在临时库整体重建并原子替换；落盘失败
+``(size, mtime_ns, sha256)``：日志是 append-only，追加必然增大文件；
+mtime 覆盖常规「同字节数重写/替换」边界，内容摘要再覆盖 mtime 被
+还原/对齐后的同指纹假象。索引损坏、缺席或落后于追加时在临时库整体
+重建并原子替换；落盘失败
 不影响当次内存索引的读取结果。消费方对索引只有 SELECT —— 「只读」
 指读面绝不回写源日志或把索引当成第二事实源。
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -25,7 +29,7 @@ from urllib.parse import quote
 
 logger = logging.getLogger(__name__)
 
-DECISION_LOG_INDEX_VERSION = 1
+DECISION_LOG_INDEX_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE meta (
@@ -89,12 +93,13 @@ def _project_record(record: dict[str, Any], *, ordinal: int, line_no: int) -> di
 
 
 def _scan_source(log_path: Path) -> tuple[
-    list[tuple[int, dict[str, Any]]], int, int, int, bool,
+    list[tuple[int, dict[str, Any]]], int, int, int, bool, str,
 ]:
     """逐行扫描源 JSONL。
 
-    返回 ``(有效记录, 源字节数, 坏行数, mtime_ns, 源是否存在)``。
-    ``mtime_ns`` 取自扫描开始时打开的同一文件句柄；扫描期间的并发追加
+    返回 ``(有效记录, 源字节数, 坏行数, mtime_ns, 源是否存在, sha256)``。
+    ``size``/``sha256`` 都来自同一次读到的字节串，二者始终相互一致；
+    ``mtime_ns`` 取自扫描开始时打开的同一文件句柄。扫描期间的并发追加
     只会让索引偏旧并在下次读取时重建（保守方向），不会把缺失条目误标
     为新鲜。
     """
@@ -103,7 +108,7 @@ def _scan_source(log_path: Path) -> tuple[
             stat = os.fstat(fh.fileno())
             raw = fh.read()
     except FileNotFoundError:
-        return [], 0, 0, 0, False
+        return [], 0, 0, 0, False, ""
     text = raw.decode("utf-8", errors="replace")
     rows: list[tuple[int, dict[str, Any]]] = []
     malformed = 0
@@ -119,7 +124,10 @@ def _scan_source(log_path: Path) -> tuple[
             malformed += 1
             continue
         rows.append((line_no, record))
-    return rows, len(raw), malformed, int(stat.st_mtime_ns), True
+    return (
+        rows, len(raw), malformed, int(stat.st_mtime_ns), True,
+        hashlib.sha256(raw).hexdigest(),
+    )
 
 
 def _project_rows(rows: list[tuple[int, dict[str, Any]]]) -> dict[str, list[dict[str, Any]]]:
@@ -145,6 +153,7 @@ def _index_payload(
     source_mtime_ns: int,
     malformed_lines: int,
     source_exists: bool,
+    source_sha256: str,
 ) -> tuple[dict[str, Any], dict[str, list[dict[str, Any]]]]:
     sessions_entries = _project_rows(rows)
     sessions: dict[str, dict[str, Any]] = {}
@@ -161,6 +170,7 @@ def _index_payload(
             "exists": source_exists,
             "size": source_size,
             "mtime_ns": source_mtime_ns,
+            "sha256": source_sha256,
             "entry_count": len(rows),
             "malformed_lines": malformed_lines,
         },
@@ -191,6 +201,7 @@ def _write_sqlite_index(
                 ("exists", "1" if source["exists"] else "0"),
                 ("size", str(source["size"])),
                 ("mtime_ns", str(source.get("mtime_ns") or 0)),
+                ("sha256", str(source.get("sha256") or "")),
                 ("entry_count", str(source["entry_count"])),
                 ("malformed_lines", str(source["malformed_lines"])),
             ]
@@ -241,11 +252,13 @@ def rebuild_decision_log_index(log_path: Optional[Path] = None) -> dict[str, Any
     失败只记 warning —— 索引是可重建缓存，绝不反压读取主流程。
     """
     path = _resolve_log_path(log_path)
-    rows, source_size, malformed, source_mtime_ns, exists = _scan_source(path)
+    rows, source_size, malformed, source_mtime_ns, exists, source_sha256 = (
+        _scan_source(path))
     index, sessions_entries = _index_payload(
         rows, log_path=path, source_size=source_size,
         source_mtime_ns=source_mtime_ns,
         malformed_lines=malformed, source_exists=exists,
+        source_sha256=source_sha256,
     )
     try:
         _write_sqlite_index(decision_log_index_path(path), index, sessions_entries)
@@ -273,8 +286,12 @@ def _read_meta(path: Path) -> Optional[dict[str, str]]:
     return {str(k): str(v) for k, v in rows}
 
 
-def _meta_is_fresh(meta: dict[str, str], log_path: Path) -> bool:
-    """append-only 源的廉价有效性判定：``(size, mtime_ns)`` 均不变。"""
+def _meta_matches_file_stat(meta: dict[str, str], log_path: Path) -> bool:
+    """命中路径入口的廉价预检：只做 ``(size, mtime_ns)`` stat 比较。
+
+    这只是快速排除明显陈旧索引的门禁，**不是**新鲜性证明；返回前仍由
+    ``_meta_is_fresh`` 做含内容摘要的强复核。
+    """
     if meta.get("version") != str(DECISION_LOG_INDEX_VERSION):
         return False
     exists = log_path.exists()
@@ -288,6 +305,50 @@ def _meta_is_fresh(meta: dict[str, str], log_path: Path) -> bool:
         meta.get("exists") == "1"
         and int(meta.get("size") or -1) == stat.st_size
         and int(meta.get("mtime_ns") or -1) == int(stat.st_mtime_ns)
+    )
+
+
+def _source_file_fingerprint(log_path: Path) -> tuple[bool, int, int, str]:
+    """读取当前源文件指纹 ``(exists, size, mtime_ns, sha256)``。
+
+    摘要按流式读取计算，``size``/``mtime_ns`` 取读完后的同一文件句柄
+    ``fstat``：若并发追加在读取期间落地，post-read stat 与索引指纹失配，
+    结果只会保守重建；若 stat 未变，则摘要精确对应该快照内容。
+    """
+    try:
+        with log_path.open("rb") as fh:
+            digest = hashlib.sha256()
+            while True:
+                chunk = fh.read(1024 * 1024)
+                if not chunk:
+                    break
+                digest.update(chunk)
+            stat = os.fstat(fh.fileno())
+    except FileNotFoundError:
+        return False, 0, 0, ""
+    return True, int(stat.st_size), int(stat.st_mtime_ns), digest.hexdigest()
+
+
+def _meta_is_fresh(meta: dict[str, str], log_path: Path) -> bool:
+    """源有效性判定：``(size, mtime_ns, sha256)`` 均不变。
+
+    ADR-0355 WP3：size+mtime 可被「同字节重写 + mtime 还原」欺骗，因此
+    内容摘要是 freshness 的必要组成；缺少摘要的旧索引一律视为陈旧并重建。
+    """
+    if meta.get("version") != str(DECISION_LOG_INDEX_VERSION):
+        return False
+    try:
+        exists, size, mtime_ns, sha256 = _source_file_fingerprint(log_path)
+    except OSError:
+        return False
+    if not exists:
+        return meta.get("exists") == "0"
+    return (
+        meta.get("exists") == "1"
+        and int(meta.get("size") or -1) == size
+        and int(meta.get("mtime_ns") or -1) == mtime_ns
+        and bool(meta.get("sha256"))
+        and str(meta.get("sha256") or "") == sha256
     )
 
 
@@ -315,6 +376,7 @@ def _materialize_index(path: Path, meta: dict[str, str]) -> dict[str, Any]:
             "exists": meta.get("exists") == "1",
             "size": int(meta.get("size") or 0),
             "mtime_ns": int(meta.get("mtime_ns") or 0),
+            "sha256": str(meta.get("sha256") or ""),
             "entry_count": int(meta.get("entry_count") or 0),
             "malformed_lines": int(meta.get("malformed_lines") or 0),
         },
@@ -380,12 +442,13 @@ def _indexed_entries(
 ) -> tuple[list[dict[str, Any]], bool, dict[str, Any]]:
     """索引读取共享路径；``fork_merge_source`` 限定合并来源投影。
 
-    ADR-0353 WP6④：命中路径在查询完成后用**同一 meta 快照**复核源日志
-    ``(size, mtime_ns)`` —— 消除「检查已过、查询期间源被追加 → 命中返回
-    落后投影」的检查→查询窗（append-only 语义下追加必然改变两者）。复核
-    通过到返回之间仍存在无锁读固有的残余窗（复核→返回），append-only 下
-    由下一次读取自愈。复核失配或索引损坏都落到重建路径（物化 dict 来自
-    当场扫描，无窗）。
+    ADR-0355 WP3：命中路径先用 ``(size, mtime_ns)`` 做廉价预检并查询
+    SQLite，把投影完整物化后，再在返回前的最后一步用**同一 meta 快照**
+    强复核源日志 ``(size, mtime_ns, sha256)``。
+    两次源标识读取之间发生的追加/同字节重写都会使复核失配并落到当场
+    重建路径（物化 dict 来自当场扫描），因此不会返回缺失该追加的命中
+    投影。无锁读无法承诺「复核之后、调用方消费之前」的外部世界静止；
+    此处把残余窗压缩到返回动作本身，方向仍是保守失配而非陈旧命中。
     """
     path = _resolve_log_path(log_path)
     index_path = decision_log_index_path(path)
@@ -395,7 +458,7 @@ def _indexed_entries(
         "source_exists": path.exists(),
     }
     meta = _read_meta(index_path)
-    if meta is not None and _meta_is_fresh(meta, path):
+    if meta is not None and _meta_matches_file_stat(meta, path):
         entries = None
         try:
             if fork_merge_source is None:
@@ -406,10 +469,14 @@ def _indexed_entries(
         except (OSError, sqlite3.Error, ValueError):
             # 索引文件损坏按可重建缓存处理，落到重建路径。
             entries = None
-        if entries is not None and _meta_is_fresh(meta, path):
-            meta_out["index_used"] = True
-            meta_out["source_exists"] = meta.get("exists") == "1"
-            return [dict(e) for e in entries if isinstance(e, dict)], True, meta_out
+        if entries is not None:
+            # 先完整物化返回对象，再做最后一次 freshness 复核；复核是命中
+            # 路径返回前的最后一个文件系统读取动作。
+            projected_hit = [dict(e) for e in entries if isinstance(e, dict)]
+            if _meta_is_fresh(meta, path):
+                meta_out["index_used"] = True
+                meta_out["source_exists"] = meta.get("exists") == "1"
+                return projected_hit, True, meta_out
     try:
         index = rebuild_decision_log_index(path)
     except OSError as exc:
@@ -484,7 +551,7 @@ def verify_decision_log_index(
             index = _materialize_index(index_path, meta)
         except (OSError, sqlite3.Error, ValueError) as exc:
             return [f"index unreadable: {type(exc).__name__}"]
-    rows, _size, _malformed, _mtime_ns, _exists = _scan_source(path)
+    rows, _size, _malformed, _mtime_ns, _exists, _sha256 = _scan_source(path)
     expected = _project_rows(rows)
     actual = {
         str(sid): (bucket.get("entries") or [])

@@ -30,6 +30,8 @@ from typing import Any, Mapping, Optional, Protocol, Sequence
 # ── 常量（封闭词表） ────────────────────────────────────────────────
 
 DECISION_ASSIST_ENV = "PI_DECISION_ASSIST"
+DECISION_ASSIST_MAX_CALLS_ENV = "PI_DECISION_ASSIST_MAX_CALLS_PER_TURN"
+DEFAULT_MAX_CALLS_PER_TURN = 1
 
 DOMAIN_TASK_IDENTIFICATION = "task_identification"
 DOMAIN_TEMPLATE_CANDIDATES = "template_candidates"
@@ -56,11 +58,13 @@ REASON_UNKNOWN_CHOICE = "unknown_choice"
 REASON_LOW_CONFIDENCE = "low_confidence"
 REASON_EXTRA_ANSWERS = "extra_answers"
 REASON_DUPLICATE = "duplicate_result"
+REASON_BUDGET_EXCEEDED = "budget_exceeded"
 REJECT_REASONS = frozenset({
     REASON_DISABLED, REASON_NOT_APPLICABLE, REASON_OVERSIZED_STATE,
     REASON_MALFORMED, REASON_PROVIDER_ERROR, REASON_ABORTED,
     REASON_MISSING_ANSWER, REASON_WRONG_TYPE, REASON_UNKNOWN_CHOICE,
     REASON_LOW_CONFIDENCE, REASON_EXTRA_ANSWERS, REASON_DUPLICATE,
+    REASON_BUDGET_EXCEEDED,
 })
 
 #: 保守置信下限：choice 域要求 ≥0.60；bool 域 yes 判定要求 ≥0.70，
@@ -95,6 +99,27 @@ def decision_assist_enabled(environ: Optional[Mapping[str, str]] = None) -> bool
     if raw in ("1", "true", "on"):
         return True
     return False
+
+
+def decision_assist_max_calls_per_turn(
+    environ: Optional[Mapping[str, str]] = None,
+) -> int:
+    """每回合真实 classify 调用上限（ADR-0355 WP1）。
+
+    未设/空 → ``DEFAULT_MAX_CALLS_PER_TURN``（1）；非负整数显式配置，
+    ``0`` 表示该部署不允许任何真实分类调用（全部 typed 回落）；负数或
+    无法解析的取值保守回到 1（成本边界不猜）。缓存命中与 no_provider
+    短路不产生真实调用，不消耗预算。
+    """
+    env = os.environ if environ is None else environ
+    raw = str(env.get(DECISION_ASSIST_MAX_CALLS_ENV, "")).strip()
+    if raw == "":
+        return DEFAULT_MAX_CALLS_PER_TURN
+    try:
+        value = int(raw, 10)
+    except (TypeError, ValueError):
+        return DEFAULT_MAX_CALLS_PER_TURN
+    return value if value >= 0 else DEFAULT_MAX_CALLS_PER_TURN
 
 
 def _clip(text: Any, limit: int = MAX_FIELD_CHARS) -> str:
@@ -169,13 +194,30 @@ def build_task_identification_request(
     """
     unique: list[str] = []
     descriptions: dict[str, str] = {}
-    for _rule_id, task, _spec, _span in task_candidates:
-        if task not in unique:
-            unique.append(task)
-            descriptions.setdefault(task, task.replace("_", " "))
+    best_key_by_task: dict[str, tuple[int, int]] = {}
+    try:
+        for _rule_id, task, spec, span in task_candidates:
+            if task not in unique:
+                unique.append(task)
+                descriptions.setdefault(task, task.replace("_", " "))
+            key = (int(spec), int(span))
+            if task not in best_key_by_task or key > best_key_by_task[task]:
+                best_key_by_task[task] = key
+    except (TypeError, ValueError):
+        # DecisionRequest 构造是纯函数边界；畸形候选不得穿透 wiring 的
+        # 「任何路径都不抛出」契约。无法规整时不出题 = 确定性规则原样胜出。
+        return None
     if len(unique) < 2:
         return None
-    candidates = tuple(unique[:MAX_CANDIDATES])
+    # ADR-0355 WP1 成本边界：真实分类只在「规则确实无法裁决」的决策点
+    # 发生。可操作性定义与 apply_task_choice 的采纳闸相同：裁决序前两元
+    # (specificity, span) 的最高键由至少两个不同任务并列持有。span 或
+    # specificity 已分胜负时，即使候选总数 ≥2 也不出题（零真实调用）。
+    top_key = max(best_key_by_task.values())
+    viable = [task for task in unique if best_key_by_task[task] == top_key]
+    if len(viable) < 2:
+        return None
+    candidates = tuple(viable[:MAX_CANDIDATES])
     descriptions = {cid: descriptions[cid] for cid in candidates}
     request = DecisionRequest(
         domain=DOMAIN_TASK_IDENTIFICATION,
@@ -421,7 +463,7 @@ def default_model_ref(environ: Optional[Mapping[str, str]] = None) -> str:
 
 
 class DecisionAssist:
-    """出题 → 传输 → 验证 的聚合器（dedupe 有界，幂等）。
+    """出题 → 传输 → 验证 的聚合器（结果缓存/回合预算有界，幂等）。
 
     用法：``outcome = await assist.assist(request)``；``outcome.ok`` 为假时
     调用方直接沿用确定性结果。**不得**用 outcome 越过任何确定性闸。
@@ -435,27 +477,93 @@ class DecisionAssist:
         model_ref: Optional[str] = None,
         environ: Optional[Mapping[str, str]] = None,
         dedupe_capacity: int = 64,
+        max_calls_per_turn: Optional[int] = None,
     ) -> None:
         self._transport = transport
         self._enabled = (decision_assist_enabled(environ)
                          if enabled is None else bool(enabled))
         self._model_ref = (default_model_ref(environ)
                            if model_ref is None else model_ref)
-        self._seen: OrderedDict[tuple[str, str], DecisionOutcome] = OrderedDict()
+        # (scope, request_id, context_fingerprint) → 已完成结果。该结构在
+        # ADR-0355 起是**结果缓存**（LRU 复用），不只是幂等去重；容量保持
+        # 有界，防止长驻进程按会话/查询无限增长。
+        self._cache: OrderedDict[tuple[str, str, str], DecisionOutcome] = OrderedDict()
         self._inflight: set[tuple[str, str]] = set()
         self._dedupe_capacity = max(4, int(dedupe_capacity))
+        if max_calls_per_turn is None:
+            self._max_calls_per_turn = decision_assist_max_calls_per_turn(environ)
+        else:
+            # 显式构造参数与 env 同一保守语义：非法/负值不意外变成
+            # 「0=禁止」或放大成本，统一回默认 1；只有字面 0 才是禁止。
+            try:
+                configured_max = int(max_calls_per_turn)
+            except (TypeError, ValueError):
+                configured_max = DEFAULT_MAX_CALLS_PER_TURN
+            self._max_calls_per_turn = (
+                configured_max if configured_max >= 0 else DEFAULT_MAX_CALLS_PER_TURN)
+        # 每回合真实调用计数。key 由调用方以 ``session\x1fturn`` 传入；
+        # 容量有界（回合结束后条目只会老化淘汰，不需要显式清理钩子）。
+        self._turn_calls: OrderedDict[str, int] = OrderedDict()
+        self._turn_calls_capacity = max(16, self._dedupe_capacity * 4)
 
     @property
     def enabled(self) -> bool:
         return self._enabled
 
+    @staticmethod
+    def _context_fingerprint(request: DecisionRequest) -> str:
+        """分类输入的强指纹（canonical JSON + sha256）。
+
+        request_id 目前只覆盖 query/candidates，**不覆盖 state**；结果缓存
+        必须按完整出题上下文键控，否则同查询不同会话状态会错配复用。
+        """
+        payload = {
+            "domain": request.domain,
+            "question_key": request.question_key,
+            "question": request.question,
+            "candidates": list(request.candidates),
+            "state": request.state,
+            "confidence_floor": request.confidence_floor,
+        }
+        raw = json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                         separators=(",", ":"))
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    def _cache_get(self, key: tuple[str, str, str]) -> Optional[DecisionOutcome]:
+        outcome = self._cache.get(key)
+        if outcome is not None:
+            self._cache.move_to_end(key)
+        return outcome
+
+    def _cache_put(self, key: tuple[str, str, str],
+                   outcome: DecisionOutcome) -> None:
+        self._cache[key] = outcome
+        self._cache.move_to_end(key)
+        while len(self._cache) > self._dedupe_capacity:
+            self._cache.popitem(last=False)
+
+    def _turn_call_count(self, budget_scope: str) -> int:
+        return self._turn_calls.get(budget_scope, 0)
+
+    def _record_turn_call(self, budget_scope: str) -> None:
+        self._turn_calls[budget_scope] = self._turn_call_count(budget_scope) + 1
+        self._turn_calls.move_to_end(budget_scope)
+        while len(self._turn_calls) > self._turn_calls_capacity:
+            self._turn_calls.popitem(last=False)
+
     async def assist(self, request: Optional[DecisionRequest],
-                     *, scope: str = "") -> DecisionOutcome:
+                     *, scope: str = "", budget_scope: str = "") -> DecisionOutcome:
         """执行一次有界决策辅助。
 
-        ``scope``：dedupe 作用域（调用方传 session_id）—— 同一 request_id
+        ``scope``：缓存/幂等作用域（调用方传 session_id）—— 同一上下文
         在不同会话互不影响，避免「同查询跨会话共享判定状态」。同 scope 下
-        并发同 id（in-flight）与已完成重放都 typed 拒绝（幂等契约）。
+        并发同 id（in-flight）仍 typed 拒绝（单次幂等契约）；已完成的相同
+        上下文则命中有界 LRU 结果缓存并复用 outcome（零新增真实调用）。
+
+        ``budget_scope``：每回合真实调用计数作用域（生产接线传
+        ``session_id\x1fturn_id``）。缺省时保守回落到 ``scope``——宁可
+        在非 turn 上下文少调用，也不放宽成本上限。超限返回
+        ``budget_exceeded``，调用方按既有 rejected 语义回落确定性规则。
         """
         if request is None or request.domain not in DOMAINS:
             return DecisionOutcome(status=STATUS_REJECTED,
@@ -464,37 +572,54 @@ class DecisionAssist:
                                    reason_code=REASON_NOT_APPLICABLE)
         if not self._enabled:
             return _reject(request, REASON_DISABLED)
-        key = (scope, request.request_id)
-        prior = self._seen.get(key)
-        if prior is not None or key in self._inflight:
+        try:
+            fingerprint = self._context_fingerprint(request)
+        except (TypeError, ValueError):
+            # DecisionRequest 是公开 dataclass；调用方塞入不可 JSON 序列化的
+            # question/state 时不得穿透 wiring「任何路径都不抛出」契约。
+            return _reject(request, REASON_MALFORMED)
+        cache_key = (scope, request.request_id, fingerprint)
+        prior = self._cache_get(cache_key)
+        if prior is not None:
+            return prior
+        inflight_key = (scope, request.request_id)
+        if inflight_key in self._inflight:
             return DecisionOutcome(
                 status=STATUS_REJECTED, domain=request.domain,
                 request_id=request.request_id, reason_code=REASON_DUPLICATE)
         if not self._model_ref or self._transport is None:
-            outcome = _reject(request, REASON_NO_PROVIDER)
-        else:
-            # check-then-set 原子化：先占 in-flight 再 await（事件循环单线程
-            # 内同 tick 串行；await 期间到达的并发调用会命中 in-flight）。
-            self._inflight.add(key)
+            return _reject(request, REASON_NO_PROVIDER)
+        effective_budget_scope = budget_scope or scope
+        if self._turn_call_count(effective_budget_scope) >= self._max_calls_per_turn:
+            return _reject(request, REASON_BUDGET_EXCEEDED)
+
+        # check-then-set 原子化：先占 in-flight 再 await（事件循环单线程
+        # 内同 tick 串行；await 期间到达的并发调用会命中 in-flight）。真实
+        # 调用在发起前计入回合预算——即使传输失败，成本也已经发生。
+        self._inflight.add(inflight_key)
+        self._record_turn_call(effective_budget_scope)
+        cacheable = False
+        try:
             try:
-                try:
-                    raw = await self._transport.classify(
-                        self._model_ref, request.to_classifier_context())
-                except DecisionTransportUnavailable:
-                    outcome = DecisionOutcome(
-                        status=STATUS_UNAVAILABLE, domain=request.domain,
-                        request_id=request.request_id,
-                        reason_code=REASON_NO_PROVIDER)
-                except Exception:  # noqa: BLE001 —— 传输层任何异常都诚实拒绝
-                    outcome = _reject(request, REASON_PROVIDER_ERROR)
-                else:
-                    outcome = validate_classifier_result(
-                        request, raw, seen_request_ids=None)
-            finally:
-                self._inflight.discard(key)
-        self._seen[key] = outcome
-        while len(self._seen) > self._dedupe_capacity:
-            self._seen.popitem(last=False)
+                raw = await self._transport.classify(
+                    self._model_ref, request.to_classifier_context())
+            except DecisionTransportUnavailable:
+                outcome = DecisionOutcome(
+                    status=STATUS_UNAVAILABLE, domain=request.domain,
+                    request_id=request.request_id,
+                    reason_code=REASON_NO_PROVIDER)
+            except Exception:  # noqa: BLE001 —— 传输层任何异常都诚实拒绝
+                outcome = _reject(request, REASON_PROVIDER_ERROR)
+            else:
+                outcome = validate_classifier_result(
+                    request, raw, seen_request_ids=None)
+                # 只有真实返回的分类结果（即使随后因畸形/低置信被 typed
+                # 拒绝）才可缓存；传输异常不是结果，不能把瞬时故障粘滞化。
+                cacheable = True
+        finally:
+            self._inflight.discard(inflight_key)
+        if cacheable:
+            self._cache_put(cache_key, outcome)
         return outcome
 
 

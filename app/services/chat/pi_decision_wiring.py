@@ -65,6 +65,24 @@ def reset_decision_assist() -> None:
     _ASSIST = None
 
 
+def _turn_budget_scope(scope: str) -> str:
+    """每回合真实 classify 计数键（``session\x1fturn``）。
+
+    turn_id 来自已验证 RuntimeContext（ContextVar；与 goal_repair_tools
+    同款先例）。非 turn 上下文（离线评估/定向单测）没有 turn_id 时保守
+    使用 ``<scope>\x1fno-turn``：同一会话内只放行默认上限次数，绝不因
+    上下文缺失而放宽成本边界。
+    """
+    try:
+        from app.core.runtime_context import current_runtime_context
+
+        ctx = current_runtime_context()
+        turn_id = str(getattr(ctx, "turn_id", "") or "") if ctx else ""
+    except Exception:  # noqa: BLE001 —— 关联上下文不可用时保守降级
+        turn_id = ""
+    return f"{scope}\x1f{turn_id or 'no-turn'}"
+
+
 def _task_state_fields(intent: Any) -> dict[str, str]:
     return {
         "task_type": getattr(intent, "task", ""),
@@ -144,22 +162,30 @@ async def assist_map_request_intent(
     )
 
     with bind_out_of_band_scope(scope):
-        outcome = await helper.assist(request, scope=scope)
+        outcome = await helper.assist(
+            request, scope=scope, budget_scope=_turn_budget_scope(scope))
     assisted_task = pd.apply_task_choice(outcome, decision.candidates,
                                          intent.task)
+    proposed_task = assisted_task != intent.task
     entry: dict[str, Any] = {
         "domain": pd.DOMAIN_TASK_IDENTIFICATION,
         "status": outcome.status,
         "reason_code": outcome.reason_code,
         "response_id": outcome.response_id,
         "confidence": round(outcome.confidence, 4),
-        "applied": assisted_task != intent.task,
+        "applied": False,
     }
-    if entry["applied"]:
-        intent = semantic_merge_task_hint(intent, assisted_task)
-        # 澄清默认项联动（仅当策略已产出 task 反问且采纳任务在选项中）
-        entry["clarification_default_applied"] = _apply_clarification_default(
-            intent, assisted_task, outcome)
+    if proposed_task:
+        merged_intent = semantic_merge_task_hint(intent, assisted_task)
+        # merge_intent_hints 的保护栏可能拒绝覆盖（如不可降级评价任务）。
+        # ``applied`` 必须反映真实落账结果，而不是闸前提案；否则 decision
+        # meta 会把「被拒绝的翻转」披露成已应用。
+        entry["applied"] = getattr(merged_intent, "task", "") == assisted_task
+        intent = merged_intent
+        if entry["applied"]:
+            # 澄清默认项联动（仅当策略已产出 task 反问且采纳任务在选项中）
+            entry["clarification_default_applied"] = _apply_clarification_default(
+                intent, assisted_task, outcome)
     elif outcome.ok and outcome.choice and outcome.choice != intent.task:
         # 冲突双记（goal P5 WP1）：provider 答案合法但确定性闸拒绝应用
         # （特异性/span 裁决已分胜负）—— 规则优先，两路信号都进 decision
