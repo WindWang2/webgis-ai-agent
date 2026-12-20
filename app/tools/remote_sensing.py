@@ -236,7 +236,7 @@ def register_rs_tools(registry: ToolRegistry):
            tags=("dem", "高程", "地形", "copernicus", "elevation", "数字高程模型"),
            failure_modes=("network_error", "timeout", "empty_result"),
            )
-    async def fetch_dem(bbox) -> dict:
+    async def fetch_dem(bbox: str | list[float] | tuple[float, ...]) -> dict:
         # bbox 形态容忍（Open-6 r2 实证）：模型自然产出 JSON 数组——
         # str/list 同收（cartography 族 OptNumListArg 同纪律），非法仍诚实报错。
         if isinstance(bbox, (list, tuple)):

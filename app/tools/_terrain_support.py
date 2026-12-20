@@ -6,6 +6,7 @@ from typing import Any, List, Optional, Sequence, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from rasterio.io import DatasetReader
+    from rasterio.windows import Window
 
 import numpy as np
 
@@ -133,8 +134,10 @@ def _check_full_read_budget(src: "DatasetReader") -> None:
 
 
 def _windowed_read(
-    src, xy_bbox: Tuple[float, float, float, float], buffer_px: int = 2,
-):
+    src: "DatasetReader",
+    xy_bbox: Tuple[float, float, float, float],
+    buffer_px: int = 2,
+) -> Optional["Window"]:
     """顶点包络驱动的窗口读取（Open-6 r8 证据：一度 Cop-DEM 整瓦片
     3600×3600 撞 2M 像元安全封套，而剖面只需折线包络附近像元）。
 

@@ -42,7 +42,7 @@ def process_layer_ingestion(
     # TypeError: unhashable type，冒泡为「MapSpec 意图更新失败」。
     # 在摄取边界归一为稳定 id（ref/source id 优先），不产生第二份数据。
     raw_source = processed_layer.get("source", "default_source")
-    inline_source_decl: Optional[Dict[str, Any]] = None
+    inline_source_decl: Optional[Dict[str, object]] = None
     if isinstance(raw_source, dict):
         processed_layer["source"] = str(
             raw_source.get("id")

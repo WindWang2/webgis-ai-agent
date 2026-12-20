@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, List, Optional, Sequence, TypedDict
 
 from app.lib.storymap.spec import (
     CameraKeyframe,
@@ -21,6 +21,20 @@ from app.lib.storymap.spec import (
 MAX_STATIONS = 32
 
 _CENTER_RE = re.compile(r"^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$")
+
+
+class TourStationInput(TypedDict, total=False):
+    """Caller-provided station fields; required fields are checked at runtime."""
+
+    title: str
+    narrative: str
+    center: str | List[float] | tuple[float, float]
+    image_url: str
+    image_alt: str
+    zoom: float
+    pitch: float
+    bearing: float
+    arc_role: str
 
 
 def _norm_center(raw: Any, idx: int) -> List[float]:
@@ -92,7 +106,7 @@ def _clamp_bearing(raw: Any, idx: int) -> float:
 def build_tour_spec(
     *,
     title: str,
-    stations: List[Dict[str, Any]],
+    stations: Sequence[TourStationInput],
     session_id: str = "",
     default_zoom: Optional[float] = None,
 ) -> StoryMapSpec:

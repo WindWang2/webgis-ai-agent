@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, List, Optional
 
 from app.lib.gis.geodesy import geodesic_circle_ring
 from app.lib.gis.longitude import split_geometry_at_antimeridian
@@ -27,7 +27,7 @@ _MAX_TRACK_POINTS = 2000
 _MAX_RADIUS_KM = 20000.0  # 地球半周长 ~20015km——更大无几何意义
 
 
-def _err(msg: str, code: str = "invalid_args") -> Dict[str, Any]:
+def _err(msg: str, code: str = "invalid_args") -> dict[str, str]:
     return {"status": "error", "code": code, "message": msg}
 
 
@@ -144,7 +144,7 @@ def register_geodesy_overlay_tools(registry: ToolRegistry) -> None:
         radius_km: Optional[float] = None,
         coordinates: Any = None,
         session_id: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         kind = (op or "").strip().lower()
 
         if kind == "solar_terminator":
@@ -188,13 +188,13 @@ def register_geodesy_overlay_tools(registry: ToolRegistry) -> None:
                 ring = geodesic_circle_ring(c[0], c[1], rkm * 1000.0, n=128)
             except ValueError as exc:
                 return _err(str(exc))
-            geom: Dict[str, Any] = {
+            geom: dict[str, object] = {
                 "type": "Polygon",
                 "coordinates": [[[lng, lat] for lng, lat in ring]],
             }
             parts = split_geometry_at_antimeridian(geom)
             if len(parts) == 1:
-                out_geom: Dict[str, Any] = parts[0]
+                out_geom: dict[str, object] = parts[0]
             elif all(p.get("type") == "Polygon" for p in parts):
                 out_geom = {
                     "type": "MultiPolygon",

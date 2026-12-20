@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 
-import pytest
 
 import app.tools.public_fetch_tools as pft
 from app.tools.registry import ToolRegistry
@@ -43,7 +42,6 @@ def test_fetch_passes_lenient_content_type_to_cache(monkeypatch, tmp_path):
     )
     assert captured["json_content_type"] is None
     # 载荷落盘
-    import json as _json
     from pathlib import Path
     written = Path(tmp_path / "fetched").glob("*.json")
     assert any(True for _ in written), "payload 未写入工作区"

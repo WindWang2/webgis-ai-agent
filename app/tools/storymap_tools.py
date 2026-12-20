@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Optional
 
 from app.tools.brief_tools import _get_conversation, _open_db
 from app.tools.registry import ToolRegistry
@@ -15,7 +15,7 @@ from app.tools.registry import ToolRegistry
 logger = logging.getLogger(__name__)
 
 
-def register_storymap_tools(registry: ToolRegistry):
+def register_storymap_tools(registry: ToolRegistry) -> None:
     """注册叙事导览创作工具（tier=2，domains=["storymap"]）。"""
 
     @registry.tool(
@@ -72,7 +72,7 @@ def register_storymap_tools(registry: ToolRegistry):
         stations: Any,
         title: Optional[str] = None,
         session_id: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, object]:
         if not session_id:
             return {"error": "无法确定当前会话 ID。"}
         import json as _json

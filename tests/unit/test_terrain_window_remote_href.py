@@ -72,7 +72,10 @@ def test_https_href_never_touches_local_sandbox(monkeypatch):
         raise AssertionError("validate_data_path must not be called for remote hrefs")
 
     monkeypatch.setattr(ts, "validate_data_path", _explode)
-    ts._read_terrain_window("https://copernicus-dem-30m.s3.amazonaws.com/x/y.tif", None)
+    arr, _, _, _, _ = ts._read_terrain_window(
+        "https://copernicus-dem-30m.s3.amazonaws.com/x/y.tif", None
+    )
+    assert arr.shape == (4, 4)
 
 
 def test_local_path_still_uses_classic_channel(monkeypatch, tmp_path):

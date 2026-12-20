@@ -101,8 +101,8 @@ async def test_raster_source_mounted_and_array_stripped():
     from app.services.mapspec_store import mapspec_store
 
     spec = await mapspec_store.get_mapspec(session_id)
-    layers = [l for l in (spec.get("layers") or []) if isinstance(l, dict)]
-    raster_layers = [l for l in layers if l.get("type") == "raster"]
+    layers = [layer for layer in (spec.get("layers") or []) if isinstance(layer, dict)]
+    raster_layers = [layer for layer in layers if layer.get("type") == "raster"]
     assert raster_layers, (
         f"raster layer must be authored into MapSpec; layers={layers!r}"
     )

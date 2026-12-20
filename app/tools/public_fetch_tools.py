@@ -135,8 +135,8 @@ async def write_payload_to_workspace(
         except BaseException:
             try:
                 os.unlink(tmp_name)
-            except OSError:
-                pass
+            except OSError as exc:
+                logger.warning("failed to remove temporary fetch payload %s: %s", tmp_name, exc)
             raise
         return rel, None
     except WorkspaceError as exc:

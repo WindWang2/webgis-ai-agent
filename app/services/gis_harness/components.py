@@ -530,7 +530,7 @@ def elevation_profile_component(
                 raise ValueError("points 项必须含数值 distance_m/elevation_m")
             if not math.isfinite(float(d)) or not math.isfinite(float(e)):
                 raise ValueError("points 数值必须有限（NaN/Inf 非法）")
-            entry: Dict[str, Any] = {"distance_m": float(d), "elevation_m": float(e)}
+            entry: dict[str, float] = {"distance_m": float(d), "elevation_m": float(e)}
             # qa-openapi-b2（Open-6）：lon/lat 可选穿透（hover 联动载体）——
             # 两者皆有限数值才携带，缺一/坏值静默剔除该对而非污染通道。
             lon, lat = p.get("lon"), p.get("lat")

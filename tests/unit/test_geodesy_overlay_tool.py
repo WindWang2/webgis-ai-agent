@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 
-import pytest
 
 from app.tools.registry import ToolRegistry
 
@@ -131,7 +130,7 @@ def test_split_track_no_crossing_stays_single():
     out = asyncio.run(tool(op="split_track", coordinates=coords, session_id="s"))
     assert out.get("status") == "success", out
     geom = out["feature"]["geometry"]
-    n_pts = sum(len(l) for l in (geom["coordinates"] if geom["type"] == "MultiLineString" else [geom["coordinates"]]))
+    n_pts = sum(len(line) for line in (geom["coordinates"] if geom["type"] == "MultiLineString" else [geom["coordinates"]]))
     assert n_pts == 3
 
 

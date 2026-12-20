@@ -106,7 +106,7 @@ async def compile_via_cli(mapspec_file: Path, target_out_dir: Path) -> Dict[str,
 
 
 
-def _available_raster_dem_hint(sources) -> str:
+def _available_raster_dem_hint(sources: object) -> str:
     """Open-6 r5 证据：模型 upsert 内联 raster-dem 源后猜错派生 id
     （layer id ≠ 派生 source id），裸错误无恢复路径。列出 spec 内现有
     raster-dem 源 id——零个时如实说明，引导先注册源。"""

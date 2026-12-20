@@ -93,4 +93,5 @@ def test_spec_passes_model_validation_roundtrip():
 
     spec = build_tour_spec(title="t", stations=_stations(4), session_id="s1")
     payload = spec.model_dump(mode="json")
-    StoryMapSpec.model_validate(payload)  # 不抛即过
+    validated = StoryMapSpec.model_validate(payload)
+    assert validated.model_dump(mode="json") == payload
