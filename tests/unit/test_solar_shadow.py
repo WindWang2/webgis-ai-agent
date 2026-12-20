@@ -140,5 +140,8 @@ def test_tool_result_discloses_temporal_bind_hint():
     import inspect
     from app.tools import solar_shadow_tools
     src = inspect.getsource(solar_shadow_tools)
-    assert "bind_temporal_view" in src, "工具内未自动绑定 temporal 视图"
+    # 契约钉扎：必须经 registry dispatch（服务直调绕过 mutation 事件管线，
+    # temporal 契约不向前端传播——r3 实证 committed spec 滞留 revision 1）。
+    assert 'registry.dispatch' in src, "未走 registry dispatch"
+    assert '"temporal_view_bind"' in src, "工具内未自动绑定 temporal 视图"
     assert "temporal_bind" in src, "结果未披露 temporal_bind 状态"

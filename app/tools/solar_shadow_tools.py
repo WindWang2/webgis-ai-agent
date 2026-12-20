@@ -201,13 +201,25 @@ def register_solar_shadow_tools(registry: ToolRegistry) -> None:
         )
         if shadow_ref:
             try:
-                from app.services.gis_harness.temporal_products import service as tp
-                bind_res = await tp.bind_temporal_view(
-                    session_id, shadow_ref, layer_id=layer_id,
-                    time_field="time", granularity="hour",
-                    # 幂等语义：重复调用本工具会重授权同 id 图层（数据换新），
-                    # force 重绑到新 ref 保持层/帧一致（防 r2 式多层堆积失真）。
-                    force=True,
+                # 必须经 registry dispatch：服务直调绕过 mutation 事件管线，
+                # temporal 契约不向前端传播（r3 实证——committed spec 滞留 revision 1，
+                # 滑块永不挂载）。author_layers 同款先例。
+                from app.agent_pi_bridge import try_get_tool_registry
+                registry = try_get_tool_registry()
+                if registry is None or not registry.has("temporal_view_bind"):
+                    raise RuntimeError("registry/temporal_view_bind 不可用")
+                bind_res = await registry.dispatch(
+                    "temporal_view_bind",
+                    {
+                        "ref_id": shadow_ref,
+                        "layer_id": layer_id,
+                        "time_field": "time",
+                        "granularity": "hour",
+                        # 幂等语义：重复调用本工具会重授权同 id 图层（数据换新），
+                        # force 重绑到新 ref 保持层/帧一致（防 r2 式多层堆积失真）。
+                        "force": True,
+                    },
+                    session_id=session_id,
                 )
                 result["temporal_bind"] = {
                     "status": bind_res.get("status") or ("bound" if bind_res.get("success") else "unknown"),
