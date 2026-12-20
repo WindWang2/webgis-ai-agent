@@ -243,7 +243,28 @@ class SpatialAnalyzer:
                 result["centroid"] = [float(ctr.x), float(ctr.y)]
             except Exception:
                 pass
-        return GeoAnalysisResult(True, result, f"Total features: {len(feat_list)}")
+        # qa-classic-gis Open-11: the summary string is the ONLY channel that
+        # survives slim_tool_result() intact — the data payload is stripped
+        # before reaching the LLM. Area/length/bbox must therefore ride inside
+        # the summary text itself, or the agent can never quote real coverage
+        # figures (observed live: coverage % silently impossible in Open-11 r1).
+        parts = [f"Total features: {len(feat_list)}"]
+        if result.get("total_area_m2"):
+            area_m2 = result["total_area_m2"]
+            if area_m2 >= 1_000_000:
+                parts.append(f"total area: {area_m2 / 1e6:.3f} km²")
+            else:
+                parts.append(f"total area: {area_m2:,.1f} m²")
+        if result.get("total_length_m"):
+            length_m = result["total_length_m"]
+            if length_m >= 1000:
+                parts.append(f"total length: {length_m / 1000:.2f} km")
+            else:
+                parts.append(f"total length: {length_m:,.1f} m")
+        if result.get("bbox"):
+            b = result["bbox"]
+            parts.append(f"bbox: [{b[0]:.4f}, {b[1]:.4f}, {b[2]:.4f}, {b[3]:.4f}]")
+        return GeoAnalysisResult(True, result, "; ".join(parts))
 
     @classmethod
     @spatial_operator(name="cluster")
