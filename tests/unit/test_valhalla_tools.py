@@ -94,3 +94,22 @@ def test_register_valhalla_tools():
     reg = ToolRegistry()
     register_valhalla_tools(reg)
     assert reg.has("valhalla_isochrone")
+
+
+def test_contour_colors_sent_without_hash_prefix():
+    """Valhalla 会给 color 自加 # 前缀——请求必须发裸 hex（否则回显
+    fillColor='##xxxxxx' 非法色，Open-16 r2 双模式同色系根因之一）。"""
+    from app.tools.valhalla_tools import build_valhalla_request
+    body = build_valhalla_request(lat=52.5, lon=13.4, contours=[5, 10, 15], costing="pedestrian")
+    for c in body["contours"]:
+        assert not c["color"].startswith("#"), f"color must be bare hex, got {c['color']}"
+
+
+def test_fill_color_sanitized_double_hash():
+    """响应提取侧防御：##xxxxxx / 缺 # / 空串统一归一为合法色或空。"""
+    from app.tools.valhalla_tools import _sanitize_fill_color
+    assert _sanitize_fill_color("##fd8d3c") == "#fd8d3c"
+    assert _sanitize_fill_color("#3182bd") == "#3182bd"
+    assert _sanitize_fill_color("fd8d3c") == "#fd8d3c"
+    assert _sanitize_fill_color("") == ""
+    assert _sanitize_fill_color(None) == ""

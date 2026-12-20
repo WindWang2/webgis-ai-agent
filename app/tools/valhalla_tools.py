@@ -47,6 +47,23 @@ def _finite(value: Any) -> Optional[float]:
     return f if math.isfinite(f) else None
 
 
+def _sanitize_fill_color(raw: Any) -> str:
+    """Valhalla fillColor 防御归一：双井号/裸 hex/空串 → 合法 #hex 或 ''。
+
+    背景（Open-16 r2 视觉归因）：Valhalla 会把请求 contour.color 拼 ``#`` 回显
+    ——若请求已带 ``#`` 则响应 ``fillColor='##xxxxxx'`` 非法色，match 表达式
+    色值全灭。请求侧发裸 hex 是主修复；提取侧再做一层归一防镜像实例差异。
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    while text.startswith("##"):
+        text = text[1:]
+    if not text.startswith("#"):
+        text = "#" + text
+    return text
+
+
 def build_valhalla_request(
     *, lat: float, lon: float, contours: Sequence[float], costing: str
 ) -> JsonDict:
@@ -80,7 +97,8 @@ def build_valhalla_request(
     for t in times:
         # 色族按时间升序取深→浅（短时深、长时浅）；环数多于色数循环。
         color = palette[min(len(palette) - 1, int(times.index(t) * len(palette) / max(1, len(times))))]
-        body["contours"].append({"time": t, "color": color})
+        # Valhalla 回显 fillColor 时自加 '#'——请求发裸 hex 防 '##' 非法色。
+        body["contours"].append({"time": t, "color": color.lstrip("#")})
     return body
 
 
@@ -128,7 +146,7 @@ def normalize_valhalla_fc(raw: Any, *, costing: str) -> JsonDict:
                 "band_key": f"{cost}_{minutes}",
                 "band_label": f"{_COSTING_ZH.get(cost, cost)}{minutes}分钟",
                 "area_km2": round(area_m2 / 1e6, 3),
-                "fill_color": props_in.get("fillColor") or props_in.get("color") or "",
+                "fill_color": _sanitize_fill_color(props_in.get("fillColor") or props_in.get("color") or ""),
             },
             "geometry": geom_doc,
         })
