@@ -78,7 +78,11 @@ _CEILINGS = {
     # 258→259（qa-open-api-master Open-16）：valhalla_isochrone（valhalla_tools，
     # 公开实例真实路网等时圈取数+归一化+授权）——网络取数型与既有
     # route_with_poi/gbif_occurrences 同型无独立算法链；同批披露进位。
-    "binding_unbacked": 259,
+    # 259→262（qa-open-api-master Wave4 批量）：stac_imagery_search（STAC 检索）、
+    # dorling_cartogram（直用 solve_dorling 求解核——求解器即算法链但
+    # 未注册 capability 绑定，沿用披露进位）、building_solar_shadow
+    # （天文+投影几何纯计算面）——三新工具同批登记。
+    "binding_unbacked": 262,
 }
 
 

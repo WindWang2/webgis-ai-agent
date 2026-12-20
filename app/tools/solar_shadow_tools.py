@@ -1,0 +1,182 @@
+"""3D 建筑逐小时日照阴影推演工具（Open-20 场景通用能力）。
+
+- ``building_solar_shadow``：输入 OSM 建筑轮廓（query_osm_buildings 产出，
+  height/building:levels 已萃取），按指定日期+起止小时逐时计算地表阴影
+  多边形（天文算法 NOAA 级数 + 逐边投影并集 − 建筑本体），合成带 epoch
+  时间字段的多帧 FeatureCollection 授权填充层——配 temporal_view_bind
+  即得时间滑块逐时推演。逐时覆盖率/太阳高度/方位角统计随结果披露。
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta, timezone
+from typing import Any, MutableMapping, Optional, Sequence
+
+from app.tools.layer_authoring import author_layers, fly_to_command, view_for_bbox
+from app.tools.registry import ToolRegistry, tool
+
+logger = logging.getLogger(__name__)
+
+JsonDict = MutableMapping[str, Any]
+
+
+def register_solar_shadow_tools(registry: ToolRegistry) -> None:
+    @tool(
+        registry,
+        name="building_solar_shadow",
+        description=(
+            "建筑日照阴影逐时推演：输入建筑轮廓 FC（ref:xxx 或内联，height 字段米；"
+            "缺省 12m 并披露估算占比），按日期+起止小时（UTC 小时序列）计算逐时"
+            "地表阴影多边形，授权半透明填充层（time 字段 epoch ms）。"
+            "随后必须 temporal_view_bind 绑定时间字段即得滑块逐时回放。"
+            "\n何时不用：非建筑尺度（地形/山体阴影用 hillshade）；光照能量分析"
+            "（本工具是几何投影非辐射传输）。"
+        ),
+        tier=2,
+        domains=["cartography", "statistics"],
+        side_effect="state_mutation",
+        network=False,
+        deterministic=True,
+        latency_class="medium",
+        memory_class="medium",
+        scale_class="medium",
+        output_semantic_type="json",
+        result_size_policy="ref_offload",
+        param_descriptions={
+            "buildings": "建筑轮廓（ref:xxx 或 FC）——height 字段米；building:levels 可替代（×3.2m）",
+            "date": "日期 YYYY-MM-DD（如冬至 2025-12-21）",
+            "hour_start_utc": "起始 UTC 小时（含，0-23）",
+            "hour_end_utc": "结束 UTC 小时（含，0-23）",
+            "height_field": "高度字段名（默认 height；levels 字段则自动 ×3.2 估算）",
+            "session_id": "会话 id（dispatch 自动注入）",
+        },
+        examples=[
+            "冬至日 08-17 时逐时阴影：building_solar_shadow(buildings=bref, date='2025-12-21', hour_start_utc=0, hour_end_utc=9)",
+        ],
+        anti_examples=["山体地形阴影（用 hillshade/terrain）"],
+        failure_modes=("invalid_args", "missing_data", "authoring_failed"),
+        tags=("阴影", "日照", "shadow", "solar", "3d", "建筑", "太阳"),
+    )
+    async def building_solar_shadow(
+        buildings: Any,
+        date: str,
+        hour_start_utc: int = 0,
+        hour_end_utc: int = 9,
+        height_field: str = "height",
+        session_id: str = "",
+    ) -> dict:
+        from app.lib.geo_processor.core import safe_parse
+        from app.lib.gis.shadow import compute_shadows_fc
+
+        try:
+            data = safe_parse(buildings)
+        except Exception as exc:  # noqa: BLE001
+            return {"success": False, "code": "missing_data", "message": f"建筑输入无法解析：{exc}"[:300]}
+        feats_in = (data or {}).get("features") if isinstance(data, dict) else None
+        if not isinstance(feats_in, list) or not feats_in:
+            return {"success": False, "code": "missing_data", "message": "建筑输入无要素"}
+        # levels 字段fallback：height 缺失时按 building:levels×3.2m 估算（OSM 惯例）
+        estimated = 0
+        for f in feats_in:
+            props = (f or {}).get("properties") or {}
+            hv = props.get(height_field)
+            try:
+                ok = hv is not None and float(hv) > 0
+            except (TypeError, ValueError):
+                ok = False
+            if not ok:
+                lv = props.get("building:levels") or props.get("levels")
+                try:
+                    if lv is not None and float(lv) > 0:
+                        props["height"] = round(float(lv) * 3.2, 1)
+                        estimated += 1
+                        continue
+                except (TypeError, ValueError):
+                    pass
+                props["height"] = 12.0
+                estimated += 1
+            elif height_field != "height":
+                props["height"] = float(hv)
+        try:
+            y, m, d = (int(x) for x in str(date).strip().split("-"))
+            if not (1 <= m <= 12 and 1 <= d <= 31):
+                raise ValueError("month/day range")
+        except (ValueError, TypeError):
+            return {"success": False, "code": "invalid_args", "message": f"date 需 YYYY-MM-DD：{date!r}"}
+        hs, he = int(hour_start_utc), int(hour_end_utc)
+        if not (0 <= hs <= 23 and 0 <= he <= 23 and hs <= he):
+            return {"success": False, "code": "invalid_args", "message": "hour_start/end_utc 需 0-23 且 start<=end"}
+        hours = [datetime(y, m, d, h, 0, tzinfo=timezone.utc) for h in range(hs, he + 1)]
+
+        fc, stats = compute_shadows_fc(
+            {"type": "FeatureCollection", "features": feats_in}, hours)
+        n_feat = len(fc["features"])
+        if not n_feat:
+            return {"success": False, "code": "missing_data",
+                    "message": "逐时序列无有效阴影（全时段太阳在地平线下或几何无效）——检查日期/小时窗与纬度"}
+        est_ratio = round(estimated / max(1, len(feats_in)), 3)
+        cov = [h["shadow_coverage_ratio"] for h in stats["hours"]]
+        result: JsonDict = {
+            "success": True,
+            "summary": (
+                f"{date} UTC {hs:02d}:00–{he:02d}:00 逐时阴影：{n_feat} 个阴影多边形"
+                f"（{len(feats_in)} 栋建筑 × {len(hours)} 时次）；地面覆盖率 "
+                f"{min(cov):.1%}–{max(cov):.1%}。高度估算占比 {est_ratio:.0%}"
+                f"（levels×3.2m 或缺省 12m）。time 字段 epoch ms 已就绪，"
+                f"配 temporal_view_bind 得逐时滑块。"
+            ),
+            "shadow_feature_count": n_feat,
+            "hour_stats": stats["hours"],
+            "estimated_height_ratio": est_ratio,
+            "bbox": stats["bbox"],
+            "building_count": len(feats_in),
+            "time_field": "time",
+            "time_representation": "epoch_ms",
+            "granularity": "hour",
+        }
+        if not session_id:
+            result["warnings"] = ["缺少 session_id：未授权图层"]
+            return result
+        layer_id = "solar-shadows"
+        source_id = f"{layer_id}-source"
+        legend = {
+            "type": "categorical",
+            "field": "time",
+            "title": f"建筑地表阴影（{date} 逐时）",
+            "categories": [],
+        }
+        authored = await author_layers(session_id, [{
+            "role": "solar_shadow",
+            "layer": {
+                "id": layer_id,
+                "source": source_id,
+                "type": "fill",
+                "paint": {
+                    "fill-color": "#1a1a40",
+                    "fill-opacity": 0.42,
+                },
+            },
+            "source_data": {
+                "geojson": fc,
+                "type_hint": "solar_shadow",
+                "legend_spec": legend,
+                "algorithm": "building_solar_shadow",
+            },
+        }])
+        result.update({
+            "layer_ids": authored["layer_ids"],
+            "layers": authored["layers"],
+            "commands": list(authored["commands"]),
+            "mapspec": authored["mapspec"],
+            "layer_id": authored["layer_id"],
+            "authoring_failures": authored["failures"],
+        })
+        if authored["layers"] and stats.get("bbox"):
+            view = view_for_bbox(stats["bbox"], min_zoom=14.0, max_zoom=17.0)
+            cam = await fly_to_command(session_id, view, pitch=45.0)
+            if cam:
+                result["commands"].append(cam)
+        if authored["failures"] and not authored["layers"]:
+            result["success"] = False
+            result["code"] = "authoring_failed"
+        return result

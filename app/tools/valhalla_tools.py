@@ -267,7 +267,10 @@ def register_valhalla_tools(registry: ToolRegistry) -> None:
             "type": "categorical",
             "field": "costing",
             "title": f"等时圈出行模式——{label}",
-            "items": legend_entries,
+            "categories": [
+                {"key": e["value"], "label": e["label"], "color": e["color"]}
+                for e in legend_entries
+            ],
         }
         paint_match = _match_band_paint(fc_all)
         lons = []
