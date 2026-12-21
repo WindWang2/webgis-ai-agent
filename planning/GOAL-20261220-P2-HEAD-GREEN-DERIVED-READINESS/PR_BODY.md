@@ -4,7 +4,7 @@
 
 - 目标来源：GOAL-20261220-P2-HEAD-GREEN-DERIVED-READINESS 任务书（goal-loop 全自动执行，基础完善面）。前置：12-19 波七条（#2479–#2485、#2482）+ #2478 + #2486 已于 2026-12-20 全部合并，master 头部从未拿到完整门禁结论。
 - Baseline：`origin/master @ 345d3c4aa`（2026-12-21 开局 fetch 实测无前移；open PR/issues 均为 0）。
-- Dedup：两个残余测试已被在飞合并列车修复（#2486 债务棘轮、#2478 携带日期断言 346ee5136）——本波只做基线收紧与终态落盘、测试文件零改动；兄弟边界——P1（production.yml/ci-queue-triage/守卫脚本/README CI 节）、P3（app/tools+GIS+storymap+gis_harness+扩展+地图故事组件）、P4（python_exec+工作台前端）、P5（通知投递/面板/旅程）零触碰（`git diff --name-only` 机检 24 文件全在自有面：17 个仓库文件 + planning 目录 7 文件）。
+- Dedup：两个残余测试已被在飞合并列车修复（#2486 债务棘轮、#2478 携带日期断言 346ee5136）——本波只做基线收紧与终态落盘、测试文件零改动；兄弟边界——P1（production.yml/ci-queue-triage/守卫脚本/README CI 节）、P3（app/tools+GIS+storymap+gis_harness+扩展+地图故事组件）、P4（python_exec+工作台前端）、P5（通知投递/面板/旅程）零触碰（`git diff --name-only` 机检 25 文件全在自有面：18 个仓库文件 + planning 目录 7 文件）。
 
 ## 根因与证据（Problem Evidence）
 
@@ -16,19 +16,21 @@
 ## 改动清单（Architecture & Files）
 
 - **派生再生**（全加性/机械）：`docs/catalog/execution-catalog/*`（3 文件，+3 工具条目 / 0 移除，`provider_output_contract_divergence` 等计数同步）、`docs/quality/QUALITY_MANIFEST.md` + `quality-manifest.json`（tools 696→699；findings 棘轮 FAIL 诚实披露）、`docs/quality/QUALITY_REPORT.md` + `quality-report.json`（级联）、`docs/quality/generated-artifacts.json`（账本 --update）、`docs/integration/RELEASE_READINESS.{json,md}`（显式重生成）、`requirements.lock`（soupsieve 4.1.5→4.1.6 单行重编译，uv 0.13.1 与 CI 同版）。
+- **依赖声明窗口（本 PR 唯一非派生、非文档的改动）**：`requirements.txt` 的 `pyarrow>=26.0.1` → `pyarrow>=26.0.1,<27`（加 2 行注释）。缘由：pyarrow **27.0.0 于 2026-12-21T09:57Z 发布**，无上界时 Lockfile Freshness 零重编译会直接选中这个未经评审的大版本（仓库约定：大版本前移走显式升级评审，见 CHANGELOG 0.1.15 节与 12-19 P1 D2）。加上界后 `refresh_derived_artifacts.py --lock` 重编译的 lock 与此前**零 diff**（`pyarrow==26.0.1` 不变）——**零依赖变化**。要升 27：回退该行并重编译即可。详见 DECISIONS D14。
 - **簿记清偿**：`docs/integration/ownership.json` 水位 123→126（**恰 1 行 diff**）→ integration_preflight fail→pass。
 - **债务基线收紧**（只减不增，`min(基线,实测)` 逐键）：`scripts/debt_ratchet_baseline.json`——frontend_explicit_any 382→335（1 键下调 16→8 + 3 键归零删除）、assertless_tests 58→57、unannotated_defs_pct 6.97→6.93、god_modules 仅 semantic_checks.py 2608→2575；except_silent/unannotated_defs/dict_str_any 无空间不动；0 值死键清除不弱化棘轮（gate 对缺失路径按 0 处理，`scripts/debt_ratchet.py` 的 `base_map.get(path, 0)`）。
 - **质量文档**：`docs/quality/MASTER_CI_STATUS.md` 追加 12-20/21 波节（三次单次读取，全部 queued，不改写历史）；`docs/quality/SHARD_RED_LIST.md` 残余两行（§一 分片 3/5 行）更新终态，其余零触碰（diff 2 insertions/2 deletions 机检）。
 - **CHANGELOG 0.1.19**：`## [0.1.19] - 2026-12-20`，区间 `d8cd41025..origin/master` 全部 **9 个** first-parent 合并（12-19 规划波次 7 + 公开 API 高阶场景 1 + 质量修复 1），条目数 9 = `git log --merges --first-parent d8cd41025..origin/master | wc -l`。
 - **共享台账**：`.goal-loop-ledger.md` 追加补账节（12-19 波七目录 7 完结行 + 1 核验行，diff 20 insertions / **0 deletions**）。
 - 新增：`planning/GOAL-20261220-P2-HEAD-GREEN-DERIVED-READINESS/{BASELINE,PLAN,DECISIONS,DEDUP_MATRIX,LEDGER,REVIEW,PR_BODY}.md`（7 文件）。
-- 修改：无 app/、tests/、frontend/、工作流文件——**代码零改动**。
+- 修改：无 app/、tests/、frontend/、工作流文件——**代码零改动**；`requirements.txt` 仅 pyarrow 加上界 1 行（+2 行注释，见上）。
 
 ## 验证命令与输出摘要（Test Evidence）
 
 - `python scripts/refresh_derived_artifacts.py --check` → **exit 0**（两遍）：`refresh_derived_artifacts: 全部派生文件 fresh ✓（--check：零写入）`
 - `python scripts/check_generated_staleness.py --check` → **exit 0**（两遍）：`generated artifacts up to date (input fingerprints match)`
 - 锁文件新鲜度本地等价：`uv pip compile requirements.txt --python-version 3.12 -o <tmp>` + `diff -I '^#'` → 重编译后与入库 lock **零差异**；`python scripts/check_dependency_consistency.py` → **exit 0**（`OK: requirements 与 lock 一致（55 个需求全部被钉版满足）`）
+- 锁文件新鲜度续轮（PR 创建后复验，2026-12-21T10:0xZ）：曾因 pyarrow 27.0.0 上游发布转红（流水线同口径重编译差异恰 1 行 `pyarrow 26.0.1→27.0.0`）；`requirements.txt` 加上界 `<27` 后 `refresh_derived_artifacts.py --lock` → **exit 0** 且 lock 零 diff，`check_dependency_consistency.py` → **0**，`check_dependency_bounds.py` → **0**，依赖闸 6 文件 `pytest` → **62 passed**，`refresh_derived_artifacts.py --check` → 回到 **exit 0**、`check_generated_staleness.py --check` → **exit 0**（上两条验收命令的续轮读数以此为准）
 - `pytest tests/unit/test_debt_ratchet.py tests/unit/test_session_fork_merge.py -q --no-cov` → **87 passed**（两遍：174.8s / 207.6s；任务书路径 `tests/test_debt_ratchet.py` 实为 `tests/unit/test_debt_ratchet.py`，已按实际路径执行）
 - `python scripts/debt_ratchet.py check` → **exit 0**（两遍）：`debt ratchet OK — 各指标未超基线`；基线前后值：frontend_explicit_any 382→335、except_silent 352→352、assertless_tests 58→57、unannotated_defs 1866→1866、pct 6.97→6.93、dict_str_any 9474→9474、god_modules 19→19（semantic_checks 2608→2575）
 - `python scripts/check_integration_preflight.py --report` → **exit 0**（水位清偿后 0 个失败检查）
@@ -59,6 +61,7 @@
 3. 本机工具版本差（ruff 0.17.6 / mypy 2.4.1 vs CI pin 0.16.8 / 2.3.1）为常量，四项检查本机 exit 0，CI 以真实 lane 为准。
 4. **移交下波（review P2-1/P2-2）**：共享红灯清单 `SHARD_RED_LIST.md` 对当前头部已过期——第三个红测试 `test_findings_ratchet_gate::test_ratchet_passes_against_committed_baseline`（#2478 引入的 findings 棘轮 2 例，残余风险第 1 条）未获共享清单新行；该测试进入 backend 分片收集面后 master CI 恢复执行时对应 shard 将红。下波应补红灯清单行（归属 P3 / #2478）并在分片归因时引用本条，避免误判为自身回归。本波授权面仅 §一 两行，不越权扩面。
 5. **#2489（P3，在飞）按其当前 diff 不会自动清偿第 1 条的 2 例**（2026-12-21T10:00Z 续轮核对）：`capabilities` 直取各工具注册元数据的同名字段（`app/lib/quality/manifest.py`：`getattr(d, "capabilities", ())`，`GATE_FIELDS` 之一）；#2489 的 diff 中除一条新增测试的函数名外没有任何含 `capabilities` 的新增行，对 `fetch_external_json` / `geodesy_overlay` 补的是 `side_effect` / `data_mutations` / `output_semantic_type` 等其他元数据，也未触及 manifest.py。判断基于 diff 文本（未在其分支实跑 manifest，该 PR 合并前仍可能变化）。→ 本 PR 在 #2489 之后 rebase 再刷时，QUALITY_MANIFEST 的 findings 预期仍为 2，属已知留红；清偿需 P3 所有者显式补这两个工具的 `capabilities` 声明。
+6. **pyarrow 上界 `<27` 是保守选择，不是结论**：27.0.0（2026-12-21 发布）未做任何验证；升级须走显式升级评审（至少后端全量测试——raster_sampling publish / materialize_geoparquet / sample_table 是 pyarrow 硬依赖面，见 `requirements.txt` 注释）。在此之前 Lockfile Freshness 在 26.x 内保持新鲜。`requirements.txt` 不在任务书所有权清单内、也不在任何并行波占用面——此项为披露的边界判断（DECISIONS D14），维护者若要直接升 27，回退该行并重编译即可。
 
 ## 合并顺序
 
@@ -78,7 +81,7 @@
 
 - 兼容性：零代码改动；全部为派生文件机械再生 + 簿记 + 文档。锁文件仅 soupsieve 补丁前移（4.1.5→4.1.6，逐行核对无其他差异）。债务基线只减不增。RR verdict 语义不变（NOT-READY 保持）。
 - 回滚方式：revert 单提交即完全退出（无 schema/DB/flag 变更）；派生文件可随时再生成。
-- 残余风险：见上节五条。
+- 残余风险：见上节六条。
 
 ## Out of Scope
 
@@ -86,3 +89,4 @@
 - 不改 P1/P3/P4/P5 占用面（机检通过）；不改仓库分支保护设置
 - 不等待头部三条运行、不合并本 PR；CHANGELOG 只收 0.1.19 区间（0.1.18 终点之后）
 - 测试文件零改动（日期断言修复已由 #2478 在-master）
+- 不做 pyarrow 27 大版本升级（本 PR 只加上界保鲜；升级须走显式升级评审，归属依赖波）；不代做 CI 队列治理（P1 面）

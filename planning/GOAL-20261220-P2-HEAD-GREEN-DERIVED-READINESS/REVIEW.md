@@ -33,3 +33,12 @@
 ## 未清偿项
 
 无 P0/P1 残留。P2 两项为显式移交（PR body 记录归属与处置建议）。
+
+---
+
+# 增量复核（review 之后的提交 f360adc7c..05103b864）
+
+- Reviewer：同一独立对抗 subagent（续用，上下文完整；对象 = `git diff ed6e7907c..05103b864`：CHANGELOG 组序重排、REVIEW.md 新增、pip 勘误、头部第 2 次读取落盘、PR_BODY 口径修正）
+- **总结论：ACCEPT**；计数：P0 ×0 / P1 ×0 / P2 ×0 新增 / P3 ×4
+- Reviewer 独立复现：pip 真实退出码 1 + `externally-managed-environment`（直接取 `$?`）；五条运行单次 `gh run view` 的 event/status/createdAt/job 计数/updatedAt 与落盘逐项吻合、18h55m 算术成立、`--status success` 最近一条 41826057718 核实；OpenAPI 15 passed；#2489 判断的三个依据（manifest.py:174 取值、GATE_FIELDS、diff 零 manifest.py 且仅测试函数名含 capabilities）全部实测；24 文件与两处 PR 重叠精确；CHANGELOG 重排达真实 mergedAt 序且仍 22/0 纯追加；零越界
+- P3：① 第 1 次读取节头两行措辞在 f360adc7c 被改写（属已披露的 P3-2 清偿，事实表未动、相对 origin/master 0 删除）；② 远端 PR head 当时仍在 deaf5a031，末提交待 push + body 同步（LEDGER 已列待办）；③ 队列分支拆分为时点读数（按「同次读取」限定）；④ success 断点读数措辞克制恰当

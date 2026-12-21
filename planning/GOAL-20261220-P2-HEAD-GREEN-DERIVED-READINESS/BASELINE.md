@@ -55,3 +55,19 @@ diff -I '^#' requirements.lock <临时目标>
 ## 头部运行开局状态（WP5 第 1 次读取 2026-12-21T00:23Z）
 
 三条（`345d3c4aa`）全部 queued：Pipeline 50641360559（14 job queued + 2 skipped）、contract 50641360657（2 job queued）、triage 50641360529（guarded queued + report skipped）。入队 9h19m 无执行器。已落盘 MASTER_CI_STATUS.md。
+
+## 锁文件新鲜度续轮（2026-12-21T10:0xZ，PR 创建后复验）
+
+终态复验时 lockfile-freshness 转红（非网络）：按流水线同口径重编译，差异恰 1 行
+`pyarrow==26.0.1 → 27.0.0`。溯源（PyPI JSON API）：27.0.0 首个文件上传于
+**2026-12-21T09:57:24Z**——01:05Z 的终态绿灯当时成立，漂移由该上游发布引起。
+`requirements.txt:135` 原为无上界 `pyarrow>=26.0.1`。处置见 DECISIONS D14。
+
+| 命令 | 退出码 | 结果 |
+|---|---|---|
+| `python scripts/refresh_derived_artifacts.py --lock` | **0** | `[lock] requirements.lock 已与 requirements.txt 声明窗口对齐`；lock 相对 HEAD 零 diff，`pyarrow==26.0.1` 不变 |
+| `python scripts/check_dependency_consistency.py` | **0** | 55 个需求全部被钉版满足 |
+| `python scripts/check_dependency_bounds.py` | **0** | `[dependency-bounds] OK` |
+| 依赖闸 6 文件 `pytest`（bounds / consistency / runtime_compatibility / ci_locked_install_contract / pypdf_lock / brotli_security_floor） | **0** | 62 passed |
+| `python scripts/refresh_derived_artifacts.py --check`（加上界后） | **0** | 全部派生文件 fresh ✓ |
+| `python scripts/check_generated_staleness.py --check` | **0** | input fingerprints match |

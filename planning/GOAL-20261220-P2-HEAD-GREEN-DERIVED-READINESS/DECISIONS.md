@@ -117,3 +117,23 @@ original_ts 排序 + 逐条 source_session_id 来源标注」双重验证（不�
   （refresh --check、staleness、gen_release_readiness、preflight、ruff、mypy、
   pnpm、debt_ratchet、锁文件 diff）全部是「重定向到文件后直接取 `$?`」或
   无管道写法；pytest 各遍按输出行 `N passed` 判读——均不受此问题影响。
+
+## D14 pyarrow 27.0.0 新鲜度漂移：加上界 `<27`，不接受未经评审的大版本前移
+续轮终态复验（2026-12-21T10:0xZ）lockfile-freshness 转红，差异恰 1 行
+`pyarrow 26.0.1 → 27.0.0`；27.0.0 于 2026-12-21T09:57:24Z 才上传 PyPI（复验前
+7 分钟），01:05Z 的绿灯当时成立。
+- **不直接吃进**：发布当日的大版本，按仓库既有约定须走显式升级评审
+  （CHANGELOG 0.1.15 节「依赖大版本前移仍须走显式升级评审」；12-19 P1 D2
+  「全部补丁/次位级，无大版本跳变」）。本波构建节流下不能跑后端全量测试，
+  以「新鲜度」名义拉入等于一次未验证的大版本升级。
+- **处置**：`requirements.txt` 的 pyarrow 加上界 `>=26.0.1,<27`（同 12-15 波
+  「恢复上界并重编译 lock」先例，同文件内 pandas `<3.0` / sqlalchemy `<2.1`
+  写法）；`refresh_derived_artifacts.py --lock` 重编译后 lock 与 HEAD 零 diff
+  ——**零依赖变化**，纯声明窗口收口；升 27 时放开上界即可（单行可逆）。
+- **边界披露**：`requirements.txt` 不在任务书列举的所有权清单内，也不在任何
+  并行波占用面（守卫脚本 `check_dependency_bounds.py` 属 P1，未动）。取
+  「让锁文件新鲜度验收成立且零依赖变化」的保守解；维护者若选择直接升 27，
+  回退该行 + 重编译即可。
+- 旁证：lock 内 pyarrow 仅被 `-r requirements.txt` 直接引用（无传递依赖方）；
+  `check_dependency_consistency` / `check_dependency_bounds` / 依赖闸 6 文件
+  62 passed / 两项验收命令均 exit 0。
