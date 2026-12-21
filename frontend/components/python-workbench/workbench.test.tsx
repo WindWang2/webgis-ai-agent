@@ -17,6 +17,7 @@ import {
   saveInflightRuns,
   saveWorkbenchCache,
 } from './workbench-cache';
+import { clearAllWorkbenchDrafts } from './draft-store';
 import { parseEnvRequirements, parseInputRefs } from './cell';
 import { RunStatusChip } from './run-status';
 import { buildWorkflowStepDraft } from './run-history';
@@ -137,6 +138,7 @@ beforeEach(() => {
   routes = [];
   calls = [];
   clearWorkbenchCache();
+  clearAllWorkbenchDrafts(); // WP6：localStorage 草稿跨用例清理（jsdom 共享存储）
   stubDefaultRoutes();
   useHudStore.setState({
     layers: [],

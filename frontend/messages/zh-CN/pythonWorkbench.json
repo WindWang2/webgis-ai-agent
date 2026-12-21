@@ -102,7 +102,19 @@
     "replayTitle": "只读回放",
     "closeReplay": "关闭只读回放",
     "replayDuration": "耗时",
-    "replayExit": "退出码"
+    "replayExit": "退出码",
+    "compare": "对比",
+    "comparePicked": "已选",
+    "compareAria": "选择运行 {runId} 做对比",
+    "envLock": "环境锁",
+    "envLockAria": "为运行 {runId} 生成环境锁",
+    "envLockFailed": "环境锁生成失败（该运行可能缺少沙箱内省）",
+    "envLockTitle": "环境锁（实际导入的第三方包与版本）",
+    "lockCopy": "复制锁",
+    "closeEnvLock": "关闭环境锁",
+    "replayDraft": "回放",
+    "replayDraftAria": "回放运行 {runId} 为草稿（不自动执行）",
+    "replayDraftFailed": "回放草稿载入失败"
   },
   "errors": {
     "runFailed": "运行请求失败",
@@ -133,9 +145,47 @@
     "opened": "工作流「{name}」已生成，编辑器已打开"
   },
   "workbench": {
-    "asyncToggle": "异步运行"
+    "asyncToggle": "异步运行",
+    "depGraph": "依赖图",
+    "depGraphAria": "查看单元格依赖图（另存为工作流的步骤与依赖边预览）",
+    "draftRestored": "已恢复未保存的草稿（本地存储；服务器历史仍是权威视图）",
+    "clearDrafts": "清除本地草稿",
+    "clearDraftsAria": "清除本会话的本地草稿",
+    "draftsCleared": "本地草稿已清除",
+    "replayBanner": "回放模式：接下来的运行将标注来源运行",
+    "replayDismiss": "退出回放模式",
+    "replayLoaded": "已载入回放草稿（来源运行 {runId}）；请确认后运行",
+    "replayLoadedNoCode": "已载入回放草稿（该运行为 inline 内联代码，原文未落库，请补全代码后再运行）",
+    "replayLoadedLocal": "已载入回放草稿（来源运行 {runId}；代码取自本机草稿记忆）：请确认后运行",
+    "draftRestoredSessioned": "已恢复会话 {sessionId} 的未保存草稿（本地存储；选择会话后服务器历史仍是权威视图）",
+    "replayUndo": "撤销回放（找回原工作流）",
+    "replayUndone": "已撤销回放：原工作流已找回"
   },
   "env": {
-    "unsatisfiedHint": "环境声明未满足：后续代码单元格已拒绝运行（见输出区的缺失清单）。"
+    "unsatisfiedHint": "环境声明未满足：后续代码单元格已拒绝运行（见输出区的缺失清单）。",
+    "lockMismatchHint": "环境锁校验不一致：差异清单见输出区；修正环境或换一把锁（校验只读，不安装包）"
+  },
+  "compare": {
+    "title": "运行对比",
+    "pending": "再选择一次运行即可对比",
+    "loadFailed": "对比加载失败",
+    "clear": "清除对比",
+    "scriptSame": "脚本一致",
+    "scriptDiff": "脚本不同",
+    "shaLabel": "脚本指纹",
+    "scriptLabel": "脚本",
+    "duration": "耗时",
+    "statusLabel": "状态",
+    "inputRefs": "输入引用",
+    "artifacts": "产物清单",
+    "variables": "变量摘要（名称 / 类型）",
+    "packages": "导入包",
+    "none": "无差异"
+  },
+  "graph": {
+    "aria": "单元格依赖图（步骤与依赖边）",
+    "nodeAria": "步骤 {index}；绑定变量 {vars}",
+    "binds": "绑定：{vars}",
+    "unavailable": "依赖图预览不可用（没有可执行的代码单元格）"
   }
 }

@@ -82,6 +82,12 @@ _SUBMIT_LOCKS: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValu
 _DISPATCHERS: dict[str, asyncio.Task[None]] = {}
 #: 任务集合防 GC（asyncio 文档要求强引用在途 task）。
 _DISPATCH_TASKS: set[asyncio.Task[None]] = set()
+#: ADR-0358 WP1：按会话的排队行租约续租任务（R3-2 修复）。仍在 _QUEUES 里
+#: 未出队的行只有建行时的 15s 宽限租约，多实例下他实例的清扫器看不到本进程
+#: 白名单，会把它们扫成 EXECUTOR_LOST —— 续租任务在行出队前按宽限期 1/3
+#: 周期给全部排队行续租；队列空即退出（enqueue 再启）。
+_LEASE_RENEWERS: dict[str, asyncio.Task[None]] = {}
+_LEASE_RENEW_TASKS: set[asyncio.Task[None]] = set()
 
 
 def register_active(run_id: str) -> ActiveRun:
@@ -156,7 +162,54 @@ def enqueue(payload: QueuedPayload) -> int:
     queue.append(payload)
     position = len(queue) - 1
     _ensure_dispatcher(payload.session_id)
+    _ensure_lease_renewer(payload.session_id)
     return position
+
+
+def lease_renewer_task(session_id: str) -> Optional[asyncio.Task[None]]:
+    """会话续租 task 的只读视图（测试与生命周期对账用）。"""
+    return _LEASE_RENEWERS.get(session_id)
+
+
+def _ensure_lease_renewer(session_id: str) -> None:
+    """保证该会话的排队行租约续租 task 在跑（ADR-0358 WP1；R3-2 修复）。
+
+    与 ``_ensure_dispatcher`` 同一记账结构（名字化 task + 字典登记 + 强引用
+    集合防 GC）；task 本身在队列清空后自行退出，这里只负责「在跑」不变式。
+    """
+    existing = _LEASE_RENEWERS.get(session_id)
+    if existing is not None and not existing.done():
+        return
+    task = asyncio.create_task(
+        _run_lease_renewer(session_id), name=f"pyexec-lease-{session_id[:12]}"
+    )
+    _LEASE_RENEWERS[session_id] = task
+    _LEASE_RENEW_TASKS.add(task)
+    task.add_done_callback(_LEASE_RENEW_TASKS.discard)
+
+
+async def _run_lease_renewer(session_id: str) -> None:
+    """续租 task 体：转发 ``runs.renew_queued_rows_lease_loop``（延迟导入解环）。
+
+    取消语义与 dispatcher 同款：``CancelledError`` 必须 re-raise（进程关停
+    时不得吞取消后继续驻留 —— review 实测过的「清理路径吞取消 → 进程
+    挂起」同类风险）；普通故障只记日志（下一轮 enqueue 会再启）。
+    """
+    from app.services.python_exec import runs as run_store  # 延迟导入（executor ← runs 环）
+
+    try:
+        await run_store.renew_queued_rows_lease_loop(session_id)
+    except asyncio.CancelledError:
+        raise
+    except Exception:  # noqa: BLE001 — 续租故障不拖垮提交方
+        logger.exception(
+            "[python_exec_executor] queued lease renewer crashed session=%s",
+            session_id[:16],
+        )
+    finally:
+        current = asyncio.current_task()
+        if _LEASE_RENEWERS.get(session_id) is current:
+            _LEASE_RENEWERS.pop(session_id, None)
 
 
 def _ensure_dispatcher(session_id: str) -> None:
