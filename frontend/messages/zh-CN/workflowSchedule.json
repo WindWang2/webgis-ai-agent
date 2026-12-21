@@ -205,6 +205,22 @@
       "emailNote": "邮件摘要渠道尚未实现——仓库无邮件发送配置与实现，如实登记；当前仅支持 Webhook 出站。",
       "scopeAllTypes": "全部类型",
       "scopeAllSeverities": "全部严重程度"
+    },
+    "health": {
+      "title": "投递健康",
+      "load": "加载健康",
+      "loading": "加载中…",
+      "empty": "尚无订阅——先创建订阅后再查看投递健康。",
+      "windowNote": "成功率基于每订阅最近 20 条投递（只读）。",
+      "listAria": "投递健康列表",
+      "successRate": "成功率",
+      "rateAria": "投递成功率 {rate}",
+      "noDeliveries": "窗口内无投递",
+      "lastFailure": "最近失败",
+      "noFailure": "无失败记录",
+      "stuck": "滞留投递中 {count} 条",
+      "nextRetry": "下次重试",
+      "noRetry": "无排定重试"
     }
   }
 }

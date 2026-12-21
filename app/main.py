@@ -546,6 +546,11 @@ async def lifespan(app: FastAPI):
     workflow_schedule_tick_task = asyncio.create_task(
         _periodic_workflow_schedule_tick())
 
+    # ADR-0359：通知投递清扫（worker 崩溃滞留的 delivering 行 + 入队失败
+    # 无任务行）。条件更新多副本安全；interval=0 关闭。
+    notification_sweep_task = asyncio.create_task(
+        _periodic_notification_delivery_sweep())
+
     # GeoCompute V6（B1 修复）：cluster coordinator 接线 —— opt-in
     # （WEBGIS_CLUSTER_COORDINATOR=1），默认关闭时提交端点之外的调度面
     # 不存在、行为与 V5 一致。run_forever 是阻塞循环（DB 轮询），放
@@ -587,7 +592,7 @@ async def lifespan(app: FastAPI):
     # 关闭后台清理任务
     for bg_task in (cleanup_task, stale_sweep_task, workflow_recovery_task,
                     turn_journal_sweep_task, visual_blob_sweep_task, sre_refresh_task,
-                    workflow_schedule_tick_task):
+                    workflow_schedule_tick_task, notification_sweep_task):
         bg_task.cancel()
         try:
             await bg_task
@@ -825,6 +830,34 @@ async def _periodic_workflow_schedule_tick(interval_seconds: float | None = None
             raise
         except Exception as e:  # noqa: BLE001
             logger.warning(f"[lifespan] workflow schedule tick failed: {e}")
+
+
+async def _periodic_notification_delivery_sweep(interval_seconds: float | None = None) -> None:
+    """ADR-0359：通知投递清扫（在途租约 + 入队失败自愈的统一入口）。
+
+    worker 在发送途中崩溃 → delivering 行滞留（租约 = updated_at 龄，
+    120s）；fanout/重试入队失败 → 行在账无任务（pending 且无尝试记录）。
+    两者都由 ``sweep_stuck_deliveries``/``requeue_unattempted_deliveries``
+    的条件更新收敛（多副本 API 同时扫安全，只有先到副本 rowcount=1）。
+    ``GIS_WORKFLOW_NOTIFICATION_SWEEP_S`` 可调；<=0 关闭。默认先 sleep
+    后 sweep（启动不被旁路面拖慢，与 schedule tick 同款）。"""
+    import logging
+
+    from app.services.workflow_runtime import notification_delivery as _wf_nd
+
+    logger = logging.getLogger(__name__)
+    if interval_seconds is None:
+        interval_seconds = _wf_nd.notification_delivery_sweep_interval_s()
+    if interval_seconds <= 0:
+        return
+    while True:
+        try:
+            await asyncio.sleep(interval_seconds)
+            await asyncio.to_thread(_wf_nd.workflow_notification_delivery_sweep.run)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"[lifespan] notification delivery sweep failed: {e}")
 
 
 def _turn_journal_sweep_config() -> dict:

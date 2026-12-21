@@ -1,0 +1,46 @@
+"""0127: 通知投递入队失败自愈 — self_heal_count 预算列（ADR-0359 WP3）。
+
+Revision ID: 0127_notification_delivery_self_heal
+Revises: 0126_python_workbench_v3
+
+additive 幂等 DDL（0126 同款守卫，可在 create_all 开发库上重复执行）；
+两方言（SQLite/PostgreSQL）等价；无数据回填。
+
+- ``workflow_notification_deliveries.self_heal_count``：入队失败自愈
+  已用预算（Integer NOT NULL，server_default '0'）。自愈扫描先扣预算
+  再入队——入队再失败也计入，杜绝坏 broker 下的无限循环；上限见
+  ``notification_delivery.SELF_HEAL_MAX_PER_ROW``。既有行语义不变
+  （0 = 从未自愈），故无回填。
+"""
+from typing import Sequence, Union
+
+from alembic import op
+import sqlalchemy as sa
+
+revision: str = "0127_notification_delivery_self_heal"
+down_revision: Union[str, Sequence[str], None] = "0126_python_workbench_v3"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def _table_exists(name: str) -> bool:
+    return name in set(sa.inspect(op.get_bind()).get_table_names())
+
+
+def _column_exists(table: str, column: str) -> bool:
+    return column in {c["name"] for c in sa.inspect(op.get_bind()).get_columns(table)}
+
+
+def upgrade() -> None:
+    if _table_exists("workflow_notification_deliveries"):
+        if not _column_exists("workflow_notification_deliveries", "self_heal_count"):
+            op.add_column(
+                "workflow_notification_deliveries",
+                sa.Column("self_heal_count", sa.Integer(), nullable=False,
+                          server_default=sa.text("0")))
+
+
+def downgrade() -> None:
+    if _table_exists("workflow_notification_deliveries"):
+        if _column_exists("workflow_notification_deliveries", "self_heal_count"):
+            op.drop_column("workflow_notification_deliveries", "self_heal_count")

@@ -408,9 +408,23 @@ def evaluate_for_run(db: Session, run: WorkflowRun) -> List[WorkflowBudgetEvent]
 def _emit_budget_notifications(
     db: Session, events: List[WorkflowBudgetEvent],
 ) -> None:
-    """预算事件 → 项目通知（SAVEPOINT 旁路面；失败不阻断事件落账）。"""
+    """预算事件 → 项目通知（SAVEPOINT 旁路面；失败不阻断事件落账）。
+
+    ADR-0359 WP2 载荷纠错：payload 统一补齐 ``workflow_id``（预算行
+    所属工作流；project 口径预算 = None）——按工作流过滤的订阅此前
+    对无键预算事件恒不匹配（键缺失 → None≠值），补齐即按其工作流
+    正确匹配。键集由测试钉住（test_v7_notification_payload_workflow_id）。"""
     from app.models.workflow_notifications import NOTIFICATION_BUDGET_THRESHOLD
     from app.services.workflow_runtime.notifications import record_notification
+
+    budget_workflow_ids: Dict[str, Optional[str]] = {}
+    budget_ids = {ev.budget_id for ev in events if ev.budget_id}
+    if budget_ids:
+        rows = db.execute(
+            select(WorkflowBudget.id, WorkflowBudget.workflow_id).where(
+                WorkflowBudget.id.in_(budget_ids))
+        ).all()
+        budget_workflow_ids = {rid: wid for rid, wid in rows}
 
     for ev in events:
         record_notification(
@@ -420,6 +434,7 @@ def _emit_budget_notifications(
             payload={
                 "budget_id": ev.budget_id,
                 "run_id": ev.run_id,
+                "workflow_id": budget_workflow_ids.get(ev.budget_id),
                 "cost_micro_usd": ev.cost_micro_usd,
                 "threshold_micro_usd": ev.threshold_micro_usd,
                 "cost_source": ev.cost_source,

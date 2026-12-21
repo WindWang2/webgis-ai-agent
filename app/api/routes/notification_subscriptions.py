@@ -103,6 +103,27 @@ class NotificationRedeliverResponse(BaseModel):
     delivery: NotificationDeliveryView
 
 
+class DeliveryHealthView(BaseModel):
+    """单订阅投递健康（WP4，ADR-0359 只读投影；无 digest）。"""
+    subscription_id: str
+    target_url: str
+    enabled: bool
+    handshake_state: str
+    window: int = 0
+    success_count: int = 0
+    success_rate: Optional[float] = None
+    last_failure_reason: Optional[str] = None
+    stuck_delivering: int = 0
+    next_retry_at: Optional[str] = None
+
+
+class DeliveryHealthListResponse(BaseModel):
+    success: bool = True
+    project_id: str
+    window: int = 20
+    items: List[DeliveryHealthView] = Field(default_factory=list)
+
+
 class NotificationSubscriptionCreateRequest(BaseModel):
     channel: str = "webhook"
     target_url: str
@@ -328,3 +349,27 @@ def redeliver_notification_delivery(
     except Exception as exc:
         _raise_delivery_error(exc)
     return NotificationRedeliverResponse(delivery=_delivery_view(row))
+
+
+@router.get(
+    "/notification-deliveries/health",
+    response_model=DeliveryHealthListResponse)
+def notification_delivery_health(
+    project_id: str,
+    window: int = 20,
+    db: Session = Depends(get_db),
+    user: Dict[str, object] = Depends(get_current_user),
+) -> DeliveryHealthListResponse:
+    """投递健康（WP4 只读面）：每订阅成功率（最近窗口）/ 最近失败原因码
+    / 滞留投递中行 / 下次重试时间。项目归属 read guard，非归属一律 404。"""
+    user_id, org_id = _ids(user)
+    try:
+        items = ND.delivery_health(
+            db, project_id=project_id, user_id=user_id,
+            org_id=org_id, window=window)
+    except Exception as exc:
+        _raise_delivery_error(exc)
+    return DeliveryHealthListResponse(
+        project_id=project_id,
+        window=max(1, min(int(window or 20), 100)),
+        items=[DeliveryHealthView(**h) for h in items])

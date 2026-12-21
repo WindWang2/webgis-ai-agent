@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 from app.models.workflow_notification_outbound import (
     CHANNEL_EMAIL_DIGEST,
     CHANNEL_WEBHOOK,
+    DELIVERY_DELIVERING,
     DELIVERY_FAILED,
     DELIVERY_PENDING,
     DELIVERY_RETRYING,
@@ -44,6 +45,7 @@ from app.models.workflow_notification_outbound import (
     REASON_CONNECTION_ERROR,
     REASON_DISABLED,
     REASON_HTTP_ERROR,
+    REASON_LEASE_EXPIRED,
     REASON_OK,
     REASON_ROW_MISSING,
     REASON_SUPERSEDED,
@@ -84,6 +86,12 @@ BACKOFF_MULTIPLIER = 4
 #: 首发 countdown（吸收 fanout 事务的提交窗口）；行缺席自愈重试界。
 FIRST_ATTEMPT_COUNTDOWN_S = 5
 ROW_MISSING_MAX_RETRY_S = 60
+
+#: 入队失败自愈（WP3，ADR-0359）：「已入账但超过首发等待时间仍无尝试
+#: 记录」的判定窗与每行自愈次数上限（预算先扣——入队再失败也计入）。
+SELF_HEAL_WAIT_S = 60
+SELF_HEAL_MAX_PER_ROW = 3
+SELF_HEAL_BATCH = 16
 
 #: 严重程度静态推导（通知表本无 severity 列——出站面不改其语义，
 #: 集中映射即词表真值；新类型缺省 info 并在此登记）。
@@ -653,6 +661,26 @@ def _backoff_delay(attempt_count: int) -> int:
     return BACKOFF_BASE_S * (BACKOFF_MULTIPLIER ** max(0, attempt_count - 1))
 
 
+def _writeback(db: Session, delivery_id: str, **values) -> bool:
+    """在途回写（ADR-0359 WP1 竞态不变量）：条件 UPDATE，只在本行仍处
+    ``delivering``（本尝试的认领态）时落结果。
+
+    不变量「写手只在在途时落结果」：清扫器先转移（delivering→retrying）
+    则迟到回写 0 行命中不落——行由重投链给出真实结果；真实回写先落
+    （终态）则清扫器 WHERE 不命中零覆盖。清扫器与发送回写的两种交错
+    都不会让中间态覆盖真实结果。返回是否落账。"""
+    values.setdefault("updated_at", _utcnow())
+    from sqlalchemy import update as sql_update
+
+    res = db.execute(
+        sql_update(WorkflowNotificationDelivery)
+        .where(WorkflowNotificationDelivery.id == delivery_id)
+        .where(WorkflowNotificationDelivery.status == DELIVERY_DELIVERING)
+        .values(**values)
+        .execution_options(synchronize_session="fetch"))
+    return bool(res.rowcount == 1)
+
+
 def deliver_one(
     db: Session,
     delivery_id: str,
@@ -681,7 +709,7 @@ def deliver_one(
         .where(WorkflowNotificationDelivery.status.in_(
             (DELIVERY_PENDING, DELIVERY_RETRYING)))
         .values(
-            status="delivering",
+            status=DELIVERY_DELIVERING,
             attempt_count=WorkflowNotificationDelivery.attempt_count + 1,
             updated_at=_utcnow())
         .execution_options(synchronize_session="fetch")
@@ -697,22 +725,20 @@ def deliver_one(
 
     sub = db.get(WorkflowNotificationSubscription, row.subscription_id)
     if sub is None or not sub.enabled or sub.handshake_state != HANDSHAKE_VERIFIED:
-        row.status = DELIVERY_FAILED
-        row.last_reason_code = REASON_DISABLED
-        row.last_error = "subscription disabled/unverified/deleted"
-        row.updated_at = _utcnow()
-        db.flush()
+        _writeback(db, delivery_id,
+                   status=DELIVERY_FAILED,
+                   last_reason_code=REASON_DISABLED,
+                   last_error="subscription disabled/unverified/deleted")
         return {"result": "failed", "reason": REASON_DISABLED}
 
     from app.models.workflow_notifications import WorkflowNotification
 
     note = db.get(WorkflowNotification, row.notification_id)
     if note is None:
-        row.status = DELIVERY_FAILED
-        row.last_reason_code = REASON_ROW_MISSING
-        row.last_error = "notification row missing"
-        row.updated_at = _utcnow()
-        db.flush()
+        _writeback(db, delivery_id,
+                   status=DELIVERY_FAILED,
+                   last_reason_code=REASON_ROW_MISSING,
+                   last_error="notification row missing")
         return {"result": "failed", "reason": REASON_ROW_MISSING}
 
     body = build_event_payload(note)
@@ -745,40 +771,50 @@ def deliver_one(
         error_text = str(exc)[:300]
 
     if reason == REASON_OK:
-        row.status = DELIVERY_SUCCESS
-        row.last_reason_code = REASON_OK
-        row.last_http_status = status_code
-        row.last_error = None
-        row.delivered_at = _utcnow()
-        row.next_attempt_at = None
-        row.updated_at = _utcnow()
-        db.flush()
-        return {"result": "success", "status": status_code}
+        landed = _writeback(db, delivery_id,
+                            status=DELIVERY_SUCCESS,
+                            last_reason_code=REASON_OK,
+                            last_http_status=status_code,
+                            last_error=None,
+                            delivered_at=_utcnow(),
+                            next_attempt_at=None)
+        return {"result": "success", "status": status_code,
+                "result_landed": landed}
 
-    row.last_reason_code = reason
-    row.last_http_status = status_code
-    row.last_error = error_text or None
     if row.attempt_count < MAX_ATTEMPTS:
         delay = _backoff_delay(row.attempt_count)
-        row.status = DELIVERY_RETRYING
-        row.next_attempt_at = datetime.fromtimestamp(
-            datetime.now(dt_timezone.utc).timestamp() + delay,
-            dt_timezone.utc).replace(tzinfo=None)
-        row.updated_at = _utcnow()
-        db.flush()
-        try:
-            enq(row.id, delay)
-        except Exception:  # noqa: BLE001 — 入队失败账在 retrying（手动重投兜底）
-            logger.warning(
-                "[wf-notif-deliver] retry enqueue failed delivery=%s", row.id,
-                exc_info=True)
-        return {"result": "retry", "delay": delay, "reason": reason}
+        landed = _writeback(db, delivery_id,
+                            status=DELIVERY_RETRYING,
+                            last_reason_code=reason,
+                            last_http_status=status_code,
+                            last_error=error_text or None,
+                            next_attempt_at=datetime.fromtimestamp(
+                                datetime.now(dt_timezone.utc).timestamp() + delay,
+                                dt_timezone.utc).replace(tzinfo=None))
+        if landed:
+            try:
+                enq(row.id, delay)
+            except Exception:  # noqa: BLE001 — 入队失败账在 retrying（手动重投兜底）
+                logger.warning(
+                    "[wf-notif-deliver] retry enqueue failed delivery=%s", row.id,
+                    exc_info=True)
+        else:
+            # 回写未落（清扫器已接管——重投链持有行），本尝试不再入队，
+            # 避免与清扫链双发分叉（认领门虽兜底，链面保持单一属主）。
+            logger.info(
+                "[wf-notif-deliver] retry writeback lost (swept) delivery=%s",
+                delivery_id)
+        return {"result": "retry", "delay": delay, "reason": reason,
+                "result_landed": landed}
 
-    row.status = DELIVERY_FAILED
-    row.next_attempt_at = None
-    row.updated_at = _utcnow()
-    db.flush()
-    return {"result": "failed", "reason": reason, "attempts": row.attempt_count}
+    landed = _writeback(db, delivery_id,
+                        status=DELIVERY_FAILED,
+                        last_reason_code=reason,
+                        last_http_status=status_code,
+                        last_error=error_text or None,
+                        next_attempt_at=None)
+    return {"result": "failed", "reason": reason,
+            "attempts": row.attempt_count, "result_landed": landed}
 
 
 def list_deliveries(
@@ -801,6 +837,81 @@ def list_deliveries(
         WorkflowNotificationDelivery.created_at.desc(),
         WorkflowNotificationDelivery.id.desc(),
     ).limit(size).all())
+
+
+# ── 投递健康视图（WP4，ADR-0359）──────────────────────────────────────
+
+
+class DeliveryHealth(TypedDict, total=False):
+    subscription_id: str
+    target_url: str
+    enabled: bool
+    handshake_state: str
+    window: int
+    success_count: int
+    success_rate: Optional[float]
+    last_failure_reason: Optional[str]
+    stuck_delivering: int
+    next_retry_at: Optional[str]
+
+
+def delivery_health(
+    db: Session,
+    *,
+    project_id: str,
+    user_id: Optional[str],
+    org_id: Optional[int],
+    window: int = 20,
+    now: Optional[datetime] = None,
+) -> List[DeliveryHealth]:
+    """每订阅投递健康（WP4 只读面；项目归属 read guard）：
+
+    - ``success_rate``：最近 ``window``（clamp 1..100，created_at 倒序）
+      条投递中 success 的占比；窗口内无投递 → None（不虚构 100%）；
+    - ``last_failure_reason``：最近一条 ``failed`` 行的原因码（无 → None）；
+    - ``stuck_delivering``：滞留「投递中」行数（delivering ∧ updated_at
+      超租约 ``STUCK_DELIVERING_S``——与清扫器同源判定）；
+    - ``next_retry_at``：非终态行最近的 next_attempt_at（ISO 字符串）。
+    只读（不 commit 不 flush）；投影绝不含 secret_digest。"""
+    from datetime import timedelta
+
+    subs = list_subscriptions(db, project_id=project_id, user_id=user_id,
+                              org_id=org_id)
+    now_dt = now or _utcnow()
+    size = max(1, min(int(window or 20), 100))
+    stale_before = now_dt - timedelta(seconds=STUCK_DELIVERING_S)
+    healths: List[DeliveryHealth] = []
+    for sub in subs:
+        rows = list(db.query(WorkflowNotificationDelivery).filter(
+            WorkflowNotificationDelivery.subscription_id == sub.id,
+        ).order_by(
+            WorkflowNotificationDelivery.created_at.desc(),
+            WorkflowNotificationDelivery.id.desc(),
+        ).limit(size).all())
+        success_count = sum(1 for r in rows if r.status == DELIVERY_SUCCESS)
+        failed_row = next((r for r in rows if r.status == DELIVERY_FAILED), None)
+        stuck = db.query(WorkflowNotificationDelivery).filter(
+            WorkflowNotificationDelivery.subscription_id == sub.id,
+            WorkflowNotificationDelivery.status == DELIVERY_DELIVERING,
+            WorkflowNotificationDelivery.updated_at < stale_before,
+        ).count()
+        next_retry = db.query(WorkflowNotificationDelivery.next_attempt_at).filter(
+            WorkflowNotificationDelivery.subscription_id == sub.id,
+            WorkflowNotificationDelivery.next_attempt_at.isnot(None),
+        ).order_by(WorkflowNotificationDelivery.next_attempt_at.asc()).first()
+        healths.append(DeliveryHealth(
+            subscription_id=sub.id,
+            target_url=sub.target_url,
+            enabled=bool(sub.enabled),
+            handshake_state=sub.handshake_state or "",
+            window=len(rows),
+            success_count=success_count,
+            success_rate=(success_count / len(rows)) if rows else None,
+            last_failure_reason=(failed_row.last_reason_code if failed_row else None),
+            stuck_delivering=int(stuck),
+            next_retry_at=(next_retry[0].isoformat() if next_retry and next_retry[0] else None),
+        ))
+    return healths
 
 
 def redeliver_delivery(
@@ -892,6 +1003,77 @@ def redeliver_delivery(
     return new_row
 
 
+# ── 在途租约清扫（WP1 残余 1 自愈，ADR-0359）──────────────────────────
+
+
+def sweep_stuck_deliveries(
+    db: Session,
+    *,
+    now: Optional[datetime] = None,
+    enqueue: Optional[Callable[[str, float], None]] = None,
+    lease_s: float = STUCK_DELIVERING_S,
+    limit: int = 64,
+) -> List[str]:
+    """在途租约清扫：``delivering`` 行 updated_at 超过租约（= 既有
+    ``STUCK_DELIVERING_S``，与手动重投的超龄判定同源；连接 5s + 读取
+    10s 超时上限的双份余量）→ worker 崩溃断链，发送**结果未知** →
+    条件转移 ``retrying``（原因 ``lease_expired``；既有结果字段原样
+    保留不改写）→ ``enqueue(id, 0)`` 交既有重试链再投——**同 row id**
+    重投，``X-WebGIS-Delivery-Id`` 跨崩溃恢复稳定，接收方按标识去重
+    即安全；认领门随每次再投递增 attempt_count，MAX_ATTEMPTS 封顶语义
+    由 deliver_one 既有逻辑保持（崩溃于末次尝试的行也恰好「再投一次」）。
+
+    竞态安全（staleness 与 status 都在 WHERE——redeliver :857 同款）：
+    - 真实回写先落（终态）→ 本清扫 0 行命中，零覆盖；
+    - 清扫先转移 → 迟到回写不落（``_writeback`` 只在 delivering 落结果），
+      行由重投链给出真实结果。
+
+    返回本批接管成功的投递 id 列表（认领门语义：rowcount=1 才算接管）。
+    永不 raise（清扫旁路面——recovery.sweep_recoverable 同款纪律）。"""
+    enq = enqueue or _enqueue_celery
+    now_dt = now or _utcnow()
+    from datetime import timedelta
+
+    from sqlalchemy import update as sql_update
+
+    try:
+        stale_before = now_dt - timedelta(seconds=lease_s)
+        stale_ids = [
+            rid for (rid,) in db.query(WorkflowNotificationDelivery.id).filter(
+                WorkflowNotificationDelivery.status == DELIVERY_DELIVERING,
+                WorkflowNotificationDelivery.updated_at < stale_before,
+            ).order_by(
+                WorkflowNotificationDelivery.updated_at.asc(),
+            ).limit(max(1, int(limit))).all()
+        ]
+    except Exception:  # noqa: BLE001 — 清扫失败不炸调用方
+        logger.warning("[wf-notif-sweep] stale scan failed", exc_info=True)
+        return []
+    taken: List[str] = []
+    for rid in stale_ids:
+        claimed = db.execute(
+            sql_update(WorkflowNotificationDelivery)
+            .where(WorkflowNotificationDelivery.id == rid)
+            .where(WorkflowNotificationDelivery.status == DELIVERY_DELIVERING)
+            .where(WorkflowNotificationDelivery.updated_at < stale_before)
+            .values(
+                status=DELIVERY_RETRYING,
+                last_reason_code=REASON_LEASE_EXPIRED,
+                next_attempt_at=now_dt,
+                updated_at=now_dt)
+            .execution_options(synchronize_session="fetch"))
+        if claimed.rowcount != 1:
+            continue  # 回写/另一清扫副本先行——零覆盖
+        taken.append(rid)
+        try:
+            enq(rid, 0)
+        except Exception:  # noqa: BLE001 — 入队失败账在 retrying（下轮清扫/手动重投）
+            logger.warning(
+                "[wf-notif-sweep] requeue failed delivery=%s", rid,
+                exc_info=True)
+    return taken
+
+
 # ── Celery 任务体（worker 执行面）──────────────────────────────────────
 
 from app.services.task_queue import celery_app  # noqa: E402
@@ -922,3 +1104,109 @@ def workflow_notification_deliver(delivery_id: str, missing_attempt: int = 0) ->
             return {"result": "row_missing_terminal"}
         db.commit()
         return outcome
+
+
+def notification_delivery_sweep_interval_s() -> float:
+    """清扫间隔（env 可调；<=0 关闭——无 beat 纪律：由 lifespan 周期或
+    外部 cron 触发 ``workflow_notification_delivery_sweep`` 任务）。"""
+    import os
+
+    try:
+        return float(
+            os.environ.get("GIS_WORKFLOW_NOTIFICATION_SWEEP_S", "60") or "60")
+    except ValueError:
+        return 60.0
+
+
+@celery_app.task(name="app.services.workflow_runtime.notification_delivery.sweep")
+def workflow_notification_delivery_sweep() -> Dict[str, object]:
+    """清扫任务体（WP1 在途租约 + WP3 入队自愈的统一入口）：lifespan
+    周期与外部 cron 同一通路；同步服务、SessionLocal、commit 收尾。
+    永不 raise（清扫旁路面——recovery sweep 同款）。"""
+    from app.core.database import SessionLocal
+
+    swept: List[str] = []
+    healed: List[str] = []
+    with SessionLocal() as db:
+        try:
+            swept = sweep_stuck_deliveries(db)
+        except Exception:  # noqa: BLE001 — 旁路面 fail-open
+            db.rollback()
+            logger.warning("[wf-notif-sweep] lease sweep failed", exc_info=True)
+        try:
+            healed = requeue_unattempted_deliveries(db)
+        except Exception:  # noqa: BLE001 — 旁路面 fail-open
+            db.rollback()
+            logger.warning("[wf-notif-sweep] self-heal scan failed", exc_info=True)
+        db.commit()
+    if swept or healed:
+        logger.warning(
+            "[wf-notif-sweep] swept=%s healed=%s", swept, healed)
+    return {"swept": swept, "healed": healed}
+
+
+# ── 入队失败自愈（WP3 残余 3，ADR-0359）───────────────────────────────
+
+
+def requeue_unattempted_deliveries(
+    db: Session,
+    *,
+    now: Optional[datetime] = None,
+    enqueue: Optional[Callable[[str, float], None]] = None,
+    wait_s: float = SELF_HEAL_WAIT_S,
+    max_per_row: int = SELF_HEAL_MAX_PER_ROW,
+    limit: int = SELF_HEAL_BATCH,
+) -> List[str]:
+    """入队失败自愈扫描：投递行**已入账**（pending）但超过首发等待窗
+    （``SELF_HEAL_WAIT_S``，首发 countdown 5s 的 12 倍余量）仍**无尝试
+    记录**（attempt_count=0）→ 入队丢失（``_enqueue_celery`` 旁路吞异常
+    的残余 3）→ 重新入队（countdown 0）交既有任务体首发。
+
+    有界性（「次数有上限」）：``self_heal_count`` 列持久计数，先扣预算
+    （条件 UPDATE ``self_heal_count+1 ∧ self_heal_count<max ∧ 状态门``，
+    rowcount=1 才入队）——入队再失败也计入，杜绝坏 broker 下的无限循环；
+    预算耗尽转手动重投（既有兜底不变）。认领后 attempt_count≥1，行自然
+    离开目标集。返回本批补入队的投递 id 列表。永不 raise。"""
+    enq = enqueue or _enqueue_celery
+    now_dt = now or _utcnow()
+    from datetime import timedelta
+
+    from sqlalchemy import update as sql_update
+
+    try:
+        cutoff = now_dt - timedelta(seconds=wait_s)
+        stale_ids = [
+            rid for (rid,) in db.query(WorkflowNotificationDelivery.id).filter(
+                WorkflowNotificationDelivery.status == DELIVERY_PENDING,
+                WorkflowNotificationDelivery.attempt_count == 0,
+                WorkflowNotificationDelivery.created_at < cutoff,
+                WorkflowNotificationDelivery.self_heal_count < max_per_row,
+            ).order_by(
+                WorkflowNotificationDelivery.created_at.asc(),
+            ).limit(max(1, int(limit))).all()
+        ]
+    except Exception:  # noqa: BLE001 — 自愈失败不炸调用方
+        logger.warning("[wf-notif-sweep] self-heal scan failed", exc_info=True)
+        return []
+    healed: List[str] = []
+    for rid in stale_ids:
+        budgeted = db.execute(
+            sql_update(WorkflowNotificationDelivery)
+            .where(WorkflowNotificationDelivery.id == rid)
+            .where(WorkflowNotificationDelivery.status == DELIVERY_PENDING)
+            .where(WorkflowNotificationDelivery.attempt_count == 0)
+            .where(WorkflowNotificationDelivery.self_heal_count < max_per_row)
+            .values(
+                self_heal_count=WorkflowNotificationDelivery.self_heal_count + 1,
+                updated_at=now_dt)
+            .execution_options(synchronize_session="fetch"))
+        if budgeted.rowcount != 1:
+            continue  # 并发清扫副本/任务体认领先行——预算只扣一次
+        healed.append(rid)
+        try:
+            enq(rid, 0)
+        except Exception:  # noqa: BLE001 — 预算已扣（诚实计数），下轮扫描续扣至上限
+            logger.warning(
+                "[wf-notif-sweep] self-heal enqueue failed delivery=%s", rid,
+                exc_info=True)
+    return healed

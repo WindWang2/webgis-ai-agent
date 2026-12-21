@@ -377,6 +377,7 @@ export const JOURNEYS: JourneyEntry[] = [
   { id: 'j90', file: 'journeys/j90-data-sources-pmtiles-health.journey.ts', title: '数据源面板：公开数据源健康与缓存命中率 SVG 键盘可达→PMTiles 卡片瓦片元数据披露（范围/缩放级/图层与字段数/归属+就绪度）（mock 档；ADR-0352）', smoke: true, modes: ['mock'], owner: 'p5-data-access-contract-pmtiles-health' },
   { id: 'j91', file: 'journeys/j91-python-env-async-publish.journey.ts', title: 'Python 工作台 v3：环境声明拒绝→修正→异步出版→刷新页面后轮询恢复到完成不重复提交（mock 档；ADR-0354）', smoke: true, modes: ['mock'], owner: 'p5-python-workbench-v3-20261219' },
   { id: 'j92', file: 'journeys/j92-notification-subscription-delivery.journey.ts', title: '通知出站订阅与投递：新建订阅握手通过→预算阈值事件投递成功→手动重投新增记录（mock 档；ADR-0356）', smoke: true, modes: ['mock'], owner: 'p7-workflow-notification-outbound' },
+  { id: 'j93', file: 'journeys/j93-notification-delivery-health.journey.ts', title: '投递健康与按工作流匹配：订阅握手通过→预算事件按工作流匹配投递→健康区成功率→失败后重试时间与原因码（mock 档；ADR-0359）', smoke: true, modes: ['mock'], owner: 'p5-notification-delivery-hardening-20261220' },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);
