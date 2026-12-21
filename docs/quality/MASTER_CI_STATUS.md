@@ -205,3 +205,56 @@ Configuration、Deploy Transport Config Gate、GIS Manifest Strict Gate、
 DB Migration Gate (PostGIS)、Dependency CVE Audit (non-blocking)
 （与 12-18 P1 波 DECISIONS「P1-1」清单一致；本波为只读核对 + 落盘，
 **不修改仓库设置**）。
+
+---
+
+# 12-20/21 波（P1 流水线依赖链提速）读取记录 + 必检名单变更清单
+
+> 2026-12-21T00:02Z 前后两次单次读取（无 --watch、无后台监视）。基线头部
+> `345d3c4aa`（Merge PR #2484，2026-12-20T15:04Z = 23:04 +0800 合入）。
+
+## 本波头部运行读取
+
+| 工作流 | run id | 提交 | 触发 | 读取时间（UTC） | 结论 |
+|---|---|---|---|---|---|
+| CI/CD Pipeline | **50641360559** | `345d3c4aa` | push (#2484) | 2026-12-20T16:05Z（本波开局）与 2026-12-21T00:02Z（收尾） | **未完成**（status=queued；16 job 物化、14 queued；入队 8h57m+ 未抢到执行器——与 12-17/18/19 三波同型，容量问题） |
+
+- **失败步骤与首批错误行：无**——运行未开始执行，未产生失败步骤或错误日志行。
+- 本波 PR 分支运行对照：p3 分支 run 50600881215 排队 7h07m 后 16 个首批 job
+  于 15:23:49Z **同刻整批派发**（startedAt 同一秒），未执行任何步骤即被取消
+  ——同层 job 无定义序调度语义的实证，写入本波 BASELINE/DECISIONS。
+
+## 必检名单变更清单（WP5，给仓库管理员；只读核对，不修改仓库设置）
+
+只读接口实测（2026-12-21T00:02Z）：
+`gh api repos/{owner}/{repo}/branches/master/protection/required_status_checks`
+→ `{"strict": true, "contexts": ["Backend Tests", "Frontend Tests", "Code Quality Check", "Security Scan"]}`。
+
+### 与本波改后流水线作业显示名逐项对照
+
+| 必检名 | 现状 | 处置建议 |
+|---|---|---|
+| Backend Tests | **仍匹配**——聚合 job `test-backend-gate`（显示名 `Backend Tests`） | 无需动 |
+| Frontend Tests | **仍匹配**——`test-frontend` | 无需动 |
+| Code Quality Check | **仍匹配**——`lint`（本波 Ruff 步骤迁出为独立作业，lint 显示名未变，mypy/ESLint/bandit/各完整性门仍在其中） | 无需动 |
+| **Security Scan** | **已消失**（12-18/19 波已核对过，本波复核确认）——bandit 自 #2472 起是 `lint`（Code Quality Check）作业内的阻塞步骤（`Run Bandit Security Scan`），不再有同名上下文。后果：每个 PR 的该项必检永远等待，近期合并全靠管理员权限绕过 | **从必检名单移除**（bandit 语义不丢失：仍是 Code Quality Check 的阻塞步骤，且在 release-gate.needs 阻塞链上） |
+
+### 本波作业移动对显示名的影响（WP3/WP2）
+
+| 变化 | 显示名影响 | 必检动作 |
+|---|---|---|
+| Ruff 迁出为独立作业 `ruff-quickcheck` | 新上下文 **Ruff Quick Check** 出现在 PR/分支检查列表；`Code Quality Check` 不变 | 无必检动作。可选：若希望 Ruff 在分支保护层独立表达，把 `Ruff Quick Check` 加入名单；不加则由 Release Gate 阻塞链承载（ruff-quickcheck 在 release-gate.needs，Ruff 红即发布链红） |
+| 制图闸门前移至快门层分组 | `Cartography & Harness Closed-Loop Gate` 不变（仅定义位置移动，零语义变化） | 无 |
+| 迁移门 4 步迁入 real-services-smoke | `Real Services Smoke (PostGIS + Redis + Celery)` 与 `Performance Budget Gate` 两个显示名均不变（步骤搬家，承载 job 键与显示名都不变） | 无 |
+| 分诊 push 路径 R1→R1,R3、守卫接入夜间 | 不产生任何检查上下文（ci-queue-triage 的 job 不在发布 DAG 与必检名单） | 无 |
+
+**为什么不需要补 Security Scan 的替代项**：bandit 从未消失——它作为
+`Code Quality Check` 的阻塞步骤继续失败即红，且 lint 在 release-gate.needs
+（阻塞链）；必检名单需要的是「存在的上下文名」，`Security Scan` 这个名字
+已无对应物，留在名单只会让每个 PR 永久挂起等待。
+
+### 管理员一次性动作清单（仓库设置侧，本波不可达）
+
+1. 从必检名单移除 `Security Scan`（12-18/19 波提出，至今未清；本波复核后再次提交）。
+2. （可选）加入 `Ruff Quick Check`；不加亦安全（发布链承载）。
+3. （可选，上波已提）加入 `Config Gates (Compose + Transport)`。

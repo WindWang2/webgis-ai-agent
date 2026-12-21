@@ -5,15 +5,21 @@
 # 已合并/已关闭 PR 分支的运行（R1）与被取代的 master 运行（R2）会占住队列，
 # 头部验证排不上队。本工作流把分诊工具接入三种触发面，权限与确认级别分层：
 #
-#   push(master)   → 自动执行，且只应用 R1（已合并/已关闭 PR 分支的遗留运行，
-#                    无部署风险）并 --apply 取消；
+#   push(master)   → 自动执行，应用 R1（已合并/已关闭 PR 分支的遗留运行，
+#                    无部署风险）+ R3（同工作流同提交同事件的重复运行，保留
+#                    最早一条；2026-12-20 P1 WP4 扩入：R3 去重不依赖头部
+#                    判定、无 R2 的头部竞态，且受在途部署保护守卫）并 --apply
+#                    取消；
 #   workflow_dispatch → 手动触发，规则可选（R1/R2/R3），取消必须显式输入
 #                    APPLY 确认（与 production.yml 的 rollback_confirm 同款
 #                    人工确认模式）；R2/R3 命中的运行若含进行中作业会被工具
 #                    守卫保留（在途部署保护），含 queue 卡死 run 的落地复核
 #                    与 force-cancel 回退；
 #   schedule       → 只读：绝不取消（job 不具备 actions:write），建议清单
-#                    写入作业摘要供人工复核。
+#                    写入作业摘要供人工复核；并跑合并完整性守卫
+#                    （scripts/check_merged_prs_on_master.py，最近 7 天，
+#                    2026-12-20 P1 WP6 接入——此前守卫只在 push 触发里跑，
+#                    #2470 形态的事故窗口最长可达 7 天无人复核）。
 #
 # 治理契约（tests/test_ci_workflow_governance_contract.py）：顶层最小权限
 # contents: read；每个 job 有正 timeout-minutes；顶层 concurrency 的
@@ -75,16 +81,20 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Triage (push → R1 only, apply)
-        # push 到 master：只自动清理 R1（已合并/已关闭 PR 分支的遗留运行）。
-        # R2 与新 push 的头部判定存在竞态（本 push 的 run 可能尚未出现在
-        # run list 里），按保守口径不启用；R3 需要人工确认，同样不启用。
+      - name: Triage (push → R1+R3, apply)
+        # push 到 master：自动清理两类无部署风险的过期运行——R1（已合并/已关闭
+        # PR 分支的遗留运行）+ R3（同工作流同提交同事件的重复运行，保留最早
+        # 一条；2026-12-20 P1 WP4 扩入：R3 去重只比较运行间字段，不依赖头部
+        # 判定，无 R2 的头部竞态；命中含进行中作业的运行仍被在途部署保护
+        # 守卫保留）。R2（被新头部取代的 master 运行）保持人工确认口径
+        # ——与新 push 的头部判定存在竞态（本 push 的 run 可能尚未出现在
+        # run list 里），12-18 波的保守决策不变。
         # GH_TOKEN（review P0-1）：runner 不注入 gh 凭据，缺失则首个 gh 调用
         # 即失败（仓库先例 model-catalog-refresh.yml 同款写法）。
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python scripts/ci_queue_triage.py --rules R1 --apply
+        run: python scripts/ci_queue_triage.py --rules R1,R3 --apply
 
       - name: Triage (dispatch → rules selectable, APPLY to confirm)
         # 手动触发：规则可选（缺省全开）；只有显式输入 APPLY 才取消。
@@ -103,16 +113,19 @@ jobs:
             python scripts/ci_queue_triage.py --rules "${TRIAGE_RULES}"
           fi
 
-      - name: Merged-PR master-arrival guard (push, report-only)
+      - name: Merged-PR master-arrival guard (push/dispatch, report-only)
         # 2026-12-19：#2470 形态守卫 —— PR 显示已合并但合并目标是功能分支、
         # 且合并发生在该分支合入 master 之后，修复没有落到主干（靠 #2471
-        # 人工移植）。对最近 7 天 merged PR 逐一判定 head 是否为 origin/master
-        # 祖先；base ≠ master 且 head 不在主干上的列为「丢失」，让作业失败并
-        # 在作业摘要列出。只报告：不自动改写或关闭任何 PR。
+        # 人工移植）。对最近 7 天（脚本默认窗口）merged PR 逐一判定 head 是否
+        # 为 origin/master 祖先；base ≠ master 且 head 不在主干上的列为「丢失」，
+        # 让作业失败并在作业摘要列出。只报告：不自动改写或关闭任何 PR。
         # checkout 默认 depth=1，先补全 master 历史供 merge-base 判定；
         # 已丢失 PR 的 head 只活在功能分支上（分支可能已删），脚本按 SHA
         # 补取（GitHub allowAnySHA1InWant）。
-        if: github.event_name == 'push'
+        # 2026-12-20（P1 WP6）：触发面从仅 push 扩到 push + workflow_dispatch
+        # ——手动只读触发（不输 APPLY）同样跑守卫，报告可见；脚本本身无任何
+        # 取消/改写能力，在本 job（含 actions:write）中执行亦只读。
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -121,6 +134,9 @@ jobs:
           python scripts/check_merged_prs_on_master.py --master-ref origin/master --summary
 
   # ── 定时触发：只读报告（无 actions:write，结构上不可能取消）──
+  # 2026-12-20（P1 WP6）：本 job 除只读分诊外，还跑合并完整性守卫（最近
+  # 7 天）——守卫从此有每日定时复核面，不再只在 push 时执行；无
+  # actions:write，结构上只读（守卫脚本本身也只报告）。
   triage-readonly-report:
     name: CI Queue Triage (read-only report)
     runs-on: ubuntu-latest
@@ -190,3 +206,17 @@ jobs:
                   f.write(report)
           print(report)
           PY
+
+      - name: Merged-PR master-arrival guard (schedule, report-only)
+        # 2026-12-20（P1 WP6）：守卫接入夜间定时——与上方只读分诊同一车道、
+        # 同一无 actions:write 的只读 job。窗口显式 7 天；发现「已合并但
+        # head 不在主干上」的 PR 时脚本退出码 1 → 本作业失败，清单经
+        # --summary 写入作业摘要。本 job 无写权限，结构上不可能改写/取消任何
+        # 运行或 PR。
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch origin master
+          python scripts/check_merged_prs_on_master.py --master-ref origin/master --days 7 --summary
