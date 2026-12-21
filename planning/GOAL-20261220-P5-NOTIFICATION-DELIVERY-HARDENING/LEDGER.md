@@ -10,3 +10,16 @@
 | R5 | WP6：`j93-notification-delivery-health.journey.ts`（订阅握手→预算事件按工作流匹配投递→健康区成功率→失败后重试时间+原因码；有状态内联 stub）；registry.ts 末尾恰 +1 行 | `playwright test --project=journeys`：j93 1/1 绿；既有 j92、j89 原样 2/2 绿 | 通过 | WP7 文档 |
 | R6 | WP7：ADR-0359（Status: 已实现）；用户指南（在途卡死自恢复/入队自愈/投递健康节/向量节）；CONTEXT.md 叙事段；词表三面（reason+lease_expired、payload 键集三表钉住、i18n health 14 键 zh/en 一致）；ruff 修复（测试文件 DTZ/F401/F841） | ruff 0 错误；新增四文件 54/54 两遍绿；workflow_runtime 全目录 819/819；auth 扫描 42/42；命名空间键集 zh=194/en=194、70/70 一致；`: any` 0 命中；alembic heads 恰 1（0127）；派生漂移 10 项归属 P2（只记录） | 通过 | 收尾全量 + PR |
 | R7 | 独立对抗 review 回收：无 P0 / P1×1 / P2×6。**P1-1 清偿**（幻影租约）：`deliver_one` 认领即 commit（租约可持久）+ 回写后 commit（入队在其后）+ 早退补 result_landed；新增真·两连接可见性钉扎（recovery 14 例）。P2-1/2/4/6 代码修复；P2-3/5 记入 ADR 诚实边界；ADR WP1 条目重写。对照实验：纯净 master 全量 833 文件/7755 tests 全绿（本波 3 次全量各挂 1 个零共享模块文件，均为高负载窗口） | recovery+outbound+routes+payload+health+vectors 152/152 绿；含钉扎用例 24/24；ruff 待复跑 | 通过 | 决定性全量 + 提交 + PR |
+| R8 | 决定性全量 `pnpm run test:ci --maxWorkers=2`（安静窗口）：**834 文件 / 7768 tests 全过**（恰比 master 对照多 1 文件 13 tests = DeliveryHealthPanel）；typecheck 0；scoped lint 0（全量 lint 2 问题为 master 既有 P3 面，git show 实证）；截图 p5-health-panel.png 入库；临时截图旅程已删；rebase origin/master 后推送 | `Test Files 834 passed (834)` / `Tests 7768 passed | 1 expected fail`；exit 0 | **完成** | PR #2491 已建（未合并、不等 CI） |
+
+## 结行（收尾盘点）
+
+- PR：https://github.com/WindWang2/webgis-ai-agent/pull/2491（未合并）
+- 后端新增 55（≥38）：recovery 24 / payload 14 / health 11 / vectors 6；新增子集两遍绿（97/97 含 auth）
+- 前端 vitest 新增 13（≥10）；j93 新增 + j92/j89 原样通过；registry +1 行
+- auth 扫描 42/42、PUBLIC_MUTATING_ALLOWLIST 零新增；alembic heads 恰 1（0127，server_default 与模型字面一致，无 Boolean 整数字面量）
+- 键集：workflowSchedule zh=en=194、workflowEditor zh=en=70；`: any` 0 命中
+- diff 无禁改文件（package.json/pnpm-lock/eslint.config.mjs/playwright.config.ts/messages.ts/CHANGELOG/.goal-loop-ledger/P1-P4 占用面）
+- 派生漂移 10 项归属 P2（PR body 记录）；lint 2 个 master 既有问题（P3 面）如实披露
+- ADR-0359 Status: 已实现；独立 review 无未处理 P0/P1（P1-1 已清偿并钉扎）
+- worktree `../wt-20261220-p5` 保留
