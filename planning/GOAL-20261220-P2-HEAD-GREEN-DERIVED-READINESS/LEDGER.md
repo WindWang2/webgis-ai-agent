@@ -17,4 +17,4 @@
 | 13 | 提交 ed6e7907c（17 文件 + planning 5 文件）+ 双遍验收批次 | refresh --check 0 / staleness 0 / debt 0 / 定向 87 passed（第 2 遍）/ 边界 0 越界 / `git diff --check` 0 | 通过 | 独立 review |
 | 14 | PR_BODY 起草（Review 节占位防预填）+ D5 补 0125 空号高水位语义 + 独立对抗 review subagent 启动（只读） | review 进行中 | — | 据实填 Review → 提交 → rebase → PR |
 | 15 | review 返回 **ACCEPT**（P0×0/P1×0/P2×2/P3×6）→ REVIEW.md 落盘；P3-1 CHANGELOG 12-19 波组重排为真合并序（#2479→#2481→#2483→#2480→#2485→#2482→#2484）；P3-2 读取批次措辞统一（MASTER_CI_STATUS/LEDGER）；P2-1/P2-2 移交注记写入 PR body 残余风险第 4 条 | 9=9 对账不变；事实表零改动 | 通过 | 最终提交 |
-| 16 | 最终提交 + 终态复验（refresh --check / staleness）+ rebase（origin 未前移，no-op）+ push + PR 创建 | <待本轮回填> | — | 完结 |
+| 16 | 终态复验遇外网中断（PyPI/GitHub HTTPS 同源故障）→ 后台退避重试 01:05Z 恢复；`refresh --check` **exit 0**（最终提交树 f360adc7c）+ `staleness` **exit 0**；rebase 无前移（345d3c4aa）；push 成功；PR **#2488** 创建（未合并、未等 CI） | 两验收命令终态绿灯 + PR URL | 通过 | 完结 |
