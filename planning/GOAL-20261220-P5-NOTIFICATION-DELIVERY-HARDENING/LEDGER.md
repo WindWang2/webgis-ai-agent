@@ -23,3 +23,4 @@
 - 派生漂移 10 项归属 P2（PR body 记录）；lint 2 个 master 既有问题（P3 面）如实披露
 - ADR-0359 Status: 已实现；独立 review 无未处理 P0/P1（P1-1 已清偿并钉扎）
 - worktree `../wt-20261220-p5` 保留
+- 追记：`pnpm run build` 补跑 1 次（协议收尾口径）——**exit 0**（Compiled successfully 31.9s + 静态页生成完成）；`git diff --check` OK；禁改文件 0 命中复核
