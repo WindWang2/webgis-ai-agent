@@ -312,6 +312,10 @@ export function syncSpecLayersToStore(
           _refId: unbound._refId ?? refId,
           ...(presentation.visible !== undefined ? { visible: presentation.visible } : {}),
           ...(presentation.opacity !== undefined ? { opacity: presentation.opacity } : {}),
+          // 绑定行即当轮 spec 层的渲染载体——与新落镜像行同纪律携带轮次
+          // 标记；否则它永远"第 0 轮"，同轮任一后续展示即被 turn-focus
+          // 停驻（final20 open15 死锁：19 行全灭无一幸存渲染载体）。
+          ...(options.committedTurn !== undefined ? { _specCommittedTurn: options.committedTurn } : {}),
         },
         { source: 'server' },
       );
