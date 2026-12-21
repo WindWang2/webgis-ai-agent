@@ -1,0 +1,16 @@
+# LEDGER — GOAL-20261220-P2-HEAD-GREEN-DERIVED-READINESS
+
+| 轮 | 改动 | 验证 | 判定 | 下一步 |
+|---|---|---|---|---|
+| 1 | worktree @ `345d3c4aa` + 依赖环境（弃系统 3.14 改主仓 venv 3.12.15，D2）+ 开局三读（PR/issues=0；头部三运行 queued）+ 双只读 subagent 启动 | `refresh_derived_artifacts --check` 初见 4 项漂移（D1） | 通过 | WP3 |
+| 2 | WP2 锁文件本地等价核对（修正 --universal 误用后与流水线同口径） | diff 恰 1 行 soupsieve 4.1.5→4.1.6（纯新鲜度） | 通过 | WP3 |
+| 3 | WP3 债务基线收紧 min(基线,实测)：frontend_explicit_any 382→335、assertless 58→57、pct 6.97→6.93、god semantic_checks 2608→2575、死键清除（D8） | `debt_ratchet.py check` exit 0；缺失路径按 0 处理已核实（`base_map.get(path,0)`） | 通过 | WP3 |
+| 4 | WP3 定向测试第 1 遍（日期断言头部已含 346ee5136 修复，测试文件零改动） | `pytest tests/unit/test_debt_ratchet.py tests/unit/test_session_fork_merge.py -q` → **87 passed** | 通过 | WP1 |
+| 5 | WP1 主刷新 `refresh_derived_artifacts.py`（契约面+锁文件+目录全 PASS）+ QUALITY_MANIFEST 再生（tools 696→699，揭露 TOOL_DESCRIPTOR_INCOMPLETE 2 例，D4 留红归属）→ 级联 QUALITY_REPORT → 账本 --update | refresh exit 0 全 fresh | 通过 | WP4 |
+| 6 | WP4 preflight 红项定位 = migration_watermark 123 未覆盖 0124/0126 → `ownership.json` 1 行推进至 126（D5；首测整文件重排 506 行已回退重做为最小 diff） | `check_integration_preflight.py --report` exit 0（0 个失败检查） | 通过 | WP4 |
+| 7 | WP4 `gen_release_readiness.py` 显式重生成（D6：preflight fail→pass；violations 3→2；verdict 保持 NOT-READY = 车道诚实报红） | RR json/md diff 仅 5 行；staleness --check exit 0 | 通过 | WP1 验收 |
+| 8 | 验收第 1 遍：`refresh --check` + `staleness --check` 双 exit 0；`check_dependency_consistency.py` exit 0；重编译锁与入库锁 diff 0 | 四项静态检查：ruff 0 / mypy 0 / pnpm lockfile-only 0 / debt ratchet 0 → BASELINE.md | 通过 | WP5 |
+| 9 | WP5：MASTER_CI_STATUS 追加 12-20/21 波节（三次单次读取 00:14Z/00:23Z 全 queued、失败步骤无）；SHARD_RED_LIST 残余两行终态（第 14/16 行，其余零触碰） | 文件 diff 核对（3 行新增 + 2 行改写，授权面内） | 通过 | WP6 |
+| 10 | WP6 CHANGELOG 0.1.19（首稿 8≠9 对账拦截 → 补 #2484 至 9=9，D12） | 条目数 9 = `git log --merges --first-parent d8cd41025..origin/master | wc -l` | 通过 | WP7 |
+| 11 | WP7 共享台账补账（7 完结 + 1 核验，纯追加） | `git diff`：20 insertions / 0 deletions | 通过 | 规划落盘 |
+| 12 | 规划目录 6 文件落盘（BASELINE/PLAN/DECISIONS/DEDUP_MATRIX/LEDGER/本行） | — | 通过 | 双遍验收 + review |

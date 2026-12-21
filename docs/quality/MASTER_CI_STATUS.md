@@ -205,3 +205,29 @@ Configuration、Deploy Transport Config Gate、GIS Manifest Strict Gate、
 DB Migration Gate (PostGIS)、Dependency CVE Audit (non-blocking)
 （与 12-18 P1 波 DECISIONS「P1-1」清单一致；本波为只读核对 + 落盘，
 **不修改仓库设置**）。
+
+---
+
+# 12-20/21 波（P2 头部全绿验证目标）读取记录
+
+> 2026-12-21T00:23Z 单次读取（`gh run list --branch master --limit 12` +
+> 每条运行一次 `gh run view`；无 --watch、无后台监视）。
+> 基线头部 `345d3c4aa`（Merge PR #2484 python-workbench v3，
+> 2026-12-20T15:04:52Z 入队）。此前 12-19 波七条（#2479–#2485、#2482）与
+> #2478、#2486 已于 2026-12-20 07:24–15:04 UTC 全部合并；更早提交的运行被
+> 队首新推送按 R1 语义取代/取消（`gh run list` 显示 completed/cancelled，
+> 非测试失败）。
+
+## 本波头部运行清单（三条）
+
+| 工作流 | run id | 提交 | 触发 | 读取时间（UTC） | 结论 |
+|---|---|---|---|---|---|
+| CI/CD Pipeline | **50641360559** | `345d3c4aa` | push (#2484) | 2026-12-21T00:23Z | **未完成**（入队 9h19m；16 个 job 物化后 14 个 queued、2 个 skipped，`Independent Production Image Build` 与 `Rollback Deployment` skipped——依赖 job 未成功，符合预期） |
+| contract | **50641360657** | `345d3c4aa` | push (#2484) | 2026-12-21T00:23Z | **未完成**（contract (3.12)、contract (3.13) 均 queued） |
+| CI Queue Triage | **50641360529** | `345d3c4aa` | push (#2484) | 2026-12-21T00:23Z | **未完成**（guarded job queued；read-only report job 非 push 触发面，skipped） |
+
+- **失败步骤与首批错误行：无**——三条运行均未开始执行（排队，0 个 job
+  抢到执行器），没有产生任何失败步骤或错误日志行。
+- 判读：与 12-17/12-18/12-19 三波同型——账号级执行器仍单并发，头部运行
+  入队 9h19m 未开始执行，容量问题未解。本波如实记录「未完成」，后续波次
+  继续单次重读；本波 PR 按纪律不合并、不等线上 CI。
