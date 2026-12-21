@@ -18,3 +18,13 @@
 - 全程无前端构建、无后端全量测试；只跑单文件/单命令定向验证；
 - 单条命令 10 分钟超时（pytest 定向 174s、refresh ~3min 内）；
 - 并行度 ≤2（subagent ≤2 同时）；关键 Oracle 跑两遍（收尾批次）。
+
+## 续轮（2026-12-21，用户「继续」后；LEDGER 行 17–24）
+
+1. 勘误：开局 pip 安装「exit 0」为误读管道退出码（真实 exit 1，PEP 668，零包装入）→ DECISIONS D2 / D13。
+2. 头部运行第 2 次读取（10:00Z）：三条 push 运行入队 18h55m 仍 0 job 执行、全仓 in_progress 0 → MASTER_CI_STATUS 追加「第 2 次读取」节；`--status success` 最近一条为 2026-11-04。
+3. OpenAPI 兼容闸直接单文件取证（15 passed）。
+4. 与在飞并行 PR 的重叠核对：#2487 同改 MASTER_CI_STATUS（双方文末追加，后合并者解冲突 = 两节都留）；#2489 同改 generated-artifacts.json（rebase 后重生成即消）。
+5. #2489 当前 diff 不为两个违例工具补 `capabilities` → findings 2 例不会随其合并自愈（写入 PR body 移交说明）。
+6. pyarrow 27.0.0 新鲜度漂移（上游 09:57Z 发布）→ `requirements.txt` 加上界 `<27`，lock 零变化（DECISIONS D14）。
+7. 两轮增量复核（续用同一 reviewer，不突破 3 个 subagent 上限）均 ACCEPT；一次性 push + 同步线上 PR body。

@@ -3,7 +3,7 @@
 ## 来源（issue / 文档债 / 任务书）
 
 - 目标来源：GOAL-20261220-P2-HEAD-GREEN-DERIVED-READINESS 任务书（goal-loop 全自动执行，基础完善面）。前置：12-19 波七条（#2479–#2485、#2482）+ #2478 + #2486 已于 2026-12-20 全部合并，master 头部从未拿到完整门禁结论。
-- Baseline：`origin/master @ 345d3c4aa`（2026-12-21 开局 fetch 实测无前移；open PR/issues 均为 0）。
+- Baseline：`origin/master @ 345d3c4aa`（2026-12-21 开局 fetch 实测无前移、open PR/issues 均为 0；续轮 10:00Z 复核仍未前移，在飞 PR 见「合并顺序」）。
 - Dedup：两个残余测试已被在飞合并列车修复（#2486 债务棘轮、#2478 携带日期断言 346ee5136）——本波只做基线收紧与终态落盘、测试文件零改动；兄弟边界——P1（production.yml/ci-queue-triage/守卫脚本/README CI 节）、P3（app/tools+GIS+storymap+gis_harness+扩展+地图故事组件）、P4（python_exec+工作台前端）、P5（通知投递/面板/旅程）零触碰（`git diff --name-only` 机检 25 文件全在自有面：18 个仓库文件 + planning 目录 7 文件）。
 
 ## 根因与证据（Problem Evidence）
@@ -16,10 +16,10 @@
 ## 改动清单（Architecture & Files）
 
 - **派生再生**（全加性/机械）：`docs/catalog/execution-catalog/*`（3 文件，+3 工具条目 / 0 移除，`provider_output_contract_divergence` 等计数同步）、`docs/quality/QUALITY_MANIFEST.md` + `quality-manifest.json`（tools 696→699；findings 棘轮 FAIL 诚实披露）、`docs/quality/QUALITY_REPORT.md` + `quality-report.json`（级联）、`docs/quality/generated-artifacts.json`（账本 --update）、`docs/integration/RELEASE_READINESS.{json,md}`（显式重生成）、`requirements.lock`（soupsieve 4.1.5→4.1.6 单行重编译，uv 0.13.1 与 CI 同版）。
-- **依赖声明窗口（本 PR 唯一非派生、非文档的改动）**：`requirements.txt` 的 `pyarrow>=26.0.1` → `pyarrow>=26.0.1,<27`（加 2 行注释）。缘由：pyarrow **27.0.0 于 2026-12-21T09:57Z 发布**，无上界时 Lockfile Freshness 零重编译会直接选中这个未经评审的大版本（仓库约定：大版本前移走显式升级评审，见 CHANGELOG 0.1.15 节与 12-19 P1 D2）。加上界后 `refresh_derived_artifacts.py --lock` 重编译的 lock 与此前**零 diff**（`pyarrow==26.0.1` 不变）——**零依赖变化**。要升 27：回退该行并重编译即可。详见 DECISIONS D14。
+- **依赖声明窗口（本 PR 唯一非派生、非文档的改动）**：`requirements.txt` 的 `pyarrow>=26.0.1` → `pyarrow>=26.0.1,<27`（加 2 行注释）。缘由：pyarrow **27.0.0 于 2026-12-21T09:57Z 发布**，无上界时 Lockfile Freshness 重编译会直接选中这个未经评审的大版本（仓库约定：大版本前移走显式升级评审，见 CHANGELOG 0.1.15 节与 12-19 P1 D2）。加上界后 `refresh_derived_artifacts.py --lock` 重编译的 lock 与此前**零 diff**（`pyarrow==26.0.1` 不变）——**零依赖变化**。要升 27：回退该行并重编译即可。详见 DECISIONS D14。
 - **簿记清偿**：`docs/integration/ownership.json` 水位 123→126（**恰 1 行 diff**）→ integration_preflight fail→pass。
 - **债务基线收紧**（只减不增，`min(基线,实测)` 逐键）：`scripts/debt_ratchet_baseline.json`——frontend_explicit_any 382→335（1 键下调 16→8 + 3 键归零删除）、assertless_tests 58→57、unannotated_defs_pct 6.97→6.93、god_modules 仅 semantic_checks.py 2608→2575；except_silent/unannotated_defs/dict_str_any 无空间不动；0 值死键清除不弱化棘轮（gate 对缺失路径按 0 处理，`scripts/debt_ratchet.py` 的 `base_map.get(path, 0)`）。
-- **质量文档**：`docs/quality/MASTER_CI_STATUS.md` 追加 12-20/21 波节（三次单次读取，全部 queued，不改写历史）；`docs/quality/SHARD_RED_LIST.md` 残余两行（§一 分片 3/5 行）更新终态，其余零触碰（diff 2 insertions/2 deletions 机检）。
+- **质量文档**：`docs/quality/MASTER_CI_STATUS.md` 追加 12-20/21 波节（第 1、2 次读取，全部 queued，不改写历史；相对 origin/master 纯追加）；`docs/quality/SHARD_RED_LIST.md` 残余两行（§一 分片 3/5 行）更新终态，其余零触碰（diff 2 insertions/2 deletions 机检）。
 - **CHANGELOG 0.1.19**：`## [0.1.19] - 2026-12-20`，区间 `d8cd41025..origin/master` 全部 **9 个** first-parent 合并（12-19 规划波次 7 + 公开 API 高阶场景 1 + 质量修复 1），条目数 9 = `git log --merges --first-parent d8cd41025..origin/master | wc -l`。
 - **共享台账**：`.goal-loop-ledger.md` 追加补账节（12-19 波七目录 7 完结行 + 1 核验行，diff 20 insertions / **0 deletions**）。
 - 新增：`planning/GOAL-20261220-P2-HEAD-GREEN-DERIVED-READINESS/{BASELINE,PLAN,DECISIONS,DEDUP_MATRIX,LEDGER,REVIEW,PR_BODY}.md`（7 文件）。
@@ -76,6 +76,8 @@
 - Reviewer 独立复现：9 个派生闸 check 全 exit 0、债务基线 measure 与新基线逐路径相等且被删键实测 0、锁文件重编译逐字节吻合、四文档纯追加/2 行授权改动机检、gh 三运行与 9 merge 事实核对一致、定向 87 passed 复现、边界 grep 零命中
 - 逐条清偿：P3-1（CHANGELOG「组内按合并顺序」与排列不符）→ 本回合重排 12-19 波组为真合并序；P3-2（读取批次措辞不一）→ 本回合统一落盘措辞。P2-1/P2-2 与 P3-3~P3-6 见「残余风险/Out of Scope」移交与保留说明。
 - 未清偿项：无 P0/P1；P2 两项为下波移交（见残余风险第 4 条）
+- 增量复核（review 之后的提交 f360adc7c..05103b864，续用同一 reviewer）：**ACCEPT**，P0×0 / P1×0 / P2 无新增 / P3×4（流程备注）
+- 终轮复核（pyarrow 上界提交 05103b864..5d6aec925，同一 reviewer）：**ACCEPT**，P0×0 / P1×0 / P2×0 / P3×5；事实链与五道闸全部独立复现，两处约定引用逐字核实无曲解，边界处理定性为「已披露的保守判断」；P3-1 注释「零重编译」措辞瑕疵已修。详见 REVIEW.md
 
 ## 风险与回滚（Compatibility & Rollback）
 

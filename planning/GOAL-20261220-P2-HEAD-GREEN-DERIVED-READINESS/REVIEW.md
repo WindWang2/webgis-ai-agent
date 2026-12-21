@@ -42,3 +42,13 @@
 - **总结论：ACCEPT**；计数：P0 ×0 / P1 ×0 / P2 ×0 新增 / P3 ×4
 - Reviewer 独立复现：pip 真实退出码 1 + `externally-managed-environment`（直接取 `$?`）；五条运行单次 `gh run view` 的 event/status/createdAt/job 计数/updatedAt 与落盘逐项吻合、18h55m 算术成立、`--status success` 最近一条 41826057718 核实；OpenAPI 15 passed；#2489 判断的三个依据（manifest.py:174 取值、GATE_FIELDS、diff 零 manifest.py 且仅测试函数名含 capabilities）全部实测；24 文件与两处 PR 重叠精确；CHANGELOG 重排达真实 mergedAt 序且仍 22/0 纯追加；零越界
 - P3：① 第 1 次读取节头两行措辞在 f360adc7c 被改写（属已披露的 P3-2 清偿，事实表未动、相对 origin/master 0 删除）；② 远端 PR head 当时仍在 deaf5a031，末提交待 push + body 同步（LEDGER 已列待办）；③ 队列分支拆分为时点读数（按「同次读取」限定）；④ success 断点读数措辞克制恰当
+
+---
+
+# 终轮复核（pyarrow 上界提交 05103b864..5d6aec925）
+
+- Reviewer：同一独立对抗 subagent（续用）；对象 = requirements.txt + planning 5 文档
+- **总结论：ACCEPT**；计数：P0 ×0 / P1 ×0 / P2 ×0 / P3 ×5
+- Reviewer 独立复现：PyPI JSON（26.0.1 首文件 2026-11-03T09:54:01Z / 27.0.0 首文件 2026-12-21T09:57:24Z，两版之间无中间发布）；带上界编译与 lock `diff -I '^#'` 零差异；无上界对照（origin/master 版 requirements.txt）实质差异恰一对 pyarrow；`git diff 05103b864..5d6aec925 -- requirements.lock` 为空；consistency / bounds / 依赖闸 6 文件 62 passed / refresh --check / staleness 五道闸全 exit 0
+- 判断审查：两处约定引用逐字核实无曲解（CHANGELOG 0.1.15「依赖大版本前移仍须走显式升级评审」；12-19 P1 D2「全部补丁/次位级，无大版本跳变」）；「加上界而非吃进大版本」被认定为约定内且唯一同时满足两个约束的解（备选评估：留红 = 验收自我失败；本波内做升级评审 = 越权扩面 + 违反节流；`<28` 与「仅 26.x 已验证」不符）；边界处理「诚实充分，属已披露的保守判断，维持 P3 备案」；全仓无第二处 pyarrow 版本界声明，无 P1 占用面移交项
+- P3：① 注释「零重编译」措辞瑕疵 → **已修**（requirements.txt 注释与 PR_BODY 改为「无上界时 Lockfile Freshness 重编译会直接选中」）；② 对反方观点（直接吃进 27）的评估——不成立；③ 边界处理不定 P1/P2；④ 同步面核查为空；⑤ 注释其余表述准确的确认——均为备案
