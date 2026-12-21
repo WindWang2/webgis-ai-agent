@@ -1,7 +1,7 @@
 {
  "artifacts": {
   "app/extensions/webgis-tools/strict-tool-manifest.json": {
-   "content_fingerprint": "18585a687962b842315654b339f79752a96a79ee05739a6b0afdbb7056efe46a",
+   "content_fingerprint": "7aa8fb79314163bcf730702edfe15c28b39680a615ac9eb8df1643e45f27f961",
    "generator": "app/services/chat/pi_strict_hygiene.py",
    "generator_version": 1,
    "input_fingerprint": "552911195aa204c7d01ff4a88c5b6a4f7186189d4d221c6ef3115550c28310da",
@@ -45,7 +45,7 @@
    "content_fingerprint": "ac962f3a27bb10e39ca8f5a86fc64067927e5ebee392cf42296c5f6d8113aef1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "21325d432c72ed63151212761fe3419b48d0fec8a1284b1fc43887229ef764f3",
+   "input_fingerprint": "e91fd44048169c584880b1203412470290589239a675466e91efa863bb9294b4",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -56,7 +56,7 @@
    "content_fingerprint": "9b62cf0ef35a81a963e8b904eb6183ecb75424b769eea66bffd37289ceb6d86d",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "600b6dcfde31a1179dc67d937d48ca75bba843c9654d5c6af9e98057e52b6c6e",
+   "input_fingerprint": "714108132bf59cec15f3e10bb4dd28b1d163dbd214f3415f40db0a8773210733",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -153,7 +153,7 @@
    "content_fingerprint": "95739298ee4fde358d134f3b4241ad2303a32c35021ad0ab32efd3a21e3d47c1",
    "generator": "scripts/gen_drift_report.py",
    "generator_version": 1,
-   "input_fingerprint": "21325d432c72ed63151212761fe3419b48d0fec8a1284b1fc43887229ef764f3",
+   "input_fingerprint": "e91fd44048169c584880b1203412470290589239a675466e91efa863bb9294b4",
    "inputs": [
     "app/lib/quality/drift.py",
     "app/api/routes"
@@ -164,7 +164,7 @@
    "content_fingerprint": "b99c898d1d8f7e2439d27812aa4312254ac1895bd0cf3f84939368439d169213",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "600b6dcfde31a1179dc67d937d48ca75bba843c9654d5c6af9e98057e52b6c6e",
+   "input_fingerprint": "714108132bf59cec15f3e10bb4dd28b1d163dbd214f3415f40db0a8773210733",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",

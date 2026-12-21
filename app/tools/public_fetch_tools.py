@@ -5,9 +5,13 @@ OpenTopoData 等免 Key 公开接口没有也不应各自平铺专用工具—�
 「HTTPS JSON 取回 → 会话工作区落盘 → execute_python 变换 → geojson ref 上图」管线。
 本模块提供**唯一的通用取数缝**（与具体 provider/场景无关）：
 
-- 安全：仅 https；``DataFabricSecurity.validate_url`` SSRF 全门（私网/环回/IMDS/
-  DNS 解析失败一律 fail-closed），与 data_fabric 同一纪律；
+- 安全：仅 https；主机必须在**公开取数白名单**内（内置免 Key 公开数据源
+  清单，``DATA_FABRIC_PUBLIC_HOSTS`` 环境变量可扩展——扩面属运维配置）；
+  ``DataFabricSecurity.validate_url`` SSRF 全门（私网/环回/IMDS/DNS 解析
+  失败一律 fail-closed）；重定向**逐跳过门**（白名单外/私网目标拒绝不跟随，
+  跳数有帽），与 data_fabric 同一纪律；
 - 取回：``cached_get_json`` —— UA/熔断/限流/超时（``tracked_provider_get``）+
+  **传输层字节帽**（Content-Length 预检 + 有界读，超帽在解析前 typed 拒绝）+
   进程内 TTL 缓存 + 可选 ``PUBLIC_API_CACHE_DIR`` 落盘（QA 复跑免打爆外部接口）；
 - 交付：载荷**始终**写入会话 Python 工作区 ``fetched/<slug>.json``（bounded 字节帽，
   超帽 typed 失败绝不交付截断的坏 JSON），返回路径/字节数/shape 摘要/有界样本 —
@@ -27,7 +31,9 @@ import re
 import tempfile
 from pathlib import Path
 from typing import Any, MutableMapping, Optional
+from urllib.parse import urlparse
 
+from app.core.ssrf_http import is_public_data_host
 from app.lib.public_api_cache import cached_get_json
 from app.services.data_fabric.security import DataFabricSecurity, DataFabricSecurityError
 from app.services.python_exec.workspace import (
@@ -53,7 +59,7 @@ _SLUG_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 def validate_fetch_url(url: str) -> tuple[Optional[str], Optional[str]]:
-    """https-only + SSRF 全门。返回 ``(规范化 url, 错误消息)``。"""
+    """https-only + 白名单门 + SSRF 全门。返回 ``(规范化 url, 错误消息)``。"""
     if not isinstance(url, str) or not url.strip():
         return None, "url 必须是非空字符串"
     cleaned = url.strip()
@@ -61,6 +67,17 @@ def validate_fetch_url(url: str) -> tuple[Optional[str], Optional[str]]:
         return None, "url 超长（>2048）"
     if not cleaned.lower().startswith("https://"):
         return None, "仅允许 https:// 公开接口（明文 http 与 file/内网 scheme 一律拒绝）"
+    # 公开取数白名单门（ADR-0357）：通用缝只服务内置免 Key 公开数据源清单
+    # （DATA_FABRIC_PUBLIC_HOSTS 可扩展）；语义变换型专用工具（worldbank/
+    # gbif/weather/osrm/geocode…）不走本缝。清单内容被
+    # tests/unit/test_public_fetch_boundary.py 逐项钉住。
+    hostname = (urlparse(cleaned).hostname or "").lower()
+    if not hostname or not is_public_data_host(hostname):
+        return None, (
+            f"主机 {hostname or '(无法解析)'} 不在公开取数白名单内：本工具仅服务"
+            "内置免 Key 公开数据源（部署方可用环境变量 DATA_FABRIC_PUBLIC_HOSTS 扩展）；"
+            "专用语义工具（worldbank/gbif/weather/osrm/geocode 等）请直接使用"
+        )
     try:
         DataFabricSecurity.validate_url(cleaned, allow_private=False)
     except DataFabricSecurityError as exc:
@@ -162,16 +179,19 @@ def register_public_fetch_tools(registry: ToolRegistry) -> None:
         registry,
         name="fetch_external_json",
         description=(
-            "通用公开 JSON API 取数（免 Key 公开接口专用，后端代理）：HTTPS+SSRF 防线"
-            "取回任意公开 JSON 接口，写入会话工作区 fetched/ 并返回路径/结构摘要。"
+            "通用公开 JSON API 取数（免 Key 公开接口专用，后端代理）：HTTPS+白名单"
+            "+SSRF 防线取回内置公开数据源清单内的 JSON 接口，写入会话工作区 fetched/"
+            "并返回路径/结构摘要。"
             "\n何时用：CityBikes/NASA EONET/ISS 遥测/Wikipedia/OpenTopoData 等"
-            "**没有专用工具**的公开 JSON API —— 取回后用 execute_python 读取"
+            "**没有专用工具**且在白名单内的公开 JSON API —— 取回后用 execute_python 读取"
             "工作区文件做变换、生成 geojson 再上图。"
             "\n何时不用：(1) 已有专用工具（worldbank/gbif/weather/osrm/geocode/overpass"
             "等——它们带语义变换且直接上图）；(2) 非 JSON 响应（二进制/瓦片/HTML）；"
-            "(3) 内网/私有地址（SSRF 防线必拒）。"
-            "\n关键约束：仅 https；载荷上限 16 MiB；响应带 TTL 缓存（重复 URL 不重复"
-            "打外部接口）；失败 typed 披露（HTTP 状态/限流/超时），绝不返回伪造数据。"
+            "(3) 白名单外/内网/私有地址（白名单与 SSRF 防线必拒；部署方可用"
+            " DATA_FABRIC_PUBLIC_HOSTS 扩展白名单）。"
+            "\n关键约束：仅 https；主机须在白名单内；重定向逐跳过门（白名单外不跟随）；"
+            "载荷上限 16 MiB；响应带 TTL 缓存（重复 URL 不重复打外部接口）；"
+            "失败 typed 披露（HTTP 状态/限流/超时），绝不返回伪造数据。"
         ),
         tier=2,
         domains=["dataset"],
@@ -190,8 +210,9 @@ def register_public_fetch_tools(registry: ToolRegistry) -> None:
         memory_class="light",
         scale_class="small",
         result_size_policy="bounded",
+        output_semantic_type="json",
         param_descriptions={
-            "url": "完整 https URL（含 query string；单 URL 上限 2048 字符）",
+            "url": "完整 https URL（含 query string；单 URL 上限 2048 字符；主机须在公开取数白名单内）",
             "provider": "可选：熔断/缓存桶标签（缺省取主机名）——同 provider 共享限流与熔断状态",
             "ttl_s": "可选：缓存 TTL 秒（默认 3600；实时遥测类应传小值如 30-120）",
             "save_as": "可选：工作区文件名 slug（缺省按 URL 哈希；非法字符归一化）",
@@ -229,15 +250,29 @@ def register_public_fetch_tools(registry: ToolRegistry) -> None:
         # json_content_type=None：通用缝按 JSON 解析成败而非声明 mimetype 判合法 ——
         # NASA EONET 上游实证以 application/rss+xml 误标 JSON 正文（Apache 怪癖），
         # raw.githubusercontent 以 text/plain 供 GeoJSON；解析失败仍 typed error。
+        # 取数边界（ADR-0357）：传输层 16MiB 字节帽 + 重定向逐跳过门——
+        # 白名单外/私网目标在跟随前拒绝（门 = 与首跳同一 validate_fetch_url）。
+        def redirect_gate(target: str) -> Optional[str]:
+            # 与首跳同一 validate_fetch_url（https + 白名单 + SSRF）
+            return validate_fetch_url(target)[1]
         data = await cached_get_json(
             bucket, cleaned, ttl_s=ttl, timeout=30.0, json_content_type=None,
+            max_bytes=MAX_PAYLOAD_BYTES, redirect_gate=redirect_gate,
         )
         if isinstance(data, dict) and "error" in data:
+            err_type = str(data.get("error_type") or "")
+            code = {
+                "PayloadTooLarge": "payload_too_large",
+                "RedirectBlocked": "redirect_blocked",
+                "RedirectLoop": "redirect_loop",
+            }.get(err_type, "upstream_error")
             return {
                 "success": False,
-                "code": "upstream_error",
+                "code": code,
                 "message": f"公开接口取回失败：{data.get('error')}",
                 "url": cleaned,
+                **({"redirect_target": data["redirect_target"]}
+                   if "redirect_target" in data else {}),
             }
 
         try:

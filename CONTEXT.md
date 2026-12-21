@@ -853,3 +853,39 @@ approve/publish/reject 会签分支）+ `atlas_jobs_v5.py` 3 端点（countersig
 迁移 0122 = 4 新表 + atlas_approvals 加列（可空 = 存量不变），
 `_MANAGED_WATERMARK` 0119→0122。旅程 j80/j81。
 边界：不做协作实时编辑 / 服务端 headless MapLibre 预览 / 跨组织评审。
+
+## Public API batch-2 closeout (ADR-0357)
+
+#2478 第二批公开 API 能力的契约与护栏收口。工具面：`geodesy_overlay`
+（测地/晨昏纯几何覆加，categories=analysis）与 `storymap_author`
+（StoryMap 受控导览编制，categories=export）补登记；strict-tool-manifest
+重生成 683→686（`fetch_external_json`/`storymap_author` strict-clean、
+`geodesy_overlay` 如实 bare 桶）；三工具说明预算与注册契约由
+`test_tool_description_guardrail` 钉住（tier-2 ≤640 等，canonical 三查询
+tier-2 占用与 #2478 合并前逐位一致）。取数边界（ADR-0357 WP2）：
+`fetch_external_json` 收敛为「https + 取数白名单门 + SSRF 全门」——
+白名单唯一事实源 = kernel `public_data_hosts()`（`app/core/ssrf_http.py`
+内置 23 主机 ∪ `DATA_FABRIC_PUBLIC_HOSTS` env 扩展）；重定向不再无条件
+跟随（`tracked_provider_get` opt-in `redirect_gate`：逐跳过同一道门、
+跳数帽 5、typed `RedirectBlocked`/`RedirectLoop`）；传输层 `max_bytes`
+字节帽（Content-Length 预检 + 有界读，typed `PayloadTooLarge`）——
+既有消费方缺省参数零变化。StoryMap 受控导览读取接口
+（`GET /storymap/sessions/{id}/spec`）补 `session:read` scope 标注
+（`allow_anonymous_owner` 保留匿名回放）+ 14 例 API 级测试（归属 404
+统一面 / corrupt 422 / 站点夹取）。注入文本空格根因 = weasyprint SVG
+文本逐字符成框 + `draw_first_line` 跳过纯空白框（空格字形从不进 PDF，
+pypdf 只能按字体面相关的宽度表推断间隙）——图集注入文本统一
+JP/KR-first 字体族常量（`page_compiler._HEADER_TEXT_FONT_FAMILY`），
+双 fontconfig 环境提取保真（页号既有 SC-first 路径不动）。另修复
+#2478 存量缺陷：recharts v3 的 `activeTooltipIndex` 是字符串
+（`TooltipIndex = string | null`），`chart-core.extractHoveredPoint`
+只认 number → 剖面 hover↔地图光标联动在真实 v3 下静默失效——接受
+number/数字字符串后恢复（j94 真浏览器实证）。工具面跨用户隔离矩阵
+（`tests/security/test_tool_session_isolation_matrix.py`）钉住 dispatch
+可信 session_id 覆盖语义 + fetch 工作区收容。测试增量：后端 58
+（取数边界 27 / 导览 14 / 护栏 7 / 隔离矩阵 5 / 页题 5）、前端 vitest
+17（剖面链 7 / 图例 4 / 导览读取 5 / v3 索引回归 1）；旅程 j94 三段
+冒烟（导览逐站+配图+规格可读回 / 剖面悬停联动 / 图例点击过滤），
+registry 追加 1 行。边界：默认取数白名单不扩大（扩面=运维配置）、
+不做交互式导览编辑器、不改 index.mjs 注册逻辑、无新前端依赖、
+PUBLIC_MUTATING_ALLOWLIST 零新增。

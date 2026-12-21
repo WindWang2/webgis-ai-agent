@@ -9,8 +9,8 @@ import React from 'react';
 
 const markerProps = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
 
-vi.mock('react-map-gl/maplibre', () => {
-  const React = require('react');
+vi.mock('react-map-gl/maplibre', async () => {
+  const React = await import('react');
   return {
     Marker: (props: Record<string, unknown>) => {
       markerProps.current = props;
