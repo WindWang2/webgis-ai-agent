@@ -4,7 +4,7 @@
 
 - 目标来源：GOAL-20261220-P2-HEAD-GREEN-DERIVED-READINESS 任务书（goal-loop 全自动执行，基础完善面）。前置：12-19 波七条（#2479–#2485、#2482）+ #2478 + #2486 已于 2026-12-20 全部合并，master 头部从未拿到完整门禁结论。
 - Baseline：`origin/master @ 345d3c4aa`（2026-12-21 开局 fetch 实测无前移；open PR/issues 均为 0）。
-- Dedup：两个残余测试已被在飞合并列车修复（#2486 债务棘轮、#2478 携带日期断言 346ee5136）——本波只做基线收紧与终态落盘、测试文件零改动；兄弟边界——P1（production.yml/ci-queue-triage/守卫脚本/README CI 节）、P3（app/tools+GIS+storymap+gis_harness+扩展+地图故事组件）、P4（python_exec+工作台前端）、P5（通知投递/面板/旅程）零触碰（`git diff --name-only` 机检 22 文件全在自有面）。
+- Dedup：两个残余测试已被在飞合并列车修复（#2486 债务棘轮、#2478 携带日期断言 346ee5136）——本波只做基线收紧与终态落盘、测试文件零改动；兄弟边界——P1（production.yml/ci-queue-triage/守卫脚本/README CI 节）、P3（app/tools+GIS+storymap+gis_harness+扩展+地图故事组件）、P4（python_exec+工作台前端）、P5（通知投递/面板/旅程）零触碰（`git diff --name-only` 机检 24 文件全在自有面：17 个仓库文件 + planning 目录 7 文件）。
 
 ## 根因与证据（Problem Evidence）
 
@@ -21,7 +21,7 @@
 - **质量文档**：`docs/quality/MASTER_CI_STATUS.md` 追加 12-20/21 波节（三次单次读取，全部 queued，不改写历史）；`docs/quality/SHARD_RED_LIST.md` 残余两行（§一 分片 3/5 行）更新终态，其余零触碰（diff 2 insertions/2 deletions 机检）。
 - **CHANGELOG 0.1.19**：`## [0.1.19] - 2026-12-20`，区间 `d8cd41025..origin/master` 全部 **9 个** first-parent 合并（12-19 规划波次 7 + 公开 API 高阶场景 1 + 质量修复 1），条目数 9 = `git log --merges --first-parent d8cd41025..origin/master | wc -l`。
 - **共享台账**：`.goal-loop-ledger.md` 追加补账节（12-19 波七目录 7 完结行 + 1 核验行，diff 20 insertions / **0 deletions**）。
-- 新增：`planning/GOAL-20261220-P2-HEAD-GREEN-DERIVED-READINESS/{BASELINE,PLAN,DECISIONS,DEDUP_MATRIX,LEDGER}.md`（REVIEW/PR_BODY 于 review 后补交）。
+- 新增：`planning/GOAL-20261220-P2-HEAD-GREEN-DERIVED-READINESS/{BASELINE,PLAN,DECISIONS,DEDUP_MATRIX,LEDGER,REVIEW,PR_BODY}.md`（7 文件）。
 - 修改：无 app/、tests/、frontend/、工作流文件——**代码零改动**。
 
 ## 验证命令与输出摘要（Test Evidence）
@@ -34,13 +34,15 @@
 - `python scripts/check_integration_preflight.py --report` → **exit 0**（水位清偿后 0 个失败检查）
 - 四项静态检查（退出码已入 BASELINE.md）：`ruff check app/ tests/ scripts/ main.py manage.py` → **0**（All checks passed!）；`python -m mypy` → **0**（Success: no issues found in 41 source files）；frontend 下 `corepack pnpm@10 install --frozen-lockfile --lockfile-only` → **0**（Done in 427ms，零文件改动）；`debt_ratchet.py check` → **0**
 - 边界机检：`git diff --name-only origin/master...HEAD | grep -E "<P1/P3/P4/P5 占用面模式>"` → **无越界文件**；`git diff --check origin/master...HEAD` → 通过
-- OpenAPI 快照：`tests/quality/test_api_compatibility.py`（refresh 内含 check）PASS——本波零端点改动，BREAKING = 0
+- OpenAPI 快照：`tests/quality/test_api_compatibility.py`（refresh 内含 check）PASS——本波零端点改动，BREAKING = 0；续轮直接单文件取证 `pytest tests/quality/test_api_compatibility.py -q --no-cov` → **15 passed**，exit 0（`test_snapshot_matches_and_no_breaking_changes` 参数化全绿）
 - 关键 Oracle 验证连续两遍一致：refresh --check / staleness --check / debt ratchet check / 定向 87 passed 均第二遍复跑通过
 - 纪律：全程无前端构建、无后端全量测试；单条命令 10 分钟帽；并行度 ≤2；不等线上 CI、不使用 `gh pr checks --watch`
 
 ## 头部读取记录摘要（WP5）
 
-`345d3c4aa` 三条运行（2026-12-21T00:14Z / 00:23Z 两批单次读取，结论一致）：CI/CD Pipeline **50641360559**（16 job 物化：14 queued + 2 skipped）、contract **50641360657**（2 job queued）、CI Queue Triage **50641360529**（guarded queued + report skipped）——入队 9h19m 全部未开始执行，失败步骤与错误行「无」（未开始执行即无产物）。与 12-17/18/19 三波同型：账号级单并发执行器容量问题，非代码红灯。已追加 MASTER_CI_STATUS（不改写历史）。
+**第 1 次读取**（2026-12-21T00:14Z 预读 / 00:23Z 落盘读取，结论一致）：`345d3c4aa` 三条运行——CI/CD Pipeline **50641360559**（16 job 物化：14 queued + 2 skipped）、contract **50641360657**（2 job queued）、CI Queue Triage **50641360529**（guarded queued + report skipped）——入队 9h19m 全部未开始执行，失败步骤与错误行「无」（未开始执行即无产物）。
+
+**第 2 次读取**（2026-12-21T10:00Z，本 PR 创建后复读；头部未变）：三条 push 运行入队 **18h55m** 仍全部 queued、0 个 job 开始执行（`updatedAt` 停在 12-20T15:27Z）；同 sha 另有两条夜间 schedule 运行同样排队——CI/CD Pipeline **50759006106**（14 queued + 2 skipped）、quality-e2e **50768970817**（4 job 全 queued）。失败步骤与错误行「无」。补充实测：`gh run list --branch master --workflow "CI/CD Pipeline" --status success` 最近一条为 **2026-11-04T12:04Z**（run 41826057718）。同次读取全仓 queued 运行 15 条（master 5 / P1 分支 4 / P3 分支 3 / 本分支 3）、in_progress **0** 条——执行器未在消费队列。与 12-17/18/19 三波及第 1 次读取同型：账号级执行器容量问题，非代码红灯。两次读取均已追加 MASTER_CI_STATUS（不改写历史）。
 
 ## 发布就绪度逐项结论（WP4，详见 DECISIONS D6）
 
@@ -53,13 +55,16 @@
 ## 残余风险与红灯归属（如实披露）
 
 1. **findings 棘轮 FAIL（2 例，#2478 引入）**：fetch_external_json / geodesy_overlay 缺 `capabilities` 描述符 → `TOOL_DESCRIPTOR_INCOMPLETE 2 > 基线 0`；`test_findings_ratchet_gate::test_ratchet_passes_against_committed_baseline` 在纯净 `345d3c4aa` 上同红（测量活 registry，与提交物无关，非本波引入）。修复面 `app/tools/**` 为 P3 并行占用面禁触——**留红归属 P3**；目录 conformance warning `capability_binding_unbacked` 270→271 同源同归属。本波拒绝以「上调 findings 基线 0→2」或「加 waiver」粉饰（基线只许下降、waiver 目标态是无需 waiver）。
-2. 头部三条运行未完成（容量问题），master 门禁完整结论仍待其执行——本波已按纪律如实落盘，不预测。
+2. 头部运行未完成（容量问题）：第 2 次读取（2026-12-21T10:00Z）三条 push 运行入队 18h55m 仍全部 queued，全仓 in_progress 0 条——执行器未在消费队列，master 门禁完整结论在容量恢复前拿不到；本波按纪律如实落盘，不预测、不监视、不代做队列治理（P1 面）。
 3. 本机工具版本差（ruff 0.17.6 / mypy 2.4.1 vs CI pin 0.16.8 / 2.3.1）为常量，四项检查本机 exit 0，CI 以真实 lane 为准。
 4. **移交下波（review P2-1/P2-2）**：共享红灯清单 `SHARD_RED_LIST.md` 对当前头部已过期——第三个红测试 `test_findings_ratchet_gate::test_ratchet_passes_against_committed_baseline`（#2478 引入的 findings 棘轮 2 例，残余风险第 1 条）未获共享清单新行；该测试进入 backend 分片收集面后 master CI 恢复执行时对应 shard 将红。下波应补红灯清单行（归属 P3 / #2478）并在分片归因时引用本条，避免误判为自身回归。本波授权面仅 §一 两行，不越权扩面。
+5. **#2489（P3，在飞）按其当前 diff 不会自动清偿第 1 条的 2 例**（2026-12-21T10:00Z 续轮核对）：`capabilities` 直取各工具注册元数据的同名字段（`app/lib/quality/manifest.py`：`getattr(d, "capabilities", ())`，`GATE_FIELDS` 之一）；#2489 的 diff 中除一条新增测试的函数名外没有任何含 `capabilities` 的新增行，对 `fetch_external_json` / `geodesy_overlay` 补的是 `side_effect` / `data_mutations` / `output_semantic_type` 等其他元数据，也未触及 manifest.py。判断基于 diff 文本（未在其分支实跑 manifest，该 PR 合并前仍可能变化）。→ 本 PR 在 #2489 之后 rebase 再刷时，QUALITY_MANIFEST 的 findings 预期仍为 2，属已知留红；清偿需 P3 所有者显式补这两个工具的 `capabilities` 声明。
 
 ## 合并顺序
 
 **本 PR 最后合并**：其余 4 条并行波（P1/P3/P4/P5）合并后本 PR rebase 并再刷一次派生文件（`refresh_derived_artifacts.py` + `gen_release_readiness.py`）再更新本 PR。不合并、不等 CI。
+
+续轮核对（2026-12-21T10:00Z）：master 仍为 `345d3c4aa`（未前移，暂无需 rebase）；在飞并行 PR 为 #2487（P1）与 #2489（P3），P4/P5 尚未开 PR。与本 PR 的文件重叠：#2487 同改 `docs/quality/MASTER_CI_STATUS.md`（双方都在文末追加本波读取节，后合并者 rebase 时会有文本冲突，解法 = 两节都保留）；#2489 同改 `docs/quality/generated-artifacts.json`（账本，rebase 后重跑 `refresh_derived_artifacts.py` 即消）。
 
 ## Review 意见与清偿（Independent Review）
 
@@ -73,7 +78,7 @@
 
 - 兼容性：零代码改动；全部为派生文件机械再生 + 簿记 + 文档。锁文件仅 soupsieve 补丁前移（4.1.5→4.1.6，逐行核对无其他差异）。债务基线只减不增。RR verdict 语义不变（NOT-READY 保持）。
 - 回滚方式：revert 单提交即完全退出（无 schema/DB/flag 变更）；派生文件可随时再生成。
-- 残余风险：见上节三条。
+- 残余风险：见上节五条。
 
 ## Out of Scope
 

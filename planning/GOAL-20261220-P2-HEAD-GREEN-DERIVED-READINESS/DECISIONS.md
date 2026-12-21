@@ -10,8 +10,15 @@ lockfile-freshness。按实况收敛，不虚构漂移。
 worktree 无 `.venv`；系统 python 3.14 缺依赖（首次 check 因此误报 12 项）。
 venv 只提供解释器 + site-packages，代码按 cwd 导入 worktree——`--check`/生成器
 /定向 pytest 全部以主仓 venv 解释器 + worktree cwd 执行，零安装面改动。
-任务书的 `pip install -r requirements-dev.txt` 对系统 3.14 执行过（exit 0）但
-解释器不匹配，弃用该环境改用 venv（不影响仓库文件）。
+任务书步骤 1 的 `pip install -r requirements-dev.txt -c requirements.lock` 对系统
+Python 3.14 **执行失败**：`error: externally-managed-environment`（PEP 668，本机
+Arch 系 Python 拒绝系统级安装），真实退出码 1，零包装入系统解释器；本波全部
+验证在主仓 venv 下完成。
+
+**勘误（2026-12-21 续轮）**：首版此处记为「执行过（exit 0）」、开局播报
+「依赖安装完成（exit 0）」，均为误读——那个 0 是命令管道末尾 `tail -5` 的
+退出码，不是 pip 的。续轮以 `pip install --dry-run …`（同样被 PEP 668 即时
+拒绝，无副作用）取到真实退出码 1 后更正。验收结论不受此误报影响。
 
 ## D3 锁文件重编译口径：必须与流水线逐字同命令
 首测误加 `--universal`，产出带环境标记的 ~120 行噪声 diff；改用流水线精确口径
@@ -94,3 +101,19 @@ original_ts 排序 + 逐条 source_session_id 来源标注」双重验证（不�
 （#2478–#2486）。分组：12-19 规划波次 7 条 + 公开 API 高阶场景 1 条 + 质量修复
 1 条；条目数 9 = `git log --merges --first-parent d8cd41025..origin/master | wc -l`。
 首稿漏 #2484 被条目数对账（8≠9）拦截后补正。
+
+## D13 续轮（2026-12-21T10:00Z，PR #2488 创建后）：第 2 次读取、#2489 核对与勘误
+- **第 2 次读取**：头部未变（`345d3c4aa`）；三条 push 运行入队 18h55m 仍 0 个 job
+  执行；同次读取全仓 queued 15 条 / in_progress 0 条——执行器未在消费队列。
+  按纪律只做单次读取并追加 MASTER_CI_STATUS；不监视、不代做队列治理
+  （取消/强制取消运行是 P1 面的运维动作，本波无授权）。`--status success`
+  最近一条为 2026-11-04：落盘为「按 GitHub 运行历史」的读数，不外推原因。
+- **#2489 核对**：`capabilities` 直取各工具注册元数据（`manifest.py` 的
+  `getattr(d, "capabilities", ())`，`GATE_FIELDS` 之一）；#2489 当前 diff 未补
+  该字段 → findings 2 例不会随其合并自愈。判断基于 diff 文本、未在其分支
+  实跑，已在 PR body 标注不确定性。
+- **勘误**：见 D2（pip 真实退出码 1）。本波自用教训：管道命令的 `$?` 是末段
+  命令的——`cmd | tail` 后读到的不是 `cmd` 的退出码。已回看其余验证命令
+  （refresh --check、staleness、gen_release_readiness、preflight、ruff、mypy、
+  pnpm、debt_ratchet、锁文件 diff）全部是「重定向到文件后直接取 `$?`」或
+  无管道写法；pytest 各遍按输出行 `N passed` 判读——均不受此问题影响。

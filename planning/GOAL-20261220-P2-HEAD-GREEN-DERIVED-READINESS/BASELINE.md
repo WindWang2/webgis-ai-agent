@@ -4,6 +4,7 @@
 - 开局核查：open PR = 0，open issues = 0（gh 实测）
 - worktree：`../wt-20261220-p2`，分支 `zcode/p2-head-green-derived-readiness-20261220-345d3c4a`
 - 执行环境：主仓 `.venv`（Python 3.12.15）+ worktree 代码按 cwd 导入；uv 0.13.1（与 CI pin 同版）；ruff 本机 0.17.6（CI pin 0.16.8，常量差异见 DECISIONS D7 同型披露）
+- 勘误（12-21 续轮）：任务书步骤 1 的 `pip install -r requirements-dev.txt -c requirements.lock` 对系统 Python 3.14 实际**失败**（`error: externally-managed-environment`，PEP 668，真实退出码 1，零包装入）；首版误记为 exit 0（误读管道末尾 `tail` 的退出码），详见 DECISIONS D2
 
 ## 开局漂移实测（2026-12-21，纯净头部）
 

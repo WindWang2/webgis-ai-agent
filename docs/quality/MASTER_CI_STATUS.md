@@ -231,3 +231,26 @@ DB Migration Gate (PostGIS)、Dependency CVE Audit (non-blocking)
 - 判读：与 12-17/12-18/12-19 三波同型——账号级执行器仍单并发，头部运行
   入队 9h19m 未开始执行，容量问题未解。本波如实记录「未完成」，后续波次
   继续单次重读；本波 PR 按纪律不合并、不等线上 CI。
+
+### 第 2 次读取（2026-12-21T10:00Z，本波 PR #2488 创建后复读）
+
+单次读取（`gh run list --branch master --limit 12` + 每条运行一次 `gh run view`；
+无 --watch、无后台监视）。头部未变，仍为 `345d3c4aa`。
+
+| 工作流 | run id | 事件 | 创建时间（UTC） | 结论（本次读取） |
+|---|---|---|---|---|
+| CI/CD Pipeline | 50641360559 | push | 2026-12-20T15:04:52Z | **未完成**（status=queued；入队 18h55m，14 个 job 仍 queued、2 个 skipped，0 个 job 开始执行） |
+| contract | 50641360657 | push | 2026-12-20T15:04:52Z | **未完成**（contract (3.12)、(3.13) 均 queued） |
+| CI Queue Triage | 50641360529 | push | 2026-12-20T15:04:52Z | **未完成**（guarded job queued；read-only report job skipped） |
+| CI/CD Pipeline | 50759006106 | schedule | 2026-12-21T08:19:57Z | **未完成**（夜间定时触发的同一 sha 运行；14 个 job queued、2 个 skipped） |
+| quality-e2e | 50768970817 | schedule | 2026-12-21T09:21:48Z | **未完成**（夜间定时；4 个 job 全部 queued） |
+
+- **失败步骤与首批错误行：无**——五条运行均未开始执行（job 级 0 个
+  in_progress、0 个 failure）。三条 push 运行的 `updatedAt` 停在
+  2026-12-20T15:27Z（入队后约 23 分钟），其后无任何状态变化。
+- 判读：push 触发的三条头部运行入队近 19 小时仍未抢到执行器，与第 1 次读取
+  及前三波同型（账号级单并发执行器容量问题）；同 sha 的两条 schedule 运行
+  加入同一队列。补充实测（同次读取）：
+  `gh run list --branch master --workflow "CI/CD Pipeline" --status success`
+  最近一条为 **2026-11-04T12:04Z**（run 41826057718，`3036a710d`）——按
+  GitHub 运行历史，master 的该流水线自 11-04 起没有 success 结论的运行。
