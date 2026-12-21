@@ -5,11 +5,14 @@
 # 已合并/已关闭 PR 分支的运行（R1）与被取代的 master 运行（R2）会占住队列，
 # 头部验证排不上队。本工作流把分诊工具接入三种触发面，权限与确认级别分层：
 #
-#   push(master)   → 自动执行，应用 R1（已合并/已关闭 PR 分支的遗留运行，
-#                    无部署风险）+ R3（同工作流同提交同事件的重复运行，保留
-#                    最早一条；2026-12-20 P1 WP4 扩入：R3 去重不依赖头部
-#                    判定、无 R2 的头部竞态，且受在途部署保护守卫）并 --apply
-#                    取消；
+#   push(master)   → 自动执行，应用 R1（已合并/已关闭 PR 分支的遗留运行）
+#                    + R3（同工作流同提交同事件的重复运行，保留最早一条；
+#                    2026-12-20 P1 WP4 扩入，--r3-events push 限定事件域：
+#                    R3 去重不依赖头部判定、无 R2 的头部竞态；「取消最新」
+#                    只对 push 事件无条件安全——最早那条验证同一提交并完成
+#                    deploy；dispatch/schedule 的同提交重复各有语义（操作员
+#                    输入 / 新鲜 nightly），无人值守自动取消会丢最新意图
+#                    （review P1-1），留给手动 APPLY 车道）并 --apply 取消；
 #   workflow_dispatch → 手动触发，规则可选（R1/R2/R3），取消必须显式输入
 #                    APPLY 确认（与 production.yml 的 rollback_confirm 同款
 #                    人工确认模式）；R2/R3 命中的运行若含进行中作业会被工具
@@ -82,19 +85,23 @@ jobs:
           python-version: '3.12'
 
       - name: Triage (push → R1+R3, apply)
-        # push 到 master：自动清理两类无部署风险的过期运行——R1（已合并/已关闭
-        # PR 分支的遗留运行）+ R3（同工作流同提交同事件的重复运行，保留最早
-        # 一条；2026-12-20 P1 WP4 扩入：R3 去重只比较运行间字段，不依赖头部
-        # 判定，无 R2 的头部竞态；命中含进行中作业的运行仍被在途部署保护
-        # 守卫保留）。R2（被新头部取代的 master 运行）保持人工确认口径
-        # ——与新 push 的头部判定存在竞态（本 push 的 run 可能尚未出现在
-        # run list 里），12-18 波的保守决策不变。
+        # push 到 master：自动清理两类过期运行——R1（已合并/已关闭 PR 分支的
+        # 遗留运行）+ R3（同工作流同提交同事件的重复运行，保留最早一条；
+        # 2026-12-20 P1 WP4 扩入）。R3 经 --r3-events push 限定事件域（review
+        # P1-1）：「取消最新」只对 push 事件无条件安全（最早那条验证同一提交
+        # 并完成 deploy）；dispatch 运行携带操作员输入（两次 dispatch 输入可
+        # 不同，如补发的 rollback 确认）、schedule 是新鲜 nightly——无人值守
+        # 自动取消会静默丢掉最新意图，且在途部署保护只覆盖已开跑的运行
+        # （纯 queued 不设防），故 dispatch/schedule 的重复留给手动 APPLY
+        # 车道。R2（被新头部取代的 master 运行）保持人工确认口径——与新
+        # push 的头部判定存在竞态（本 push 的 run 可能尚未出现在 run list
+        # 里），12-18 波的保守决策不变。
         # GH_TOKEN（review P0-1）：runner 不注入 gh 凭据，缺失则首个 gh 调用
         # 即失败（仓库先例 model-catalog-refresh.yml 同款写法）。
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python scripts/ci_queue_triage.py --rules R1,R3 --apply
+        run: python scripts/ci_queue_triage.py --rules R1,R3 --r3-events push --apply
 
       - name: Triage (dispatch → rules selectable, APPLY to confirm)
         # 手动触发：规则可选（缺省全开）；只有显式输入 APPLY 才取消。
@@ -125,7 +132,10 @@ jobs:
         # 2026-12-20（P1 WP6）：触发面从仅 push 扩到 push + workflow_dispatch
         # ——手动只读触发（不输 APPLY）同样跑守卫，报告可见；脚本本身无任何
         # 取消/改写能力，在本 job（含 actions:write）中执行亦只读。
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        # if: always()（review P2-2）：守卫不因同 job 前置分诊步的失败
+        # （如 gh TLS 中止）被连带跳过——它是纯只读 + 写摘要，失败安全，
+        # 每次触发必须给出到达性结论。
+        if: always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -212,8 +222,9 @@ jobs:
         # 同一无 actions:write 的只读 job。窗口显式 7 天；发现「已合并但
         # head 不在主干上」的 PR 时脚本退出码 1 → 本作业失败，清单经
         # --summary 写入作业摘要。本 job 无写权限，结构上不可能改写/取消任何
-        # 运行或 PR。
-        if: github.event_name == 'schedule'
+        # 运行或 PR。if: always()（review P2-2）：守卫不因上方只读分诊步的
+        # 失败被连带跳过——每日定时复核面必须是保证，不是「分诊成功时才有」。
+        if: always() && github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

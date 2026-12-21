@@ -79,9 +79,11 @@ pytest tests/test_ci_queue_triage.py -q       # 分诊规则回归（固定夹�
 时按 R3 留最早）；头部验证结论落盘见 `MASTER_CI_STATUS.md`。
 
 **自动化工作流（12-18 接入，12-20 扩权，`.github/workflows/ci-queue-triage.yml`）**：分诊已接入
-三种触发面，权限与确认分级——push 到 master 自动跑 `--rules R1,R3` 并 `--apply`
-（R1 已合并/已关闭 PR 分支的遗留运行 + R3 同工作流同提交同事件的重复运行保留
-最早一条；两类都无部署风险，R3 不依赖头部判定、无 R2 的头部竞态，12-20 P1 扩入）；
+三种触发面，权限与确认分级——push 到 master 自动跑 `--rules R1,R3 --r3-events push`
+并 `--apply`（R1 已合并/已关闭 PR 分支的遗留运行 + R3 同工作流同提交同事件的重复
+运行保留最早一条；R3 经 `--r3-events push` 限定事件域：dispatch 运行携带操作员
+输入（两次 dispatch 输入可不同，如补发的回滚确认）、schedule 是新鲜 nightly，
+无人值守自动「取消最新」会丢最新意图，故只对 push 事件去重）；
 手动 `workflow_dispatch` 规则可选（`rules` 输入），取消必须显式输入 `APPLY` 确认
 （同 production.yml 的 rollback_confirm 模式），且只读触发同样跑合并完整性守卫；
 定时（每日 03:23 UTC）只读，job 无 `actions:write` 结构上不可取消，建议清单
@@ -107,7 +109,7 @@ gh api -X POST repos/<owner>/<repo>/actions/runs/<run_id>/force-cancel
 
 ```
 快门层（depth 0，同刻整批派发）
-  Ruff Quick Check（~2min，零安装面）
+  Ruff Quick Check（~2min，仅 ruff 一个 pip 安装面）
   Independent Production Image Build（仅 PR）
   Cartography & Harness Closed-Loop Gate（redis service）
   Config Gates / lint / Backend Tests ×6 / Real Services Smoke（postgis+redis+迁移门）

@@ -51,14 +51,17 @@ timeout 整体中止）：读接口（repo view / api / run list / pr list）经
   python scripts/ci_queue_triage.py --json      # 机器可读输出（stdout 即契约，
                                                 # --apply 的进度信息走 stderr）
   python scripts/ci_queue_triage.py --apply     # 取消建议清单中的过期运行
-  python scripts/ci_queue_triage.py --rules R1  # 只应用规则子集（如自动化
-                                                # push 触发只跑 R1；R1,R2,R3
-                                                # 逗号分隔或多次 --rules）
+  python scripts/ci_queue_triage.py --rules R1,R3 --r3-events push --apply
+                                                # 规则子集与 R3 事件域（2026-12-20
+                                                # P1 WP4：push 自动化即此组合；
+                                                # R3 限定 push 事件，dispatch/
+                                                # schedule 的同提交重复留给手动
+                                                # 确认车道）
 
 退出码：0 成功（含建议清单为空）；1 gh 调用失败；2 内部不变量被破坏
-（如 40 位哈希校验失败；--rules 参数非法亦为 2）。需在仓库检出内运行
-（gh 由 origin remote 解析仓库，或显式传 --repo）。单次扫描上限 200 条
-运行，覆盖排队积压场景。
+（如 40 位哈希校验失败；--rules/--r3-events 参数非法亦为 2）。需在仓库
+检出内运行（gh 由 origin remote 解析仓库，或显式传 --repo）。单次扫描上限
+200 条运行，覆盖排队积压场景。
 """
 from __future__ import annotations
 
@@ -193,12 +196,20 @@ def triage(
     latest_pr: Callable[[str], tuple[int, str] | None],
     rules: frozenset[str] = DEFAULT_RULES,
     protected_run_ids: frozenset[int] = frozenset(),
+    r3_events: frozenset[str] | None = None,
 ) -> list[Verdict]:
     """对活动运行逐条套用启用的规则。runs 需已按创建时间升序（parse 保证）。
 
     rules：启用的规则子集（--rules）。protected_run_ids：含进行中作业的运行
     id 集合（IO 层实测后传入）——R2/R3 命中这些运行时改为保留并告警（在途
     部署保护）；若同一运行同时满足 R1，则 R1 优先（R1 无守卫）。
+    r3_events：R3 去重的事件域白名单（None = 全部事件，缺省行为不变；
+    --r3-events push 为无人值守车道限定）。「保留最早、取消最新」只对 push
+    事件的同提交重复运行无条件正确（最早那条验证同一提交并完成 deploy）；
+    dispatch 运行携带操作员输入（两次 dispatch 输入可不同，如补发的 rollback
+    确认）、schedule 是新鲜的 nightly——无人值守车道若对这两类事件自动
+    「取消最新」，会静默丢掉操作员/调度的最新意图（review P1-1，2026-12-20；
+    在途部署保护只覆盖已开跑的运行，纯 queued 的不设防）。
     """
     unknown = rules - VALID_RULES
     if unknown:
@@ -215,9 +226,13 @@ def triage(
         rule = ""
         # R3 去重键含 event（review P2-2）：pull_request 与 push 运行可共享
         # 同一 merge-commit SHA，跨事件判重会误杀头部 push run。
+        # r3_events 限定事件域（review P1-1）：白名单外的运行既不作为「最早」
+        # 被记录，也不被判重取消。同键运行的 event 必然一致（键含 event），
+        # 资格在键内均匀，先按资格短路即可。
         key = (run.workflow, run.head_sha, run.event)
-        first = earliest.get(key)
-        if first is None:
+        r3_eligible = r3_events is None or run.event in r3_events
+        first = earliest.get(key) if r3_eligible else None
+        if r3_eligible and first is None:
             earliest[key] = run
         # R1 的 PR 反查只在启用 R1 且非默认分支时发生（省 API 调用）；
         # lru_cache 使同一分支的重复反查免费。
@@ -594,7 +609,16 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=None,
         help="启用规则子集（R1/R2/R3，逗号分隔或多次出现；缺省全部三条）。"
-             "push 自动化只跑 R1；手动触发可选全部；定时只读建议全开。",
+             "push 自动化跑 R1 + R3（R3 经 --r3-events 限定事件域）；"
+             "手动触发可选全部；定时只读建议全开。",
+    )
+    parser.add_argument(
+        "--r3-events",
+        default=None,
+        help="R3 去重的事件域白名单（逗号分隔，如 push；缺省 = 全部事件）。"
+             "无人值守车道（push 自动化）必须限定 push：dispatch/schedule 的"
+             "同提交重复各有语义（操作员输入 / 新鲜 nightly），自动「取消最新」"
+             "会丢最新意图（review P1-1）。",
     )
     args = parser.parse_args(argv)
 
@@ -602,6 +626,20 @@ def main(argv: list[str] | None = None) -> int:
         rules = parse_rules(args.rules)
     except TriageError as exc:
         parser.error(str(exc))  # 退出码 2（用法错误与不变量同码，docstring 已注记）
+
+    # --r3-events 解析：空/缺省 → None（全部事件，行为不变）；非法事件名
+    # 直接报用法错误（与 --rules 同码退出 2），防止拼写错误静默放大事件域。
+    r3_events: frozenset[str] | None = None
+    if args.r3_events:
+        known_events = {"push", "pull_request", "schedule", "workflow_dispatch"}
+        events = frozenset(tok.strip() for tok in args.r3_events.split(",") if tok.strip())
+        unknown_events = events - known_events
+        if unknown_events:
+            parser.error(
+                f"--r3-events 含非法事件名：{sorted(unknown_events)}"
+                f"（合法值：{sorted(known_events)}）"
+            )
+        r3_events = events
 
     try:
         repo = gh_repo_slug(args.repo)
@@ -621,7 +659,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         verdicts = triage(runs, default_branch=args.default_branch, tip_sha=tip_sha,
-                          latest_pr=_latest_pr, rules=rules)
+                          latest_pr=_latest_pr, rules=rules, r3_events=r3_events)
         # 在途部署保护（WP4）：R2/R3 命中的候选运行逐条实测是否仍含进行中
         # 作业；含则二次判定时守卫保留（R1 命中不守卫——已合并 PR 的遗留
         # 运行无部署风险）。只在规则交集非空且候选非空时产生额外 API 调用。
@@ -635,7 +673,8 @@ def main(argv: list[str] | None = None) -> int:
                 if protected:
                     verdicts = triage(runs, default_branch=args.default_branch,
                                       tip_sha=tip_sha, latest_pr=_latest_pr,
-                                      rules=rules, protected_run_ids=protected)
+                                      rules=rules, protected_run_ids=protected,
+                                      r3_events=r3_events)
     except TriageInvariantError as exc:
         print(f"[ci-queue-triage] 不变量被破坏：{exc}", file=sys.stderr)
         return 2

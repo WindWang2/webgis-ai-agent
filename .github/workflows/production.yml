@@ -62,7 +62,7 @@ jobs:
   # 步骤，排在整个安装面（pnpm/Node/frontend install/mypy 工具链）之后才
   # 执行——最快、且常常最先失败的信号被 lint job 自身的安装链拖尾。
   # 本作业只装 ruff（~30s）+ 一次全仓 ruff check：一旦被派发，~2min 内
-  # 必出结论，与 lint 的安装面解耦；在并行容量 ≥2 时与镜像构建同层并发，
+  # 必出结论，与 lint 的安装面解耦；并行容量 ≥2 时与其他快门层作业并发（镜像构建为 PR 事件专属，push 运行无镜像作业），
   # 反馈近乎即时。不依赖镜像构建。判定命令与原 lint 步骤逐字一致
   # （ruff==0.16.8 pin，TEST-10 纪律；与 scripts/ci-local.sh 的对齐由
   # test_ci_local_gate_contract 钉住）。release-blocking 身份不变：本作业

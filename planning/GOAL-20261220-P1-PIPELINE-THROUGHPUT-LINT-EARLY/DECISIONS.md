@@ -83,11 +83,26 @@ Check）从 perf-budget-gate 原样迁入 real-services-smoke（置于其冒烟 
 **约束**：顶层并发 `cancel-in-progress` 只对 pull_request 为真是治理测试锁定
 的不变量（tests/test_ci_workflow_governance_contract.py），不动。
 
-**方案①（实施）**：ci-queue-triage.yml 的 push 路径 `--rules R1` → `--rules R1,R3`。
+**方案①（实施）**：ci-queue-triage.yml 的 push 路径 `--rules R1` → `--rules R1,R3
+--r3-events push`。
 - R3 = 同工作流同提交同事件的重复活动运行只留最早一条：去重只比较运行间
   字段，**不依赖头部判定 → 无 R2 的头部竞态**（12-18 波禁 R2 上 push 的理由
-  对 R3 不成立）；R3 命中含 in_progress 作业的运行仍被在途部署保护守卫保留
-  （GUARDED_RULES）；每轮 master push 后自动生效，与既有 R1 清理同机制。
+  对 R3 不成立）；R3 命中含 in_progress 作业的运行仍被在途部署保护守卫保留；
+  每轮 master push 后自动生效，与既有 R1 清理同机制。
+- **`--r3-events push`（review P1-1 清偿，2026-12-21）**：初版直接 `--rules
+  R1,R3` 被独立对抗 review 证伪——R3 的「保留最早、取消最新」只对 push 事件
+  无条件正确（最早那条验证同一提交并完成 deploy）；dispatch 运行携带操作员
+  输入（两次 dispatch 输入可不同，如补发的回滚确认）、schedule 是新鲜
+  nightly，无人值守车道对这两类自动取消会静默丢最新意图，且在途部署保护
+  只覆盖已开跑的运行（纯 queued 不设防）。reviewer 以脚本 triage() 模拟
+  「2 schedule + 2 dispatch 同 sha」复现较新者被判 stale。修复：
+  `scripts/ci_queue_triage.py` 的 triage() 加 `r3_events` 白名单参数（缺省
+  None = 全部事件，向后兼容），CLI 加 `--r3-events`（非法事件名退出码 2），
+  push 车道传 `--r3-events push`。**所有权说明**：该脚本不在任务书授权清单
+  （其测试文件 tests/test_ci_queue_triage.py 在 tests/test_ci_* 内）；本波
+  授权过 check_merged_prs_on_master.py「仅接线所需的最小改动」——同一精神
+  下，此处是接线 P1 要求的「R3 自动清理」能安全落地所需的最小、向后兼容
+  的参数化（3 处调用点 + 1 个参数 + 3 个新单测），特此记录供 wave owner 复核。
 - 成本：R3 命中需探测重复集与在途作业（只读 API；常态重复数为 0，近零成本）。
 
 **方案②（否决）**：给 push 运行加「头部等待」提示作业。
@@ -98,9 +113,8 @@ Check）从 perf-budget-gate 原样迁入 real-services-smoke（置于其冒烟 
 
 **诚实局限**：跨提交取代（R2：master push 运行被后续合并的新 push 排后）仍
 保守留人工确认——那是 12-18 波显式的竞态决策，本波不改；①+既有 R1 把
-「无部署风险的队列垃圾」清理闭环，R2 场景继续走手动 dispatch（带在途保护）。
-scripts/ci_queue_triage.py 的 docstring 里「push 触发只跑 R1」示例行随本波
-过时——该脚本不在本波所有权内，不动，在此记录。
+「push 事件的队列垃圾」清理闭环，R2 与 dispatch/schedule 重复继续走手动
+dispatch（带在途保护）。
 
 ## D5（WP6）守卫接入夜间：复用既有 schedule 车道，不新增 cron
 
@@ -184,3 +198,24 @@ depth4: preview(PR)/deploy-prod(push)      depth3: build←release-gate
   承载 job）：tests/test_deploy_migration_wiring.py ×2、tests/test_deploy_db_state.py ×1。
 - 零触碰：P2–P5 占用面、scripts/ci_queue_triage.py、scripts/ci-local.sh、
   contract.yml、quality-e2e.yml、分支保护设置、后端六分片结构、全部闸门判定命令。
+
+## D9 独立对抗 review 结论与清偿（2026-12-21）
+
+结论 **ACCEPT-AFTER-FIXES**（P0×0 / P1×1 / P2×2 / P3×3）。reviewer 独立跑通
+治理不变量（含自写脚本复推）、78+63 passed、ruff@0.16.8 exit 0、编程比对
+needs/迁移步骤逐字节等价。
+
+| 项 | 内容 | 清偿 |
+|---|---|---|
+| P1-1 | push 自动 R3 无事件域限定：同 sha 的 dispatch/schedule 排队运行（含补发的回滚 dispatch、新鲜 nightly）会被「取消最新」静默清掉 | **已修**：`--r3-events push`（triage() 加白名单参数，缺省不变；CLI 非法值退 2）；reviewer 模拟场景修复前 stale=[2,4] → 修复后 []；新增 3 单测（push 重复仍清、dispatch/schedule 豁免、非法值退 2）；三处「无部署风险」表述改为精确的事件域论证（workflow 头注/步注、README） |
+| P2-2 | 守卫步会被同 job 前置分诊步的失败连带跳过（步级默认失败即跳后续） | **已修**：两个守卫步 `if: always() && <事件域条件>`（纯只读 + 写摘要，失败安全，每次触发必给到达性结论） |
+| P2-3 | 迁移门新承载形态无一次真实 CI 执行（执行器离线，仅静态/本地验证） | 如实披露；reviewer 静态核过全部上下文差（漂移 pytest 的 ambient env、冒烟起点=已迁移库、-m real_services 全集自恢复），结论「顺序约束安全，无预期冲突」；**落地条件 = 首个绿色 real-services-smoke CI run**（PR body 残余风险列明） |
+| P3-4 | 脚本 docstring/help「push 只跑 R1」过时 | **已顺手修**（脚本参数面本就随 P1-1 触碰） |
+| P3-5 | LEDGER 轮 6「8 文件」账面（提交实触 10 文件，含 planning） | **已修**（LEDGER 更正） |
+| P3-6 | README「零安装面」措辞偏松；production.yml「与镜像构建同层并发」仅 PR 事件成立 | **已修**（README 改「仅 ruff 一个 pip 安装面」；workflow 注释加事件域限定） |
+
+## D10 所有权登记更新（随 P1-1 清偿）
+
+实际触碰文件在 D8 基础上增加：`scripts/ci_queue_triage.py`（P1-1 最小参数化，
+理由与边界见 D4）、`tests/test_ci_queue_triage.py`（所有权内 tests/test_ci_*，
++3 单测）。其余不变；P2–P5 占用面仍零触碰。
