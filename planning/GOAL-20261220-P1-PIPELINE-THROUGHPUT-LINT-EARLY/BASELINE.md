@@ -2,7 +2,12 @@
 
 > 取证口径：作业自身耗时 = completedAt − startedAt；排队等待 = startedAt − run.createdAt
 > （**含依赖等待与 runner 排队，gh jobs API 无法拆分二者**）。
-> 数据来源：gh runs/jobs API 单次读取（subagent 只读梳理，2026-12-20T16:00Z 前后）。
+> 数据来源：gh runs/jobs API 单次读取（subagent 只读梳理，约 2026-12-20T23:47Z–23:52Z：
+> 开局 `gh run list` 读数为 23:40Z，两个 subagent 在其后启动、各运行 2.5/3.6 分钟；
+> 本文件初版把取证时间误记为 16:00Z 前后，12-21 续读时更正）。
+> 本文是改前快照；改后各次头部读取与执行器诊断见 `docs/quality/MASTER_CI_STATUS.md`
+> 12-20/21 波节（含 2026-12-21T10:00Z 续读：头部 run 入队 18h56m 仍 queued、
+> 全账号 0 条 in_progress）。
 
 ## 1. 当前头部与在途运行（2026-12-20T15:04Z 入队起）
 
@@ -93,5 +98,9 @@ startedAt 全部精确等于同一秒 15:23:49Z**，零步骤执行即于 15:28 
 2. **服务容器重复拉起是确定性的浪费**：每条 run 两个 PostGIS 容器
    （real-services-smoke + perf-budget-gate 各一），迁移门步骤随
    perf-budget-gate 的安装面重复一次全量依赖安装。
-3. 队列堵塞的主因仍是**过期运行占住单执行器**（12-17/18/19/20 四波 MASTER_CI_STATUS
-   同型证据）；本波 WP4 在不动并发治理不变量的前提下扩权 push 路径的自动分诊。
+3. 队列堵塞的既有解释是**过期运行占住单执行器**（12-17/18/19/20 四波 MASTER_CI_STATUS
+   的口径）；本波 WP4 在不动并发治理不变量的前提下扩权 push 路径的自动分诊。
+   **12-21 续读的保留意见**：只读接口显示仓库没有已注册的自托管 runner、历史 job 实际
+   跑在 GitHub 托管 runner 上；且 12-21T10:00Z 队列里 18 条活动运行无一条命中 R1/R2/R3
+   （见 MASTER_CI_STATUS「执行器诊断」）。「过期运行占道」至少不是此刻排队的成因；
+   本波减少排队条目的改动，实际收益要在 runner 恢复分配之后才能度量。

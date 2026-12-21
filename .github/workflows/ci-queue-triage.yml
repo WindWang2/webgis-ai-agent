@@ -38,7 +38,7 @@ on:
       - master
   schedule:
     # 每日 03:23 UTC（错开 production.yml 的 02:00 nightly 与整点高峰）；
-    # 只读分诊，建议清单写入作业摘要。
+    # 只读分诊 + 合并完整性守卫（12-20 P1 WP6），报告写入作业摘要。
     - cron: '23 3 * * *'
   workflow_dispatch:
     inputs:

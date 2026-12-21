@@ -1,6 +1,14 @@
 # DEDUP MATRIX — 与既有/并行工作的去重核查
 
-核查时间：2026-12-21T00:0xZ。`gh pr list --state open` = 0，`gh issue list --state open` = 0。
+核查时间：2026-12-20T23:40Z（开局；`gh pr list --state open` = 0，`gh issue list --state open` = 0）。
+**续核（2026-12-21T10:05Z）**：开局后出现两个兄弟 PR，均为 12-20 夜并行 prompt 的产物——
+
+| 兄弟 PR | 内容 | 与本波文件重叠 | 处置 |
+|---|---|---|---|
+| #2488（P2）`zcode/p2-head-green-derived-readiness-20261220-345d3c4a` | master 头部全绿验证（派生文件/锁文件新鲜度/债务基线/发布就绪度/CHANGELOG） | `docs/quality/MASTER_CI_STATUS.md`：两边都在文件末尾同一锚点后追加小节（#2488 +26 行） | 无语义冲突；**后合并的一方 rebase 时有纯文档文本冲突**，两节都保留（DECISIONS D11） |
+| #2489（P3）`zcode/p3-public-api-batch2-closeout-20261220-345d3c4a` | 公开 API 第二批收口（38 文件） | 与本波 16 个文件零重叠 | 无 |
+
+两个兄弟 PR 都不改 `.github/workflows/*`、`scripts/ci_queue_triage.py` 与本波适配的契约测试。
 
 | 既有工作 | 内容 | 与本波关系 | 处置 |
 |---|---|---|---|

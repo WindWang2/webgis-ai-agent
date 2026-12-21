@@ -65,7 +65,8 @@ depth3/4: build → preview(PR)/deploy-prod       depth3/4: 同前
 
 ### 必检名单变更清单（WP5，给仓库管理员；只读实测，不修改仓库设置）
 
-`gh api repos/WindWang2/webgis-ai-agent/branches/master/protection/required_status_checks`（2026-12-21T00:02Z）
+`gh api repos/WindWang2/webgis-ai-agent/branches/master/protection/required_status_checks`
+（只读实测两次，结果一致：开局 ≈2026-12-20T23:45Z；续读 2026-12-21T10:05:50Z）
 → `{"strict": true, "contexts": ["Backend Tests", "Frontend Tests", "Code Quality Check", "Security Scan"]}`
 
 | 必检名 | 对照结论 | 建议动作 |
@@ -80,31 +81,41 @@ depth3/4: build → preview(PR)/deploy-prod       depth3/4: 同前
 
 ### 守卫只读触发摘要（WP6 验收）
 
-- 手动只读触发：**run [50698905916](https://github.com/WindWang2/webgis-ai-agent/actions/runs/50698905916)**（workflow_dispatch @ 本分支 `610d2655c`，未输 APPLY = 只读；`CI Queue Triage (read-only report)` job 正确 skipped——schedule 专属，`CI Queue Triage (guarded)` 承载只读分诊 + 守卫）。
-- 触发时执行器状态（诚实披露）：全账号 **0 条 in_progress**、头部三条 push 运行 + 本 dispatch 均 queued——自托管执行器当时离线/未取活，dispatch run 与头部运行一同排队（这本身就是单点执行器可用性问题的又一实证）。
-- 本地等口径只读复核（与 dispatch 只读路径同一命令 `ci_queue_triage.py --rules R1,R2,R3`，2026-12-21T00:12Z）：
+- 手动只读触发：**run [50698905916](https://github.com/WindWang2/webgis-ai-agent/actions/runs/50698905916)**（workflow_dispatch @ 本分支 `610d2655c`，2026-12-21T00:09:03Z，未输 APPLY = 只读；`CI Queue Triage (read-only report)` job 正确 skipped——schedule 专属，`CI Queue Triage (guarded)` 承载只读分诊 + 守卫）。
+- **该 run 至今未被分配 runner**（续读 2026-12-21T10:00Z：queued 9h51m，一步未执行）——**它的作业摘要尚不存在**。下面贴的是本地用同一命令跑出的等口径输出；run 一旦执行，其 `--summary` 内容应与此同构。
+- 本地等口径只读复核（与 dispatch 只读路径同一命令 `ci_queue_triage.py --rules R1,R2,R3`，2026-12-21T10:01:51Z；开局 00:10Z 首跑时活动运行 4 条，同为 0 过期）：
 
 ```
 == CI 队列分诊：只读（加 --apply 才会取消） ==
 仓库 WindWang2/webgis-ai-agent ｜ 默认分支 master ｜ origin/master 头部 345d3c4aabd1…
-活动运行共 4 条：头部三条 push 运行 + 本波 dispatch run 全部 [保留]
+活动运行（queued/pending/waiting/in_progress）共 18 条：
+  头部三条 push 运行 3 + 本 dispatch 1 + 开放 PR #2487/#2488/#2489 的运行 12 + schedule 运行 2，全部 [保留]
 建议清单为空：队列中没有过期运行（当前头部运行全部保留）。
 ```
 
-- 合并完整性守卫本地实测（与 schedule 步骤逐字同命令，2026-12-21T00:0xZ）：
+- 合并完整性守卫本地实测（与 schedule 步骤逐字同命令 `--master-ref origin/master --days 7`，2026-12-21T10:05:55Z；开局首跑 49 条/0 丢失/exit 0）：
 
 ```
-已合并 PR 到达主干守卫：最近 7 天 merged 49 条，丢失 0 条
-  #2486 ✅ … #2438 ✅（49 条全部到达主干；#2470 经 #2471 移植后判「到达」）
+已合并 PR 到达主干守卫：最近 7 天 merged 46 条，丢失 0 条
+  46 条全部 ✅ 到达主干（❌/🟡/⚠️ 0 条；开局首跑的逐条输出里 #2470 判「到达」，base=feat/qa-open-api-scenes）
 exit code: 0
 ```
+
+### 续读（2026-12-21T10:00–10:09Z，PR 创建约 9.5 小时后，全部单次只读读取）
+
+- master 未前移（仍 `345d3c4aa`）；头部 Pipeline run 50641360559 入队 18h56m 仍 queued（16 job：14 queued + 2 skipped），全账号 0 条 in_progress。
+- **更正「执行器离线」**：本 body 初版说「自托管执行器离线/未取活」，那是从「0 条 in_progress」推出的，没有接口证据。只读接口读数：仓库级 runner 列表为空（`gh api repos/{owner}/{repo}/actions/runners` → `total_count=0`）；历史 job 跑在 **GitHub 托管 runner** 上（run 50377399420：`runner_group_name="GitHub Actions"`）；仓库 public；GitHub 状态页 Actions = operational。准确表述：**job 请求 GitHub 托管 `ubuntu-latest`，约 19 小时未被分配 runner**。成因在账号/平台侧，仓库接口看不到（账号级限流只是假设，无法从 API 证实）；workflow 文件的改动减少的是 runner 分钟与排队条目，解决不了「不分配 runner」。
+- **PR 最新提交的运行在等旧提交的运行**：#2487 的 `fda196f2c` Pipeline 运行 50701204321 处于 pending，排在同分支旧提交 `6b0e938b2` 的运行之后（PR 并发组的 cancel-in-progress 只在旧运行 in_progress 后触发）；#2488/#2489 同型。这类「同分支、旧 SHA、PR 仍开放」的运行 R1/R2/R3 都不命中。本波未手动取消任何运行（分诊工具现行策略是保留），留作后续波次的规则候选。
+- **收益未被度量**：D7 的墙钟/排队收益都是静态推算，没有一次线上 run 可对照；实际效果需在 runner 恢复分配后度量。
+- **合并顺序提示**：#2488（P2）与本 PR 都在 `docs/quality/MASTER_CI_STATUS.md` 末尾同一锚点后追加小节——后合并的一方 rebase 时会有纯文档文本冲突，两节都保留即可。#2489（P3）与本波文件零重叠。
+- 三处凭印象填写的时间戳已更正（本波开局读数实际在 2026-12-20T23:40Z，初版误记为 16:05Z/16:00Z；详见 DECISIONS D11）。
 
 ## 验证命令与输出摘要（Test Evidence）
 
 | 命令 | 结果 |
 |---|---|
-| `pytest tests/test_ci_workflow_governance_contract.py tests/test_ci_release_gate_contract.py -q` | **15 passed ×3 遍**（145.50s / 143.01s / 138.15s，三遍一致） |
-| `uvx ruff@0.16.8 check app/ tests/ scripts/ main.py manage.py`（CI 钉版口径，含 review 清偿后的脚本/测试） | **All checks passed! 退出码 0**（本地 .venv ruff 0.17.6 同样通过） |
+| `pytest tests/test_ci_workflow_governance_contract.py tests/test_ci_release_gate_contract.py -q` | **15 passed ×4 遍**（145.50s / 143.01s / 138.15s / 105.20s，四遍一致；第 4 遍在续读更正后的最终工作树上） |
+| `uvx ruff@0.16.8 check app/ tests/ scripts/ main.py manage.py`（CI 钉版口径，含 review 清偿后的脚本/测试） | **All checks passed! 退出码 0**（本地 .venv ruff 0.17.6 同样通过；续读更正后复跑一致） |
 | `python tests/test_ci_workflow_governance_contract.py`（__main__ 快口径） | `OK: 全部 workflow 满足治理不变量`（BEFORE/AFTER 依赖图静态核对：19→20 jobs、无环、无悬空引用，见 DECISIONS D6） |
 | `pytest tests/test_deploy_migration_wiring.py::test_ci_has_db_migration_gate_against_postgis tests/test_deploy_migration_wiring.py::test_ci_db_migration_gate_is_release_blocking tests/test_deploy_db_state.py::test_real_postgis_ci_uses_entrypoint_before_alembic_upgrade tests/test_real_services_ci_wiring.py -q` | **13 passed**（迁移接线 2 + db_state 1 + real-services 接线 10） |
 | `pytest tests/test_ci_local_gate_contract.py tests/test_ci_backend_coverage_aggregation.py -q`（与治理/发布门同批） | **58 passed** |
@@ -112,11 +123,11 @@ exit code: 0
 | 18 个引用 production.yml 的测试文件定向回归（12-18 波同口径） | **216 passed**（108.18s） |
 | P1-1 修复复现（reviewer 同场景：2 schedule + 2 dispatch 同 sha） | 修复前 stale=[2,4] → 修复后 stale=[]；push 重复去重由单测钉住 |
 | `git diff --check origin/master...HEAD` | 退出码 0（无空白错误） |
-| `git diff --name-only origin/master...HEAD` | 8 文件，P2–P5 占用面零命中（见 DEDUP_MATRIX） |
+| `git diff --name-only origin/master...HEAD` | 16 文件（9 个仓库文件 + 7 份 planning 文档），P2–P5 占用面零命中（见 DEDUP_MATRIX；续核兄弟 PR #2488/#2489 后不变） |
 | YAML 可解析 | production.yml（20 jobs）与 ci-queue-triage.yml（guard 步骤 if 面正确）均 `yaml.safe_load` 通过 |
 
 - 纪律：本地串行；构建节流（未构建前端、未跑后端全量；单命令 timeout ≤10 分钟）；不等线上 CI（头部运行与 dispatch run 的结论留待后续波次按 MASTER_CI_STATUS 协议单次读取）。
-- 关键 Oracle 两遍一致：验收契约测试 15 passed ×2；ruff 0.16.8 与 0.17.6 双版本通过。
+- 关键 Oracle 多遍一致：验收契约测试 15 passed ×4；ruff 0.16.8 与 0.17.6 双版本通过。
 
 ## Review 意见与清偿（Independent Review）
 
@@ -125,7 +136,7 @@ exit code: 0
 - 逐条清偿：
   - `P1-1 push 自动 R3 无事件域限定（同 sha 的 dispatch/schedule 排队运行会被「取消最新」误清，含补发的回滚 dispatch；reviewer 以 triage() 模拟实证）` → `scripts/ci_queue_triage.py` 加向后兼容的 `r3_events` 白名单参数 + CLI `--r3-events`（非法值退 2），push 车道传 `--r3-events push`；reviewer 同场景修复前 stale=[2,4] → 修复后 stale=[]；3 个新单测 + 三处「无部署风险」表述改为精确事件域论证
   - `P2-2 守卫步会被同 job 前置分诊步失败连带跳过` → 两个守卫步 `if: always()`（纯只读 + 写摘要，失败安全）
-  - `P2-3 迁移门新承载形态无真实 CI 执行（执行器离线）` → 如实披露为残余风险 + 落地条件「首个绿色 real-services-smoke CI run」；reviewer 静态核对全部上下文差结论「顺序约束安全，无预期冲突」
+  - `P2-3 迁移门新承载形态无真实 CI 执行（runner 未被分配）` → 如实披露为残余风险 + 落地条件「首个绿色 real-services-smoke CI run」；reviewer 静态核对全部上下文差结论「顺序约束安全，无预期冲突」
   - `P3-4/5/6（docstring 过时示例、LEDGER 文件数账面、两处措辞）` → 全部顺手清偿
 - 未清偿项：无（P2-3 以「落地确认条件」形式跟踪，非缺陷）
 - 完整记录：`planning/GOAL-20261220-P1-PIPELINE-THROUGHPUT-LINT-EARLY/REVIEW.md`、`DECISIONS.md` D9/D10
@@ -135,13 +146,14 @@ exit code: 0
 - 兼容性：无 schema/API/DB/flag 变化；全部闸门判定命令逐字未变，仅承载位置移动；release-gate.needs 保留原 9 项 + 新增 1 项（任何被移动闸门失败仍让发布链失败）。
 - 回滚开关：单 commit（`git revert` 即全量回滚到 `345d3c4aa` 行为）；无 env 开关（无状态变更类改动）。
 - 残余风险（如实披露）：
-  1. 迁移门与冒烟合流后，迁移链失败会让「Real Services Smoke」作业红（显示名不再单独表达迁移门）——判定语义不变，归因看失败步骤名（DRIFT/bootstrap 步骤名与改前一致）；**落地确认条件：合并后首个绿色的 real-services-smoke CI run**（review P2-3：执行器离线，本波仅有静态核对 + 本地验证，reviewer 结论「顺序约束安全，无预期冲突」）；
-  2. 执行器离线/卡死类故障（本波 dispatch 触发时实测 0 条 in_progress、头部运行排队 9h+）不在 workflow 文件可达范围内，需仓库运维侧处理；
+  1. 迁移门与冒烟合流后，迁移链失败会让「Real Services Smoke」作业红（显示名不再单独表达迁移门）——判定语义不变，归因看失败步骤名（DRIFT/bootstrap 步骤名与改前一致）；**落地确认条件：合并后首个绿色的 real-services-smoke CI run**（review P2-3：runner 未被分配，本波仅有静态核对 + 本地验证，reviewer 结论「顺序约束安全，无预期冲突」）；
+  2. **本 PR 的全部改动都没有一次线上执行**：runner 约 19 小时未分配（头部 run 入队 18h56m、全账号 0 条 in_progress；接口显示 job 请求 GitHub 托管 `ubuntu-latest`、仓库无自托管 runner）。成因在账号/平台侧，workflow 文件不可达，需账号所有者查看 Actions 用量/限制或联系 GitHub 支持；在此之前「墙钟收益」与「迁移门新形态可跑通」都只是静态/本地结论；
   3. R3 上 push（`--r3-events push` 限定）后，同提交的 push 事件重复运行会被自动取消——被取消的是重复者（保留最早），最早那条验证同一提交并完成 deploy；dispatch/schedule 的同提交重复不受自动车道影响（手动 APPLY 车道处置）；若未来出现「故意保留多条同提交 push 运行」的场景需回开（revert 即可）。
 
 ## Out of Scope
 
 - 跨提交取代（R2）的自动清理：12-18 波的竞态保守决策不变，仍走手动 dispatch（DECISIONS D4）。
 - 后端六分片合并、分支保护设置修改、contract.yml/quality-e2e.yml 结构、闸门判定命令：全部不动（任务书边界）。
-- `scripts/ci_queue_triage.py` docstring 中「push 触发只跑 R1」示例行已过时——该脚本不在本波所有权内，未动（DECISIONS D4 末尾记录）。
-- 执行器可用性（离线/卡死）运维：非 workflow 文件可达。
+- `scripts/ci_queue_triage.py` 的规则语义：本波只加了向后兼容的 `--r3-events` 事件域白名单（review P1-1 清偿）并顺手更新了过时的 docstring/help；**不新增规则**。「同分支、旧 SHA、PR 仍开放」的被取代运行（续读时占队列 18 条中的 3 条）R1/R2/R3 均不命中，是后续波次的规则候选。
+- runner 分配停滞（账号/平台侧）：非 workflow 文件可达，见残余风险第 2 条。
+- 分支保护必检名单的修改：本波只出清单，不动仓库设置。

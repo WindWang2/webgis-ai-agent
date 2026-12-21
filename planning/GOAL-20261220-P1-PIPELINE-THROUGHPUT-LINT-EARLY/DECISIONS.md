@@ -189,6 +189,12 @@ depth4: preview(PR)/deploy-prod(push)      depth3: build←release-gate
   队列里，过期条目的清空比单条 run 内部省时高一个量级；
 - 闸门反馈：Ruff 与制图门的结论产生时点与各自作业被派发的时点解耦
   （~1–2 分钟 / ~16 分钟作业时长），不再被 lint 安装链或定义序观感拖尾。
+- **12-21 续读的保留意见（收益未被度量）**：上列各项是静态推算，本波没有
+  一次线上 run 可对照——续读时头部 run 入队 18h56m 仍未被分配 runner，队列
+  18 条活动运行无一条命中 R1/R2/R3，且接口显示历史 job 跑在 GitHub 托管
+  runner 上、仓库无自托管 runner（详见 MASTER_CI_STATUS「执行器诊断」与 D11）。
+  第 3 条引用的「26 条活动、23 条过期」是任务书给出的 12-20 读数，本波没有
+  复现到；实际墙钟收益需在 runner 恢复分配后度量。
 
 ## D8 文件所有权与越界记录
 
@@ -209,7 +215,7 @@ needs/迁移步骤逐字节等价。
 |---|---|---|
 | P1-1 | push 自动 R3 无事件域限定：同 sha 的 dispatch/schedule 排队运行（含补发的回滚 dispatch、新鲜 nightly）会被「取消最新」静默清掉 | **已修**：`--r3-events push`（triage() 加白名单参数，缺省不变；CLI 非法值退 2）；reviewer 模拟场景修复前 stale=[2,4] → 修复后 []；新增 3 单测（push 重复仍清、dispatch/schedule 豁免、非法值退 2）；三处「无部署风险」表述改为精确的事件域论证（workflow 头注/步注、README） |
 | P2-2 | 守卫步会被同 job 前置分诊步的失败连带跳过（步级默认失败即跳后续） | **已修**：两个守卫步 `if: always() && <事件域条件>`（纯只读 + 写摘要，失败安全，每次触发必给到达性结论） |
-| P2-3 | 迁移门新承载形态无一次真实 CI 执行（执行器离线，仅静态/本地验证） | 如实披露；reviewer 静态核过全部上下文差（漂移 pytest 的 ambient env、冒烟起点=已迁移库、-m real_services 全集自恢复），结论「顺序约束安全，无预期冲突」；**落地条件 = 首个绿色 real-services-smoke CI run**（PR body 残余风险列明） |
+| P2-3 | 迁移门新承载形态无一次真实 CI 执行（runner 未被分配，仅静态/本地验证） | 如实披露；reviewer 静态核过全部上下文差（漂移 pytest 的 ambient env、冒烟起点=已迁移库、-m real_services 全集自恢复），结论「顺序约束安全，无预期冲突」；**落地条件 = 首个绿色 real-services-smoke CI run**（PR body 残余风险列明） |
 | P3-4 | 脚本 docstring/help「push 只跑 R1」过时 | **已顺手修**（脚本参数面本就随 P1-1 触碰） |
 | P3-5 | LEDGER 轮 6「8 文件」账面（提交实触 10 文件，含 planning） | **已修**（LEDGER 更正） |
 | P3-6 | README「零安装面」措辞偏松；production.yml「与镜像构建同层并发」仅 PR 事件成立 | **已修**（README 改「仅 ruff 一个 pip 安装面」；workflow 注释加事件域限定） |
@@ -219,3 +225,45 @@ needs/迁移步骤逐字节等价。
 实际触碰文件在 D8 基础上增加：`scripts/ci_queue_triage.py`（P1-1 最小参数化，
 理由与边界见 D4）、`tests/test_ci_queue_triage.py`（所有权内 tests/test_ci_*，
 +3 单测）。其余不变；P2–P5 占用面仍零触碰。
+
+## D11 续读与更正（2026-12-21T10:00–10:09Z，PR #2487 创建约 9.5 小时后）
+
+**目的**：验收项「手动只读触发一次并把摘要贴入 PR body」在收尾时只完成了一半——
+dispatch run 50698905916 已触发但仍在排队，PR body 贴的是本地等口径输出。
+续读确认该 run 仍 queued（9h51m，一步未执行），作业摘要依旧不存在；以下是
+续读带出的三项更正与两项新事实。
+
+### 更正 1：「执行器离线」是没有接口证据的推断
+
+本波开局/收尾写的「执行器离线/未取活」只是从「0 条 in_progress」反推。续读的
+只读接口读数：仓库级 runner 列表 `total_count=0`；run 50377399420 的历史 job
+`runner_group_name="GitHub Actions"`（GitHub 托管 runner）；仓库 public；GitHub
+状态页 Actions=operational。准确表述应为：**job 请求 GitHub 托管 `ubuntu-latest`，
+约 19 小时未被分配 runner**。既有文档（前序各波）的「账号级自托管执行器并发≈1」
+口径与此不符，本波不改写他波小节，只在本波节落盘读数（MASTER_CI_STATUS
+「执行器诊断」）。成因在账号/平台侧，仓库接口看不到；账号级限流只是假设。
+
+### 更正 2：三处凭印象填写的时间戳
+
+- 本波开局读数实际在 2026-12-20T23:40Z（`gh run list` 对头部 run 的 elapsed
+  8h35m 反推），初版误记为 16:05Z（MASTER_CI_STATUS）与 16:00Z（BASELINE）。
+- 必检名单只读接口的首读在开局（≈23:45Z，未单独记时），初版用 sed 批量盖成
+  00:02Z；续读 10:05:50Z 复核，结果一致。
+- PR_BODY 的本地分诊/守卫摘要时间（00:12Z、占位符 00:0xZ）改为续读的带时间戳
+  输出（10:01:51Z / 10:05:55Z）。
+
+### 新事实 1：PR 最新提交的运行 pending 在同分支旧提交运行之后
+
+续读时 18 条活动运行 = 15 queued + 3 pending；3 条 pending 恰是 #2487/#2488/#2489
+各自**最新提交**的 Pipeline 运行，卡在同分支**旧提交**运行（queued）之后。PR 并发组
+的 cancel-in-progress 只在旧运行进入 in_progress 后触发，runner 不来则新旧都挂起。
+这类运行（同分支、旧 SHA、PR 仍开放）R1/R2/R3 均不命中。**本波不扩规则面**
+（规则语义变更超出本波对分诊脚本的授权）；留作后续波次的规则候选。本波未手动
+取消任何运行——分诊工具的现行策略是保留它们，手工越权取消与该策略不一致。
+
+### 新事实 2：与兄弟 PR #2488（P2）在同一文件同一位置追加
+
+#2488 与本 PR 都在 `docs/quality/MASTER_CI_STATUS.md` 末尾（同一锚点之后）追加
+小节（#2488 +26 行；本 PR 追加更长，续读后继续增长）。先合并的不受影响，**后合并的一方 rebase
+时会有纯文档的文本冲突**，解法是两节都保留（按波次先后排列）。#2489（P3）与本波
+16 个文件无重叠。

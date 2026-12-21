@@ -121,15 +121,22 @@ depth 4  Deploy Preview(PR) / Deploy to Production(push)
 ```
 
 12-20 实证（run 50377399420 / 50600881215）：同层 job 由调度器**同刻整批派发**
-（16 个首批 job 的 startedAt 为同一秒），单执行器上的实际启动先后由 runner 队列
-动态决定——**不要**用「调整 YAML 里 job 书写顺序」来控制执行优先级，那不是调度
+（16 个首批 job 的 startedAt 为同一秒），实际启动先后由 runner 分配动态决定
+——**不要**用「调整 YAML 里 job 书写顺序」来控制执行优先级，那不是调度
 语义；要控制先后只能加 `needs` 边（代价是真实串行）。
 
-**排队治理与预计变化**：账号级执行器并发 ≈1 时，墙钟 ≈ 全部 job 自身分钟数 +
-过期运行占队时间。12-20 P1 后每条 run 少 1 个 PostGIS 拉起与 1 次全量安装
-（迁移门并入 Real Services Smoke，估 −3~5 分钟）、Ruff 与 lint 安装链解耦
-（快门作业被派发后 ~2min 出结论），同提交重复 push 运行由分诊 R3 自动清理；
-头部运行饿死的主因（跨提交取代，R2）仍走人工 dispatch 确认。
+**排队治理与预计变化**（静态推算，尚无线上 run 可对照）：12-20 P1 后每条 run
+少 1 个 PostGIS 拉起与 1 次全量安装（迁移门并入 Real Services Smoke，估 −3~5
+分钟）、Ruff 与 lint 安装链解耦（快门作业被派发后 ~2min 出结论），同提交的
+push 事件重复运行由分诊 R3 自动清理；跨提交取代（R2）仍走人工 dispatch 确认。
+
+**执行器事实（12-21 续读，只读接口）**：上文沿用的「账号级自托管执行器并发≈1」
+是前序波次的口径，12-21T10:00Z 的读数与之不符——仓库没有已注册的自托管
+runner，历史 job 跑在 GitHub 托管 runner 上，头部 run 约 19 小时未被分配。
+成因在账号/平台侧，workflow 文件不可达；读数与边界见 `MASTER_CI_STATUS.md`
+12-20/21 波「执行器诊断」。另一个未被现有三条规则覆盖的形态：开放 PR 的
+**旧提交**运行排在队首时，同分支新提交的运行只能 pending（PR 并发组的
+cancel-in-progress 要等旧运行进入 in_progress 才触发）。
 
 **必检名单现状与待办**（详见 `MASTER_CI_STATUS.md` 12-20/21 波节）：名单仍为
 Backend Tests / Frontend Tests / Code Quality Check / Security Scan；`Security Scan`
