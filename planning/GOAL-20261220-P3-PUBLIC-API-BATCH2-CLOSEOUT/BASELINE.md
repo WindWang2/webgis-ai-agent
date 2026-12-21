@@ -16,7 +16,7 @@
 
 ### 取数边界 + 导览（审计 2）
 6. `DataFabricSecurity.validate_url`：scheme 白名单含 http（https-only 是工具层门）；主机黑名单 + literal IP + getaddrinfo 全记录解析 + `_is_blocked_ip`；security.py 是 kernel（app/core/ssrf_http.py）的再导出壳。
-7. `_PUBLIC_DATA_HOSTS_BUILTIN`（25 主机，DATA_FABRIC_PUBLIC_HOSTS env 可扩展）**只喂 fake-ip 豁免**，不构成 fetch 工具的白名单门 → WP2 的「白名单外主机被拒」需在工具缝补实现。
+7. `_PUBLIC_DATA_HOSTS_BUILTIN`（23 主机，DATA_FABRIC_PUBLIC_HOSTS env 可扩展）**只喂 fake-ip 豁免**，不构成 fetch 工具的白名单门 → WP2 的「白名单外主机被拒」需在工具缝补实现。
 8. `cached_get_json` → `tracked_provider_get`：aiohttp 默认**跟随重定向**（防线只剩连接期 resolver 钉扎）；**无传输层大小上限**（16MiB 帽只在下载完成后工具层生效）；timeout=ClientTimeout(total=30)。
 9. 导览：GET /storymap/sessions/{id}/spec 已存在（require_owned_session + response_model=StoryMapSpec），但**无 API 级测试**；前端 `loadSessionStorySpec` 已存在。tests/test_api_auth_required.py 用 AST 扫描 mutating 路由；GET 不在扫描面。
 10. 存储：StoryMapAsset 独立表（conversation 一对一，revision 单调，corrupt 标记 schema_version="corrupt"）。

@@ -407,6 +407,11 @@ async def tracked_provider_get(
         # 取数边界（ADR-0357）：``redirect_gate`` 在场 → 不让 aiohttp 自动跟随，
         # 每一跳重定向先过门（白名单外/私网目标 typed 拒绝，绝不静默改道）；
         # 缺席 → 显式 allow_redirects=True 与既有默认语义逐字节一致。
+        # 注意：手动跟随不做 301/302/303 的 POST→GET 方法改写（aiohttp 自动
+        # 跟随会降级）——当前组合调用方均为 GET；若未来 POST 调用方启用
+        # gate，需先补方法改写语义。另：``max_bytes`` 路径直接 json.loads
+        # 有界字节，``json_content_type`` 声明校验在该路径不生效（fetch 缝
+        # 本就传 None）——两者同时严格使用的调用方需自证语义。
         hop_cap = _REDIRECT_HOP_CAP if redirect_gate is not None else 0
         hop_left = hop_cap
         current_url = url
@@ -421,6 +426,7 @@ async def tracked_provider_get(
             ) as resp:
                 if resp.status in {301, 302, 303, 307, 308} and redirect_gate is not None:
                     if hop_left <= 0:
+                        await ht.record_error(provider)
                         return {"error": (
                             f"{provider.capitalize()} 重定向跳数超上限"
                             f"（>{_REDIRECT_HOP_CAP}），已停止跟随"),
