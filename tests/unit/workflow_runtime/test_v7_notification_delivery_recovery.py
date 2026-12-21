@@ -313,6 +313,63 @@ def test_deliver_success_writeback_lands_normally(db):
     assert row.status == DELIVERY_SUCCESS
 
 
+def test_claim_is_durably_visible_mid_send_to_second_connection():
+    """P1 清偿钉扎（独立 review）：认领即提交——发送途中，另一独立
+    连接必须能看到 delivering 租约（修复前认领随事务未提交，崩溃即
+    回滚，租约是幻影）。同一文件库两引擎 = 真·两连接隔离（StaticPool
+    的单连接内存库做不到跨连接可见性）。"""
+    import os
+    import tempfile
+
+    from sqlalchemy import create_engine as ce
+    from sqlalchemy.orm import sessionmaker as sm
+
+    fd, dbpath = tempfile.mkstemp(suffix=".db", prefix="wf-lease-")
+    os.close(fd)
+    uri = f"sqlite:///{dbpath}"
+    eng1 = ce(uri)
+    eng2 = ce(uri)
+    Base.metadata.create_all(eng1)
+    S1 = sm(bind=eng1)
+    S2 = sm(bind=eng2)
+    s1 = S1()
+    s2 = S2()
+    try:
+        s1.add_all([
+            User(id="owner", username="owner", email="n@x.io", org_id=ORG_A,
+                 role="admin", is_active=True),
+            Project(id=PROJ, org_id=ORG_A, owner_id="owner", name="lease"),
+        ])
+        s1.commit()
+        sub = _sub(s1)
+        note = _note(s1)
+        row = _delivery(s1, sub, note)
+        s1.commit()
+
+        observed: list = []
+
+        def _observe_then_post(*a, **k):
+            other = s2.query(WorkflowNotificationDelivery).filter_by(
+                id=row.id).one()
+            observed.append((other.status, other.attempt_count))
+            return 200, "ok"
+
+        outcome = ND.deliver_one(s1, row.id, http_post=_observe_then_post)
+        s1.commit()
+        assert outcome["result"] == "success"
+        # 发送途中（deliver_one 内部）另一连接已见持久租约：
+        assert observed == [(DELIVERY_DELIVERING, 1)]
+        other = s2.query(WorkflowNotificationDelivery).filter_by(
+            id=row.id).one()
+        assert other.status == DELIVERY_SUCCESS  # 回写提交后对第二连接可见
+    finally:
+        s1.close()
+        s2.close()
+        eng1.dispose()
+        eng2.dispose()
+        os.remove(dbpath)
+
+
 # ── WP3：入队失败自愈（≥8）────────────────────────────────────────────
 
 def _aged_pending(db, sub, note, **over):

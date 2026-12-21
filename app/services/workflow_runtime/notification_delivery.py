@@ -720,7 +720,14 @@ def deliver_one(
             return {"result": "row_missing", "delivery_id": delivery_id}
         return {"result": "skipped", "reason": "terminal-or-claimed",
                 "status": row.status}
-    db.flush()
+    # ADR-0359 P1 清偿（独立 review）：认领即提交——`delivering`（租约）
+    # 必须可持久。原先「认领+发送+回写同一事务、任务体尾部 commit」使
+    # worker 崩溃即整体回滚，行回到 pending/retrying：租约、清扫器与
+    # 「超龄 delivering 手动重投」全是幻影状态。提交后崩溃 → 行持久
+    # delivering → 120s 后清扫器接管（或手动重投），真实可达。
+    # （发送期间的行锁同时使清扫器 UPDATE 必然等待本事务结束——竞态
+    # 序列化由 DB 保证。）
+    db.commit()
     row = db.get(WorkflowNotificationDelivery, delivery_id)
 
     sub = db.get(WorkflowNotificationSubscription, row.subscription_id)
@@ -729,7 +736,9 @@ def deliver_one(
                    status=DELIVERY_FAILED,
                    last_reason_code=REASON_DISABLED,
                    last_error="subscription disabled/unverified/deleted")
-        return {"result": "failed", "reason": REASON_DISABLED}
+        db.commit()
+        return {"result": "failed", "reason": REASON_DISABLED,
+                "result_landed": True}
 
     from app.models.workflow_notifications import WorkflowNotification
 
@@ -739,7 +748,9 @@ def deliver_one(
                    status=DELIVERY_FAILED,
                    last_reason_code=REASON_ROW_MISSING,
                    last_error="notification row missing")
-        return {"result": "failed", "reason": REASON_ROW_MISSING}
+        db.commit()
+        return {"result": "failed", "reason": REASON_ROW_MISSING,
+                "result_landed": True}
 
     body = build_event_payload(note)
 
@@ -778,6 +789,7 @@ def deliver_one(
                             last_error=None,
                             delivered_at=_utcnow(),
                             next_attempt_at=None)
+        db.commit()  # 结果落盘（认领已提交——本事务只含回写）
         return {"result": "success", "status": status_code,
                 "result_landed": landed}
 
@@ -791,6 +803,7 @@ def deliver_one(
                             next_attempt_at=datetime.fromtimestamp(
                                 datetime.now(dt_timezone.utc).timestamp() + delay,
                                 dt_timezone.utc).replace(tzinfo=None))
+        db.commit()  # 结果落盘（入队在 commit 之后——P1-2 同款纪律）
         if landed:
             try:
                 enq(row.id, delay)
@@ -813,6 +826,7 @@ def deliver_one(
                         last_http_status=status_code,
                         last_error=error_text or None,
                         next_attempt_at=None)
+    db.commit()
     return {"result": "failed", "reason": reason,
             "attempts": row.attempt_count, "result_landed": landed}
 
@@ -1067,7 +1081,9 @@ def sweep_stuck_deliveries(
         taken.append(rid)
         try:
             enq(rid, 0)
-        except Exception:  # noqa: BLE001 — 入队失败账在 retrying（下轮清扫/手动重投）
+        except Exception:  # noqa: BLE001 — 行账在 retrying；清扫不二投（非
+            # delivering 亦非首发 pending），真实兜底 = 手动重投（与重试
+            # 链入队失败同款兜底——见 redeliver）。
             logger.warning(
                 "[wf-notif-sweep] requeue failed delivery=%s", rid,
                 exc_info=True)
@@ -1122,23 +1138,28 @@ def notification_delivery_sweep_interval_s() -> float:
 def workflow_notification_delivery_sweep() -> Dict[str, object]:
     """清扫任务体（WP1 在途租约 + WP3 入队自愈的统一入口）：lifespan
     周期与外部 cron 同一通路；同步服务、SessionLocal、commit 收尾。
-    永不 raise（清扫旁路面——recovery sweep 同款）。"""
+    永不 raise（清扫旁路面——recovery sweep 同款；DB 断连等连接级
+    失败同样吞掉，外部 cron 通路不会记任务失败）。"""
     from app.core.database import SessionLocal
 
     swept: List[str] = []
     healed: List[str] = []
-    with SessionLocal() as db:
-        try:
-            swept = sweep_stuck_deliveries(db)
-        except Exception:  # noqa: BLE001 — 旁路面 fail-open
-            db.rollback()
-            logger.warning("[wf-notif-sweep] lease sweep failed", exc_info=True)
-        try:
-            healed = requeue_unattempted_deliveries(db)
-        except Exception:  # noqa: BLE001 — 旁路面 fail-open
-            db.rollback()
-            logger.warning("[wf-notif-sweep] self-heal scan failed", exc_info=True)
-        db.commit()
+    try:
+        with SessionLocal() as db:
+            try:
+                swept = sweep_stuck_deliveries(db)
+            except Exception:  # noqa: BLE001 — 旁路面 fail-open
+                db.rollback()
+                logger.warning("[wf-notif-sweep] lease sweep failed", exc_info=True)
+            try:
+                healed = requeue_unattempted_deliveries(db)
+            except Exception:  # noqa: BLE001 — 旁路面 fail-open
+                db.rollback()
+                logger.warning("[wf-notif-sweep] self-heal scan failed", exc_info=True)
+            db.commit()
+    except Exception:  # noqa: BLE001 — 连接级失败同入 fail-open（P2-2 清偿）
+        logger.warning("[wf-notif-sweep] session/connect failed", exc_info=True)
+        return {"swept": [], "healed": []}
     if swept or healed:
         logger.warning(
             "[wf-notif-sweep] swept=%s healed=%s", swept, healed)

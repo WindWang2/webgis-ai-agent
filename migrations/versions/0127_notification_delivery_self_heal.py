@@ -36,8 +36,10 @@ def upgrade() -> None:
         if not _column_exists("workflow_notification_deliveries", "self_heal_count"):
             op.add_column(
                 "workflow_notification_deliveries",
+                # server_default="0" 与模型列同一字面（P2-6：避免
+                # autogenerate 漂移误报）。
                 sa.Column("self_heal_count", sa.Integer(), nullable=False,
-                          server_default=sa.text("0")))
+                          server_default="0"))
 
 
 def downgrade() -> None:
