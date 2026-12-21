@@ -38,6 +38,8 @@ RR 的 4 个现场闸中 integration_preflight 红于「0124/0126 两个已合�
 高水位 123」——#2482/#2484 分配迁移号后未推进 `docs/integration/ownership.json`
 的簿记水位（报错信息自带的处方）。推进水位为纯簿记（1 行 diff、零行为）、
 文件不在任何并行波占用清单 → 就地清偿。此举使 preflight fail→pass。
+水位为高水位语义（非连续性检查）：0125 空号合法（目录实测无 0125 文件），
+preflight 迁移单头检查 heads=[0126] 通过。
 
 ## D6 RELEASE_READINESS 逐项结论（WP4 核心记录）
 再生后 verdict 维持 **NOT-READY**，四闸 + 车道逐项：

@@ -10,7 +10,11 @@
 | 6 | WP4 preflight 红项定位 = migration_watermark 123 未覆盖 0124/0126 → `ownership.json` 1 行推进至 126（D5；首测整文件重排 506 行已回退重做为最小 diff） | `check_integration_preflight.py --report` exit 0（0 个失败检查） | 通过 | WP4 |
 | 7 | WP4 `gen_release_readiness.py` 显式重生成（D6：preflight fail→pass；violations 3→2；verdict 保持 NOT-READY = 车道诚实报红） | RR json/md diff 仅 5 行；staleness --check exit 0 | 通过 | WP1 验收 |
 | 8 | 验收第 1 遍：`refresh --check` + `staleness --check` 双 exit 0；`check_dependency_consistency.py` exit 0；重编译锁与入库锁 diff 0 | 四项静态检查：ruff 0 / mypy 0 / pnpm lockfile-only 0 / debt ratchet 0 → BASELINE.md | 通过 | WP5 |
-| 9 | WP5：MASTER_CI_STATUS 追加 12-20/21 波节（三次单次读取 00:14Z/00:23Z 全 queued、失败步骤无）；SHARD_RED_LIST 残余两行终态（第 14/16 行，其余零触碰） | 文件 diff 核对（3 行新增 + 2 行改写，授权面内） | 通过 | WP6 |
+| 9 | WP5：MASTER_CI_STATUS 追加 12-20/21 波节（本波落盘读取 00:23Z 单次读取批次；另有 00:14Z 预读结论一致；全 queued、失败步骤无）；SHARD_RED_LIST 残余两行终态（第 14/16 行，其余零触碰） | 文件 diff 核对（3 行新增 + 2 行改写，授权面内） | 通过 | WP6 |
 | 10 | WP6 CHANGELOG 0.1.19（首稿 8≠9 对账拦截 → 补 #2484 至 9=9，D12） | 条目数 9 = `git log --merges --first-parent d8cd41025..origin/master | wc -l` | 通过 | WP7 |
 | 11 | WP7 共享台账补账（7 完结 + 1 核验，纯追加） | `git diff`：20 insertions / 0 deletions | 通过 | 规划落盘 |
 | 12 | 规划目录 6 文件落盘（BASELINE/PLAN/DECISIONS/DEDUP_MATRIX/LEDGER/本行） | — | 通过 | 双遍验收 + review |
+| 13 | 提交 ed6e7907c（17 文件 + planning 5 文件）+ 双遍验收批次 | refresh --check 0 / staleness 0 / debt 0 / 定向 87 passed（第 2 遍）/ 边界 0 越界 / `git diff --check` 0 | 通过 | 独立 review |
+| 14 | PR_BODY 起草（Review 节占位防预填）+ D5 补 0125 空号高水位语义 + 独立对抗 review subagent 启动（只读） | review 进行中 | — | 据实填 Review → 提交 → rebase → PR |
+| 15 | review 返回 **ACCEPT**（P0×0/P1×0/P2×2/P3×6）→ REVIEW.md 落盘；P3-1 CHANGELOG 12-19 波组重排为真合并序（#2479→#2481→#2483→#2480→#2485→#2482→#2484）；P3-2 读取批次措辞统一（MASTER_CI_STATUS/LEDGER）；P2-1/P2-2 移交注记写入 PR body 残余风险第 4 条 | 9=9 对账不变；事实表零改动 | 通过 | 最终提交 |
+| 16 | 最终提交 + 终态复验（refresh --check / staleness）+ rebase（origin 未前移，no-op）+ push + PR 创建 | <待本轮回填> | — | 完结 |

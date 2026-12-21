@@ -210,8 +210,8 @@ DB Migration Gate (PostGIS)、Dependency CVE Audit (non-blocking)
 
 # 12-20/21 波（P2 头部全绿验证目标）读取记录
 
-> 2026-12-21T00:23Z 单次读取（`gh run list --branch master --limit 12` +
-> 每条运行一次 `gh run view`；无 --watch、无后台监视）。
+> 2026-12-21T00:23Z 本波落盘读取（`gh run list --branch master --limit 12` +
+> 每条运行一次 `gh run view` 的单次读取；无 --watch、无后台监视）。
 > 基线头部 `345d3c4aa`（Merge PR #2484 python-workbench v3，
 > 2026-12-20T15:04:52Z 入队）。此前 12-19 波七条（#2479–#2485、#2482）与
 > #2478、#2486 已于 2026-12-20 07:24–15:04 UTC 全部合并；更早提交的运行被
