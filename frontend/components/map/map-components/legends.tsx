@@ -74,7 +74,11 @@ function resolveLegendBinding(
   // options.stats.items 的 authored 先例：显式 layerId 绑定仍最优先
   // （live 联动过滤语义），items 次之，兜底发现最后。畸形条目（非对象/
   // 无 label）剔除；全部畸形时回落兜底发现，不静默空卡。
-  if (component.type === 'categorical_legend') {
+  // QA case03_r5 灭门类修复：type=legend 同样消费 authored items ——
+  // 此前仅 categorical_legend 消费，agent 在 legend 组件直传 items
+  // （9 项全合法）零渲染，灭门多案。D2 优先级不变：显式 layerId 绑定
+  // （live 联动过滤语义）已在上方先返回，items 仍居兜底发现之前。
+  if (component.type === 'categorical_legend' || component.type === 'legend') {
     const options = (component as unknown as { options?: Record<string, unknown> }).options;
     const items = options?.['items'];
     if (Array.isArray(items) && items.length > 0) {

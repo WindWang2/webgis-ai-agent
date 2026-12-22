@@ -107,3 +107,50 @@ describe('D2 categorical_legend authored items 消费', () => {
     expect(el!.textContent).toContain('野火 51');
   });
 });
+
+describe('QA case03_r5 回归：type=legend 同样消费 authored items', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  function legendComponent(options: Record<string, unknown>): MapSpecComponent {
+    return { id: 'legend-main', type: 'legend', enabled: true, options } as unknown as MapSpecComponent;
+  }
+
+  it('type=legend + authored items + 绑定层无 legend_spec → 渲染 authored 条目（灭门类修复）', () => {
+    // case03_r5 现场还原：agent 直传 9 项 items（合法）但 type=legend
+    // 此前从不消费 items → 零渲染。修复后应渲染 authored 条目。
+    const spec = {
+      version: '1.0',
+      sources: { ev: { type: 'geojson', url: '/ev.json' } },
+      layers: [
+        { id: 'ecs-wave-grid', source: 'ev', type: 'fill', layout: {} } as unknown as MapSpec['layers'][number],
+      ],
+    } as MapSpec;
+    const items = [
+      { color: '#2166ac', label: '0.1–0.5 m' },
+      { color: '#a50026', label: '2.0–2.6 m' },
+      { color: '#0b2545', label: '→ 波向；箭头越大波高越高' },
+    ];
+    const { container } = render(<>
+      {renderComponent(legendComponent({ layerId: 'ecs-wave-grid', items, title: '有效波高（m）与航行警示' }), ctxFor(spec))}
+    </>);
+    const el = container.querySelector('[data-testid="spec-chrome-legend"]');
+    expect(el).toBeTruthy();
+    const text = el!.textContent ?? '';
+    expect(text).toContain('0.1–0.5 m');
+    expect(text).toContain('2.0–2.6 m');
+    expect(text).toContain('有效波高（m）与航行警示');
+  });
+
+  it('type=legend 显式 layerId 命中 legend_spec 仍优先（不被 items 覆盖）', () => {
+    const { container } = render(<>
+      {renderComponent(legendComponent({ layerId: 'eonet-volcanoes-points', items: ITEMS }), ctxFor(makeSpec()))}
+    </>);
+    const text = container.querySelector('[data-testid="spec-chrome-legend"]')?.textContent ?? '';
+    expect(text).toContain('volcano-auto');
+    expect(text).not.toContain('野火 51');
+  });
+});
