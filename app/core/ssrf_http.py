@@ -138,6 +138,23 @@ _PUBLIC_DATA_HOSTS_BUILTIN = frozenset({
     "valhalla1.openstreetmap.de",      # Valhalla 公开路由实例（真实路网等时圈/矩阵）
     "data.cityofnewyork.us",         # NYC Open Data Socrata（311 投诉等市政公开数据）
     "restcountries.com",             # REST Countries 国家指标（人口/面积/centroid 公开数据）
+    "*.open-meteo.com",              # Open-Meteo 全子域族（marine/archive/ensemble/climate/flood 等）
+    "api.waterdata.usgs.gov",        # USGS 新一代 OGC API（latest-continuous/continuous 水文）
+    "waterdata.usgs.gov",            # USGS OGC API 裸域
+    "waterservices.usgs.gov",        # USGS legacy Water Services IV
+    "volcanoes.usgs.gov",            # USGS 监测火山 API
+    "api.adsb.lol",                  # adsb.lol 实时 ADS-B 航班（OpenSky 免 Key 替代）
+    "adsb.lol",                      # adsb.lol 裸域
+    "api.airplanes.live",            # airplanes.live ADS-B 镜像
+    "opensky-network.org",           # OpenSky 官方（spec 原始源，网络层另受地区可达性约束）
+    "api.opensky-network.org",       # OpenSky API 子域
+    "api.census.gov",                # US Census 数据 API
+    "tigerweb.geo.census.gov",       # Census TIGERweb 边界服务
+    "www2.census.gov",               # Census 批量文件分发
+    "api.censusreporter.org",        # Census Reporter 免 Key ACS 镜像
+    "www.submarinecablemap.com",     # TeleGeography 海底光缆公开数据
+    "submarinecablemap.com",         # 裸域
+    "data.unesco.org",               # UNESCO WHC Opendatasoft API
     "api.rainviewer.com",            # RainViewer 雷达瓦片元数据
     "tilecache.rainviewer.com",      # RainViewer 雷达回波瓦片
     "www.rainviewer.com",            # RainViewer 官方 dBZ→颜色表
