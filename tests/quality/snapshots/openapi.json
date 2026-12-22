@@ -12593,6 +12593,113 @@
     "title": "DeliveryFieldSelection",
     "type": "object"
    },
+   "DeliveryHealthListResponse": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/DeliveryHealthView"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "window": {
+      "default": 20,
+      "title": "Window",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "title": "DeliveryHealthListResponse",
+    "type": "object"
+   },
+   "DeliveryHealthView": {
+    "description": "单订阅投递健康（WP4，ADR-0359 只读投影；无 digest）。",
+    "properties": {
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "handshake_state": {
+      "title": "Handshake State",
+      "type": "string"
+     },
+     "last_failure_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Failure Reason"
+     },
+     "next_retry_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Retry At"
+     },
+     "stuck_delivering": {
+      "default": 0,
+      "title": "Stuck Delivering",
+      "type": "integer"
+     },
+     "subscription_id": {
+      "title": "Subscription Id",
+      "type": "string"
+     },
+     "success_count": {
+      "default": 0,
+      "title": "Success Count",
+      "type": "integer"
+     },
+     "success_rate": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Success Rate"
+     },
+     "target_url": {
+      "title": "Target Url",
+      "type": "string"
+     },
+     "window": {
+      "default": 0,
+      "title": "Window",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "subscription_id",
+     "target_url",
+     "enabled",
+     "handshake_state"
+    ],
+    "title": "DeliveryHealthView",
+    "type": "object"
+   },
    "DeliveryJobCreateRequest": {
     "additionalProperties": false,
     "description": "POST /data-delivery/jobs 请求。",
@@ -103935,6 +104042,65 @@
     "tags": [
      "项目工作区",
      "Project Workspace"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/notification-deliveries/health": {
+   "get": {
+    "description": "投递健康（WP4 只读面）：每订阅成功率（最近窗口）/ 最近失败原因码\n/ 滞留投递中行 / 下次重试时间。项目归属 read guard，非归属一律 404。",
+    "operationId": "notification_delivery_health_api_v1_projects__project_id__notification_deliveries_health_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "window",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "title": "Window",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DeliveryHealthListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Notification Delivery Health",
+    "tags": [
+     "Notification Subscriptions",
+     "Notification Subscriptions"
     ]
    }
   },

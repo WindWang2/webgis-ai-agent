@@ -126,6 +126,9 @@
     ],
     "zcode/p4-python-workbench-v4-20261220-345d3c4a": [
       "0127"
+    ],
+    "zcode/p5-notification-delivery-hardening-20261220-345d3c4a": [
+      "0128"
     ]
   },
   "legacy_merged": {
@@ -275,6 +278,11 @@
       "branch": "zcode/p4-python-workbench-v4-20261220-345d3c4a",
       "revision": "0127_python_workbench_v4",
       "down_revision": "0126_python_workbench_v3"
+    },
+    "0128": {
+      "branch": "zcode/p5-notification-delivery-hardening-20261220-345d3c4a",
+      "revision": "0128_notification_delivery_self_heal",
+      "down_revision": "0127_python_workbench_v4"
     }
   }
 }

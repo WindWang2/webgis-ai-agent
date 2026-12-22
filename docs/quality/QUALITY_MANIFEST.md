@@ -3,7 +3,7 @@
 > 本文件由 `python scripts/gen_quality_manifest.py` 从各 registry 与测试引用索引派生，请勿手改。唯一事实源：ToolRegistry / AlgorithmRegistry / CapabilityRegistry / ArtifactTypeRegistry / RecipeRegistry 与 tests/ 源码本身。
 
 - Manifest 版本：**2**
-- 内容指纹：`5a0a4de9b9474bbc…`
+- 内容指纹：`86889c2098156a34…`
 
 ## 总览
 
@@ -29,8 +29,8 @@
 
 ## 行为化覆盖与 findings 棘轮（Quality V2）
 
-- 工具行为证据：dispatch **352** / mention 347 / none 0（dispatch 覆盖率 50%）
-- findings 棘轮：**FAIL**（dispatch 下限 347，当前 352；active waivers 0，过期 0，被豁免 findings 0 —— 豁免项仍在上方法量清单中可见）
+- 工具行为证据：dispatch **355** / mention 344 / none 0（dispatch 覆盖率 51%）
+- findings 棘轮：**FAIL**（dispatch 下限 347，当前 355；active waivers 0，过期 0，被豁免 findings 0 —— 豁免项仍在上方法量清单中可见）
   - 违规：`TOOL_DESCRIPTOR_INCOMPLETE` 当前 2 > 基线 0
 
 ## Findings（派生线索，非缺陷判定）

@@ -1677,6 +1677,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/projects/{project_id}/notification-subscriptions/{subscription_id}` | Delete Notification Subscription | NotificationSubscriptionDeleteResponse |
 | `GET` | `/api/v1/projects/{project_id}/notification-subscriptions/{subscription_id}/deliveries` | List Subscription Deliveries | NotificationDeliveryListResponse |
 | `POST` | `/api/v1/projects/{project_id}/notification-deliveries/{delivery_id}/redeliver` | Redeliver Notification Delivery | NotificationRedeliverResponse |
+| `GET` | `/api/v1/projects/{project_id}/notification-deliveries/health` | Notification Delivery Health | DeliveryHealthListResponse |
 
 ### Workflow Webhooks
 
@@ -2025,6 +2026,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：1033（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：1034（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

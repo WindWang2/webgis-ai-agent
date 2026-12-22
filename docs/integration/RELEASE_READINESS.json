@@ -24,18 +24,17 @@
     " ]",
     "}"
    ],
-   "status": "fail"
+   "status": "pass"
   },
   "quality_manifest": {
    "command": "python scripts/gen_quality_manifest.py --check",
    "detail": [
-    "stale: /home/kevin/projects/webgis/wt-20261220-p4/docs/quality/QUALITY_MANIFEST.md, /home/kevin/projects/webgis/wt-20261220-p4/docs/quality/quality-manifest.json",
-    "run: python scripts/gen_quality_manifest.py"
+    "quality manifest up to date"
    ],
-   "status": "fail"
+   "status": "pass"
   }
  },
- "git_commit_generation_time": "345d3c4aabd17eed823218cb354dd3df40ef1244",
+ "git_commit_generation_time": "8bbcbad74292f5dcfcf68df3919d4e5f0b308638",
  "known_gaps": [
   {
    "detail": "real-services 车道为 opt-in 资源纪律；未运行时本报告以 not-run 显式标注，不构成 pass",
@@ -63,8 +62,6 @@
  "runner_evidence": null,
  "verdict": "NOT-READY",
  "violations": [
-  "gate integration_preflight 未通过",
-  "gate quality_manifest 未通过",
   "lane backend 状态 not-run（需 pass 证据或显式 waiver）",
   "lane quick 状态 not-run（需 pass 证据或显式 waiver）"
  ],

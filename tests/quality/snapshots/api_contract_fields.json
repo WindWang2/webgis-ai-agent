@@ -1788,6 +1788,13 @@
  "GET /api/v1/projects/{project_id}/map-products/{version_no}/open": {
   "__model__": "MapProductOpenResponse"
  },
+ "GET /api/v1/projects/{project_id}/notification-deliveries/health": {
+  "__model__": "DeliveryHealthListResponse",
+  "items": "array<DeliveryHealthView>",
+  "project_id": "string",
+  "success": "boolean",
+  "window": "integer"
+ },
  "GET /api/v1/projects/{project_id}/notification-subscriptions": {
   "__model__": "NotificationSubscriptionListResponse",
   "items": "array<NotificationSubscriptionView>",

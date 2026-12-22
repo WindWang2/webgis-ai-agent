@@ -1,7 +1,13 @@
-"""0127: 通知投递入队失败自愈 — self_heal_count 预算列（ADR-0359 WP3）。
+"""0128: 通知投递入队失败自愈 — self_heal_count 预算列（ADR-0359 WP3）。
 
-Revision ID: 0127_notification_delivery_self_heal
-Revises: 0126_python_workbench_v3
+Revision ID: 0128_notification_delivery_self_heal
+Revises: 0127_python_workbench_v4
+
+集成期重编（ADR-0359 / 迁移协议 §6「后写一方重编号」）：初版取 max+1 为 0127，
+与 P4（ADR-0358，已按 ``migrations/.alloc.json`` 登记段位并领号 0127）撞号——
+合并模拟 ``simulate_merge`` 判 BLOCKED；本波未走领号即写文件，责任在本波。
+消解：重编为 0128、挂 P4 的 0127 之后（单链单头），并在 ``.alloc.json`` 补登记
+段位与预留。
 
 additive 幂等 DDL（0126 同款守卫，可在 create_all 开发库上重复执行）；
 两方言（SQLite/PostgreSQL）等价；无数据回填。
@@ -17,8 +23,8 @@ from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 
-revision: str = "0127_notification_delivery_self_heal"
-down_revision: Union[str, Sequence[str], None] = "0126_python_workbench_v3"
+revision: str = "0128_notification_delivery_self_heal"
+down_revision: Union[str, Sequence[str], None] = "0127_python_workbench_v4"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

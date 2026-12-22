@@ -6,7 +6,7 @@
 | `app/api/routes/notification_subscriptions.py` | +health 端点 | 无（P1-P3 PR 均不触） | 安全 |
 | `app/main.py` | lifespan 周期清扫（+~30 行） | 无开放 PR 触及 | 镜像 recovery 先例 |
 | `app/models/workflow_notification_outbound.py` | reason 词表 +1 常量 | 无 | 安全 |
-| `migrations/versions/0127_*.py` | 新列 self_heal_count | 无（P2 不含迁移） | 领号 0127（单头 0126 之后） |
+| `migrations/versions/0127_*.py` → `0128_*.py` | 新列 self_heal_count | P4 的 0127（ADR-0358）——集成期撞号 | 初版未领号取 0127；集成期按协议重编 0128（见 LEDGER R9） |
 | `frontend/components/workflow/notifications/**`、`lib/workflow/governance.ts` | 健康区组件 + wire | P3 占「地图与故事组件」（map/story 面） | 不相交 |
 | `frontend/messages/{zh-CN,en-US}/workflowSchedule.json` | 仅新增键 | 无 | 安全 |
 | `frontend/e2e/journeys/j93-*.ts`、registry.ts 末尾 +1 | 新增 | P3 占 j94 | 编号错开 |

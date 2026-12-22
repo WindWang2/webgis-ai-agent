@@ -6447,8 +6447,8 @@
   }
  ],
  "behavioral": {
-  "dispatch": 352,
-  "mention": 347,
+  "dispatch": 355,
+  "mention": 344,
   "none": 0
  },
  "capabilities": [
@@ -10485,7 +10485,7 @@
   }
  ],
  "findings_ratchet": {
-  "behavioral_dispatch": 352,
+  "behavioral_dispatch": 355,
   "expired_waivers": [],
   "min_behavioral_dispatch": 347,
   "pass": false,
@@ -10499,7 +10499,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "5a0a4de9b9474bbc652a046b2f373fd2401014924ff9c82bf352f5fb4f0af875",
+ "fingerprint": "86889c2098156a346f333cace86aa279e6f8235dcf196feb36468210d5ccff0a",
  "gate": {
   "fields": {
    "capabilities": {
@@ -13222,7 +13222,7 @@
    "tier": 2
   },
   {
-   "behavior": "mention",
+   "behavior": "dispatch",
    "capabilities": [],
    "deterministic": false,
    "execution_policy": "async",
@@ -13244,9 +13244,12 @@
     "proxy"
    ],
    "tests": [
+    "tests/security/test_tool_session_isolation_matrix.py",
     "tests/unit/test_fetch_json_content_type.py",
+    "tests/unit/test_public_fetch_boundary.py",
     "tests/unit/test_public_fetch_tools.py",
-    "tests/unit/test_ssrf_resolver_fake_ip.py"
+    "tests/unit/test_ssrf_resolver_fake_ip.py",
+    "tests/unit/test_tool_description_guardrail.py"
    ],
    "tier": 2
   },
@@ -14195,7 +14198,7 @@
    "tier": 2
   },
   {
-   "behavior": "mention",
+   "behavior": "dispatch",
    "capabilities": [],
    "deterministic": true,
    "execution_policy": "async",
@@ -14220,7 +14223,9 @@
     "昼夜"
    ],
    "tests": [
-    "tests/unit/test_geodesy_overlay_tool.py"
+    "tests/security/test_tool_session_isolation_matrix.py",
+    "tests/unit/test_geodesy_overlay_tool.py",
+    "tests/unit/test_tool_description_guardrail.py"
    ],
    "tier": 2
   },
@@ -21976,7 +21981,7 @@
    "tier": 2
   },
   {
-   "behavior": "mention",
+   "behavior": "dispatch",
    "capabilities": [
     "evidence_map_brief"
    ],
@@ -21998,8 +22003,10 @@
     "讲解"
    ],
    "tests": [
+    "tests/security/test_tool_session_isolation_matrix.py",
     "tests/unit/test_storymap_author_tool.py",
-    "tests/unit/test_storymap_tour_author.py"
+    "tests/unit/test_storymap_tour_author.py",
+    "tests/unit/test_tool_description_guardrail.py"
    ],
    "tier": 2
   },

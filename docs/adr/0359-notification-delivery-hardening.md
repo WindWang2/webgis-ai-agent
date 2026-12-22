@@ -86,7 +86,7 @@ PR_BODY 如实披露三个残余：
 
 ### WP3 入队失败自愈（有界）
 
-8. **迁移 0127**（单头顺延）：`workflow_notification_deliveries`
+8. **迁移 0128**（集成期重编——初版取 max+1 为 0127，与 P4/ADR-0358 已领号的 0127 撞号；按迁移协议 §6「后写一方重编号」改为 0128、挂 `0127_python_workbench_v4` 之后，`migrations/.alloc.json` 补登记段位与预留。本波未走领号即写文件，责任在本波）：`workflow_notification_deliveries`
    加 `self_heal_count` Integer NOT NULL `server_default '0'`——自愈
    次数的持久计数（「次数有上限」需跨扫描持久；任务侧计数不可得，
    因为任务根本没起来）。
@@ -136,9 +136,9 @@ PR_BODY 如实披露三个残余：
   健康聚合与路由 11 / 签名向量 6 / 入队自愈 10——含端到端「入队失败
   零人工完成投递，尝试次数恰 1」）；前端 vitest 新增 13 例
   （DeliveryHealthPanel）。出站用例全部注入桩，零外网。
-- **迁移**：0127 单列 additive（server_default="0" 与模型字面一致）；
-  无 Boolean 列（无整数字面量问题）；alembic heads 恰 1（0126 链尾
-  顺延）。
+- **迁移**：0128 单列 additive（server_default="0" 与模型字面一致）；
+  无 Boolean 列（无整数字面量问题）；alembic heads 恰 1（0127_python_
+  workbench_v4 链尾顺延——见 WP3 条目 8 的重编说明）。
 - **诚实边界**：
   - 清扫与慢发送的真长尾（>120s 的在途——超出 5s+10s 超时的异常
     情形）仍可能双发——at-least-once 语义的诚实上限不变，接收方按

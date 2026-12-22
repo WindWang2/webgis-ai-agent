@@ -24,3 +24,5 @@
 - ADR-0359 Status: 已实现；独立 review 无未处理 P0/P1（P1-1 已清偿并钉扎）
 - worktree `../wt-20261220-p5` 保留
 - 追记：`pnpm run build` 补跑 1 次（协议收尾口径）——**exit 0**（Compiled successfully 31.9s + 静态页生成完成）；`git diff --check` OK；禁改文件 0 命中复核
+
+| R9 | 集成期更正（2026-12-22，五路合并演练）：P5 迁移与 P4 撞号（双方 0127，`simulate_merge` 判 BLOCKED：序号撞车/同父分叉/allocator 撞号）。本波未按 `docs/dev/migration-protocol.md` 登记段位与领号即写文件，责任在本波。消解：按协议 §6「后写一方重编号」改为 **0128**（挂 `0127_python_workbench_v4` 之后），`.alloc.json` 补登记段位 + 预留；ADR-0359/CONTEXT.md 同步更正 | `alloc_migration.py --check` 与 `alembic heads` 见集成分支验证 | 通过 | — |
