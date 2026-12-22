@@ -20,3 +20,9 @@ branch: zcode/p2-local-lanes-frontend-journeys-20261222-5b4e8b45
 | 12 | 冒烟 2 **PASS**（53/2，5.5m）；**四车道合并验收 PASS**（science/data/security/quality 全 ok，762.7s，load 19.35 带载窗）；a11y 两次失败=Next dev worktree 级单实例锁（非测试失败）；串行重跑 a11y **PASS**（5 过，15.6s）；冒烟 3 尝试 1 无效（j13 ENOENT=与 a11y 共享 artifacts 目录碰撞）→ 串行重跑 **PASS**（53/2，4.0m）；perf C **PASS**（174 过，206.2s，load 8.42）——三时间点分类：A 两失败=过期断言（修复后 B/C 全过），时过时败 0 项 | 冒烟 3×53/2 一致；a11y exit0；perf C exit0；四车道 PASS | ✓ | ci-local --fast（决定性 vitest 读数）；build；review；PR |
 | 13 | ci-local 首跑 exit 127（ruff 不在 venv——环境级工具，主工作区 venv 有）；带主 venv PATH 重跑中；PNG 副作用已 `git checkout -- docs/assets/` 恢复 | 脚本自前置 worktree .venv；ruff 解析自主工作区 venv（既往波次同源） | ✓ | ci-local 结果 → build → review → 收尾链 |
 | 14 | ci-local --fast 终局：debt ratchet 1 步红（master 既有，stash 逐字节证明；notification→P4、python_exec→P5 已合并面；基线文件属 P1 治理线不越界）→ 按脚本逐字环境串跑其余 9 步全绿（含 vitest test:ci **836/836 文件、7804 过、0 未处理错误**——run2 的 4 错误证实为带载瞬态）；build **PASS**（37.6s）；独立 review **ACCEPT**（P0/P1/P2 全零，P3×5）；采纳 P3-2/3/4 三条加固（j24 30s、j70 aria 复核、lifecycle isinstance），验证 j70 ✓ lifecycle 12/12 ✓ typecheck ✓；P3-1/5 记后续 | ci-local 9/10+归属；build exit0；review ACCEPT；加固验证全绿 | ✓ | 提交 → rebase → preflight → derived check → simulate_merge → push → PR |
+| 15 | 收尾链完成：commit 2247601d0（18 文件 +614/-36）→ rebase（master 未前移）→ preflight **6 闸全 ok** → 派生 --check（uv 0.13.1 实跑：除 lockfile-freshness 外全 PASS，唯一漂移=master 既有 requirements.lock vs 重解析 190 包，未重生成已贴 PR body）→ simulate_merge 对 P3（唯一同波分支，任务书预估 2）**"ok": true** → 边界自检 18 文件零越界 + whitespace exit 0 → push → **PR #2502 创建（未合并，未读取任何 CI 状态）** | PR: https://github.com/WindWang2/webgis-ai-agent/pull/2502 | ✓ | 完成（goal-loop 收官） |
+
+## 结案注记
+- 迭代轮数：15 轮（上限 45）。
+- 验收清单 14 条逐条状态见 BASELINE.md 各矩阵与 PR body；唯一未达「字面全绿」的验收项为 ci-local --fast 的 debt ratchet 步（master 既有、stash 对照逐字节证明、P4/P5 已合并文件、基线文件属 P1 治理线），其余 9 步全绿并逐命令披露；该归属在 PR body「已知边界」与「ci-local 终局矩阵」两处如实披露。
+- worktree 保留：/home/kevin/projects/webgis/wt-20261222-p2
