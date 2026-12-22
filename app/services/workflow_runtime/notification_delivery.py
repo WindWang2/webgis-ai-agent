@@ -53,6 +53,7 @@ from app.models.workflow_notification_outbound import (
     REASON_LEASE_EXPIRED,
     REASON_OK,
     REASON_ROW_MISSING,
+    REASON_URL_REJECTED,
     REASON_SUPERSEDED,
     REASON_TIMEOUT,
     SEVERITIES,
@@ -485,8 +486,12 @@ def create_subscription(
 
     plaintext = secret or generate_secret()
     digest = secret_digest_of(plaintext)
-    if channel != CHANNEL_WEBHOOK and channel != CHANNEL_EMAIL_DIGEST:
-        # IM 渠道：平台加签需要明文密钥——以 channel_config 承载（掩码纪律）。
+    from app.services.workflow_runtime.notification_channels import (
+        get_adapter as _get_adapter_create)
+
+    if "sign_key" in _get_adapter_create(channel).config_keys():
+        # 平台加签需要明文密钥——以 channel_config 承载（掩码纪律）；wecom
+        # 无加签（config_keys 为空），绝不落无用途明文（P2-2 清偿）。
         normalized_config.setdefault("sign_key", plaintext)
     state, enabled = _run_handshake_gate(
         target_url, digest, handshake_performer,
@@ -577,13 +582,27 @@ def update_subscription(
     secret_changed = bool(rotate_secret)
     config_changed = channel_config is not None
     if target_url is not None:
-        if row.channel == CHANNEL_EMAIL_DIGEST and target_url:
-            raise DeliveryError(
-                "TARGET_URL_INVALID", "email_digest 渠道无目标 URL 语义（target_url 必须为空）")
-        validate_url_shape(target_url)
-        validator = url_validator or validate_target_url
-        validator(target_url)
-        row.target_url = target_url
+        if row.channel == CHANNEL_EMAIL_DIGEST:
+            # email 无 URL 语义：显式传空 = no-op；非空 = typed 拒收。
+            if target_url:
+                raise DeliveryError(
+                    "TARGET_URL_INVALID", "email_digest 渠道无目标 URL 语义（target_url 必须为空）")
+            row.target_url = ""
+        else:
+            validate_url_shape(target_url)
+            validator = url_validator or validate_target_url
+            validator(target_url)
+            if row.channel != CHANNEL_WEBHOOK:
+                # P1-1 清偿（独立 review）：创建面白名单不能在更新面失守——
+                # IM 渠道改 URL 同样过平台官方主机白名单（与 SSRF/egress 双门）。
+                from app.services.workflow_runtime.notification_channels import (
+                    get_adapter as _get_adapter)
+
+                try:
+                    _get_adapter(row.channel).validate_target(target_url)
+                except ValueError as exc:
+                    raise DeliveryError("TARGET_URL_REJECTED", str(exc)) from exc
+            row.target_url = target_url
     if config_changed:
         # 渠道私有配置更新（email 的 recipients/cadence；IM 的 sign_key）——
         # 与创建面同一渠道化校验（含 SMTP 配置门）。
@@ -601,6 +620,14 @@ def update_subscription(
     if rotate_secret:
         rotated_plaintext = generate_secret()
         row.secret_digest = secret_digest_of(rotated_plaintext)
+        from app.services.workflow_runtime.notification_channels import (
+            get_adapter as _get_adapter_rot)
+        if "sign_key" in _get_adapter_rot(row.channel).config_keys():
+            # P2-3 清偿（独立 review）：平台加签渠道轮换密钥必须同步
+            # channel_config.sign_key——否则平台侧换钥后 310000/19021。
+            cfg = dict(row.channel_config or {})
+            cfg["sign_key"] = rotated_plaintext
+            row.channel_config = cfg
 
     wants_enable = enabled is True
     needs_handshake = (
@@ -861,46 +888,70 @@ def deliver_one(
     reason = REASON_OK
     error_text = ""
     permanent = False
-    try:
-        from app.services.workflow_runtime.notification_channels import get_adapter
+    from app.services.workflow_runtime.notification_channels import get_adapter
 
-        adapter = get_adapter(sub.channel)
-        if adapter is None:  # 词表失同步防御——配置类永久失败
-            reason = REASON_CHANNEL_PERMANENT
-            permanent = True
-            error_text = f"channel not registered: {sub.channel}"
-        elif sub.channel == CHANNEL_EMAIL_DIGEST:
-            from app.services.workflow_runtime.notification_channels.email_digest import (
-                deliver_email_digest,
-            )
+    adapter = get_adapter(sub.channel)
+    if adapter is None:  # 词表失同步防御——配置类永久失败
+        reason = REASON_CHANNEL_PERMANENT
+        permanent = True
+        error_text = f"channel not registered: {sub.channel}"
+    elif sub.channel == CHANNEL_EMAIL_DIGEST:
+        from app.services.workflow_runtime.notification_channels.email_digest import (
+            deliver_email_digest,
+        )
 
+        try:
             status_code, text = deliver_email_digest(
                 db, sub, note, smtp_send=smtp_send)
-        else:
-            url, extra_headers, payload = adapter.build_request(
-                target_url=sub.target_url, secret_digest=sub.secret_digest,
-                config=dict(sub.channel_config or {}), body_text=body,
-                event_id=note.id, delivery_id=row.id)
-            status_code, text = post(
-                url, body=payload, secret_digest=sub.secret_digest,
-                timeout_s=READ_TIMEOUT_S,
-                extra_headers={
-                    **(extra_headers or {}),
-                    "X-WebGIS-Event-Id": note.id,
-                    "X-WebGIS-Delivery-Id": row.id,
-                },
-            )
-    except Exception as exc:  # noqa: BLE001 — 按异常族分类原因码
-        name = type(exc).__name__
-        if "Timeout" in name:
-            reason = REASON_TIMEOUT
-        elif "Connection" in name:
-            reason = REASON_CONNECTION_ERROR
-        else:
-            # 适配器构造面异常（平台配置缺项等）——配置类永久失败。
+        except DeliveryError as exc:
+            # 渠道配置类 typed 异常（如收件人脏数据）——永久失败。
             reason = REASON_CHANNEL_PERMANENT
             permanent = True
-        error_text = str(exc)[:300]
+            error_text = str(exc)[:300]
+        except Exception as exc:  # noqa: BLE001 — smtplib 传输族走既有分类（可重试）
+            name = type(exc).__name__
+            reason = (REASON_TIMEOUT if "Timeout" in name
+                      else REASON_CONNECTION_ERROR)
+            error_text = str(exc)[:300]
+    else:
+        # P1-1 消费面兜底（独立 review）：发送前再过一次平台白名单——
+        # 创建/更新/重投/自愈全路径同门（历史行防御）。
+        if sub.channel != CHANNEL_WEBHOOK:
+            try:
+                adapter.validate_target(sub.target_url)
+            except ValueError as exc:
+                reason = REASON_URL_REJECTED
+                permanent = True
+                error_text = str(exc)[:300]
+        if reason == REASON_OK:
+            # P1-2 清偿（独立 review）：构造面异常（配置缺项）与传输面异常
+            # 分开——传输族（含 SSL/代理/分块错等非 Timeout/Connection 命名）
+            # 一律保持既有「可重试 connection_error」语义，绝不变永久。
+            try:
+                url, extra_headers, payload = adapter.build_request(
+                    target_url=sub.target_url, secret_digest=sub.secret_digest,
+                    config=dict(sub.channel_config or {}), body_text=body,
+                    event_id=note.id, delivery_id=row.id)
+            except Exception as exc:  # noqa: BLE001 — 配置类永久失败
+                reason = REASON_CHANNEL_PERMANENT
+                permanent = True
+                error_text = str(exc)[:300]
+            else:
+                try:
+                    status_code, text = post(
+                        url, body=payload, secret_digest=sub.secret_digest,
+                        timeout_s=READ_TIMEOUT_S,
+                        extra_headers={
+                            **(extra_headers or {}),
+                            "X-WebGIS-Event-Id": note.id,
+                            "X-WebGIS-Delivery-Id": row.id,
+                        },
+                    )
+                except Exception as exc:  # noqa: BLE001 — 既有异常族分类
+                    name = type(exc).__name__
+                    reason = (REASON_TIMEOUT if "Timeout" in name
+                              else REASON_CONNECTION_ERROR)
+                    error_text = str(exc)[:300]
 
     # 渠道化判定（ADR-0361）：2xx 后经适配器 classify——ok / 可重试 /
     # 永久失败（平台原始码落 last_error）；webhook 判定与既有语义一致。
@@ -1404,8 +1455,11 @@ def requeue_expired_retry_deliveries(
     broker 下的无限循环；预算耗尽转手动重投（既有兜底不变）。并发安全：
     status/过期窗/预算都进 WHERE；``next_attempt_at`` 同步推进（防同一行
     每轮扫描重复烧预算）——清扫器同款「不改写既有结果字段」纪律：
-    last_reason_code/last_error 原样保留。认领门保证「迟到但活着」的原
-    任务与本自愈绝不双发（第二执行者 rowcount=0 → skipped）。永不 raise。"""
+    last_reason_code/last_error 原样保留。执行期互斥由认领门保证（第二
+    执行者 rowcount=0 → skipped）；但若原重试任务仅被 broker 延迟超过自愈
+    窗且其首执行**失败**（行回 retrying），本自愈任务可再认领再投——同
+    事件存在二次出站窗口（有界：预算 ≤3），如实披露并接受（P2-5 清偿，
+    独立 review）。永不 raise。"""
     enq = enqueue or _enqueue_celery
     now_dt = now or _utcnow()
     from datetime import timedelta

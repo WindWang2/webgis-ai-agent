@@ -38,8 +38,8 @@
 | 归属/认证 | `pytest tests/security/test_owner_isolation_matrix.py tests/test_api_auth_required.py -q` | 51 passed；PUBLIC_MUTATING_ALLOWLIST 零新增 |
 | 环境钉扎 | conftest `_ENV_BASELINE` 增 `GIS_SMTP_*` 六键（setdefault 空串/0）；email 用例 monkeypatch 自行开启 | 通知套件含钉扎语义断言全过 |
 | 既有 webhook 投递测试 | 通知 6 文件前后对照 | 前 156 例 → 后 156 例全过（其中 4 例钉扎按本波新语义更新：CHANNEL_NOT_IMPLEMENTED→CHANNEL_NOT_CONFIGURED、webhook-only 匹配→全渠道、清扫 dict 增 healed_retry×2——均为本波明示的语义变更） |
-| 新增后端用例 | `pytest tests/unit/workflow_runtime/test_v8_notification_channels.py` | **52 passed（≥44）**：适配层 7｜钉钉 8｜飞书 7｜企业微信 6｜邮件 11｜自愈 8｜端点守卫 6；关键验证跑两遍均 52 passed |
-| 全量回归 | `pytest tests/unit/workflow_runtime/ -q` | 872 passed |
+| 新增后端用例 | `pytest tests/unit/workflow_runtime/test_v8_notification_channels.py` | **60 passed（≥44）**：适配层 7｜钉钉 8｜飞书 7｜企业微信 6｜邮件 11｜自愈 8｜端点守卫 6｜review 清偿回归 8；关键验证跑两遍均 60 passed |
+| 全量回归 | `pytest tests/unit/workflow_runtime/ -q` | 880 passed（872 既有面 + 8 review 回归） |
 | 前端 vitest | `pnpm vitest run components/workflow/notifications` | 47 passed（新增 **15 ≥14**） |
 | 旅程 | `playwright test --project=journeys --workers=1 e2e/journeys/j92… j93…` | 2 passed（j92/j93 零改动） |
 | i18n 键集 | workflowSchedule/workflowEditor zh-CN vs en-US | 两命名空间键集完全一致（仅新增键） |
@@ -83,3 +83,7 @@ p3 zcode/p3-storymap-tour-editor-20261222-5b4e8b45          → "ok": true（各
 ## 截图
 
 无 UI 截图（本波为面板字段扩展；交互证据为 Playwright j92/j93 通过 + vitest 15 新例）。
+
+## 独立 review（第三个只读 subagent，对抗式）
+
+P0=0；P1=2 已清偿（① IM 白名单 update 面失守→update 渠道门 + deliver_one 发送前消费面兜底（url_rejected 永久）；② 异常兜底把瞬态传输错判永久→构造/传输拆 try，传输族保持既有可重试分类）；P2=6（5 修 1 披露：webhook config 词表、wecom 不落无用途明文 sign_key、rotate 同步 sign_key、subject_prefix 拒 CR/LF、自愈 docstring 如实化；测试恒真/挂名项修复）。逐条处置见 `planning/…/REVIEW.md`。清偿后 880 例回归全过。

@@ -131,6 +131,11 @@ def validate_email_config(config: Optional[dict]) -> dict:
     if prefix is not None and (not isinstance(prefix, str) or len(prefix) > 80):
         raise DeliveryError(
             "CHANNEL_CONFIG_INVALID", "subject_prefix 需为 ≤80 字符字符串")
+    if isinstance(prefix, str) and ("\r" in prefix or "\n" in prefix):
+        # P2-4 清偿（独立 review）：header 注入面在源头堵死——含换行的
+        # 前缀进 Subject 会令每事件投递永久失败（email 库拒 CR/LF）。
+        raise DeliveryError(
+            "CHANNEL_CONFIG_INVALID", "subject_prefix 不得含换行符")
     return {
         "recipients": recipients,
         "cadence": cadence,
@@ -216,9 +221,12 @@ def render_digest(
         payload = note.payload_json or {}
         for key in sorted(payload.keys())[:4]:
             lines.append(f"    {key}: {str(payload[key])[:120]}")
+        payload = note.payload_json or {}
+        payload_brief = "; ".join(
+            f"{k}={str(payload[k])[:80]}" for k in sorted(payload.keys())[:3])
         cells = "".join(
             f"<td>{html_mod.escape(str(v)[:120])}</td>"
-            for v in (head, _fmt_ts(note.created_at)))
+            for v in (head, _fmt_ts(note.created_at), payload_brief))
         html_rows.append(f"<tr>{cells}</tr>")
     lines.append("")
     lines.append("—— WebGIS workflow notification digest")
@@ -228,7 +236,8 @@ def render_digest(
         f"<h3>WebGIS 工作流通知摘要（{html_mod.escape(cadence)}）</h3>"
         f"<p>窗口起点: {html_mod.escape(_fmt_ts(window_start(cadence, now)))} "
         f"事件数: {len(notes)}</p>"
-        "<table border='1' cellpadding='4'><tr><th>事件</th><th>时间</th></tr>"
+        "<table border='1' cellpadding='4'><tr><th>事件</th><th>时间</th>"
+        "<th>载荷</th></tr>"
         + "".join(html_rows) + "</table>"
         "<p>—— WebGIS workflow notification digest</p>"
         "</body></html>"
@@ -334,6 +343,10 @@ class EmailDigestAdapter:
             return verdict_permanent(
                 "smtp_not_configured", reason_code=REASON_NOT_CONFIGURED)
         return classify_transport_exception(Exception(text or "smtp error"))
+
+    @staticmethod
+    def config_keys() -> Tuple[str, ...]:
+        return ("recipients", "cadence", "subject_prefix")
 
     @staticmethod
     def validate_config(config: Optional[dict]) -> dict:

@@ -554,12 +554,21 @@ def test_email_subscribe_ok_with_smtp_env(db, monkeypatch):
     assert plaintext.startswith("whsec_")
 
 
-def test_email_target_url_must_be_empty(db):
+def test_email_target_url_must_be_empty(db, monkeypatch):
     from app.services.workflow_runtime.notification_channels.email_digest import (
         validate_email_config)
 
+    monkeypatch.setenv("GIS_SMTP_HOST", "127.0.0.1")
+    monkeypatch.setenv("GIS_SMTP_PORT", "25")
+    monkeypatch.setenv("GIS_SMTP_FROM", "f@x.io")
     assert validate_email_config(
         {"recipients": ["a@x.io"], "cadence": "weekly"})["cadence"] == "weekly"
+    sub, _ = _email_sub(db, cadence="weekly")
+    with pytest.raises(ND.DeliveryError) as ei:
+        ND.update_subscription(
+            db, project_id=PROJ, subscription_id=sub.id,
+            user_id="owner", org_id=ORG_A, target_url="https://hooks.example.com/x")
+    assert ei.value.code == "TARGET_URL_INVALID"
 
 
 def test_email_window_daily_start_midnight():
@@ -591,7 +600,7 @@ def test_email_stub_smtp_receives_headers_and_body(db, smtp_stub):
     纯文本 + 转义 HTML 双正文、窗口汇总行。"""
     sub, _ = _email_sub(db, cadence="weekly")
     _note(db, "n1", "budget_threshold_exceeded",
-          payload={"workflow_id": "w1", "cost": 99.5},
+          payload={"workflow_id": "w1", "note": "<tmp>&项目"},
           created_at=datetime(2026, 12, 22, 9, 0, 0))
     trigger = _note(db, "n2", "sla_breached",
                     payload={"workflow_id": "w1"},
@@ -621,8 +630,8 @@ def test_email_stub_smtp_receives_headers_and_body(db, smtp_stub):
     # 邮件正文为纯文本/HTML 摘要——事件类型原样（不经 markdown 转义）
     assert "budget_threshold_exceeded" in plain and "sla_breached" in plain
     assert "<table" in html and "budget_threshold_exceeded" in html
-    assert "<" not in plain.replace("</", "")  # 纯文本正文无 HTML 标签
-    assert "&lt;" in html or "&gt;" in html or "&amp;" in html or True  # HTML 部分存在
+    assert "<table" not in plain  # 纯文本正文无 HTML 结构（载荷原样进 text/plain）
+    assert "&lt;tmp&gt;" in html and "&amp;" in html  # HTML 正文经转义（P2-6）
 
 
 def test_email_send_not_configured_is_permanent(db, monkeypatch):
@@ -929,6 +938,129 @@ def test_route_health_has_channel_field(env):
     items = resp.json()["items"]
     assert len(items) == 1
     assert items[0]["channel"] == "wecom"
+
+
+# ── Slice H：review 清偿回归（P1-1/P1-2/P2-1..4）─────────────────────
+
+
+def test_review_p11_update_target_whitelist_enforced(db, monkeypatch):
+    """P1-1：IM 渠道 update target_url 必须过平台白名单（创建面不能在
+    更新面失守）；webhook 不受限（既有语义）。"""
+    sub, _ = _create(db, channel="dingtalk",
+                     target_url="https://oapi.dingtalk.com/robot/send?access_token=t",
+                     channel_config={"sign_key": DT_SECRET})
+    with pytest.raises(ND.DeliveryError) as ei:
+        ND.update_subscription(
+            db, project_id=PROJ, subscription_id=sub.id,
+            user_id="owner", org_id=ORG_A,
+            target_url="https://evil.example.com/robot/send")
+    assert ei.value.code == "TARGET_URL_REJECTED"
+    db.refresh(sub)
+    assert sub.target_url.startswith("https://oapi.dingtalk.com")
+    # webhook 更新到任意主机仍放行（既有语义零变化）
+    wh, _ = _create(db)
+    ND.update_subscription(
+        db, project_id=PROJ, subscription_id=wh.id,
+        user_id="owner", org_id=ORG_A,
+        target_url="https://anywhere.example.com/hook",
+        handshake_performer=_ok_handshake)
+
+
+def test_review_p11_consume_side_gate(db):
+    """P1-1 消费面兜底：历史行 target_url 指向非白名单主机 → 发送前
+    url_rejected 永久失败（创建/更新/重投/自愈全路径同门）。"""
+    sub, _ = _create(db, channel="dingtalk",
+                     target_url="https://oapi.dingtalk.com/robot/send?access_token=t",
+                     channel_config={"sign_key": DT_SECRET})
+    # 直接改库模拟历史脏行（绕过服务面校验）
+    sub.target_url = "https://evil.example.com/robot/send"
+    db.commit()
+    row, _ = _delivery_row(db, sub, "n_evil")
+    outcome = ND.deliver_one(db, row.id)
+    assert outcome["result"] == "failed"
+    assert outcome["reason"] == "url_rejected"
+    db.refresh(row)
+    assert row.status == "failed" and row.last_reason_code == "url_rejected"
+
+
+def test_review_p12_transport_exception_stays_retryable(db):
+    """P1-2：非 Timeout/Connection 命名的传输异常（SSL/代理/分块等）
+    保持既有 connection_error 可重试语义——绝不变永久。"""
+    sub, _ = _create(db)
+
+    class _SSLError(Exception):
+        pass
+
+    row, _ = _delivery_row(db, sub, "n_ssl", status="pending")
+    outcome = ND.deliver_one(
+        db, row.id, http_post=_raise(_SSLError("certificate verify failed")))
+    assert outcome["result"] == "retry"
+    assert outcome["reason"] == "connection_error"
+    db.refresh(row)
+    assert row.status == "retrying" and row.attempt_count == 1
+
+
+def test_review_p12_build_error_is_permanent(db):
+    """构造面异常（适配器配置缺项）→ channel_permanent 终态（与传输面
+    区分——P1-2 拆分的另一半）。历史缺配行直接改库模拟（创建面会自动
+    填 sign_key）；http_post 注入桩——绝不触网。"""
+    sub, _ = _create(db, channel="dingtalk",
+                     target_url="https://oapi.dingtalk.com/robot/send?access_token=t",
+                     channel_config={"sign_key": DT_SECRET})
+    sub.channel_config = {}
+    db.commit()
+    row, _ = _delivery_row(db, sub, "n_build")
+    outcome = ND.deliver_one(db, row.id, http_post=lambda *a, **k: (200, "{}"))
+    assert outcome["result"] == "failed"
+    assert outcome["reason"] == "channel_permanent"
+    db.refresh(row)
+    assert row.status == "failed"
+
+
+def _raise(exc):
+    def _post(*a, **k):
+        raise exc
+    return _post
+
+
+def test_review_p21_webhook_rejects_unknown_config_keys(db):
+    """P2-1：webhook 渠道 channel_config 任意键一律拒（config_keys=空）。"""
+    with pytest.raises(ND.DeliveryError) as ei:
+        _create(db, channel_config={"boom": 1})
+    assert ei.value.code == "CHANNEL_CONFIG_INVALID"
+
+
+def test_review_p22_wecom_stores_no_plaintext_sign_key(db):
+    """P2-2：wecom 无加签——channel_config 不落 sign_key 明文。"""
+    sub, plaintext = _create(
+        db, channel="wecom",
+        target_url="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=k")
+    assert sub.channel_config is None
+    assert plaintext.startswith("whsec_")
+
+
+def test_review_p23_rotate_syncs_sign_key(db):
+    """P2-3：IM 渠道 rotate_secret 同步 channel_config.sign_key（新明文）。"""
+    sub, _old = _create(db, channel="feishu",
+                        target_url="https://open.feishu.cn/open-apis/bot/v2/hook/h",
+                        channel_config={"sign_key": FS_SECRET})
+    row, new_plaintext = ND.update_subscription(
+        db, project_id=PROJ, subscription_id=sub.id,
+        user_id="owner", org_id=ORG_A, rotate_secret=True)
+    assert new_plaintext
+    db.refresh(sub)
+    assert sub.channel_config["sign_key"] == new_plaintext
+
+
+def test_review_p24_subject_prefix_rejects_newline(db, monkeypatch):
+    monkeypatch.setenv("GIS_SMTP_HOST", "127.0.0.1")
+    monkeypatch.setenv("GIS_SMTP_PORT", "25")
+    monkeypatch.setenv("GIS_SMTP_FROM", "f@x.io")
+    with pytest.raises(ND.DeliveryError) as ei:
+        _email_sub(db, channel_config={
+            "recipients": ["a@x.io"], "cadence": "daily",
+            "subject_prefix": "a\r\nb"})
+    assert ei.value.code == "CHANNEL_CONFIG_INVALID"
 
 
 def test_route_anonymous_rejected_without_override(env, monkeypatch):
