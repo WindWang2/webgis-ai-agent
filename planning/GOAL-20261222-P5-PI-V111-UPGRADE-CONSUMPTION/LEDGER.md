@@ -12,3 +12,5 @@
 - 第8轮 | WP5 模型数据键核对：drift_check 本地命令 NO DRIFT（EXIT=0）=键碰撞盲区实证；三新模型在构建树数据目录在架；v1.10.0 缓存条目备份 models-v1100-backup | 记录入矩阵 H62/契约 §26.3/ADR | 通过 | 改进建议另行成 PR
 - 第9轮 | WP6 回归：批1 对话链+决策+分叉合并 207 passed；批2 bridge+结构门禁+护栏 96 passed 1 skipped；双验证第二遍（契约+新测试+ADR编号）41 passed | 三批全绿 | 通过 | 预算 CLI --json 两种组合单文档可解析（两遍）
 - 第10轮 | WP7 文档：ADR-0362、矩阵（头部 pin/§3 六步/§4.17 H56–H63/§5 历史行）、契约 §26、哨兵 §15/§16 | ADR 编号测试 12 passed；文档提交 f1ea8cd25 | 通过 | 独立 review 运行中
+- 第11轮 | 独立对抗 review（只读 subagent）：无 P0/P1；P2×5（探针临时目录/死通道、fixture 保留名、release 原文归档、行号引用、webgis_execute 死槽）| 全部当场清偿（6ebab60bb），6 测试复跑全绿 + doctor 零漂移 | 通过 | REVIEW.md 落盘
+- 第12轮 | 收尾链：rebase（origin/master 未动，no-op）、preflight EXIT=0、derived --check（1 项 lockfile-freshness FAIL——零 requirements 变更下 master 同态继承，只记录不重生成）、simulate_merge P2/P3 双 EXIT=0、ci-local --fast（首两跑 127=venv 缺 ruff 的调用方式问题；补装 uv==0.13.1/ruff==0.17.6 后三跑）| 结果见 PR body | 进行中 | 推送 + PR
