@@ -6,3 +6,9 @@
 - 第2轮 | github 侦破：earendil-works/pi git 端点提供陈旧镜像（main=12-01、tags≤v1.10.0、968e9384 "not our ref"），badlogic/pi-mono git 端点为真身（v1.11.0=968e9384 确认）→ 按 URL 强制 fetch tags+main | fetch EXIT=0，cat-file commit，describe v1.11.0，968e9384∈main | 通过 | 下一步：哨兵复跑×2、升级六步
 - 第3轮 | WP5 前哨发现：v1.10.0/v1.11.0/main 三版聚合器摘要同为 843110b7616ae3bb，但模型数据字节已变（anthropic/google 等 10+ 文件 + .manifest.json）→ 缓存键碰撞；三新模型在 v1.11.0 数据中确认（claude-opus-5-6 / claude-sonnet-5-6 / gemini-helium）| tarball 提取 + 种子验证通过 | 通过 | 记入 DECISIONS D4/D5 与兼容矩阵
 - 第4轮 | 预算 CLI 两种 JSON 组合（--report --json 与 --check --report --json）单文档 + json.loads 解析通过（基线侧预验） | 两命令 EXIT=0 | 通过 | 升级后复验
+- 第5轮 | WP1 哨兵复跑×2（→v1.11.0 EXIT=0 四文档零 diff 隔离三步全 PASS；→main EXIT=0 main=9df9d5dfa9=v1.11.0-52 未发布）| 两份报告原文落 planning/ | 通过 | 发布说明四段甄别表入 §15.3
+- 第6轮 | WP2 六步升级：gitlink→968e9384（mode 160000 保持）、build #2 EXIT=0（tarball 数据播种→build:offline）、doctor 无 FAIL（升级提交后 vendor PASS 1.11.0 entry_probe）、预算字段逐字节一致（tier2 1522/surface 1360）、契约 23 passed+golden 零变化、旅程 1 passed（28.78s）、发布守卫（API prerelease/draft=false）| 升级提交 cdb1a5d12 | 通过 | floor 未动
+- 第7轮 | WP4 落地：directCallErrorForRegistry（前门 direct 代言 deferred，指引=tool_search 激活，与 native_wrap_rejected 文案同源）+ 单元 4 用例 + 活体 2 lane（真实 rpc-entry）| 4+2 passed；strict 清单重生成逐字节一致；doctor surface/extension 零漂移 | 通过 | 消费提交 e3ba06890；其余 a/c/d/e/f 记 no-consumer（矩阵 H56/H58–H61）
+- 第8轮 | WP5 模型数据键核对：drift_check 本地命令 NO DRIFT（EXIT=0）=键碰撞盲区实证；三新模型在构建树数据目录在架；v1.10.0 缓存条目备份 models-v1100-backup | 记录入矩阵 H62/契约 §26.3/ADR | 通过 | 改进建议另行成 PR
+- 第9轮 | WP6 回归：批1 对话链+决策+分叉合并 207 passed；批2 bridge+结构门禁+护栏 96 passed 1 skipped；双验证第二遍（契约+新测试+ADR编号）41 passed | 三批全绿 | 通过 | 预算 CLI --json 两种组合单文档可解析（两遍）
+- 第10轮 | WP7 文档：ADR-0362、矩阵（头部 pin/§3 六步/§4.17 H56–H63/§5 历史行）、契约 §26、哨兵 §15/§16 | ADR 编号测试 12 passed；文档提交 f1ea8cd25 | 通过 | 独立 review 运行中
