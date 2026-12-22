@@ -915,6 +915,41 @@ def register_spatial_stats_tools(registry: ToolRegistry):
             "equality_line": [{"population_share": 0.0, "value_share": 0.0}, {"population_share": 1.0, "value_share": 1.0}],
         }
 
+    @tool(registry, tier=2, domains=["statistics"], name="nearest_distance_to_lines",
+           description=(
+               "Near 最近邻距离分析：计算每个点到目标线集合的最短距离（km，局部等距投影度量），"
+               "返回原点位+nearest_distance_km 属性的 FC，并附 mean/median/min/max 统计与直方图分箱"
+               "（nearest_stats 块可直接驱动统计卡片与分布直方图）。"
+               "\n何时用：火山-板块边界距离分布、设施-管线/河流/海岸线邻近度评估。"
+               "\n何时不用：(1) 点-点最近邻 — nearest_neighbor；(2) 需精确测地线 — 本工具投影近似在构造尺度误差可忽略。"
+           ),
+           param_descriptions={
+               "points": "点要素 GeoJSON FeatureCollection 或数据引用(ref:xxx)",
+               "lines": "目标线要素 GeoJSON FeatureCollection 或数据引用(ref:xxx)",
+           },
+           side_effect="deterministic_compute",
+           network=False,
+           deterministic=True,
+           latency_class="fast",
+           memory_class="medium",
+           scale_class="medium",
+           tags=("near", "最近邻", "距离", "邻域分析", "proximity"),
+           output_semantic_type="geojson_fc",
+           result_size_policy="inline_small",
+           crs_semantics="auto_project",
+           unit_semantics="meters",
+           failure_modes=("invalid_args", "missing_data"))
+    def nearest_distance_to_lines_tool(points: GeoJSONArg, lines: GeoJSONArg) -> dict:
+        from app.lib.geo_analysis.nearest import nearest_distance_to_lines
+        pdata = safe_parse_geojson(points)
+        if not isinstance(pdata, dict):
+            raise ValueError("invalid points GeoJSON input")
+        ldata = safe_parse_geojson(lines)
+        if not isinstance(ldata, dict):
+            raise ValueError("invalid lines GeoJSON input")
+        res = nearest_distance_to_lines(pdata, ldata)
+        return res.to_llm_response()
+
     @tool(registry, tier=2, domains=["statistics"], name="multi_ring_buffer",
            description=(
                "多环缓冲：围绕要素生成多个同心距离环 (含 ring 属性)，适合做距离分级影响圈。"

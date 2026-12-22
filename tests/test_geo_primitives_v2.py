@@ -152,3 +152,37 @@ def test_degree_centrality_counts_bidirectional():
     assert deg["B"] == 2
     assert deg["C"] == 2
     assert deg["D"] == 1
+
+
+# ---------- nearest distance point-to-lines ----------
+def test_nearest_distance_to_lines_metric():
+    from app.lib.geo_analysis.nearest import nearest_distance_to_lines
+
+    # two points, one line; distances in km, geodesic-ish accuracy
+    pts = {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "geometry": {"type": "Point", "coordinates": [139.7, 35.7]}, "properties": {"name": "tokyo"}},
+            {"type": "Feature", "geometry": {"type": "Point", "coordinates": [141.7, 39.0]}, "properties": {"name": "far"}},
+        ],
+    }
+    lines = {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[140.0, 35.0], [141.0, 36.5], [142.0, 38.0]]}, "properties": {}},
+        ],
+    }
+    res = nearest_distance_to_lines(pts, lines)
+    assert res.success, res.summary
+    feats = res.data["features"]
+    assert len(feats) == 2
+    d = {f["properties"]["name"]: f["properties"]["nearest_distance_km"] for f in feats}
+    # tokyo point is ~50km from the line start area; far point closer to line end
+    assert 20 < d["tokyo"] < 200
+    assert 0 < d["far"] < 200
+    assert all(f["properties"]["nearest_distance_km"] >= 0 for f in feats)
+    # 数值实测钉扎（首版判据臆测反了——far 点在线端外北侧确更远）：
+    # tokyo≈60.7km（首段近旁），far≈114.1km（端点外）
+    assert 50 < d["tokyo"] < 75
+    assert 100 < d["far"] < 130
+    assert d["far"] > d["tokyo"]
