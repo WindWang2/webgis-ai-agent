@@ -102,6 +102,7 @@ def register_geodesy_overlay_tools(registry: ToolRegistry) -> None:
         name="geodesy_overlay",
         tier=2,
         domains=["cartography"],
+        capabilities=["thematic_cartography"],
         description=(
             "测地/晨昏几何覆加计算（纯几何，无网络）："
             "solar_terminator=给定 UTC 时刻的全球昼夜晨昏线夜侧多边形（真实波浪边界，"

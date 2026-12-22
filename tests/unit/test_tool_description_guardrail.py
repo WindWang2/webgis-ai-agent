@@ -87,12 +87,14 @@ def test_new_tools_declared_capabilities_and_binding(catalog):
     assert fetch["network"] is True and fetch["deterministic"] is False
     assert "artifact_write" in (fetch.get("data_mutations") or [])
     assert fetch.get("output_semantic_type") == "json"
+    assert fetch.get("capabilities") == ["data_source_pipeline"]
 
     geodesy = meta["geodesy_overlay"]
     assert geodesy["side_effect"] == "artifact_creation"
     assert geodesy["network"] is False and geodesy["deterministic"] is True
     assert geodesy.get("output_semantic_type") == "geojson"
     assert "artifact_write" in (geodesy.get("data_mutations") or [])
+    assert geodesy.get("capabilities") == ["thematic_cartography"]
 
     story = meta["storymap_author"]
     assert story["side_effect"] == "artifact_creation"

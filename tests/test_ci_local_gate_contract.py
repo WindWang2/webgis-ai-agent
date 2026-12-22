@@ -33,6 +33,14 @@ def _job_run_text(job: str) -> str:
     )
 
 
+def _job_step_run_text(job: str, step_name: str) -> str:
+    step = next(
+        s for s in _workflow()["jobs"][job]["steps"]
+        if s.get("name") == step_name
+    )
+    return step.get("run", "")
+
+
 def _script() -> str:
     return SCRIPT.read_text(encoding="utf-8")
 
@@ -215,6 +223,24 @@ def test_skills_lock_and_source_registry_gates_match_workflow():
         "python scripts/check_source_registry.py",
     ):
         assert cmd in _script(), f"ci-local.sh 未包含 {cmd}"
+
+
+def test_source_registry_lint_installs_transitive_dependencies():
+    """2026-12-22：source-registry lint 的极简安装面缺传递依赖。
+
+    check_source_registry → source_registry → app.core.config 需要
+    pydantic-settings；能力声明核对 → data_fabric.security 需要 httpx。
+    缺包时 Code Quality Check 在 master 自身上结构性红。pin 必须与
+    requirements.lock 一致，避免 gate 安装面随上游漂移。
+    """
+    lock = (REPO_ROOT / "requirements.lock").read_text(encoding="utf-8")
+    run = _job_step_run_text("lint", "ADS Source Registry Lint (DS1 / ADR-0171)")
+    for package in ("pydantic", "pydantic-settings", "httpx", "pyyaml", "requests"):
+        pinned = re.search(rf"^{re.escape(package)}==([^\s]+)$", lock, re.MULTILINE)
+        assert pinned, f"requirements.lock 缺少 {package} 钉版"
+        assert f"{package}=={pinned.group(1)}" in run, (
+            f"workflow ADS Source Registry Lint 步骤缺少与 lock 对齐的 {package}"
+        )
 
 
 def test_contract_tier_step_exists():

@@ -11,7 +11,6 @@
 
 | finding code | count |
 |---|---|
-| TOOL_DESCRIPTOR_INCOMPLETE | 2 |
 
 ## Contract Drift
 

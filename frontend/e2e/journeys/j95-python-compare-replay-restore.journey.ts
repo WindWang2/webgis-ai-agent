@@ -11,6 +11,7 @@ import {
   bootstrapMock,
   defaultWorld,
   awaitShellReady,
+  authenticateShell,
   openRailTab,
   sendChat,
 } from '../helpers/bootstrap';
@@ -276,15 +277,25 @@ test.describe('journey-95 对比 → 回放草稿 → 刷新恢复 @smoke', () =
     //    重建（j91 同款边界）—— 恢复决策按「恰一个会话有草稿」回退并在
     //    横幅披露来源会话（多会话时不猜）。
     await page.reload();
-    await awaitShellReady(page);
+    // 刷新后 activeLeftTab 会从持久化状态恢复；不要无条件点击已选中的
+    // Python tab——NavRail 对当前 tab 的语义是折叠面板，而不是激活。
+    // 先等壳层设置入口出现并完成登录，再等 tab 恢复与面板开合状态。
+    await expect(page.getByRole('button', { name: '设置', exact: true }))
+      .toBeVisible({ timeout: 30_000 });
+    await authenticateShell(page);
     const pyTab = page.locator('[role="tab"][aria-label*="Python 工作台"]').first();
-    await expect(pyTab).toBeVisible({ timeout: 15_000 });
-    await pyTab.click();
-    await expect(page.getByTestId('pyexec-workbench')).toBeVisible({ timeout: 10_000 })
-      .catch(async () => {
-        await pyTab.click();
-        await expect(page.getByTestId('pyexec-workbench')).toBeVisible({ timeout: 15_000 });
-      });
+    await expect(pyTab).toBeVisible({ timeout: 30_000 });
+    if ((await pyTab.getAttribute('aria-selected')) !== 'true') {
+      await pyTab.click();
+    }
+    await expect(pyTab).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
+    const panel = page.locator('#workspace-panel');
+    if ((await panel.getAttribute('aria-hidden')) === 'true') {
+      // 当前 tab 已选中：再点 tab 会折叠面板。展开必须走独立的展开按钮。
+      await page.getByRole('button', { name: '展开面板', exact: true }).click();
+    }
+    await expect(panel).toHaveAttribute('aria-hidden', 'false', { timeout: 30_000 });
+    await expect(page.getByTestId('pyexec-workbench')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('pyexec-drafts-restored')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('pyexec-drafts-restored')).toContainText('s-j95');
     await expect(page.getByTestId('pyexec-cell-code')).toHaveValue(CODE_A, { timeout: 15_000 });

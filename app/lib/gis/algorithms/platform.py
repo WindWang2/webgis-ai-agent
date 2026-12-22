@@ -99,7 +99,10 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
          "webgis_dorling_cartogram_status",
          "webgis_dorling_cartogram_apply",
          "webgis_dorling_cartogram_export",
-         "worldbank_choropleth"],
+         "worldbank_choropleth",
+         # P3 新增测地覆加：纯几何 GeoJSON 产物，经既有图层事务挂载；
+         # 能力保持 planned，不授予分析派发资格。
+         "geodesy_overlay"],
     ),
     _platform_binding(
         "map_export_publishing", "地图导出发布（工具面绑定契约）",
@@ -129,9 +132,9 @@ ALGORITHMS: List[AlgorithmDescriptor] = [
     _platform_binding(
         "data_source_pipeline", "数据源管道（工具面绑定契约）",
         ["aggregate_dataset", "attribute_filter", "connect_data_source",
-         "describe_dataset", "inspect_data_source", "manage_analysis_asset",
-         "plan_data_query", "query_dataset", "refresh_data_source",
-         "search_spatial_catalog"],
+         "describe_dataset", "fetch_external_json", "inspect_data_source",
+         "manage_analysis_asset", "plan_data_query", "query_dataset",
+         "refresh_data_source", "search_spatial_catalog"],
     ),
     _platform_binding(
         "plan_workflow_orchestration", "计划与工作流编排（工具面绑定契约）",

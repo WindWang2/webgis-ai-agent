@@ -53,6 +53,16 @@ def test_no_route_module_calls_artifact_registry_directly():
     for path in _route_modules():
         tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
         imported_names: set[str] = set()
+        # docstring 是说明文字，不是动态 import/probe 参数；python_exec 的
+        # publish 路由 docstring 提到 artifact_registry 曾被误判为直调。
+        docstring_nodes: set[int] = set()
+        for owner in ast.walk(tree):
+            if isinstance(owner, (ast.Module, ast.FunctionDef,
+                                  ast.AsyncFunctionDef, ast.ClassDef)):
+                if owner.body and isinstance(owner.body[0], ast.Expr):
+                    value = owner.body[0].value
+                    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                        docstring_nodes.add(id(value))
         for node in ast.walk(tree):
             hit = None
             if isinstance(node, ast.ImportFrom):
@@ -81,7 +91,8 @@ def test_no_route_module_calls_artifact_registry_directly():
                 hit = f"reference to imported module name {node.id}"
             elif isinstance(node, ast.Constant) and \
                     isinstance(node.value, str) and \
-                    "artifact_registry" in node.value:
+                    "artifact_registry" in node.value and \
+                    id(node) not in docstring_nodes:
                 hit = f"dynamic import/probe string {node.value!r}"
             if hit:
                 rel = path.relative_to(REPO)

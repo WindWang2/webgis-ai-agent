@@ -154,6 +154,10 @@ from app.models.workflow_budget import (  # noqa: F401 — 模型注册 + 再导
 from app.models.workflow_notifications import (  # noqa: F401 — 模型注册 + 再导出（ADR-0341 WP5 通知事件总线）
     WorkflowNotification,
 )
+from app.models.workflow_notification_outbound import (  # noqa: F401 — 模型注册 + 再导出（ADR-0356 通知出站订阅/投递）
+    WorkflowNotificationDelivery,
+    WorkflowNotificationSubscription,
+)
 from app.models.workflow_governance import (  # noqa: F401 — 模型注册 + 再导出（ADR-0341 SLA/订阅跟踪/审批角色）
     ApprovalRoleGrant,
     TemplateSubscription,
