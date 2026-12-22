@@ -32,6 +32,7 @@ import { devOnly } from '@/lib/utils/logger';
 import { useHudStore } from '@/lib/store/useHudStore';
 import { apiFetch, describeApiError } from '@/lib/api/transport';
 import { requestStoryOwnerToken } from '@/lib/session/story-token-handoff';
+import { getAccessToken, subscribeAuth } from '@/lib/auth/tokenStore';
 import { useMapAction } from '@/lib/contexts/map-action-context';
 // #552: 地图还原（视口 + 底图 + 图层）在 lib/session/map-state-restore ——
 // helper 不得作为页面导出（CI `next build` 拒绝非 Page 导出字段）。
@@ -74,6 +75,9 @@ import { StoryNarrator } from '@/components/story/story-narrator';
 import { StoryDashboard } from '@/components/story/story-dashboard';
 // G11（ADR-0298）：证据化地图简报 —— 草稿/编辑/证据/预检/发布/分享面板
 import { BriefPanel } from '@/components/story/brief-panel';
+// ADR-0360：导览编辑器（属主专用抽屉）与草稿模型
+import { TourEditor } from '@/components/story/tour-editor';
+import type { MapCamera } from './tour-draft';
 
 /** 播放模式下逐章节推进的间隔（ms）；PDF 逐章定位等待同源。 */
 const PLAY_INTERVAL_MS = 2500;
@@ -127,6 +131,10 @@ export function StoryView(): React.ReactElement {
   // ADR-0196：后端编排 spec（null = 本地派生兜底）与排版模式
   const [storySpec, setStorySpec] = useState<StoryMapSpecDto | null>(null);
   const [briefPanelOpen, setBriefPanelOpen] = useState(false);
+  // ADR-0360：导览编辑器入口（仅会话属主可见——owner 令牌或登录态）
+  const [tourEditorOpen, setTourEditorOpen] = useState(false);
+  const [sessionOwnerToken, setSessionOwnerToken] = useState<string | null>(null);
+  const [authedForTour, setAuthedForTour] = useState(() => Boolean(getAccessToken()));
   const [immersive, setImmersive] = useState(false);
   const [bundleExporting, setBundleExporting] = useState(false);
   // #2158：分享卡 pending 防重入（状态化 —— 按钮 disabled 需要响应式）。
@@ -346,6 +354,8 @@ export function StoryView(): React.ReactElement {
     setRenamingId(null);
     setPdfProgress(null);
     setMapFade(false);
+    setTourEditorOpen(false);
+    setSessionOwnerToken(null);
     userNavigatedRef.current = false;
 
     // 首章落位在装载路径内同步完成（派生+编排为纯函数，可在此直接计算）。
@@ -375,6 +385,7 @@ export function StoryView(): React.ReactElement {
         // opener tab holds (never put in the URL) — ask it via postMessage.
         const ownerToken = await requestStoryOwnerToken(sessionId);
         if (controller.signal.aborted) return;
+        setSessionOwnerToken(ownerToken);
         const data = await apiFetch<{ messages?: StoryMessage[] }>(
           `/api/v1/chat/sessions/${encodeURIComponent(sessionId)}`,
           { signal: controller.signal, label: 'Story session error', ownerToken },
@@ -496,6 +507,55 @@ export function StoryView(): React.ReactElement {
       return null;
     }
   }, [mapRefs]);
+
+  // ADR-0360：导览编辑器的地图桥 —— 相机读取 / 图层列表 / 相机飞行（复用 fly_to 命令通道）。
+  const getTourCamera = useCallback((): MapCamera | null => {
+    const map = getMapInstance();
+    if (!map) return null;
+    try {
+      const center = map.getCenter();
+      return {
+        center: [center.lng, center.lat],
+        zoom: map.getZoom(),
+        pitch: map.getPitch(),
+        bearing: map.getBearing(),
+      };
+    } catch {
+      return null;
+    }
+  }, [getMapInstance]);
+
+  const getTourLayerIds = useCallback((): string[] => {
+    const map = getMapInstance();
+    if (!map) return [];
+    try {
+      const style = map.getStyle();
+      return (style?.layers ?? [])
+        .filter((layer) => layer.type !== 'background')
+        .map((layer) => layer.id);
+    } catch {
+      return [];
+    }
+  }, [getMapInstance]);
+
+  const flyTourCamera = useCallback(
+    (camera: MapCamera): void => {
+      dispatchAction({
+        command: 'fly_to',
+        params: {
+          center: camera.center,
+          ...(camera.zoom !== undefined ? { zoom: camera.zoom } : {}),
+          ...(camera.pitch !== undefined ? { pitch: camera.pitch } : {}),
+          ...(camera.bearing !== undefined ? { bearing: camera.bearing } : {}),
+        },
+      });
+    },
+    [dispatchAction],
+  );
+
+  // 登录态订阅（编辑入口用；tokenStore 是普通模块 + subscribeAuth）。
+  useEffect(() => subscribeAuth(() => setAuthedForTour(Boolean(getAccessToken()))), []);
+  const isSessionOwner = Boolean(sessionOwnerToken || authedForTour);
 
   const handleShareCard = useCallback(async () => {
     const map = getMapInstance();
@@ -767,6 +827,22 @@ export function StoryView(): React.ReactElement {
               >
                 <ClipboardCheck className="h-4 w-4" />
               </button>
+              {/* ADR-0360：导览编辑器（仅会话属主 + 编排视图可见；匿名回放保持只读） */}
+              {specView && isSessionOwner ? (
+                <button
+                  aria-label={t('editorToggleAria')}
+                  title={t('editorToggleTitle')}
+                  aria-pressed={tourEditorOpen}
+                  data-testid="tour-editor-toggle"
+                  onClick={() => setTourEditorOpen((v) => !v)}
+                  disabled={exportInFlight}
+                  className={`touch-target rounded-md p-2 transition-colors hover:bg-surface-hover disabled:opacity-40 ${
+                    tourEditorOpen ? 'text-status-info' : 'text-ink-muted hover:text-status-info'
+                  }`}
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+              ) : null}
               {!specView ? (
                 <button
                   ref={orchToggleRef}
@@ -1045,6 +1121,20 @@ export function StoryView(): React.ReactElement {
             onClose={() => setBriefPanelOpen(false)}
           />
         </div>
+      ) : null}
+
+      {/* ADR-0360：导览编辑器抽屉（属主专用；保存成功后回读规格写回播放视图） */}
+      {tourEditorOpen && specView && sessionIdRef.current ? (
+        <TourEditor
+          sessionId={sessionIdRef.current}
+          spec={storySpec as StoryMapSpecDto}
+          ownerToken={sessionOwnerToken}
+          getCamera={getTourCamera}
+          getMapLayerIds={getTourLayerIds}
+          flyTo={flyTourCamera}
+          onClose={() => setTourEditorOpen(false)}
+          onSaved={(saved) => setStorySpec(saved)}
+        />
       ) : null}
     </div>
   );

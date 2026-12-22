@@ -402,6 +402,15 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **收尾豁免（closing exemption）** | 收尾窗口打开后，对产品已组装后的最后一次 `webgis_map_product` 落层调用放行，每回合至多一次（可配）。 | 不是关闭收尾窗口；不覆盖落层以外调用 |
 | **表达修复（expression repair）** | 声明比例圆却落成 fill 时，宿主在有界终验中执行一次 fill→circle 与数值半径修复。 | 不改写用户明确指定的填色/热力表达 |
 
+## StoryMap Tour Editor (ADR-0360)
+
+| 术语 | 定义 | 不混淆 |
+|---|---|---|
+| **导览编辑器 (Tour editor)** | 会话属主在 `/story` 页的可视化导览编辑抽屉（ADR-0360）：章节顺序/增删（按钮 + `Alt+↑/↓` 键盘）、标题/正文/时长、配图（http(s) ≤2048 + 预览）与替代文本（≤512）、可见图层（当前地图图层列表多选 ≤32）、相机关键帧（t 0–1、zoom 0–18、pitch 0–60、bearing ±180、缓动）。保存走**既有**覆盖式规格接口（revision 单调 +1），成功后 GET 回读逐字段比对一致才算保存；422 逐字段回显、草稿保留可重试。入口仅属主可见（owner 令牌或登录态）；匿名回放只读、播放器行为零变化。 | storymap_author（对话式一次落成的工具面，不冲突）、故事简报面板（ADR-0298 证据化简报，另一数据面）、本地章节编排面板（非编排模式的 localStorage 覆盖面） |
+| **当前视角设为关键帧 (Capture current view)** | 从真实内嵌地图实例读取 center/zoom/pitch/bearing 写入**选中的**相机关键帧（该章无关键帧时新建一枚 t=0 落点帧）；数值范围按后端规格在前端先行校验回显。 | 「跳到这一帧」（反向：关键帧 → 地图 fly_to 预览）、地图接管暂停（播放中手势语义） |
+| **删章级联 (Chapter delete cascade)** | 删除章节时同步清理：该章全部相机关键帧删除；`linked_widgets[].chapter_id` 指向它的摘回默认空串（widget 本体与数据**保留**——widget 数据是只读面）。保存前规格自身自洽（关键帧必须引用真实章节）。 | 删除 widget（不做——会毁只读数据）、图层隐藏（visible_layer_ids 是另一机制） |
+| **回读比对 (Read-back verification)** | 保存成功后 GET 规格与发送草稿**逐字段**比对（规范化剥 `asset_revision`/null/缺省差异、两侧同补契约默认），不一致按保存失败处理（草稿保留、错误披露、可重试）；一致才把回读规格写回播放视图。 | 「保存成功即完成」（旧语义的覆盖盲区）、乐观更新（无本地先行落库） |
+
 ## Python 执行工作台 v3（ADR-0354）
 
 | 术语 | 定义 | 不混淆 |

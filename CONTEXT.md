@@ -880,6 +880,35 @@ approve/publish/reject 会签分支）+ `atlas_jobs_v5.py` 3 端点（countersig
 `_MANAGED_WATERMARK` 0119→0122。旅程 j80/j81。
 边界：不做协作实时编辑 / 服务端 headless MapLibre 预览 / 跨组织评审。
 
+## StoryMap tour editor (ADR-0360)
+
+导览创作闭环补全：`/story` 页新增**属主专用**的可视化导览编辑抽屉
+（`frontend/components/story/tour-editor.tsx` + 纯函数草稿模型
+`frontend/app/story/tour-draft.ts`，ADR-0357 遗留的「交互式编辑器留作
+后续」在本波兑现）。可编辑：章节顺序/增删（按钮 + `Alt+↑/↓`，至少保留
+一章）、标题/正文/时长提示、配图（http(s) ≤2048 + 预览）与替代文本
+（≤512）、可见图层（`map.getStyle().layers` 多选 ≤32）、相机关键帧
+（t 0–1 / zoom 0–18 / pitch 0–60 / bearing ±180 / 缓动；「当前视角设为
+关键帧」读真实地图实例写入选中帧，无帧新建 t=0 落点帧；「跳到这一帧」
+经既有 `fly_to` 命令通道预览）。只读：linked_widgets 数据（删章级联只
+摘除失效 chapter_id 引用，数据保留）、audio_narrative、metadata、arc_role、
+keyframe.scene；全量 JSON 草稿使未知键（extra=allow）无损 round-trip。
+保存走**既有** POST /storymap/sessions/{id}/spec（覆盖式、revision 单调
++1，零新增 mutating 端点）：前端先行校验（后端同上下限）→ POST → GET
+回读**逐字段比对**（规范化剥 asset_revision/null、两侧同补契约默认），
+不一致按保存失败处理；422 解析 pydantic 错误文本逐字段回显（兼容 legacy
+detail 与统一信封 message），草稿保留可重试。撤销/重做为有界快照栈
+（帽 50 ≥ 20 步）+ 脏标记 + beforeunload。入口仅属主可见（owner 令牌
+或登录态）；匿名回放只读、播放器行为零变化。后端唯一改动 = 收紧：
+`StoryChapter.image` 补 http(s) model_validator（与作者面
+`tour_spec._norm_image_url` 同门，存量读取不经 model_validate 不受影响），
+说明放注释防 OpenAPI description 契约面字节漂移。测试：后端 24 例
+（回读一致/revision 单调/删章级联/越界 422 族/跨用户 404 族/深度与字节
+预算/损坏恢复/未知键保真）+ 前端 vitest 63 例（草稿模型 39 + 编辑器
+交互 21 + 入口门卫 3）。旅程 j96（mock @smoke）：开编辑器 → 新增一站 →
+当前视角设为关键帧 → 上移一章 → 保存 → 刷新回读一致；registry 恰 +1 行；
+j4/j94 原样通过。
+
 ## Public API batch-2 closeout (ADR-0357)
 
 #2478 第二批公开 API 能力的契约与护栏收口。工具面：`geodesy_overlay`
