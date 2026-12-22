@@ -22,14 +22,12 @@
     "algorithms": 276,
     "artifact_types": 24,
     "capabilities": 238,
-    "findings": 2,
+    "findings": 0,
     "recipes": 166,
     "tools": 699
    },
-   "findings_by_code": {
-    "TOOL_DESCRIPTOR_INCOMPLETE": 2
-   },
-   "fingerprint": "86889c2098156a346f333cace86aa279e6f8235dcf196feb36468210d5ccff0a",
+   "findings_by_code": {},
+   "fingerprint": "b67b49a1e6d5319dd52bc375c47c1f663dadd06f589199b892019e22cd9dc143",
    "gate": {
     "pass": true,
     "total": 699

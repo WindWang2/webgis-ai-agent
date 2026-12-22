@@ -352,3 +352,52 @@ DB Migration Gate (PostGIS)、Dependency CVE Audit (non-blocking)
   `gh run list --branch master --workflow "CI/CD Pipeline" --status success`
   最近一条为 **2026-11-04T12:04Z**（run 41826057718，`3036a710d`）——按
   GitHub 运行历史，master 的该流水线自 11-04 起没有 success 结论的运行。
+
+---
+
+# 12-22 波（五路合并后结构性阻塞清理）
+
+基线头部 `e46e2a67c`（Merge PR #2499，P1–P5 五路一次落地）。本节记录三项
+仓库设置/工作流/主干门禁侧的确定性修复；不改变 release-blocking 的安全语义。
+
+## 1. 必检名单移除已不存在的 `Security Scan` 上下文
+
+- 只读接口实测：`required_status_checks.contexts` 原为
+  `["Backend Tests", "Frontend Tests", "Code Quality Check", "Security Scan"]`，
+  `strict=true`。
+- `Security Scan` 作业自 #2472 起已并入 `lint`（Code Quality Check）的
+  `Run Bandit Security Scan` 阻塞步骤；`production.yml` 中不再存在同名 job，
+  因此该必检上下文对任何 PR 都永久等待，受保护路径结构性不可达。
+- 2026-12-22 经分支保护 API 移除该上下文；移除后实测为
+  `["Backend Tests", "Frontend Tests", "Code Quality Check"]`，`strict=true`。
+- bandit 仍在 `Code Quality Check` 内以 `-ll -ii` 阻塞，且 `lint` 在
+  `release-gate.needs`——安全门禁语义未放宽。
+
+## 2. ADS Source Registry Lint 补齐传递依赖
+
+- 失败实证：P1/P2/P3 的 Code Quality Check 均在
+  `ADS Source Registry Lint (DS1 / ADR-0171)` 步骤以
+  `ModuleNotFoundError: No module named 'pydantic_settings'` 失败。
+- 根因：该步骤的极简安装面只有 pydantic / pyyaml / requests，而
+  `check_source_registry → source_registry → app.core.config` 需要
+  `pydantic-settings`，能力声明核对 → `data_fabric.security` 还需要
+  `httpx`。脚本与 master 代码均未缺依赖声明，缺的是 CI 安装面。
+- 修复：按 `requirements.lock` 钉版加入 `pydantic-settings==2.16.4` 与
+  `httpx==0.29.0`；新增
+  `tests/test_ci_local_gate_contract.py::test_source_registry_lint_installs_transitive_dependencies`
+  机械核对安装面与 lock 一致。本地契约测试通过；另建只装该步五个钉版包的
+  最小虚拟环境实跑 `check_source_registry.py`，结果 `[lint] OK — no errors`。
+
+## 3. 主干既有失败收敛与锁文件
+
+- 以五路合并后 CI 失败用例并集（27 项）为基线：纯净 `e46e2a67c` 上
+  18 failed / 86 passed；本波修复后同集合 **105 passed / 0 failed / 1 skipped**。
+- 修复面：通知出站模型显式注册、两个 egress 环境键钉扎、栅格 opener
+  测试超时策略解耦、两个工具 capability 声明与平台绑定、StoryMap 域关键词、
+  artifact_registry 静态探针 docstring 误报、parity golden、j95 刷新恢复等待。
+- `requirements.lock` 仅 `fastapi 0.168.3 → 0.168.4`（补丁版）；验证环境实际
+  安装 0.168.4 后复跑失败并集全绿，`refresh_derived_artifacts.py --check`
+  全部 fresh。
+- 前端全量 `test:ci --maxWorkers=2`：836 文件 / 7803 tests 全过；typecheck、
+  lint、build 均退出码 0。完整冒烟 52 通过 / 2 跳过 / 1 个无关 j4 超时，
+  j4 隔离重跑通过；j95 在完整冒烟内通过。

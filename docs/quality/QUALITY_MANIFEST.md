@@ -3,13 +3,13 @@
 > 本文件由 `python scripts/gen_quality_manifest.py` 从各 registry 与测试引用索引派生，请勿手改。唯一事实源：ToolRegistry / AlgorithmRegistry / CapabilityRegistry / ArtifactTypeRegistry / RecipeRegistry 与 tests/ 源码本身。
 
 - Manifest 版本：**2**
-- 内容指纹：`86889c2098156a34…`
+- 内容指纹：`b67b49a1e6d5319d…`
 
 ## 总览
 
 | section | total | 静态测试引用 | findings |
 |---|---|---|---|
-| tools | 699 | 699 | 2 |
+| tools | 699 | 699 | 0 |
 | algorithms | 276 | 205 | 0 |
 | capabilities | 238 | 152 | 0 |
 | artifact_types | 24 | 24 | 0 |
@@ -23,15 +23,14 @@
 | tags | 100% | 95% | PASS（缺 0） |
 | latency_class | 100% | 95% | PASS（缺 0） |
 | memory_class | 100% | 95% | PASS（缺 0） |
-| capabilities | 100% | 95% | PASS（缺 2） |
+| capabilities | 100% | 95% | PASS（缺 0） |
 
 **gate: PASS**（`total=699`）
 
 ## 行为化覆盖与 findings 棘轮（Quality V2）
 
 - 工具行为证据：dispatch **355** / mention 344 / none 0（dispatch 覆盖率 51%）
-- findings 棘轮：**FAIL**（dispatch 下限 347，当前 355；active waivers 0，过期 0，被豁免 findings 0 —— 豁免项仍在上方法量清单中可见）
-  - 违规：`TOOL_DESCRIPTOR_INCOMPLETE` 当前 2 > 基线 0
+- findings 棘轮：**PASS**（dispatch 下限 347，当前 355；active waivers 0，过期 0，被豁免 findings 0 —— 豁免项仍在上方法量清单中可见）
 
 ## Findings（派生线索，非缺陷判定）
 
@@ -45,10 +44,9 @@
 
 （无）
 
-### TOOL_DESCRIPTOR_INCOMPLETE（2）
+### TOOL_DESCRIPTOR_INCOMPLETE（0）
 
-- `fetch_external_json`（low）— missing descriptor fields: capabilities
-- `geodesy_overlay`（low）— missing descriptor fields: capabilities
+（无）
 
 ### CAPABILITY_NO_PRODUCER（0）
 

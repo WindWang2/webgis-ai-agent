@@ -69,6 +69,9 @@ _ENV_BASELINE = {
     "NETWORK_EGRESS_MODE": "unrestricted",
     "NETWORK_EGRESS_ALLOW": "",
     "NETWORK_EGRESS_ALLOW_PRIVATE": "true",
+    # ADR-0202 扩展面：代码直接读 env，缺省空串 = 不扩展公开主机/可信私网目标。
+    "DATA_FABRIC_PUBLIC_HOSTS": "",
+    "NETWORK_EGRESS_TRUSTED_PRIVATE_TARGETS": "",
     # #1675 可信代理跳数（代码默认 0；套件钉 1 以覆盖「经代理」语义）与 #1673 /metrics
     # Bearer token（Settings 默认空串 = fail-closed 401）的 .env.example 钉扎。
     "TRUSTED_PROXY_HOPS": "1",

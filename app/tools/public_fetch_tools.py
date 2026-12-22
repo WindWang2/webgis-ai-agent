@@ -195,6 +195,7 @@ def register_public_fetch_tools(registry: ToolRegistry) -> None:
         ),
         tier=2,
         domains=["dataset"],
+        capabilities=["data_source_pipeline"],
         cost="light",
         # Open-6 r5-r9 流产流行病学主根因（修复）：本工具误标 artifact_creation
         # ∈ 进展追踪 mutation 集——只读取数每发一次推进 no-progress 硬停连击，

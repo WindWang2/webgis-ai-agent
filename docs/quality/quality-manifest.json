@@ -7187,7 +7187,8 @@
    "status": "planned",
    "supports_large_data": true,
    "tests": [
-    "tests/unit/gis/test_platform_capabilities.py"
+    "tests/unit/gis/test_platform_capabilities.py",
+    "tests/unit/test_tool_description_guardrail.py"
    ]
   },
   {
@@ -10191,7 +10192,8 @@
     "tests/unit/gis_harness/test_procedure_seam_v1.py",
     "tests/unit/gis_harness/test_skill_contract_v1.py",
     "tests/unit/gis_harness/test_skill_replay_benchmark_v1.py",
-    "tests/unit/gis_harness/test_skill_tools_v1.py"
+    "tests/unit/gis_harness/test_skill_tools_v1.py",
+    "tests/unit/test_tool_description_guardrail.py"
    ]
   },
   {
@@ -10462,53 +10464,27 @@
   "algorithms": 276,
   "artifact_types": 24,
   "capabilities": 238,
-  "findings": 2,
+  "findings": 0,
   "recipes": 166,
   "tools": 699
  },
- "findings": [
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "fetch_external_json",
-   "surface": "tools"
-  },
-  {
-   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-   "detail": "missing descriptor fields: capabilities",
-   "domain": "tools",
-   "severity": "low",
-   "subject": "geodesy_overlay",
-   "surface": "tools"
-  }
- ],
+ "findings": [],
  "findings_ratchet": {
   "behavioral_dispatch": 355,
   "expired_waivers": [],
   "min_behavioral_dispatch": 347,
-  "pass": false,
-  "violations": [
-   {
-    "baseline": 0,
-    "code": "TOOL_DESCRIPTOR_INCOMPLETE",
-    "current": 2
-   }
-  ],
+  "pass": true,
+  "violations": [],
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "86889c2098156a346f333cace86aa279e6f8235dcf196feb36468210d5ccff0a",
+ "fingerprint": "b67b49a1e6d5319dd52bc375c47c1f663dadd06f589199b892019e22cd9dc143",
  "gate": {
   "fields": {
    "capabilities": {
     "coverage": 100,
-    "missing": [
-     "fetch_external_json",
-     "geodesy_overlay"
-    ],
-    "missing_count": 2,
+    "missing": [],
+    "missing_count": 0,
     "pass": true,
     "threshold": 95
    },
@@ -13223,12 +13199,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "data_source_pipeline"
+   ],
    "deterministic": false,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "medium",
    "memory_class": "light",
    "name": "fetch_external_json",
@@ -13245,6 +13220,7 @@
    ],
    "tests": [
     "tests/security/test_tool_session_isolation_matrix.py",
+    "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/test_fetch_json_content_type.py",
     "tests/unit/test_public_fetch_boundary.py",
     "tests/unit/test_public_fetch_tools.py",
@@ -14199,12 +14175,11 @@
   },
   {
    "behavior": "dispatch",
-   "capabilities": [],
+   "capabilities": [
+    "thematic_cartography"
+   ],
    "deterministic": true,
    "execution_policy": "async",
-   "flags": [
-    "descriptor_incomplete"
-   ],
    "latency_class": "fast",
    "memory_class": "light",
    "name": "geodesy_overlay",
@@ -14224,6 +14199,7 @@
    ],
    "tests": [
     "tests/security/test_tool_session_isolation_matrix.py",
+    "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/test_geodesy_overlay_tool.py",
     "tests/unit/test_tool_description_guardrail.py"
    ],

@@ -194,7 +194,7 @@
 
 ## data_source_pipeline（数据源管道）
 - status: planned；version: 1.0
-- algorithm `platform.data_source_pipeline`（priority=50）→ tools: aggregate_dataset, attribute_filter, connect_data_source, describe_dataset, inspect_data_source, manage_analysis_asset, plan_data_query, query_dataset, refresh_data_source, search_spatial_catalog
+- algorithm `platform.data_source_pipeline`（priority=50）→ tools: aggregate_dataset, attribute_filter, connect_data_source, describe_dataset, fetch_external_json, inspect_data_source, manage_analysis_asset, plan_data_query, query_dataset, refresh_data_source, search_spatial_catalog
 
 ## dataset_ingest（数据集摄入）
 - status: native；version: 1.0
@@ -1279,7 +1279,7 @@
 
 ## thematic_cartography（专题制图与样式）
 - status: planned；version: 1.0
-- algorithm `platform.thematic_cartography`（priority=50）→ tools: apply_layer_style, apply_template, combine_map_theme, control_floating_chart, create_3d_extrusion_map, create_thematic_map, list_templates, webgis_component_update, webgis_layout_set, webgis_map_combine, webgis_layer_upsert, webgis_layer_remove, webgis_map_intent, webgis_map_product, webgis_apply_composition, webgis_discover_components, webgis_plan_component_replace, gis_template_plan, plan_map_scene, set_map_scene, gis_component_query, add_tile_service_layer, set_scene_assets, webgis_compile_map_plan, webgis_map_design_select, webgis_product_edit, webgis_list_composition_template_assets, webgis_save_composition_template, webgis_thematic_style_inspect, webgis_thematic_style_preview, webgis_thematic_style_apply, webgis_bivariate_reliability_inspect, webgis_bivariate_reliability_preview, webgis_bivariate_reliability_apply, webgis_dorling_cartogram_inspect, webgis_dorling_cartogram_plan, webgis_dorling_cartogram_run, webgis_dorling_cartogram_status, webgis_dorling_cartogram_apply, webgis_dorling_cartogram_export, worldbank_choropleth
+- algorithm `platform.thematic_cartography`（priority=50）→ tools: apply_layer_style, apply_template, combine_map_theme, control_floating_chart, create_3d_extrusion_map, create_thematic_map, list_templates, webgis_component_update, webgis_layout_set, webgis_map_combine, webgis_layer_upsert, webgis_layer_remove, webgis_map_intent, webgis_map_product, webgis_apply_composition, webgis_discover_components, webgis_plan_component_replace, gis_template_plan, plan_map_scene, set_map_scene, gis_component_query, add_tile_service_layer, set_scene_assets, webgis_compile_map_plan, webgis_map_design_select, webgis_product_edit, webgis_list_composition_template_assets, webgis_save_composition_template, webgis_thematic_style_inspect, webgis_thematic_style_preview, webgis_thematic_style_apply, webgis_bivariate_reliability_inspect, webgis_bivariate_reliability_preview, webgis_bivariate_reliability_apply, webgis_dorling_cartogram_inspect, webgis_dorling_cartogram_plan, webgis_dorling_cartogram_run, webgis_dorling_cartogram_status, webgis_dorling_cartogram_apply, webgis_dorling_cartogram_export, worldbank_choropleth, geodesy_overlay
 
 ## topology_workbench（拓扑规则工作台）
 - status: planned；version: 1.0

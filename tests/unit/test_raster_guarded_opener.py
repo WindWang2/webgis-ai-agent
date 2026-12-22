@@ -26,6 +26,9 @@ def test_http_reader_uses_python_opener_and_closes_it(monkeypatch, prefix):
     import fsspec.implementations.http as http
     import app.lib.geo_raster.env as env
 
+    # 生产默认已改为可配置 30s（#1670）；本用例钉的是安全 opener 的
+    # 关闭/重定向/私网纪律，显式回到 5s 避免与默认值策略耦合。
+    monkeypatch.setenv("WEBGIS_RASTER_HTTP_TIMEOUT_S", "5")
     payload = _tiff()
     calls = []
     handles = []

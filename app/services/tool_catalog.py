@@ -194,6 +194,10 @@ DOMAIN_KEYWORDS: dict[str, list[str]] = {
         "简报", "简报草稿", "简报导出", "简报发布", "证据卡",
         "brief", "briefing", "brief draft", "brief export",
     ],
+    "storymap": [
+        "故事地图", "叙事导览", "导览站点", "章节配图", "漫游路线",
+        "storymap", "story map", "tour station", "guided tour",
+    ],
     "map": [
         # trajectory_apply 等「结果落图」面；刻意不含裸词「地图」（避免
         # 几乎所有查询都激活本域）——落图/贴图语义已足够定向。
