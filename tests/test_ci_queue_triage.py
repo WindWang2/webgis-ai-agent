@@ -687,11 +687,13 @@ def test_parse_rules_variants(mod):
 
 
 def _triage_rules(mod, runs, *, rules, protected=frozenset(),
-                  pr_map: dict[str, tuple[int, str]] | None = None):
+                  pr_map: dict[str, tuple[int, str]] | None = None,
+                  r3_events: frozenset[str] | None = None):
     return mod.triage(
         runs, default_branch="master", tip_sha=TIP,
         latest_pr=lambda branch: (pr_map or {}).get(branch),
         rules=frozenset(rules), protected_run_ids=frozenset(protected),
+        r3_events=r3_events,
     )
 
 
@@ -718,6 +720,62 @@ def test_rules_r2_only_keeps_merged_pr_branch(mod):
     verdicts = _triage_rules(mod, runs, rules={"R2"},
                              pr_map={"feat/merged-a": (2456, "MERGED")})
     assert _stale_ids(verdicts) == [105]
+
+
+# ── WP4（2026-12-20 P1）：--r3-events 事件域限定（review P1-1 清偿）──────────
+# 「保留最早、取消最新」只对 push 事件的同提交重复无条件正确；dispatch 携带
+# 操作员输入（两次 dispatch 输入可不同，如补发的 rollback 确认）、schedule
+# 是新鲜 nightly——无人值守车道对这两类事件自动取消会静默丢最新意图。
+# 在途部署保护只覆盖已开跑的运行（纯 queued 不设防），不能兜底。
+
+
+def test_r3_events_push_scope_spares_dispatch_and_schedule(mod):
+    """--r3-events push：同 workflow+sha 的 dispatch/schedule 重复不被判重。
+
+    push 重复仍正常去重（保留最早）；dispatch/schedule 全部保留——它们只能
+    经手动 APPLY 车道处置。
+    """
+    runs = [
+        _run(mod, 130, branch="master", event="push", sha=TIP,
+             created="2026-12-20T10:00:00Z"),  # push 最早 → 保留
+        _run(mod, 131, branch="master", event="push", sha=TIP,
+             created="2026-12-20T11:00:00Z"),  # push 重复 → R3 取消
+        _run(mod, 132, branch="master", event="workflow_dispatch", sha=TIP,
+             created="2026-12-20T12:00:00Z"),  # dispatch 最早 → 保留
+        _run(mod, 133, branch="master", event="workflow_dispatch", sha=TIP,
+             created="2026-12-20T13:00:00Z"),  # dispatch 重复 → 事件域外，保留
+        _run(mod, 134, branch="master", event="schedule", sha=TIP,
+             workflow="quality-e2e", created="2026-12-20T02:30:00Z"),  # schedule 最早
+        _run(mod, 135, branch="master", event="schedule", sha=TIP,
+             workflow="quality-e2e", created="2026-12-21T02:30:00Z"),  # schedule 重复 → 保留
+    ]
+    verdicts = _triage_rules(mod, runs, rules={"R1", "R3"}, r3_events=frozenset({"push"}))
+    assert _stale_ids(verdicts) == [131]
+    assert {v.rule for v in verdicts if v.stale} == {"R3"}
+
+
+def test_r3_events_none_keeps_all_events_default(mod):
+    """缺省（--r3-events 未传）= 全部事件，向后兼容：每键取消最新。"""
+    runs = [
+        _run(mod, 140, branch="master", event="workflow_dispatch", sha=TIP,
+             created="2026-12-20T12:00:00Z"),
+        _run(mod, 141, branch="master", event="workflow_dispatch", sha=TIP,
+             created="2026-12-20T13:00:00Z"),  # 缺省语义：判重取消最新
+        _run(mod, 142, branch="master", event="schedule", sha=TIP,
+             workflow="quality-e2e", created="2026-12-20T02:30:00Z"),
+        _run(mod, 143, branch="master", event="schedule", sha=TIP,
+             workflow="quality-e2e", created="2026-12-21T02:30:00Z"),
+    ]
+    verdicts = _triage_rules(mod, runs, rules={"R1", "R3"})
+    assert _stale_ids(verdicts) == [141, 143]
+
+
+def test_r3_events_invalid_value_cli_exits_two(mod, capsys):
+    """--r3-events 拼写错误 → 用法错误退出码 2（与 --rules 同码），防静默放大事件域。"""
+    with pytest.raises(SystemExit) as excinfo:
+        mod.main(["--rules", "R1,R3", "--r3-events", "pussh"])
+    assert excinfo.value.code == 2
+    assert "--r3-events" in capsys.readouterr().err
 
 
 def test_rules_invalid_value_cli_exits_two(mod, capsys):

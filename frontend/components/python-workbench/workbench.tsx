@@ -17,7 +17,7 @@
  * - i18n 命名空间 pythonWorkbench（zh-CN / en-US 同键集）。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileDown, FileText, FileUp, GitFork, History, Package, Plus, RefreshCw, Play } from 'lucide-react';
+import { Eraser, FileDown, FileText, FileUp, GitFork, History, Network, Package, Plus, RefreshCw, Play } from 'lucide-react';
 import { useT } from '@/lib/i18n/useT';
 import { describeApiError } from '@/lib/api/transport';
 import { useHudStore } from '@/lib/store/useHudStore';
@@ -33,14 +33,17 @@ import {
   importPythonNotebook,
   isRunAccepted,
   listPythonRuns,
+  previewPythonFlowGraph,
   publishPythonRunArtifact,
   savePythonFlowWorkflow,
   type PythonArtifactPublishResponse,
   type PythonEnvCheck,
+  type PythonFlowGraphPreview,
   type PythonNotebookCell,
   type PythonRunArtifact,
   type PythonRunDetail,
   type PythonRunResultResponse,
+  type PythonRunReplayDraft,
   type PythonRunStatus,
 } from '@/lib/api/python-exec';
 import { PythonCell, parseEnvRequirements, parseInputRefs, type CellCallbacks, type CellKind, type WorkbenchCell } from './cell';
@@ -55,6 +58,19 @@ import {
 import { RunStatePanels } from './state-panel';
 import { CancelRunButton, RUN_STATUS_LABEL } from './run-status';
 import { RunHistoryView } from './run-history';
+import { DependencyGraphView } from './dependency-graph';
+import {
+  clearWorkbenchDraft,
+  hasMeaningfulDrafts,
+  hasSavedWorkbenchDraft,
+  loadRestorableDrafts,
+  popStashedWorkbenchDrafts,
+  recallRunCode,
+  rememberRunCode,
+  saveWorkbenchDrafts,
+  stashWorkbenchDrafts,
+  type WorkbenchDraftCell,
+} from './draft-store';
 import {
   commitRunResultToCache,
   loadInflightRuns,
@@ -165,8 +181,28 @@ export function PythonWorkbench({
 
   // rail tab 切换会卸载面板 —— 从模块级缓存读回会话态（不丢单元格）。
   const cached = loadWorkbenchCache(sessionId ?? '');
+  // ADR-0358 WP6：模块缓存未命中（= 整页刷新）→ 从 localStorage 恢复未保存
+  // 的单元格草稿，并显式提示「已恢复未保存的草稿」（服务器历史仍是权威视图）。
+  // 会话未选中时仅当恰有一个会话有草稿才恢复（横幅披露来源会话；多会话不猜）。
+  const restorable = cached?.cells ? null : loadRestorableDrafts(sessionId);
+  const restoredDrafts: WorkbenchDraftCell[] | null = restorable?.cells ?? null;
+  const restoredFromSessionId: string | null = restorable?.sessionId ?? null;
+  const initialCells: WorkbenchCell[] = cached?.cells
+    ?? (restoredDrafts != null
+      ? restoredDrafts.map((d) => newCell(d.kind, d.code))
+      : [newCell()]);
   const [cells, setCells] = useState<WorkbenchCell[]>(
-    (cached?.cells ?? [newCell()]).map((c) => ({ ...c, kind: c.kind ?? 'code' })),
+    initialCells.map((c, i) => ({
+      ...c,
+      kind: c.kind ?? 'code',
+      inputRefsText: restoredDrafts?.[i]?.inputRefsText ?? c.inputRefsText,
+      timeoutS: restoredDrafts?.[i]?.timeoutS ?? c.timeoutS,
+    })),
+  );
+  const [draftRestored, setDraftRestored] = useState<boolean>(restoredDrafts != null);
+  const [draftRestoredFrom, setDraftRestoredFrom] = useState<string | null>(restoredFromSessionId);
+  const [savedDraftExists, setSavedDraftExists] = useState<boolean>(() =>
+    restoredDrafts != null || hasSavedWorkbenchDraft(sessionId ?? ''),
   );
   const [results, setResults] = useState<Record<string, PythonRunResultResponse | null>>(
     cached?.results ?? {},
@@ -184,6 +220,13 @@ export function PythonWorkbench({
   const [publishBusy, setPublishBusy] = useState(false);
   /** 待出版的产物（WP5：点击「出版」后进入确认表单；null = 表单关闭）。 */
   const [publishDraft, setPublishDraft] = useState<PublishArtifactTarget | null>(null);
+  /** ADR-0358 WP4：回放来源运行（横幅内可解除；提交时随请求携带 replay_of）。 */
+  const [replayOfRunId, setReplayOfRunId] = useState<string | null>(null);
+  /** review P1：回放前暂存了原工作流（撤销回放入口可见）。 */
+  const [replayStashAvailable, setReplayStashAvailable] = useState(false);
+  /** ADR-0358 WP5：依赖图开合与数据面（与「另存为工作流」同一推导，只读）。 */
+  const [graphOpen, setGraphOpen] = useState(false);
+  const [graph, setGraph] = useState<PythonFlowGraphPreview | null>(null);
   const [workspaceFiles, setWorkspaceFiles] = useState<Array<{ path: string; bytes: number }>>(
     cached?.workspaceFiles ?? [],
   );
@@ -323,6 +366,8 @@ export function PythonWorkbench({
             timeout_s: cell.timeoutS ?? undefined,
             // WP4：声明非空才携带（空 = 无声明约束，请求面保持 v2 形状）。
             env_requirements: envRequirements.length > 0 ? envRequirements : undefined,
+            // ADR-0358 WP4：回放来源标注（回放横幅激活期间提交的运行回指来源）。
+            replay_of: replayOfRunId ?? undefined,
           },
           { ownerToken, mode: asyncMode ? 'async' : 'sync' },
         );
@@ -345,6 +390,9 @@ export function PythonWorkbench({
         // WP6：终态先落模块缓存再 setState —— 同步 POST / 异步轮询期间切
         // tab（组件已卸载）时结果不丢，重挂载读回终态而非 running 僵尸。
         commitRunResultToCache(activeSessionId, id, result);
+        // ADR-0358 WP4：代码不落库（服务端隐私口径）—— 本机记住 run_id →
+        // 提交时的代码，回放该运行时可带回原文（横幅如实披露「取自本机」）。
+        rememberRunCode(activeSessionId, result.run_id, cell.code);
         setActiveRunId(result.run_id);
         setResults((prev) => ({ ...prev, [id]: result }));
         setCells((prev) =>
@@ -354,6 +402,10 @@ export function PythonWorkbench({
         );
         if (result.error_code === 'PYTHON_ENV_UNSATISFIED') {
           setHint(t('env.unsatisfiedHint'));
+        }
+        if (result.error_code === 'PYTHON_ENV_LOCK_MISMATCH') {
+          // ADR-0358 WP2：按锁校验不一致（差异清单在输出区 result_data）。
+          setHint(t('env.lockMismatchHint'));
         }
         return result;
       } catch (err) {
@@ -368,7 +420,7 @@ export function PythonWorkbench({
         void refreshSidebars();
       }
     },
-    [cells, busy, activeSessionId, ownerToken, asyncMode, collectEnvRequirements, pollRunUntilTerminal, refreshSidebars, t],
+    [cells, busy, activeSessionId, ownerToken, asyncMode, collectEnvRequirements, pollRunUntilTerminal, refreshSidebars, t, replayOfRunId],
   );
 
   const runAll = useCallback(async () => {
@@ -718,6 +770,132 @@ export function PythonWorkbench({
     }
   }, [activeSessionId, activeProjectId, cells, ownerToken, t]);
 
+  // ADR-0358 WP6：会话滞后到达的恢复（mock 档刷新后面板先挂载、sessionId
+  // 后重建 —— 初始化路径读不到草稿）。守卫：模块缓存已有该会话的**有意义**
+  // 单元格（tab 切回）不覆盖；用户已开始编辑（非 pristine 默认流）不覆盖。
+  // 声明顺序在持久化 effect 之前 —— 同一渲染里先完成恢复判定，持久化才放行。
+  const draftRestoreDoneRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!activeSessionId || draftRestoreDoneRef.current.has(activeSessionId)) return;
+    draftRestoreDoneRef.current.add(activeSessionId);
+    const cachedCells = loadWorkbenchCache(activeSessionId)?.cells ?? [];
+    if (cachedCells.length > 0 && hasMeaningfulDrafts(cachedCells)) return;
+    const pristine =
+      cells.length === 1 && cells[0].code === '' && !cells[0].inputRefsText;
+    if (!pristine) return;
+    const restorable = loadRestorableDrafts(activeSessionId);
+    if (!restorable || restorable.cells.length === 0) return;
+    setCells(
+      restorable.cells.map((d) => {
+        const c = newCell(d.kind, d.code);
+        c.inputRefsText = d.inputRefsText;
+        c.timeoutS = d.timeoutS;
+        return c;
+      }),
+    );
+    setDraftRestored(true);
+    setDraftRestoredFrom(restorable.sessionId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- cells 仅作 pristine 判定（挂载时点）
+  }, [activeSessionId]);
+
+  // ADR-0358 WP6：未保存草稿写 localStorage（整页刷新后恢复；服务器历史
+  // 是权威视图，本地草稿只是未保存的工作簿状态）。恢复判定未完成的会话
+  // 不落盘 —— 否则会话到位的首轮渲染会把草稿误判成空流而删除。
+  useEffect(() => {
+    if (!activeSessionId) return;
+    if (!draftRestoreDoneRef.current.has(activeSessionId)) return;
+    saveWorkbenchDrafts(activeSessionId, cells);
+    setSavedDraftExists(hasMeaningfulDrafts(cells));
+  }, [activeSessionId, cells]);
+
+  /** WP6：清除本会话的本地草稿（恢复横幅 / 工具栏共用）。 */
+  const clearLocalDrafts = useCallback(() => {
+    if (activeSessionId) clearWorkbenchDraft(activeSessionId);
+    setDraftRestored(false);
+    setSavedDraftExists(false);
+    setHint(t('workbench.draftsCleared'));
+  }, [activeSessionId, t]);
+
+  /** ADR-0358 WP4：回放草稿载入（只读 → 换工作台单元格流；不自动执行）。
+   * 代码来源三级：服务端有（script_path 运行）→ 本机记忆（工作台 inline
+   * 运行，横幅披露「取自本机」）→ 诚实空码格（不伪造原文）。
+   * review P1：替换前把当前工作流暂存进本地存储——回放横幅的「撤销回放」
+   * 可原样找回，误点不销毁未保存的工作簿。 */
+  const applyReplayDraft = useCallback(
+    (draft: PythonRunReplayDraft) => {
+      setError(null);
+      setHint(null);
+      let code = draft.code_available ? (draft.code ?? '') : '';
+      let hintKey = 'workbench.replayLoaded';
+      if (!draft.code_available) {
+        const local = activeSessionId ? recallRunCode(activeSessionId, draft.replay_of) : null;
+        if (local != null) {
+          code = local;
+          hintKey = 'workbench.replayLoadedLocal';
+        } else {
+          hintKey = 'workbench.replayLoadedNoCode';
+        }
+      }
+      if (activeSessionId && hasMeaningfulDrafts(cells)) {
+        stashWorkbenchDrafts(activeSessionId, cells);
+        setReplayStashAvailable(true);
+      }
+      const next: WorkbenchCell[] = [
+        {
+          ...newCell('code', code),
+          // WP4：输入引用随草稿带入（逗号分隔，与单元格输入面同格式）。
+          inputRefsText: draft.input_refs.length > 0 ? draft.input_refs.join(', ') : '',
+        },
+      ];
+      if (draft.env_requirements.length > 0) {
+        next.push(newCell('env', draft.env_requirements.join('\n')));
+      }
+      setCells(next);
+      setReplayOfRunId(draft.replay_of);
+      setHint(t(hintKey, { runId: draft.replay_of }));
+    },
+    [activeSessionId, cells, t],
+  );
+
+  /** review P1：撤销回放 —— 找回暂存的原工作流并退出回放模式。 */
+  const undoReplay = useCallback(() => {
+    if (!activeSessionId) return;
+    const stashed = popStashedWorkbenchDrafts(activeSessionId);
+    setReplayOfRunId(null);
+    setReplayStashAvailable(false);
+    if (stashed && stashed.length > 0) {
+      setCells(
+        stashed.map((d) => {
+          const c = newCell(d.kind, d.code);
+          c.inputRefsText = d.inputRefsText;
+          c.timeoutS = d.timeoutS;
+          return c;
+        }),
+      );
+      setHint(t('workbench.replayUndone'));
+    }
+  }, [activeSessionId, t]);
+
+  /** ADR-0358 WP5：依赖图开合（打开时按当前单元格流求预览；只读）。 */
+  const toggleDepGraph = useCallback(() => {
+    if (graphOpen) {
+      setGraphOpen(false);
+      return;
+    }
+    setGraphOpen(true);
+    setGraph(null);
+    if (!activeSessionId) return;
+    previewPythonFlowGraph(
+      activeSessionId,
+      cells
+        .filter((c) => c.kind !== 'env')
+        .map((c) => ({ kind: c.kind === 'note' ? 'note' : 'code', code: c.code })),
+      { ownerToken },
+    )
+      .then((res) => setGraph(res))
+      .catch(() => setGraph(null));
+  }, [graphOpen, activeSessionId, cells, ownerToken]);
+
   return (
     <section aria-label={t('title')} data-testid="pyexec-workbench" className="space-y-3 p-2">
       <header className="flex items-center gap-2">
@@ -814,14 +992,86 @@ export function PythonWorkbench({
           type="button"
           data-testid="pyexec-save-flow"
           aria-label={t('workflow.saveFlowAria')}
-          className="inline-flex items-center gap-1 rounded border border-edge-subtle px-2 py-1 text-[11px] text-body hover:bg-surface-sunken"
+          className="inline-flex items-center gap-1 rounded border border-edge-subtle px-1.5 py-1 text-[11px] text-body hover:bg-surface-sunken"
           onClick={() => void onSaveFlowAsWorkflow()}
         >
           <GitFork className="h-3 w-3" aria-hidden />
           {t('workflow.saveFlow')}
         </button>
+        <button
+          type="button"
+          data-testid="pyexec-depgraph-toggle"
+          aria-label={t('workbench.depGraphAria')}
+          aria-expanded={graphOpen}
+          className="inline-flex items-center gap-1 rounded border border-edge-subtle px-1.5 py-1 text-[11px] text-body hover:bg-surface-sunken"
+          onClick={toggleDepGraph}
+        >
+          <Network className="h-3 w-3" aria-hidden />
+          {t('workbench.depGraph')}
+        </button>
+        {savedDraftExists && (
+          <button
+            type="button"
+            data-testid="pyexec-clear-drafts"
+            aria-label={t('workbench.clearDraftsAria')}
+            title={t('workbench.clearDrafts')}
+            className="inline-flex items-center gap-1 rounded border border-edge-subtle px-1.5 py-1 text-[11px] text-body hover:bg-surface-sunken"
+            onClick={clearLocalDrafts}
+          >
+            <Eraser className="h-3 w-3" aria-hidden />
+            {t('workbench.clearDrafts')}
+          </button>
+        )}
       </div>
       <p className="text-[11px] text-body-faint">{t('subtitle')}</p>
+      {draftRestored && (
+        <p
+          data-testid="pyexec-drafts-restored"
+          className="flex items-center gap-2 rounded border border-edge-subtle bg-surface-sunken px-2 py-1 text-[11px] text-body"
+        >
+          {draftRestoredFrom && draftRestoredFrom !== activeSessionId
+            ? t('workbench.draftRestoredSessioned', { sessionId: draftRestoredFrom })
+            : t('workbench.draftRestored')}
+          <span className="flex-1" />
+          <button
+            type="button"
+            data-testid="pyexec-drafts-restored-clear"
+            className="rounded border border-edge-subtle px-1.5 py-0.5 text-[11px] text-body hover:bg-surface-sunken"
+            onClick={clearLocalDrafts}
+          >
+            {t('workbench.clearDrafts')}
+          </button>
+        </p>
+      )}
+      {replayOfRunId && (
+        <p
+          data-testid="pyexec-replay-banner"
+          className="flex items-center gap-2 rounded border border-edge-subtle bg-surface-sunken px-2 py-1 text-[11px] text-body"
+        >
+          {t('workbench.replayBanner')}
+          <span className="font-mono text-[10px] text-body-faint">{replayOfRunId}</span>
+          <span className="flex-1" />
+          {replayStashAvailable && (
+            <button
+              type="button"
+              data-testid="pyexec-replay-undo"
+              className="rounded border border-edge-subtle px-1.5 py-0.5 text-[11px] text-body hover:bg-surface-sunken"
+              onClick={undoReplay}
+            >
+              {t('workbench.replayUndo')}
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="pyexec-replay-banner-dismiss"
+            aria-label={t('workbench.replayDismiss')}
+            className="inline-flex h-5 w-5 items-center justify-center rounded text-body-faint hover:bg-surface-sunken"
+            onClick={() => setReplayOfRunId(null)}
+          >
+            ×
+          </button>
+        </p>
+      )}
       {error && (
         <p role="alert" data-testid="pyexec-error" className="rounded border border-rose-500/30 bg-rose-500/5 px-2 py-1 text-xs text-rose-700 dark:text-rose-300">
           {error}
@@ -869,6 +1119,19 @@ export function PythonWorkbench({
           </div>
         ))}
       </div>
+
+      {graphOpen && (
+        <section data-testid="pyexec-depgraph-section" className="rounded-md border border-edge-subtle p-2">
+          <p className="mb-1 text-xs font-medium text-body">{t('workbench.depGraph')}</p>
+          {graph ? (
+            <DependencyGraphView graph={graph} />
+          ) : (
+            <p className="text-[11px] text-body-faint" data-testid="pyexec-depgraph-empty">
+              {t('graph.unavailable')}
+            </p>
+          )}
+        </section>
+      )}
 
       <section data-testid="pyexec-workspace" className="rounded-md border border-edge-subtle p-2">
         <div className="mb-1 flex items-center gap-1.5 text-xs font-medium text-body">
@@ -957,6 +1220,7 @@ export function PythonWorkbench({
           truncated={history.truncated}
           sessionId={activeSessionId}
           ownerToken={ownerToken}
+          onReplayDraft={applyReplayDraft}
         />
       </section>
     </section>

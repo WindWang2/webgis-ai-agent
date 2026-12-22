@@ -205,3 +205,150 @@ Configuration、Deploy Transport Config Gate、GIS Manifest Strict Gate、
 DB Migration Gate (PostGIS)、Dependency CVE Audit (non-blocking)
 （与 12-18 P1 波 DECISIONS「P1-1」清单一致；本波为只读核对 + 落盘，
 **不修改仓库设置**）。
+
+---
+
+# 12-20/21 波（P1 流水线依赖链提速）读取记录 + 必检名单变更清单
+
+> 三次单次读取（无 --watch、无后台监视）：2026-12-20T23:40Z（开局；按
+> `gh run list` 对头部 run 的 elapsed 8h35m 反推——本节初版误记为 16:05Z，
+> 续读时更正）、2026-12-21T00:02Z（收尾）、2026-12-21T10:00Z（续读）。基线
+> 头部 `345d3c4aa`（Merge PR #2484，2026-12-20T15:04Z = 23:04 +0800 合入）。
+
+## 本波头部运行读取
+
+| 工作流 | run id | 提交 | 触发 | 读取时间（UTC） | 结论 |
+|---|---|---|---|---|---|
+| CI/CD Pipeline | **50641360559** | `345d3c4aa` | push (#2484) | 2026-12-20T23:40Z（开局） | **未完成**（status=queued；入队 8h35m，0 个 job 已执行） |
+| 同上 | 同上 | 同上 | 同上 | 2026-12-21T00:02Z（收尾） | **未完成**（status=queued；16 job 物化、14 queued；入队 8h57m，未被分配 runner） |
+| 同上 | 同上 | 同上 | 同上 | 2026-12-21T10:00Z（续读） | **未完成**（status=queued；16 job：14 queued + 2 completed(skipped)、0 in_progress；入队 18h56m，未被分配 runner） |
+
+- **失败步骤与首批错误行：无**——运行未开始执行，未产生失败步骤或错误日志行。
+- 排队形态与 12-17/18/19 三波同型；**成因见下方「执行器诊断」**——此前各波
+  （含本节初版）的「单并发执行器/容量」口径与 12-21 的接口读数不符。
+- 本波 PR 分支运行对照：p3 分支 run 50600881215 排队 7h07m 后 16 个首批 job
+  于 15:23:49Z **同刻整批派发**（startedAt 同一秒），未执行任何步骤即被取消
+  ——同层 job 无定义序调度语义的实证，写入本波 BASELINE/DECISIONS。
+
+### 续读（2026-12-21T10:00–10:09Z，单次只读读取）
+
+- 头部三条 push 运行（Pipeline 50641360559 / contract 50641360657 / Triage
+  50641360529）仍全部 queued；本波手动只读 dispatch run **50698905916**
+  （00:09Z 触发）同样 queued 9h51m——**该 run 的作业摘要尚不存在**（一步未
+  执行），PR #2487 body 贴的是本地等口径只读输出。
+- 活动运行 18 条（Pipeline 8 / contract 4 / quality-e2e 4 / Triage 2）：15 条
+  queued + 3 条 pending，**全账号 0 条 in_progress**；只读分诊
+  `--rules R1,R2,R3` 建议清单为空（现有三条规则都不命中，全部保留）。
+- **3 条 pending 是三个开放 PR（#2487/#2488/#2489）各自最新提交的 Pipeline
+  运行，卡在同分支已被取代的旧提交运行之后**（如 #2487：50701204321@`fda196f2c`
+  pending，50701169206@`6b0e938b2` queued）。PR 并发组的 cancel-in-progress 只在
+  旧运行进入 in_progress 后才触发；runner 不来，旧运行既不被取消也不放行新的。
+  这类「同分支、旧 SHA、PR 仍开放」的运行 R1/R2/R3 都不命中——是后续波次的
+  规则候选（本波不扩规则面）。
+- 合并完整性守卫（schedule 步骤同命令，10:05:55Z）：最近 7 天 merged 46 条、
+  丢失 0、退出码 0（窗口滚动，较开局少 3 条）。
+
+### 执行器诊断（同一窗口，只读接口；更正此前「单并发自托管执行器」口径）
+
+| 读数 | 结果 |
+|---|---|
+| `gh api repos/{owner}/{repo}/actions/runners` | `total_count = 0`——仓库没有任何已注册的自托管 runner；owner 是用户账号（`/orgs/...` 404） |
+| 历史 job 的实际执行者（run 50377399420 的 jobs API） | `runner_group_name = "GitHub Actions"`、`runner_name = "GitHub Actions 10000748xx"`、`labels = ["ubuntu-latest"]`——**GitHub 托管 runner** |
+| 排队中 job 的请求面（run 50641360559） | `labels = ["ubuntu-latest"]`、`runner_name`/`runner_group_name` 为空——在等 GitHub 托管 runner |
+| 仓库可见性 / GitHub 状态页 | public；Actions = operational（10:02Z） |
+| 账号 12 月 Actions 用量（`users/{user}/settings/billing/usage/summary`） | linux 237,862 分钟、windows 170,083 分钟、macOS 16,952 分钟；public 仓库折扣后净额 0 |
+
+- **结论边界**：本波开局与收尾时写的「执行器离线」是从「0 条 in_progress」
+  推出来的，没有接口证据。续读取证表明：至少此刻没有自托管 runner 在承接
+  本仓库的作业，job 请求的是 GitHub 托管 `ubuntu-latest`，却约 19 小时未被
+  分配。此前各波文档的「账号级自托管执行器并发≈1」与这组读数不符，建议
+  后续波次先复核该前提再决定吞吐策略。
+- **原因在账号/平台侧，仓库接口看不到**：账号级限流是可能解释之一（用量读数
+  很大），**但这是假设，无法从 API 证实**。workflow 文件的改动能减少 runner
+  分钟与排队条目，解决不了「不分配 runner」——这一项需要账号所有者查看账号
+  的 Actions 用量/限制页，或联系 GitHub 支持。
+
+## 必检名单变更清单（WP5，给仓库管理员；只读核对，不修改仓库设置）
+
+只读接口实测两次，结果一致（开局 ≈2026-12-20T23:45Z，未单独记时；续读
+2026-12-21T10:05:50Z）：
+`gh api repos/{owner}/{repo}/branches/master/protection/required_status_checks`
+→ `{"strict": true, "contexts": ["Backend Tests", "Frontend Tests", "Code Quality Check", "Security Scan"]}`。
+
+### 与本波改后流水线作业显示名逐项对照
+
+| 必检名 | 现状 | 处置建议 |
+|---|---|---|
+| Backend Tests | **仍匹配**——聚合 job `test-backend-gate`（显示名 `Backend Tests`） | 无需动 |
+| Frontend Tests | **仍匹配**——`test-frontend` | 无需动 |
+| Code Quality Check | **仍匹配**——`lint`（本波 Ruff 步骤迁出为独立作业，lint 显示名未变，mypy/ESLint/bandit/各完整性门仍在其中） | 无需动 |
+| **Security Scan** | **已消失**（12-18/19 波已核对过，本波复核确认）——bandit 自 #2472 起是 `lint`（Code Quality Check）作业内的阻塞步骤（`Run Bandit Security Scan`），不再有同名上下文。后果：每个 PR 的该项必检永远等待，近期合并全靠管理员权限绕过 | **从必检名单移除**（bandit 语义不丢失：仍是 Code Quality Check 的阻塞步骤，且在 release-gate.needs 阻塞链上） |
+
+### 本波作业移动对显示名的影响（WP3/WP2）
+
+| 变化 | 显示名影响 | 必检动作 |
+|---|---|---|
+| Ruff 迁出为独立作业 `ruff-quickcheck` | 新上下文 **Ruff Quick Check** 出现在 PR/分支检查列表；`Code Quality Check` 不变 | 无必检动作。可选：若希望 Ruff 在分支保护层独立表达，把 `Ruff Quick Check` 加入名单；不加则由 Release Gate 阻塞链承载（ruff-quickcheck 在 release-gate.needs，Ruff 红即发布链红） |
+| 制图闸门前移至快门层分组 | `Cartography & Harness Closed-Loop Gate` 不变（仅定义位置移动，零语义变化） | 无 |
+| 迁移门 4 步迁入 real-services-smoke | `Real Services Smoke (PostGIS + Redis + Celery)` 与 `Performance Budget Gate` 两个显示名均不变（步骤搬家，承载 job 键与显示名都不变） | 无 |
+| 分诊 push 路径 R1→R1,R3（`--r3-events push`）、守卫接入夜间 | 不产生任何检查上下文（ci-queue-triage 的 job 不在发布 DAG 与必检名单） | 无 |
+
+**为什么不需要补 Security Scan 的替代项**：bandit 从未消失——它作为
+`Code Quality Check` 的阻塞步骤继续失败即红，且 lint 在 release-gate.needs
+（阻塞链）；必检名单需要的是「存在的上下文名」，`Security Scan` 这个名字
+已无对应物，留在名单只会让每个 PR 永久挂起等待。
+
+### 管理员一次性动作清单（仓库设置侧，本波不可达）
+
+1. 从必检名单移除 `Security Scan`（12-18/19 波提出，至今未清；本波复核后再次提交）。
+2. （可选）加入 `Ruff Quick Check`；不加亦安全（发布链承载）。
+3. （可选，上波已提）加入 `Config Gates (Compose + Transport)`。
+
+---
+
+# 12-20/21 波（P2 头部全绿验证目标）读取记录
+
+> 2026-12-21T00:23Z 本波落盘读取（`gh run list --branch master --limit 12` +
+> 每条运行一次 `gh run view` 的单次读取；无 --watch、无后台监视）。
+> 基线头部 `345d3c4aa`（Merge PR #2484 python-workbench v3，
+> 2026-12-20T15:04:52Z 入队）。此前 12-19 波七条（#2479–#2485、#2482）与
+> #2478、#2486 已于 2026-12-20 07:24–15:04 UTC 全部合并；更早提交的运行被
+> 队首新推送按 R1 语义取代/取消（`gh run list` 显示 completed/cancelled，
+> 非测试失败）。
+
+## 本波头部运行清单（三条）
+
+| 工作流 | run id | 提交 | 触发 | 读取时间（UTC） | 结论 |
+|---|---|---|---|---|---|
+| CI/CD Pipeline | **50641360559** | `345d3c4aa` | push (#2484) | 2026-12-21T00:23Z | **未完成**（入队 9h19m；16 个 job 物化后 14 个 queued、2 个 skipped，`Independent Production Image Build` 与 `Rollback Deployment` skipped——依赖 job 未成功，符合预期） |
+| contract | **50641360657** | `345d3c4aa` | push (#2484) | 2026-12-21T00:23Z | **未完成**（contract (3.12)、contract (3.13) 均 queued） |
+| CI Queue Triage | **50641360529** | `345d3c4aa` | push (#2484) | 2026-12-21T00:23Z | **未完成**（guarded job queued；read-only report job 非 push 触发面，skipped） |
+
+- **失败步骤与首批错误行：无**——三条运行均未开始执行（排队，0 个 job
+  抢到执行器），没有产生任何失败步骤或错误日志行。
+- 判读：与 12-17/12-18/12-19 三波同型——账号级执行器仍单并发，头部运行
+  入队 9h19m 未开始执行，容量问题未解。本波如实记录「未完成」，后续波次
+  继续单次重读；本波 PR 按纪律不合并、不等线上 CI。
+
+### 第 2 次读取（2026-12-21T10:00Z，本波 PR #2488 创建后复读）
+
+单次读取（`gh run list --branch master --limit 12` + 每条运行一次 `gh run view`；
+无 --watch、无后台监视）。头部未变，仍为 `345d3c4aa`。
+
+| 工作流 | run id | 事件 | 创建时间（UTC） | 结论（本次读取） |
+|---|---|---|---|---|
+| CI/CD Pipeline | 50641360559 | push | 2026-12-20T15:04:52Z | **未完成**（status=queued；入队 18h55m，14 个 job 仍 queued、2 个 skipped，0 个 job 开始执行） |
+| contract | 50641360657 | push | 2026-12-20T15:04:52Z | **未完成**（contract (3.12)、(3.13) 均 queued） |
+| CI Queue Triage | 50641360529 | push | 2026-12-20T15:04:52Z | **未完成**（guarded job queued；read-only report job skipped） |
+| CI/CD Pipeline | 50759006106 | schedule | 2026-12-21T08:19:57Z | **未完成**（夜间定时触发的同一 sha 运行；14 个 job queued、2 个 skipped） |
+| quality-e2e | 50768970817 | schedule | 2026-12-21T09:21:48Z | **未完成**（夜间定时；4 个 job 全部 queued） |
+
+- **失败步骤与首批错误行：无**——五条运行均未开始执行（job 级 0 个
+  in_progress、0 个 failure）。三条 push 运行的 `updatedAt` 停在
+  2026-12-20T15:27Z（入队后约 23 分钟），其后无任何状态变化。
+- 判读：push 触发的三条头部运行入队近 19 小时仍未抢到执行器，与第 1 次读取
+  及前三波同型（账号级单并发执行器容量问题）；同 sha 的两条 schedule 运行
+  加入同一队列。补充实测（同次读取）：
+  `gh run list --branch master --workflow "CI/CD Pipeline" --status success`
+  最近一条为 **2026-11-04T12:04Z**（run 41826057718，`3036a710d`）——按
+  GitHub 运行历史，master 的该流水线自 11-04 起没有 success 结论的运行。

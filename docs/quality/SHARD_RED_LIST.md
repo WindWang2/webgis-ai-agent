@@ -11,9 +11,9 @@
 | 1A | **7694 passed / 24 skipped（45:36）** | 0 | 0 | — |
 | 1B | **7693 passed / 25 skipped（50:56）** | 0 | 0 | —；与 1A 失败集同为空集，skip ±1 为环境探测 |
 | 2 | **6983 passed / 14 skipped / 5 xfailed（40:20）** | 0 | 0 | — |
-| 3 | **6086 passed / 29 skipped / 1 failed（51:46）** | 1 | 0 | P1：`test_debt_ratchet::test_checked_in_baseline_passes` |
+| 3 | **6086 passed / 29 skipped / 1 failed（51:46）** | 1 | 0 | P1：`test_debt_ratchet::test_checked_in_baseline_passes`——**终态（12-21 P2 波）**：#2486 补 classify 参数注解收敛新增债务后回绿；基线再收紧至实测（frontend_explicit_any 382→335、assertless_tests 58→57、pct 6.97→6.93、god semantic_checks.py 2608→2575，只减不增），`debt_ratchet.py check` exit 0，定向 87 passed |
 | 4（最终复跑） | **5891 passed / 35 skipped / 1 xfailed（38:26）** | 0 | 0 | —；首轮 quality report stale 与 manage CLI `-11` 均未在最终复跑重现（见 §四） |
-| 5 | **6140 passed / 47 skipped / 1 failed（39:09）** | 1 | 0 | P6：`test_session_fork_merge::test_merge_decisions_appended_by_ts_with_source_annotation` 日期炸弹；纯净 `d8cd41025` 同红 |
+| 5 | **6140 passed / 47 skipped / 1 failed（39:09）** | 1 | 0 | P6：`test_session_fork_merge::test_merge_decisions_appended_by_ts_with_source_annotation` 日期炸弹；纯净 `d8cd41025` 同红——**终态（12-21 P2 波）**：断言已由 346ee5136（#2478 携带合入）改为时钟无关写法（只要求带时区 ISO-8601 且与同批条目同源，排序与来源标注断言不变），定向 87 passed |
 | 6 | **5860 passed / 53 skipped（19:18）** | 0 | 0 | — |
 | **合计（7 个最终读数）** | **46347 passed / 2 failed / 227 skipped / 6 xfailed** | **2** | **0** | **P1 ×1 + P6 ×1；无归属 = 0** |
 

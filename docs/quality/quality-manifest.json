@@ -6447,7 +6447,7 @@
   }
  ],
  "behavioral": {
-  "dispatch": 352,
+  "dispatch": 355,
   "mention": 344,
   "none": 0
  },
@@ -6671,6 +6671,7 @@
     "tests/unit/lib/test_terrain_solar_radiation_azimuth.py",
     "tests/unit/test_audit4_gis_fixes.py",
     "tests/unit/test_change_detection_pixel.py",
+    "tests/unit/test_compute_terrain_tool_surface.py",
     "tests/unit/test_deep_review_gis_102_nbr.py",
     "tests/unit/test_gis_algorithm_audit_fixes.py",
     "tests/unit/test_raster_runtime_v3.py",
@@ -8968,8 +8969,10 @@
     "tests/unit/test_audit4_gis_fixes.py",
     "tests/unit/test_capability_registry_parity.py",
     "tests/unit/test_change_detection_pixel.py",
+    "tests/unit/test_compute_terrain_tool_surface.py",
     "tests/unit/test_mapspec_store.py",
     "tests/unit/test_raster_cartography_converter.py",
+    "tests/unit/test_raster_source_seam.py",
     "tests/unit/test_workflow_provenance.py"
    ]
   },
@@ -10459,27 +10462,53 @@
   "algorithms": 276,
   "artifact_types": 24,
   "capabilities": 238,
-  "findings": 0,
+  "findings": 2,
   "recipes": 166,
-  "tools": 696
+  "tools": 699
  },
- "findings": [],
+ "findings": [
+  {
+   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
+   "detail": "missing descriptor fields: capabilities",
+   "domain": "tools",
+   "severity": "low",
+   "subject": "fetch_external_json",
+   "surface": "tools"
+  },
+  {
+   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
+   "detail": "missing descriptor fields: capabilities",
+   "domain": "tools",
+   "severity": "low",
+   "subject": "geodesy_overlay",
+   "surface": "tools"
+  }
+ ],
  "findings_ratchet": {
-  "behavioral_dispatch": 352,
+  "behavioral_dispatch": 355,
   "expired_waivers": [],
   "min_behavioral_dispatch": 347,
-  "pass": true,
-  "violations": [],
+  "pass": false,
+  "violations": [
+   {
+    "baseline": 0,
+    "code": "TOOL_DESCRIPTOR_INCOMPLETE",
+    "current": 2
+   }
+  ],
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "1e18e6d49ed31999242f2f87864c68872a200435e6dd7a9f35d9f743a9a199bc",
+ "fingerprint": "86889c2098156a346f333cace86aa279e6f8235dcf196feb36468210d5ccff0a",
  "gate": {
   "fields": {
    "capabilities": {
     "coverage": 100,
-    "missing": [],
-    "missing_count": 0,
+    "missing": [
+     "fetch_external_json",
+     "geodesy_overlay"
+    ],
+    "missing_count": 2,
     "pass": true,
     "threshold": 95
    },
@@ -10513,7 +10542,7 @@
    }
   },
   "pass": true,
-  "total": 696
+  "total": 699
  },
  "manifest_version": 2,
  "recipes": {
@@ -11811,9 +11840,11 @@
     "tests/acceptance/gis_agent/corpus.py",
     "tests/unit/gis_tool_conformance/test_e2e_raster_ndvi_scenario.py",
     "tests/unit/test_audit4_tools_meta.py",
+    "tests/unit/test_compute_terrain_tool_surface.py",
     "tests/unit/test_mapspec_store.py",
     "tests/unit/test_planning_v3_scenarios.py",
     "tests/unit/test_raster_runtime_v3.py",
+    "tests/unit/test_raster_source_seam.py",
     "tests/unit/test_spectral_engine.py",
     "tests/unit/test_subagent.py",
     "tests/unit/test_tool_catalog.py"
@@ -11879,9 +11910,12 @@
    "tests": [
     "tests/test_618_backend_p3.py",
     "tests/unit/test_audit4_gis_fixes.py",
+    "tests/unit/test_compute_terrain_tool_surface.py",
     "tests/unit/test_execution_offload.py",
     "tests/unit/test_knowledge_registries_audit_fixes.py",
+    "tests/unit/test_raster_source_seam.py",
     "tests/unit/test_spectral_engine.py",
+    "tests/unit/test_stac_s3_href.py",
     "tests/unit/test_stac_windowed_read.py"
    ],
    "tier": 2
@@ -11913,6 +11947,7 @@
     "tests/unit/test_audit4_gis_fixes.py",
     "tests/unit/test_be_audit_fixes.py",
     "tests/unit/test_change_detection_pixel.py",
+    "tests/unit/test_raster_source_seam.py",
     "tests/unit/test_rs_service_module.py"
    ],
    "tier": 2
@@ -12965,6 +13000,7 @@
     "tests/unit/python_exec/test_runs_orchestration.py",
     "tests/unit/python_exec/test_runs_sandbox_e2e.py",
     "tests/unit/python_exec/test_to_workflow.py",
+    "tests/unit/test_geodesy_overlay_tool.py",
     "tests/unit/test_python_exec_adversarial.py",
     "tests/unit/test_python_exec_sandbox.py",
     "tests/unit/test_python_tools_contract.py"
@@ -13176,7 +13212,44 @@
     "tests/unit/gis/test_algo_conformance_v2.py",
     "tests/unit/gis/test_gis_lib_registries.py",
     "tests/unit/gis_tool_conformance/test_e2e_raster_ndvi_scenario.py",
+    "tests/unit/test_fetch_dem_bbox_tolerance.py",
+    "tests/unit/test_public_fetch_tools.py",
+    "tests/unit/test_stac_s3_href.py",
+    "tests/unit/test_terrain_profile_windowed_read.py",
+    "tests/unit/test_terrain_window_remote_href.py",
     "tests/unit/test_tool_catalog.py"
+   ],
+   "tier": 2
+  },
+  {
+   "behavior": "dispatch",
+   "capabilities": [],
+   "deterministic": false,
+   "execution_policy": "async",
+   "flags": [
+    "descriptor_incomplete"
+   ],
+   "latency_class": "medium",
+   "memory_class": "light",
+   "name": "fetch_external_json",
+   "requires_confirmation": false,
+   "scale_class": "small",
+   "side_effect": "cacheable_read",
+   "status": "stable",
+   "tags": [
+    "公开API",
+    "fetch",
+    "json",
+    "外部数据",
+    "proxy"
+   ],
+   "tests": [
+    "tests/security/test_tool_session_isolation_matrix.py",
+    "tests/unit/test_fetch_json_content_type.py",
+    "tests/unit/test_public_fetch_boundary.py",
+    "tests/unit/test_public_fetch_tools.py",
+    "tests/unit/test_ssrf_resolver_fake_ip.py",
+    "tests/unit/test_tool_description_guardrail.py"
    ],
    "tier": 2
   },
@@ -14121,6 +14194,38 @@
     "tests/unit/test_issue_702_provider_cache.py",
     "tests/unit/test_tier_guardrail_678.py",
     "tests/unit/test_tool_dispatch_service.py"
+   ],
+   "tier": 2
+  },
+  {
+   "behavior": "dispatch",
+   "capabilities": [],
+   "deterministic": true,
+   "execution_policy": "async",
+   "flags": [
+    "descriptor_incomplete"
+   ],
+   "latency_class": "fast",
+   "memory_class": "light",
+   "name": "geodesy_overlay",
+   "requires_confirmation": false,
+   "scale_class": "small",
+   "side_effect": "artifact_creation",
+   "status": "stable",
+   "tags": [
+    "晨昏线",
+    "terminator",
+    "测地圆",
+    "geodesic",
+    "轨道",
+    "antimeridian",
+    "ISS",
+    "昼夜"
+   ],
+   "tests": [
+    "tests/security/test_tool_session_isolation_matrix.py",
+    "tests/unit/test_geodesy_overlay_tool.py",
+    "tests/unit/test_tool_description_guardrail.py"
    ],
    "tier": 2
   },
@@ -18175,6 +18280,7 @@
     "shortest path"
    ],
    "tests": [
+    "tests/unit/test_geodesy_overlay_tool.py",
     "tests/unit/test_osrm_routing.py"
    ],
    "tier": 2
@@ -21192,6 +21298,7 @@
     "tests/acceptance/gis_agent/corpus.py",
     "tests/cartography/test_user_scene_mutation_api.py",
     "tests/unit/gis/test_platform_capabilities.py",
+    "tests/unit/test_inline_source_type_preservation.py",
     "tests/unit/test_scene_assets_lifecycle_mutations.py",
     "tests/unit/test_scene_tools.py"
    ],
@@ -21870,6 +21977,36 @@
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/test_spatial_stats.py",
     "tests/unit/test_spatial_tools_crs_passthrough_review.py"
+   ],
+   "tier": 2
+  },
+  {
+   "behavior": "dispatch",
+   "capabilities": [
+    "evidence_map_brief"
+   ],
+   "deterministic": true,
+   "execution_policy": "async",
+   "latency_class": "fast",
+   "memory_class": "light",
+   "name": "storymap_author",
+   "requires_confirmation": false,
+   "scale_class": "small",
+   "side_effect": "artifact_creation",
+   "status": "stable",
+   "tags": [
+    "storymap",
+    "叙事",
+    "导览",
+    "漫游",
+    "story map",
+    "讲解"
+   ],
+   "tests": [
+    "tests/security/test_tool_session_isolation_matrix.py",
+    "tests/unit/test_storymap_author_tool.py",
+    "tests/unit/test_storymap_tour_author.py",
+    "tests/unit/test_tool_description_guardrail.py"
    ],
    "tier": 2
   },
@@ -22902,11 +23039,16 @@
    "tests": [
     "tests/acceptance/gis_agent/corpus.py",
     "tests/unit/gis_harness/scene3d/test_analysis_orchestration_staleness.py",
+    "tests/unit/gis_harness/test_harness_tools.py",
     "tests/unit/lib/test_terrain_measurements.py",
     "tests/unit/test_measurement_mapspec_wiring.py",
     "tests/unit/test_profile_artifact_seam.py",
+    "tests/unit/test_stac_s3_href.py",
     "tests/unit/test_terrain_measurement_tools.py",
-    "tests/unit/test_tool_registry_rationalization.py"
+    "tests/unit/test_terrain_profile_windowed_read.py",
+    "tests/unit/test_terrain_window_remote_href.py",
+    "tests/unit/test_tool_registry_rationalization.py",
+    "tests/unit/test_vertical_datum_aliases.py"
    ],
    "tier": 2
   },
@@ -26976,6 +27118,7 @@
     "tests/unit/test_harness_dispatch_hook.py",
     "tests/unit/test_harness_interaction_v3.py",
     "tests/unit/test_history_store.py",
+    "tests/unit/test_inline_source_type_preservation.py",
     "tests/unit/test_llm_result_formatter.py",
     "tests/unit/test_metrics_api.py",
     "tests/unit/test_pi_harness.py",

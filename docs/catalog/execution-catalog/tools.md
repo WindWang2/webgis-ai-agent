@@ -90,6 +90,7 @@
 | extract_contours | 1.0#cv1 | stable | deterministic_compute | medium | heavy | large | terrain_contours |
 | extract_endmembers_vca | 1.0#cv1 | stable | deterministic_compute | unknown | unknown | unknown | endmember_extraction |
 | fetch_dem | 1.0#cv1 | stable | cacheable_read | slow | heavy | large | raster_source |
+| fetch_external_json | 1.0#cv1 | stable | cacheable_read | medium | light | small | — |
 | fetch_sentinel | 1.0#cv1 | stable | cacheable_read | slow | medium | large | raster_source |
 | field_compute_apply | 1.0#cv1 | stable | artifact_creation | medium | medium | unknown | field_compute |
 | field_compute_catalog | 1.0#cv1 | stable | pure | medium | light | unknown | field_compute |
@@ -122,6 +123,7 @@
 | geoai_semantic_zero_shot | 1.0#cv1 | stable | state_mutation | slow | medium | unknown | model_promptable_segmentation |
 | geocode | 1.0#cv1 | stable | cacheable_read | fast | light | small | geocoding |
 | geocode_cn | 1.0#cv1 | stable | cacheable_read | fast | light | small | geocoding |
+| geodesy_overlay | 1.0#cv1 | stable | artifact_creation | fast | light | small | — |
 | geodetector | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | geographical_detector |
 | geodetector_ecological | 1.0#cv1 | stable | deterministic_compute | unknown | unknown | unknown | geographical_detector |
 | geodetector_risk | 1.0#cv1 | stable | deterministic_compute | unknown | unknown | unknown | geographical_detector |
@@ -380,6 +382,7 @@
 | st_dbscan | 1.0#cv1 | stable | deterministic_compute | medium | medium | medium | spatiotemporal_clustering |
 | st_kriging_surface | 1.0#cv1 | stable | deterministic_compute | unknown | unknown | unknown | spatiotemporal_interpolation |
 | standard_deviational_ellipse | 1.0#cv1 | stable | deterministic_compute | fast | medium | medium | directional_distribution_analysis |
+| storymap_author | 1.0#cv1 | stable | artifact_creation | fast | light | small | evidence_map_brief |
 | stream_network | 1.0#cv1 | stable | deterministic_compute | slow | heavy | large | terrain_hydrology_advanced |
 | submit_data_delivery | 1.0#cv1 | stable | state_mutation | slow | medium | large | data_delivery |
 | suggest_analysis_patterns | 1.0#cv1 | stable | pure | fast | light | small | dataset_profiling_quality |

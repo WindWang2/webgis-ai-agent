@@ -97,12 +97,19 @@ async def cached_get_json(
     method: str = "GET",
     data: Optional[dict] = None,
     json_content_type: Optional[str] = "application/json",
+    max_bytes: Optional[int] = None,
+    redirect_gate: Optional[Any] = None,
 ) -> JsonDoc:
     """``tracked_provider_get`` + TTL 缓存。
 
     返回解析后的 JSON（对象或数组）；接口失败返回 ``{"error": ...}``（不缓存）。
     ``json_content_type=None`` 接受以 text/plain 等类型返回 JSON 的端点。
     命中（内存或磁盘）/未命中各计入统计（``cache_stats`` 投露给健康面板）。
+
+    取数边界（ADR-0357）：``max_bytes``（传输层字节帽）与 ``redirect_gate``
+    （重定向逐跳门：给定绝对 URL 返回 None=放行 / 错误消息=拒绝，拒绝即
+    不跟随）为 opt-in——仅通用公开取数缝 ``fetch_external_json`` 启用，
+    其余消费方缺省 None 与既有行为逐字节一致。
     """
     key = cache_key(provider, url)
     now = time.time()
@@ -119,9 +126,16 @@ async def cached_get_json(
         return disk
     with _STATS_LOCK:
         _STATS["misses"] += 1
+    # 边界参数只在启用时传递（缺省 None = 既有语义；同时兼容以既有签名
+    # 替换 tracked_provider_get 的测试替身）。
+    boundary: dict = {}
+    if max_bytes is not None:
+        boundary["max_bytes"] = max_bytes
+    if redirect_gate is not None:
+        boundary["redirect_gate"] = redirect_gate
     result = await tracked_provider_get(
         provider, url, params or {}, method=method, data=data, timeout=timeout,
-        json_content_type=json_content_type,
+        json_content_type=json_content_type, **boundary,
     )
     if isinstance(result, (dict, list)) and not _is_error_doc(result):
         _MEM[key] = (time.time(), result)

@@ -253,6 +253,15 @@ def fire_version_available(
         from app.services.workflow_runtime.notifications import record_notification
 
         notified = 0
+        # ADR-0359 WP2 载荷补齐：workflow 域的模板行即 Workflow 行
+        # （publish_workflow_template 以 row.id 为 source_template_id）——
+        # 事件归属工作流可知；其余域（atlas）无工作流归属，workflow_id
+        # 置空并带类型化原因（workflow_id_reason）如实说明。
+        workflow_bound = domain == "workflow"
+        workflow_id_value: Optional[str] = source_template_id if workflow_bound else None
+        workflow_id_reason: str = (
+            "template_workflow_bound" if workflow_bound
+            else "template_not_workflow_bound")
         for sub in subs:
             prev_version = int(sub.last_seen_version or 1)
             if prev_version >= int(new_version):
@@ -269,6 +278,8 @@ def fire_version_available(
                 payload={
                     "subscription_id": sub.id,
                     "domain": domain,
+                    "workflow_id": workflow_id_value,
+                    "workflow_id_reason": workflow_id_reason,
                     "source_template_id": source_template_id,
                     "source_lineage_id": source_lineage_id,
                     "new_version": int(new_version),

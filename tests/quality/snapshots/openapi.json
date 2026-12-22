@@ -12593,6 +12593,113 @@
     "title": "DeliveryFieldSelection",
     "type": "object"
    },
+   "DeliveryHealthListResponse": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/DeliveryHealthView"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "project_id": {
+      "title": "Project Id",
+      "type": "string"
+     },
+     "success": {
+      "default": true,
+      "title": "Success",
+      "type": "boolean"
+     },
+     "window": {
+      "default": 20,
+      "title": "Window",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "project_id"
+    ],
+    "title": "DeliveryHealthListResponse",
+    "type": "object"
+   },
+   "DeliveryHealthView": {
+    "description": "单订阅投递健康（WP4，ADR-0359 只读投影；无 digest）。",
+    "properties": {
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "handshake_state": {
+      "title": "Handshake State",
+      "type": "string"
+     },
+     "last_failure_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Failure Reason"
+     },
+     "next_retry_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Retry At"
+     },
+     "stuck_delivering": {
+      "default": 0,
+      "title": "Stuck Delivering",
+      "type": "integer"
+     },
+     "subscription_id": {
+      "title": "Subscription Id",
+      "type": "string"
+     },
+     "success_count": {
+      "default": 0,
+      "title": "Success Count",
+      "type": "integer"
+     },
+     "success_rate": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Success Rate"
+     },
+     "target_url": {
+      "title": "Target Url",
+      "type": "string"
+     },
+     "window": {
+      "default": 0,
+      "title": "Window",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "subscription_id",
+     "target_url",
+     "enabled",
+     "handshake_state"
+    ],
+    "title": "DeliveryHealthView",
+    "type": "object"
+   },
    "DeliveryJobCreateRequest": {
     "additionalProperties": false,
     "description": "POST /data-delivery/jobs 请求。",
@@ -32886,6 +32993,86 @@
     "title": "PythonEnvCheckView",
     "type": "object"
    },
+   "PythonEnvLockGenerateResponse": {
+    "description": "POST /python/runs/{run_id}/env-lock 响应：从本次运行实际导入固化锁。",
+    "properties": {
+     "env_lock": {
+      "$ref": "#/components/schemas/PythonEnvLockView"
+     },
+     "package_count": {
+      "minimum": 0.0,
+      "title": "Package Count",
+      "type": "integer"
+     },
+     "run_id": {
+      "maxLength": 64,
+      "title": "Run Id",
+      "type": "string"
+     },
+     "session_id": {
+      "maxLength": 255,
+      "title": "Session Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "run_id",
+     "session_id",
+     "env_lock",
+     "package_count"
+    ],
+    "title": "PythonEnvLockGenerateResponse",
+    "type": "object"
+   },
+   "PythonEnvLockPackageView": {
+    "description": "环境锁内的一个包条目（实际 import 的第三方包 + 固化版本）。",
+    "properties": {
+     "name": {
+      "maxLength": 128,
+      "title": "Name",
+      "type": "string"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "PythonEnvLockPackageView",
+    "type": "object"
+   },
+   "PythonEnvLockView": {
+    "description": "环境锁视图（查看 / 复制；校验只读，不安装任何包）。",
+    "properties": {
+     "generated_at": {
+      "maxLength": 64,
+      "title": "Generated At",
+      "type": "string"
+     },
+     "packages": {
+      "items": {
+       "$ref": "#/components/schemas/PythonEnvLockPackageView"
+      },
+      "title": "Packages",
+      "type": "array"
+     }
+    },
+    "required": [
+     "generated_at"
+    ],
+    "title": "PythonEnvLockView",
+    "type": "object"
+   },
    "PythonEnvMissingItemView": {
     "description": "环境声明检查的单条未满足项（WP4 结构化披露面）。",
     "properties": {
@@ -33311,6 +33498,62 @@
     "title": "PythonRunCancelResponse",
     "type": "object"
    },
+   "PythonRunCompareResponse": {
+    "description": "GET /python/runs/{a}/compare/{b} 响应：两次运行的结构化差异（WP3）。",
+    "properties": {
+     "artifacts": {
+      "additionalProperties": true,
+      "title": "Artifacts",
+      "type": "object"
+     },
+     "duration_ms": {
+      "additionalProperties": true,
+      "title": "Duration Ms",
+      "type": "object"
+     },
+     "input_refs": {
+      "additionalProperties": true,
+      "title": "Input Refs",
+      "type": "object"
+     },
+     "packages": {
+      "additionalProperties": true,
+      "title": "Packages",
+      "type": "object"
+     },
+     "script": {
+      "additionalProperties": true,
+      "title": "Script",
+      "type": "object"
+     },
+     "source_run_id": {
+      "maxLength": 64,
+      "title": "Source Run Id",
+      "type": "string"
+     },
+     "status": {
+      "additionalProperties": true,
+      "title": "Status",
+      "type": "object"
+     },
+     "target_run_id": {
+      "maxLength": 64,
+      "title": "Target Run Id",
+      "type": "string"
+     },
+     "variables": {
+      "additionalProperties": true,
+      "title": "Variables",
+      "type": "object"
+     }
+    },
+    "required": [
+     "source_run_id",
+     "target_run_id"
+    ],
+    "title": "PythonRunCompareResponse",
+    "type": "object"
+   },
    "PythonRunCreateRequest": {
     "additionalProperties": false,
     "description": "POST /python/runs 请求体（与 Agent 工具 execute_python 的校验口径一致）。",
@@ -33375,6 +33618,19 @@
       "description": "可选：待暂存到 _inputs/ 的会话数据 ref / 上传 ID（服务端解析，拒绝越界路径）",
       "title": "Input Refs"
      },
+     "replay_of": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "可选（ADR-0358 WP4）：本次运行来自哪次历史运行的回放草稿（服务端校验同会话存在性后落 replay_of_run_id）。",
+      "title": "Replay Of"
+     },
      "save_as": {
       "anyOf": [
        {
@@ -33414,6 +33670,19 @@
       ],
       "description": "可选：墙钟超时秒数（1..120，默认 30）",
       "title": "Timeout S"
+     },
+     "verify_env_lock_run_id": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "可选（ADR-0358 WP2）：引用本会话一次持锁运行，运行前按其环境锁逐项对照当前环境（importlib.metadata 只读，不安装任何包）。不一致 → failed 行（PYTHON_ENV_LOCK_MISMATCH，逐项差异在 result_data.env_lock_verify）。",
+      "title": "Verify Env Lock Run Id"
      }
     },
     "title": "PythonRunCreateRequest",
@@ -33472,6 +33741,25 @@
        }
       ],
       "title": "Duration Ms"
+     },
+     "env_lock": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Env Lock"
+     },
+     "env_requirements": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Env Requirements",
+      "type": "array"
      },
      "error_code": {
       "anyOf": [
@@ -33538,6 +33826,18 @@
       },
       "title": "Modified Files",
       "type": "array"
+     },
+     "replay_of_run_id": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Replay Of Run Id"
      },
      "result_data": {
       "anyOf": [
@@ -33704,6 +34004,101 @@
      "status"
     ],
     "title": "PythonRunOutputsResponse",
+    "type": "object"
+   },
+   "PythonRunReplayDraftResponse": {
+    "description": "POST /python/runs/{run_id}/replay 响应：只读回放草稿（WP4）。\n\n不建行、不执行 —— 由用户确认后经 POST /runs 提交并携带 replay_of。\ninline 运行 code_available=false（代码不落库口径，诚实缺席）。",
+    "properties": {
+     "code": {
+      "anyOf": [
+       {
+        "maxLength": 262144,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Code"
+     },
+     "code_available": {
+      "title": "Code Available",
+      "type": "boolean"
+     },
+     "code_source": {
+      "description": "workspace_script | workspace_script_drifted | workspace_script_missing | workspace_script_too_large | workspace_script_unreadable | inline_unretained",
+      "maxLength": 48,
+      "title": "Code Source",
+      "type": "string"
+     },
+     "env_requirements": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Env Requirements",
+      "type": "array"
+     },
+     "input_refs": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Input Refs",
+      "type": "array"
+     },
+     "replay_of": {
+      "maxLength": 64,
+      "title": "Replay Of",
+      "type": "string"
+     },
+     "script_path": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Script Path"
+     },
+     "session_id": {
+      "maxLength": 255,
+      "title": "Session Id",
+      "type": "string"
+     },
+     "source_run_id": {
+      "maxLength": 64,
+      "title": "Source Run Id",
+      "type": "string"
+     },
+     "source_script_label": {
+      "maxLength": 300,
+      "title": "Source Script Label",
+      "type": "string"
+     },
+     "source_sha256": {
+      "default": "",
+      "maxLength": 64,
+      "title": "Source Sha256",
+      "type": "string"
+     },
+     "source_status": {
+      "maxLength": 16,
+      "title": "Source Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source_run_id",
+     "session_id",
+     "code_available",
+     "code_source",
+     "replay_of",
+     "source_status",
+     "source_script_label"
+    ],
+    "title": "PythonRunReplayDraftResponse",
     "type": "object"
    },
    "PythonRunResultResponse": {
@@ -34090,6 +34485,57 @@
      "name"
     ],
     "title": "PythonStateVariableView",
+    "type": "object"
+   },
+   "PythonWorkflowPreviewRequest": {
+    "additionalProperties": false,
+    "description": "POST /python/workflow/preview 请求体：单元格流依赖图预览（WP5，只读）。",
+    "properties": {
+     "cells": {
+      "items": {
+       "$ref": "#/components/schemas/PythonNotebookCellView"
+      },
+      "maxItems": 200,
+      "minItems": 1,
+      "title": "Cells",
+      "type": "array"
+     }
+    },
+    "required": [
+     "cells"
+    ],
+    "title": "PythonWorkflowPreviewRequest",
+    "type": "object"
+   },
+   "PythonWorkflowPreviewResponse": {
+    "description": "POST /python/workflow/preview 响应：另存工作流将生成的步骤与依赖边。",
+    "properties": {
+     "edges": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Edges",
+      "type": "array"
+     },
+     "nodes": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Nodes",
+      "type": "array"
+     },
+     "warnings": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Warnings",
+      "type": "array"
+     }
+    },
+    "title": "PythonWorkflowPreviewResponse",
     "type": "object"
    },
    "PythonWorkspaceFileView": {
@@ -103599,6 +104045,65 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/notification-deliveries/health": {
+   "get": {
+    "description": "投递健康（WP4 只读面）：每订阅成功率（最近窗口）/ 最近失败原因码\n/ 滞留投递中行 / 下次重试时间。项目归属 read guard，非归属一律 404。",
+    "operationId": "notification_delivery_health_api_v1_projects__project_id__notification_deliveries_health_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "window",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "title": "Window",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DeliveryHealthListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Notification Delivery Health",
+    "tags": [
+     "Notification Subscriptions",
+     "Notification Subscriptions"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/notification-deliveries/{delivery_id}/redeliver": {
    "post": {
     "description": "手动重投（写面守卫，append-only）：新链行落账（chain_seq+1）、commit 后入队、前行历史保留。",
@@ -113149,6 +113654,163 @@
     ]
    }
   },
+  "/api/v1/sessions/{session_id}/python/runs/{run_id}/compare/{other_run_id}": {
+   "get": {
+    "description": "两次运行对比（ADR-0358 WP3）：脚本指纹 / 输入引用 / 产物清单 /\n变量摘要（名称与类型层面）/ 导入包 / 耗时的结构化差异。\n\n两次读取都走 ``get_run_row`` 的会话域守卫（跨会话 run 不可见 → 404\n不泄漏存在性）。只读端点，无任何写副作用。",
+    "operationId": "compare_python_runs_api_v1_sessions__session_id__python_runs__run_id__compare__other_run_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "title": "Run Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "other_run_id",
+      "required": true,
+      "schema": {
+       "title": "Other Run Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PythonRunCompareResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Compare Python Runs",
+    "tags": [
+     "Python 执行工作台",
+     "Python 执行工作台 (ADR-0345)"
+    ]
+   }
+  },
+  "/api/v1/sessions/{session_id}/python/runs/{run_id}/env-lock": {
+   "post": {
+    "description": "生成环境锁（ADR-0358 WP2）：把本次运行实际 import 的第三方包与\n版本固化为可复现的环境锁（落运行记录，可在界面查看 / 复制）。\n\n数据源是沙箱既有内省（``state.packages``：sys.modules 差集 +\n``importlib.metadata`` 版本）；内省缺席（cancelled/timeout/未收集）\n→ typed 422 ``PYTHON_ENV_LOCK_UNAVAILABLE``，不伪造锁。\n**仍然不安装任何包**（生成是纯读投影 + 落库）。",
+    "operationId": "generate_python_run_env_lock_api_v1_sessions__session_id__python_runs__run_id__env_lock_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "title": "Run Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PythonEnvLockGenerateResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Generate Python Run Env Lock",
+    "tags": [
+     "Python 执行工作台",
+     "Python 执行工作台 (ADR-0345)"
+    ]
+   }
+  },
   "/api/v1/sessions/{session_id}/python/runs/{run_id}/outputs": {
    "get": {
     "description": "运行产物清单（登记进 generated_files 的下载引用 / GeoJSON 会话引用）。",
@@ -113307,6 +113969,80 @@
     ]
    }
   },
+  "/api/v1/sessions/{session_id}/python/runs/{run_id}/replay": {
+   "post": {
+    "description": "把一次历史运行回放为**只读草稿**（ADR-0358 WP4）。\n\n不建行、不执行 —— 带入原脚本（script_path 运行读工作区文件；inline\n运行代码从未落库，``code_available=false`` 诚实缺席）、输入引用与\n环境声明。由用户确认后经 ``POST /runs`` 提交并携带 ``replay_of``，\n运行记录回指标来源运行（``replay_of_run_id``）。",
+    "operationId": "replay_python_run_api_v1_sessions__session_id__python_runs__run_id__replay_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "title": "Run Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PythonRunReplayDraftResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Replay Python Run",
+    "tags": [
+     "Python 执行工作台",
+     "Python 执行工作台 (ADR-0345)"
+    ]
+   }
+  },
   "/api/v1/sessions/{session_id}/python/runs/{run_id}/state": {
    "get": {
     "description": "运行结束后变量与依赖面板（ADR-0348 WP4）。\n\n只返回名称 / 类型 / 大小摘要与包清单（**不返回对象本体**）；\n``available=False`` = 内省缺席（cancelled/timeout/未收集）。",
@@ -113450,6 +114186,81 @@
      }
     ],
     "summary": "Save Python Flow Workflow",
+    "tags": [
+     "Python 执行工作台",
+     "Python 执行工作台 (ADR-0345)"
+    ]
+   }
+  },
+  "/api/v1/sessions/{session_id}/python/workflow/preview": {
+   "post": {
+    "description": "单元格流依赖图预览（ADR-0358 WP5，只读）：另存工作流将生成的\n步骤与依赖边（与 ``POST /workflow`` 共用同一 AST 推导，不落库）。",
+    "operationId": "preview_python_flow_graph_api_v1_sessions__session_id__python_workflow_preview_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Session-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Session-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PythonWorkflowPreviewRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PythonWorkflowPreviewResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Preview Python Flow Graph",
     "tags": [
      "Python 执行工作台",
      "Python 执行工作台 (ADR-0345)"
@@ -115421,7 +116232,7 @@
   },
   "/api/v1/storymap/sessions/{session_id}/spec": {
    "get": {
-    "description": "读会话最新 StoryMap 资产；无资产 404；损坏资产 typed 标记不伪造。",
+    "description": "读会话最新 StoryMap 资产（含受控导览规格）；无资产 404；损坏 typed 不伪造。\n\nADR-0357 scope 标注：已登录用户须持 ``session:read``（ADR-0139 词汇）；\n``allow_anonymous_owner`` 保留匿名分享回放面——匿名属主仍由\n``require_owned_session``（owner_token / user 归属）收口。",
     "operationId": "get_session_story_spec_api_v1_storymap_sessions__session_id__spec_get",
     "parameters": [
      {

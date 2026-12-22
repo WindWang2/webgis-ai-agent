@@ -215,3 +215,64 @@ requests queue; a lost holder releases the lock by lease expiry without
 leaving zombie runs. If the lock's shared store is temporarily unreachable,
 sync requests get 503 (retryable) instead of a misleading "lock is held".
 
+
+## Queued-row keep-alive (v4)
+
+When several async runs are submitted for the same session, rows still
+waiting in the queue get their leases renewed per session (at one third of
+the grace period). Sweepers on other instances will **not** mistake them
+for "executor lost"; when the owning process genuinely dies, rows still
+converge to `PYTHON_RUN_EXECUTOR_LOST` within the existing grace period.
+
+## Environment lock files (v4)
+
+After a run finishes, use **Env lock** in the run history to freeze the
+third-party packages **actually imported** by that run, together with their
+versions, into a reproducible environment lock (data source: the sandbox's
+module diff plus `importlib.metadata` versions). The lock is stored on the
+run record and can be viewed and copied in the panel. A later run can
+reference a locked run for **lock verification**:
+
+- Verification is read-only (`importlib.metadata`, same interpreter prefix
+  as the service process) — **nothing is ever installed**;
+- Matching → accepted as usual; mismatching → the run is rejected
+  (`PYTHON_ENV_LOCK_MISMATCH`) with an itemized diff (missing /
+  version_mismatch, including locked vs installed versions);
+- Runs without sandbox introspection (cancelled / timeout) cannot produce
+  an honest lock and return typed 422 (`PYTHON_ENV_LOCK_UNAVAILABLE`).
+
+## Run comparison (v4)
+
+Pick **Compare** on two runs in the run history to get a side-by-side diff:
+script fingerprint equality, input ref additions/removals, artifact list
+diff, variable summary (name/type level only), imported packages (name and
+version level), and duration delta. The panel can be cleared with one click.
+
+## Replay as draft (v4)
+
+**Replay** in the run history turns a historical run into a read-only draft:
+original script, input refs, and environment declaration are carried over,
+and **nothing auto-runs** — you review and run it yourself. Runs created
+this way are marked with their source run (`replay_of_run_id`). Code provenance
+is disclosed in three tiers: workspace-script runs read the file from the
+workspace; workbench inline runs take the code from **this machine's local
+memory** (disclosed in the banner — the server never stores inline code);
+otherwise an empty code cell with an honest hint. Nothing is fabricated.
+
+## Cell dependency graph (v4)
+
+The **Dependency graph** toolbar action previews the current cell flow:
+nodes are the steps "save as workflow" would generate and edges are the
+variable dependencies (same AST derivation; dynamic globals/eval remain out
+of static reach). Read-only; nodes are keyboard-focusable
+(↑↓/Home/End) with aria labels.
+
+## Full-page-refresh recovery (v4)
+
+Unsaved cell drafts are stored in browser local storage (**per session**;
+capacity cap 30 cells / 256 KiB, oldest dropped first). After a full page
+refresh they are restored with a "restored unsaved drafts" banner; when no
+session is selected yet, restore happens only if **exactly one** session has
+drafts (the banner names the source session). Server-side run history
+remains the authoritative view; both the banner and the toolbar offer
+"clear local drafts".

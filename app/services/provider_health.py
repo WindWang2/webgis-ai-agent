@@ -7,6 +7,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
+from urllib.parse import urljoin
 
 logger = logging.getLogger(__name__)
 
@@ -359,6 +360,11 @@ def _business_failure_kind(
     return BusinessFailureKind.PROVIDER
 
 
+#: 取数边界（ADR-0357）：重定向手动跟随的跳数上限（合法公开 API 链 ≤2 跳；
+#: 超限视为循环/滥用，typed 停止）。仅 ``redirect_gate`` 在场时生效。
+_REDIRECT_HOP_CAP = 5
+
+
 async def tracked_provider_get(
     provider: str,
     url: str,
@@ -372,6 +378,8 @@ async def tracked_provider_get(
     proxy: str | None = None,
     timeout: float = 10.0,
     json_content_type: str | None = "application/json",
+    max_bytes: int | None = None,
+    redirect_gate: Callable[[str], str | None] | None = None,
 ) -> dict:
     """Execute a tracked HTTP request using get_shared_client() with circuit breaker protection.
 
@@ -396,40 +404,88 @@ async def tracked_provider_get(
         is_post = method.upper() == "POST"
         request = session.post if is_post else session.get
         kwargs: dict = {"data": data} if is_post else {"params": params}
-        async with request(
-            url,
-            ssl=actual_ssl,
-            proxy=actual_proxy,
-            timeout=ClientTimeout(total=timeout),
-            **kwargs,
-        ) as resp:
-            if resp.status != 200:
-                if resp.status in {400, 422}:
-                    await ht.record_success(provider)
-                else:
-                    await ht.record_error(provider)
-                return {"error": f"{provider.capitalize()} API HTTP {resp.status}"}
-
-            import json
-            try:
-                data = await resp.json(content_type=json_content_type)
-            except (json.JSONDecodeError, TypeError, Exception) as e:
-                await ht.record_error(provider, e)
-                return {"error": f"{provider.capitalize()} JSON decode error: {e}"}
-
-            if business_checker is not None:
-                ok, err_msg = business_checker(data)
-                if not ok:
-                    if _business_failure_kind(business_checker, data) is BusinessFailureKind.REQUEST:
-                        # A healthy response rejected this query. It also breaks
-                        # a run of consecutive provider failures.
+        # 取数边界（ADR-0357）：``redirect_gate`` 在场 → 不让 aiohttp 自动跟随，
+        # 每一跳重定向先过门（白名单外/私网目标 typed 拒绝，绝不静默改道）；
+        # 缺席 → 显式 allow_redirects=True 与既有默认语义逐字节一致。
+        # 注意：手动跟随不做 301/302/303 的 POST→GET 方法改写（aiohttp 自动
+        # 跟随会降级）——当前组合调用方均为 GET；若未来 POST 调用方启用
+        # gate，需先补方法改写语义。另：``max_bytes`` 路径直接 json.loads
+        # 有界字节，``json_content_type`` 声明校验在该路径不生效（fetch 缝
+        # 本就传 None）——两者同时严格使用的调用方需自证语义。
+        hop_cap = _REDIRECT_HOP_CAP if redirect_gate is not None else 0
+        hop_left = hop_cap
+        current_url = url
+        while True:
+            async with request(
+                current_url,
+                ssl=actual_ssl,
+                proxy=actual_proxy,
+                timeout=ClientTimeout(total=timeout),
+                allow_redirects=(redirect_gate is None),
+                **kwargs,
+            ) as resp:
+                if resp.status in {301, 302, 303, 307, 308} and redirect_gate is not None:
+                    if hop_left <= 0:
+                        await ht.record_error(provider)
+                        return {"error": (
+                            f"{provider.capitalize()} 重定向跳数超上限"
+                            f"（>{_REDIRECT_HOP_CAP}），已停止跟随"),
+                            "error_type": "RedirectLoop"}
+                    location = resp.headers.get("Location", "")
+                    target = urljoin(current_url, location)
+                    gate_err = redirect_gate(target)
+                    if gate_err is not None:
+                        await ht.record_error(provider)
+                        return {"error": gate_err, "error_type": "RedirectBlocked",
+                                "redirect_target": target[:512]}
+                    current_url = target
+                    hop_left -= 1
+                    continue
+                if resp.status != 200:
+                    if resp.status in {400, 422}:
                         await ht.record_success(provider)
                     else:
                         await ht.record_error(provider)
-                    return {"error": err_msg}
+                    return {"error": f"{provider.capitalize()} API HTTP {resp.status}"}
 
-            await ht.record_success(provider)
-            return data
+                import json
+                try:
+                    if max_bytes is not None:
+                        # 传输层字节帽：Content-Length 预检 + 有界读（超帽
+                        # 在解析前 typed 拒绝，绝不整包进内存再校验）。
+                        declared = resp.headers.get("Content-Length", "")
+                        if declared.isdigit() and int(declared) > max_bytes:
+                            await ht.record_error(provider)
+                            return {"error": (
+                                f"{provider.capitalize()} 响应声明 {declared} 字节，"
+                                f"超传输上限 {max_bytes}"),
+                                "error_type": "PayloadTooLarge"}
+                        raw = await resp.content.read(max_bytes + 1)
+                        if len(raw) > max_bytes:
+                            await ht.record_error(provider)
+                            return {"error": (
+                                f"{provider.capitalize()} 响应体超传输上限 {max_bytes} 字节"),
+                                "error_type": "PayloadTooLarge"}
+                        data = json.loads(raw)
+                    else:
+                        data = await resp.json(content_type=json_content_type)
+                except (json.JSONDecodeError, TypeError, Exception) as e:
+                    await ht.record_error(provider, e)
+                    return {"error": f"{provider.capitalize()} JSON decode error: {e}"}
+
+                if business_checker is not None:
+                    ok, err_msg = business_checker(data)
+                    if not ok:
+                        if _business_failure_kind(business_checker, data) is BusinessFailureKind.REQUEST:
+                            # A healthy response rejected this query. It also breaks
+                            # a run of consecutive provider failures.
+                            await ht.record_success(provider)
+                        else:
+                            await ht.record_error(provider)
+                        return {"error": err_msg}
+
+                await ht.record_success(provider)
+                return data
     except Exception as e:
         await ht.record_error(provider, e)
         return {"error": f"{provider.capitalize()} request failed", "error_type": type(e).__name__}

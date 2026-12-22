@@ -127,6 +127,9 @@ def register_geodesy_overlay_tools(registry: ToolRegistry) -> None:
         ],
         anti_examples=["两点直线距离开球面缓冲——用 geodesic_circle 而非像素圆"],
         side_effect="artifact_creation",
+        # P3 契约收口：内联 GeoJSON Feature 是会话可见产物（artifact_write），
+        # 与 storymap_author 同族口径（artifact_creation ∈ 进展追踪 mutation 集）。
+        data_mutations=["artifact_write"],
         network=False,
         deterministic=True,
         latency_class="fast",

@@ -15,6 +15,7 @@ import {
   type Severity,
 } from '@/lib/workflow/governance';
 import { describeApiError } from '@/lib/api/transport';
+import { DeliveryHealthPanel } from './DeliveryHealthPanel';
 
 /**
  * 通知出站订阅管理（ADR-0356 WP5）：订阅的创建（握手门控）/启停/删除/
@@ -348,6 +349,9 @@ export function SubscriptionPanel({ projectId }: { projectId: string }) {
       <p aria-live="polite" data-testid="wf-subscriptions-note" className="text-xs opacity-70">
         {note || ''}
       </p>
+
+      {/* ADR-0359 WP4：投递健康区（只读、按需加载）。 */}
+      <DeliveryHealthPanel projectId={projectId} />
     </div>
   );
 }

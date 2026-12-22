@@ -74,12 +74,17 @@ def test_ci_local_script_is_committed_executable():
 
 
 def test_ruff_gate_matches_workflow():
-    """lint job 的 ruff 命令（仓级，非仅改动文件）必须在脚本中逐字出现。"""
-    run = _job_run_text("lint")
+    """ruff-quickcheck 作业的 ruff 命令（仓级，非仅改动文件）必须在脚本中逐字出现。
+
+    2026-12-20（P1 提速 WP2）：Ruff 从 lint job 迁出为最前置独立快门作业
+    ruff-quickcheck（lint 不再重复安装/执行 Ruff）；对齐契约原样保留，
+    断言宿主从 lint 改为 ruff-quickcheck，命令面逐字不变。
+    """
+    run = _job_run_text("ruff-quickcheck")
     ruff_lines = [
         line.strip() for line in run.splitlines() if line.strip().startswith("ruff check")
     ]
-    assert ruff_lines, "workflow lint job 缺少 ruff check 命令"
+    assert ruff_lines, "workflow ruff-quickcheck job 缺少 ruff check 命令"
     for line in ruff_lines:
         assert line in _script(), f"ci-local.sh 未包含 workflow 的 ruff 命令: {line}"
 

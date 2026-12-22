@@ -239,7 +239,15 @@ function RenderMultiBarChart({ chart, height, onSelectCategory }: RenderProps) {
 /** recharts hover 状态 → 容错提取 activeTooltipIndex 对应的 data 点位。 */
 function extractHoveredPoint(chart: ChartData, state: unknown): ChartDataPoint | null {
   const s = state as { activeTooltipIndex?: unknown } | undefined;
-  const idx = typeof s?.activeTooltipIndex === 'number' ? s.activeTooltipIndex : null;
+  // recharts v3 的 activeTooltipIndex 是 **字符串** 索引（TooltipIndex =
+  // string | null，externalEventsMiddleware 从 redux 选择器投影而来）；
+  // v2 时代只认 number 的检查把真实事件载荷全部拒掉 —— 剖面 hover↔地图
+  // 光标联动静默失效（j94 真浏览器实证：tooltip 命中 "value : 650" 而
+  // store 恒空）。接受 number 与纯数字字符串两种形状，其余一律 null。
+  const raw = s?.activeTooltipIndex;
+  const idx = typeof raw === 'number'
+    ? raw
+    : (typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : null);
   if (idx == null || idx < 0 || idx >= chart.data.length) return null;
   return chart.data[idx] ?? null;
 }

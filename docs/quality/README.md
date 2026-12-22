@@ -78,12 +78,19 @@ pytest tests/test_ci_queue_triage.py -q       # 分诊规则回归（固定夹�
 完整 40 位哈希（短哈希拒绝比较并保留）。头部提交的运行至少保留一条（重复
 时按 R3 留最早）；头部验证结论落盘见 `MASTER_CI_STATUS.md`。
 
-**自动化工作流（12-18，`.github/workflows/ci-queue-triage.yml`）**：分诊已接入
-三种触发面，权限与确认分级——push 到 master 自动跑且只应用 R1 并 `--apply`
-（已合并/已关闭 PR 分支的遗留运行，无部署风险）；手动 `workflow_dispatch`
-规则可选（`rules` 输入），取消必须显式输入 `APPLY` 确认（同 production.yml
-的 rollback_confirm 模式）；定时（每日 03:23 UTC）只读，job 无 `actions:write`
-结构上不可取消，建议清单写入作业摘要。工具侧同步加固：gh 读接口有界重试
+**自动化工作流（12-18 接入，12-20 扩权，`.github/workflows/ci-queue-triage.yml`）**：分诊已接入
+三种触发面，权限与确认分级——push 到 master 自动跑 `--rules R1,R3 --r3-events push`
+并 `--apply`（R1 已合并/已关闭 PR 分支的遗留运行 + R3 同工作流同提交同事件的重复
+运行保留最早一条；R3 经 `--r3-events push` 限定事件域：dispatch 运行携带操作员
+输入（两次 dispatch 输入可不同，如补发的回滚确认）、schedule 是新鲜 nightly，
+无人值守自动「取消最新」会丢最新意图，故只对 push 事件去重）；
+手动 `workflow_dispatch` 规则可选（`rules` 输入），取消必须显式输入 `APPLY` 确认
+（同 production.yml 的 rollback_confirm 模式），且只读触发同样跑合并完整性守卫；
+定时（每日 03:23 UTC）只读，job 无 `actions:write` 结构上不可取消，建议清单
++ **合并完整性守卫**（`scripts/check_merged_prs_on_master.py`，最近 7 天 merged PR
+是否真正到达主干，丢失项让作业失败并在摘要列出——12-20 P1 WP6 接入，此前守卫
+只在 push 时跑）写入作业摘要。R2（被新头部取代的 master 运行）保持人工确认：
+与新 push 的头部判定存在竞态，12-18 的保守决策不变。工具侧同步加固：gh 读接口有界重试
 （指数退避 ≤5 次，12-18 夜 4 次分诊 3 次 TLS 中止的根因）、`--apply` 取消后
 落地复核 + force-cancel 自动回退（见下坑）、R2/R3 命中且含进行中作业的运行
 守卫保留（在途部署保护，R1 不守卫）。规则子集用 `--rules R1,R2,R3`。
@@ -95,6 +102,47 @@ pytest tests/test_ci_queue_triage.py -q       # 分诊规则回归（固定夹�
 ```bash
 gh api -X POST repos/<owner>/<repo>/actions/runs/<run_id>/force-cancel
 ```
+
+## CI/CD Pipeline 作业分层与排队（12-20 P1 口径）
+
+**分层图**（`production.yml`，20 job；`needs` 边是唯一的真实先后约束）：
+
+```
+快门层（depth 0，同刻整批派发）
+  Ruff Quick Check（~2min，仅 ruff 一个 pip 安装面）
+  Independent Production Image Build（仅 PR）
+  Cartography & Harness Closed-Loop Gate（redis service）
+  Config Gates / lint / Backend Tests ×6 / Real Services Smoke（postgis+redis+迁移门）
+  API Contract Gate / Performance Budget Gate / Performance Regression Gate / Frontend Tests
+depth 1  Backend Tests 聚合 ←分片；nightly 三 job ←lint（快门）
+depth 2  Release Gate（10 项 needs：原 9 项全保留 + ruff-quickcheck）
+depth 3  Build Docker Image
+depth 4  Deploy Preview(PR) / Deploy to Production(push)
+```
+
+12-20 实证（run 50377399420 / 50600881215）：同层 job 由调度器**同刻整批派发**
+（16 个首批 job 的 startedAt 为同一秒），实际启动先后由 runner 分配动态决定
+——**不要**用「调整 YAML 里 job 书写顺序」来控制执行优先级，那不是调度
+语义；要控制先后只能加 `needs` 边（代价是真实串行）。
+
+**排队治理与预计变化**（静态推算，尚无线上 run 可对照）：12-20 P1 后每条 run
+少 1 个 PostGIS 拉起与 1 次全量安装（迁移门并入 Real Services Smoke，估 −3~5
+分钟）、Ruff 与 lint 安装链解耦（快门作业被派发后 ~2min 出结论），同提交的
+push 事件重复运行由分诊 R3 自动清理；跨提交取代（R2）仍走人工 dispatch 确认。
+
+**执行器事实（12-21 续读，只读接口）**：上文沿用的「账号级自托管执行器并发≈1」
+是前序波次的口径，12-21T10:00Z 的读数与之不符——仓库没有已注册的自托管
+runner，历史 job 跑在 GitHub 托管 runner 上，头部 run 约 19 小时未被分配。
+成因在账号/平台侧，workflow 文件不可达；读数与边界见 `MASTER_CI_STATUS.md`
+12-20/21 波「执行器诊断」。另一个未被现有三条规则覆盖的形态：开放 PR 的
+**旧提交**运行排在队首时，同分支新提交的运行只能 pending（PR 并发组的
+cancel-in-progress 要等旧运行进入 in_progress 才触发）。
+
+**必检名单现状与待办**（详见 `MASTER_CI_STATUS.md` 12-20/21 波节）：名单仍为
+Backend Tests / Frontend Tests / Code Quality Check / Security Scan；`Security Scan`
+上下文已随 #2472 作业合并消失（bandit 保留为 Code Quality Check 的阻塞步骤），
+需管理员从名单移除，否则每个 PR 该必检永久等待；本起新增的可选上下文为
+`Ruff Quick Check`（在 release-gate.needs 阻塞链上，不加名单亦安全）。
 
 ## 旅程车道（quality-e2e，ADR-0146）
 

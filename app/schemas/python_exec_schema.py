@@ -57,6 +57,24 @@ class PythonRunCreateRequest(BaseModel):
             "INVALID）—— review：同一违例不设两种 typed 码。"
         ),
     )
+    verify_env_lock_run_id: Optional[str] = Field(
+        default=None,
+        max_length=64,
+        description=(
+            "可选（ADR-0358 WP2）：引用本会话一次持锁运行，运行前按其环境锁"
+            "逐项对照当前环境（importlib.metadata 只读，不安装任何包）。"
+            "不一致 → failed 行（PYTHON_ENV_LOCK_MISMATCH，逐项差异在 "
+            "result_data.env_lock_verify）。"
+        ),
+    )
+    replay_of: Optional[str] = Field(
+        default=None,
+        max_length=64,
+        description=(
+            "可选（ADR-0358 WP4）：本次运行来自哪次历史运行的回放草稿"
+            "（服务端校验同会话存在性后落 replay_of_run_id）。"
+        ),
+    )
 
     model_config = {"extra": "forbid"}
 
@@ -159,6 +177,10 @@ class PythonRunDetailResponse(BaseModel):
     #: 结构化 RESULT / 预览图（异步轮询与同步输出同形；ADR-0348 WP1）。
     result_data: Optional[Any] = None
     result_images: List[Any] = Field(default_factory=list)
+    #: 环境锁 / 环境声明原文 / 回放来源（ADR-0358 WP2/WP4）。
+    env_lock: Optional[dict] = None
+    env_requirements: List[str] = Field(default_factory=list)
+    replay_of_run_id: Optional[str] = Field(default=None, max_length=64)
     created_at: Optional[datetime] = None
     finished_at: Optional[datetime] = None
 
@@ -350,3 +372,96 @@ class PythonArtifactPublishResponse(BaseModel):
     status: str = Field(max_length=32)
     title: str = Field(max_length=300)
     job: dict = Field(default_factory=dict)
+
+
+# ── ADR-0358（工作台 v4）─────────────────────────────────────────────
+
+
+class PythonEnvLockPackageView(BaseModel):
+    """环境锁内的一个包条目（实际 import 的第三方包 + 固化版本）。"""
+
+    name: str = Field(max_length=128)
+    version: Optional[str] = Field(default=None, max_length=64)
+
+
+class PythonEnvLockView(BaseModel):
+    """环境锁视图（查看 / 复制；校验只读，不安装任何包）。"""
+
+    generated_at: str = Field(max_length=64)
+    packages: List[PythonEnvLockPackageView] = Field(default_factory=list)
+
+
+class PythonEnvLockGenerateResponse(BaseModel):
+    """POST /python/runs/{run_id}/env-lock 响应：从本次运行实际导入固化锁。"""
+
+    run_id: str = Field(max_length=64)
+    session_id: str = Field(max_length=255)
+    env_lock: PythonEnvLockView
+    package_count: int = Field(ge=0)
+
+
+class PythonEnvLockDiffItemView(BaseModel):
+    """按锁校验的单条差异（locked=锁内版本、installed=当前版本）。"""
+
+    name: str = Field(max_length=128)
+    reason: str = Field(max_length=32, description="missing | version_mismatch")
+    locked: Optional[str] = Field(default=None, max_length=64)
+    installed: Optional[str] = Field(default=None, max_length=64)
+
+
+class PythonRunCompareResponse(BaseModel):
+    """GET /python/runs/{a}/compare/{b} 响应：两次运行的结构化差异（WP3）。"""
+
+    source_run_id: str = Field(max_length=64)
+    target_run_id: str = Field(max_length=64)
+    script: dict = Field(default_factory=dict)
+    input_refs: dict = Field(default_factory=dict)
+    artifacts: dict = Field(default_factory=dict)
+    variables: dict = Field(default_factory=dict)
+    packages: dict = Field(default_factory=dict)
+    duration_ms: dict = Field(default_factory=dict)
+    status: dict = Field(default_factory=dict)
+
+
+class PythonRunReplayDraftResponse(BaseModel):
+    """POST /python/runs/{run_id}/replay 响应：只读回放草稿（WP4）。
+
+    不建行、不执行 —— 由用户确认后经 POST /runs 提交并携带 replay_of。
+    inline 运行 code_available=false（代码不落库口径，诚实缺席）。
+    """
+
+    source_run_id: str = Field(max_length=64)
+    session_id: str = Field(max_length=255)
+    code: Optional[str] = Field(default=None, max_length=256 * 1024)
+    code_available: bool
+    code_source: str = Field(
+        max_length=48,
+        description=(
+            "workspace_script | workspace_script_drifted | "
+            "workspace_script_missing | workspace_script_too_large | "
+            "workspace_script_unreadable | inline_unretained"
+        ),
+    )
+    script_path: Optional[str] = Field(default=None, max_length=300)
+    input_refs: List[str] = Field(default_factory=list)
+    env_requirements: List[str] = Field(default_factory=list)
+    replay_of: str = Field(max_length=64)
+    source_status: str = Field(max_length=16)
+    source_script_label: str = Field(max_length=300)
+    source_sha256: str = Field(default="", max_length=64)
+
+
+class PythonWorkflowPreviewRequest(BaseModel):
+    """POST /python/workflow/preview 请求体：单元格流依赖图预览（WP5，只读）。"""
+
+    cells: List[PythonNotebookCellView] = Field(..., min_length=1, max_length=200)
+
+    model_config = {"extra": "forbid"}
+
+
+class PythonWorkflowPreviewResponse(BaseModel):
+    """POST /python/workflow/preview 响应：另存工作流将生成的步骤与依赖边。"""
+
+    nodes: List[dict] = Field(default_factory=list)
+    edges: List[dict] = Field(default_factory=list)
+    warnings: List[dict] = Field(default_factory=list)

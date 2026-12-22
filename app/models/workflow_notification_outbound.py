@@ -76,6 +76,9 @@ REASON_ROW_MISSING = "row_missing"
 REASON_DISABLED = "disabled"
 #: 被手动重投新链取代（ledger 清晰性——superseded 不是投递失败）。
 REASON_SUPERSEDED = "superseded"
+#: 在途租约过期（ADR-0359 WP1：worker 崩溃断链，发送结果不可考——
+#: 清扫器判「结果未知」转移 retrying 由既有链再投；不改写既有结果字段）。
+REASON_LEASE_EXPIRED = "lease_expired"
 
 
 class WorkflowNotificationSubscription(Base):
@@ -137,6 +140,9 @@ class WorkflowNotificationDelivery(Base):
     #: 幂等锚；手动重投加行 chain_seq 递增，前行历史原样保留。
     chain_seq = Column(Integer, nullable=False, default=0)
     attempt_count = Column(Integer, nullable=False, default=0)
+    #: 入队失败自愈已用预算（ADR-0359 WP3：先扣预算再入队——入队再失败
+    #: 也计入，上限见 notification_delivery.SELF_HEAL_MAX_PER_ROW）。
+    self_heal_count = Column(Integer, nullable=False, default=0, server_default="0")
     status = Column(String(16), nullable=False, default=DELIVERY_PENDING)
     last_reason_code = Column(String(32), nullable=True)
     last_http_status = Column(Integer, nullable=True)

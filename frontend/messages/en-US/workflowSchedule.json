@@ -205,6 +205,22 @@
       "emailNote": "The email digest channel is not implemented — this repository has no mail-sending configuration or implementation; registered honestly. Webhook is the only outbound channel.",
       "scopeAllTypes": "all types",
       "scopeAllSeverities": "all severities"
+    },
+    "health": {
+      "title": "Delivery health",
+      "load": "Load health",
+      "loading": "Loading…",
+      "empty": "No subscriptions yet — create one to see delivery health.",
+      "windowNote": "Success rate is based on the latest 20 deliveries per subscription (read-only).",
+      "listAria": "Delivery health list",
+      "successRate": "Success rate",
+      "rateAria": "Delivery success rate {rate}",
+      "noDeliveries": "No deliveries in window",
+      "lastFailure": "Last failure",
+      "noFailure": "No failures recorded",
+      "stuck": "{count} stuck delivering",
+      "nextRetry": "Next retry",
+      "noRetry": "No retry scheduled"
     }
   }
 }
