@@ -57,6 +57,50 @@ env:
   PYTHON_VERSION: '3.12'
 
 jobs:
+  # ── 2026-12-20（P1 流水线提速 WP2）：Ruff 独立快门作业（流水线最前）──
+  # 动机（D4 画像，run 50377399420）：Ruff（~1.1min）此前是 lint job 的一个
+  # 步骤，排在整个安装面（pnpm/Node/frontend install/mypy 工具链）之后才
+  # 执行——最快、且常常最先失败的信号被 lint job 自身的安装链拖尾。
+  # 本作业只装 ruff（~30s）+ 一次全仓 ruff check：一旦被派发，~2min 内
+  # 必出结论，与 lint 的安装面解耦；并行容量 ≥2 时与其他快门层作业并发（镜像构建为 PR 事件专属，push 运行无镜像作业），
+  # 反馈近乎即时。不依赖镜像构建。判定命令与原 lint 步骤逐字一致
+  # （ruff==0.16.8 pin，TEST-10 纪律；与 scripts/ci-local.sh 的对齐由
+  # test_ci_local_gate_contract 钉住）。release-blocking 身份不变：本作业
+  # 加入 release-gate.needs（原 ruff 是 lint 内的阻塞步骤，lint 本就在
+  # needs——闸门集合等价表见
+  # planning/GOAL-20261220-P1-PIPELINE-THROUGHPUT-LINT-EARLY/DECISIONS.md）。
+  # 注（12-20 实证，run 50377399420/50600881215）：同层（无 needs）作业是
+  # 同刻整批派发的，单执行器上的实际启动先后由 runner 队列动态决定，
+  # YAML 定义位置不控制调度序——本作业放最前是「快门层」分组语义，
+  # 不是调度优先级声明。
+  ruff-quickcheck:
+    name: Ruff Quick Check
+    runs-on: ubuntu-latest
+    # 快门作业：检出 + 装 ruff + 单次 ruff check，10 分钟上界绰绰有余
+    #（治理不变量：每个 job 必须有正 timeout-minutes）。
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Install Ruff Linter
+        # TEST-10：gate 工具必须 pin —— 未 pin 的 lint gate 会随上游新版
+        # 无声改变判定。版本与原 lint 步骤、本地 .venv 对齐（0.16.8）。
+        run: pip install ruff==0.16.8
+
+      - name: Run Ruff Check
+        # 与原 lint 步骤逐字一致（test_ci_local_gate_contract 钉住与
+        # scripts/ci-local.sh 对齐）。目标集不变：生产代码 + tests + 根入口
+        # + scripts/ CLI/gate 目录；规则配置在 pyproject.toml
+        # [tool.ruff.lint]（E402 全局豁免）。
+        run: ruff check --output-format=github app/ tests/ scripts/ main.py manage.py
+
   docker-build-smoke:
     name: Independent Production Image Build
     if: github.event_name == 'pull_request'
@@ -94,6 +138,71 @@ jobs:
             PI_VENDOR_PIN=${{ env.PI_VENDOR_PIN }}
           cache-from: type=gha,scope=docker-smoke
           cache-to: type=gha,mode=max,scope=docker-smoke
+
+  # ============ 快门层：制图 / Harness 闭环 smoke（确定性，release-blocking）============
+  # 2026-12-20（P1 提速 WP3）：cartography-smoke 原定义在 test-perf 之后（定义序
+  # #10），本波前移至与镜像构建同一分组（两者均零 needs、同层并发，cartography
+  # 不需要镜像）。实证注记（12-20 取证，run 50377399420/50600881215）：同层
+  # 作业同刻整批派发，单执行器上的启动先后由 runner 队列动态决定，定义位置
+  # 不是调度优先级——前移的价值是快门层分组可读性 + 与镜像构建同层并行的
+  # 事实声明（依赖图前后对照见本波 DECISIONS.md）；12-18 run 里制图门排队
+  # 2h07m 是执行器被占用，不是依赖边等待。
+  cartography-smoke:
+    name: Cartography & Harness Closed-Loop Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Install CJK fonts + raster/PDF/GDAL CLI tools
+        # 与 test-backend 同口径：cartography/perf 矩阵里的
+        # test_frame_product_export_artifacts 等需要 rsvg-convert/pdftoppm。
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk librsvg2-bin poppler-utils gdal-bin
+          fc-cache -f
+
+      - name: Install Dependencies
+        # 仅装核心依赖 + 测试工具（无需 Postgres service）。cartography smoke
+        # 走纯 Python 语义校验 + Harness V2 evidence model + ref 真实解析，
+        # 不依赖 Node / Chromium（浏览器 runtime 门在独立 runtime-validator
+        # lane，#532）。
+        run: pip install -c requirements.lock -r requirements-dev.txt
+
+      - name: Set Environment Variables
+        run: |
+          echo "REDIS_URL=redis://localhost:6379/0" >> $GITHUB_ENV
+          echo "JWT_SECRET_KEY=ci-test-secret-key-32-chars-ok" >> $GITHUB_ENV
+          echo "ENV=development" >> $GITHUB_ENV
+          echo "LLM_API_KEY=test-key-not-real" >> $GITHUB_ENV
+
+      - name: Run Cartography & Harness Closed-Loop Smoke
+        # 确定性 release-blocking gate（无 Node / 无 Chromium / 无 LLM / 无外网）：
+        #   - MapSpec transaction 语义（invalid mutation 不污染 last-known-good）
+        #   - ref cursor 真实解析（跨 session / 不存在 → fail，而非 100%）
+        #   - MapSpecValidity evidence ladder（no evidence ≠ success）
+        #   - 制图语义 deterministic checks（bbox overlap / geom-type / field-stops / legend）
+        #   - 故障注入子集（Redis/compiler/checkpoint failure 不产生 false-success）
+        # Playwright runtime（真实 MapLibre 渲染门）在独立的 runtime-validator
+        # lane（nightly + 手动，#532）；5~6 类 E2E 场景仍待建。
+        run: pytest -m cartography --no-cov --timeout=120 --timeout-method=thread -q
 
   # WP2 2026-12-18（单并发执行器适配）：8 个轻量只读闸此前各自重复一次检出
   # 与安装（run 49574512258 实测 29 job 合计 177 分钟、墙钟 37.6h）。按
@@ -157,6 +266,10 @@ jobs:
   # 两个 job：共享检出 / pnpm / Node / Python setup 与 frontend pnpm install。
   # 阻塞面 = lint 全部步骤 + bandit（失败即 job 红 → release-gate 失败）；
   # 依赖审计三步 continue-on-error（non-blocking，语义同原独立 job）。
+  # 2026-12-20（P1 提速 WP2）：Ruff 两步（Install/Run Ruff Check）原样迁出到
+  # 最前置的 ruff-quickcheck 独立快门作业（本文件首位；本 job 不再重复安装与
+  # 执行 Ruff，其余步骤逐字不变）。Ruff 仍是 release-blocking：ruff-quickcheck
+  # 加入 release-gate.needs（等价表见本波 DECISIONS.md）。
   lint:
     name: Code Quality Check
     runs-on: ubuntu-latest
@@ -189,27 +302,6 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: 'pip'
-
-      - name: Install Ruff Linter
-        # TEST-10：gate 工具必须 pin —— 未 pin 的 lint gate 会随上游新版
-        # 无声改变判定（新规则/新默认开关让历史绿变红或反之）。版本与本
-        # 地 .venv 对齐（0.16.8，仓库在该版本下 lint 干净）。
-        run: pip install ruff==0.16.8
-
-      - name: Run Ruff Check
-        # Blocking gate on production code, tests, root entrypoints, and the
-        # scripts/ CLI/gate directory. The app/ backlog was cleared in the
-        # lint-cleanup PRs and tests/ + root entrypoints were cleared to 0 in
-        # #303, so this actually blocks and keeps the test suite lint-clean.
-        # #1691（TEST-02）：scripts/ 纳入目标集 —— 该目录 64 个 .py 含 4 个
-        # release-blocking 门禁脚本自身（debt_ratchet / check_dependency_bounds
-        # / check_import_boundaries / generate_endpoint_scope_matrix），守门人
-        # 此前自己不被 lint。存量已清零（F401/F841/F541 三处真实错误修复 +
-        # pyproject 增加 "scripts/**" = ["T20"]：CLI stdout 即契约，同 tests/**）。
-        # 与 scripts/ci-local.sh 的 ruff 命令逐字一致（test_ci_local_gate_contract
-        # 钉住二者对齐）。Config lives in pyproject.toml
-        # [tool.ruff.lint] (E402 ignored globally by policy).
-        run: ruff check --output-format=github app/ tests/ scripts/ main.py manage.py
 
       - name: Mypy Check (allowlist ratchet)
         # #1377 ISSUE-057：[tool.mypy] files=app/core 白名单棘轮 ——
@@ -589,16 +681,13 @@ jobs:
           files: ./coverage.xml
           fail_ci_if_error: false
 
-  # ============ Stage 2a: 迁移链对真实 PostGIS 的执行门（#476，已并入
-  # perf-budget-gate）============
-  # 之前所有测试从全新 create_all 起步 —— 迁移链从未在真实 Postgres 上执行过
-  # （含 PostGIS 专属的 0011），模型↔迁移漂移完全不可见（如 0016 修复的
-  # knowledge_documents.org_id/creator_id）。deploy 路径（entrypoint /
-  # k8s initContainer）现在会真正执行 alembic upgrade head，此 lane 在 PR
-  # 阶段验证同一件事：链能在 PostGIS 上跑通，且产出与 Base.metadata 一致。
-  # WP2 2026-12-18：原独立 job（DB Migration Gate (PostGIS)）整体并入下方
-  # perf-budget-gate 合并 job（PostGIS service container 随迁），步骤逐字
-  # 保留、release-blocking 身份不变（perf-budget-gate 在 release-gate.needs）。
+  # ============ Stage 2a: 迁移链对真实 PostGIS 的执行门（#476）============
+  # WP2 2026-12-18：原独立 job（DB Migration Gate (PostGIS)）并入
+  # perf-budget-gate 合并 job（PostGIS service container 随迁）。
+  # 2026-12-20（P1 提速 WP3）：迁移门整体迁入 real-services-smoke（复用其
+  # postgis service，每条 run 少拉一次 PostGIS + 少一次全量安装），步骤逐字
+  # 保留、release-blocking 身份不变（real-services-smoke 在 release-gate.needs）。
+  # 本 job 不再有 service container。
 
   # ============ Stage 2a-2: 真实服务 smoke lane (#477, #531) ============
   # test-backend 配了 postgis + redis service container，但套件实际跑
@@ -613,6 +702,14 @@ jobs:
   # 使 production celery app（app.services.task_queue）脱离 conftest 的
   # eager/memory 钉扎 —— 真实 worker（-A app.services.task_queue）投递生产
   # 任务并取回结果，不再只验证 toy app。
+  #
+  # 2026-12-20（P1 提速 WP3）：DB Migration Gate (PostGIS)（#476）整体迁入本
+  # lane（服务复用）。原 perf-budget-gate 与本 lane 各拉一个 postgis service
+  # container；合并后每条 run 少拉一次 PostGIS、少一次全量依赖安装（12-19 波
+  # D4 建议 #3）。迁移门语义逐字保留（步骤、env、顺序不变，仍为
+  # release-blocking：本 job 在 release-gate.needs，迁移失败即本 job 红 →
+  # release-gate 红），服务凭据与迁移门原值完全一致
+  # （test_user/test_pass/test_db）。
   real-services-smoke:
     name: Real Services Smoke (PostGIS + Redis + Celery)
     runs-on: ubuntu-latest
@@ -681,6 +778,47 @@ jobs:
           # production worker 在本地挂死。真 lane 必须显式亮明身份。
           echo "REAL_SERVICES=1" >> $GITHUB_ENV
 
+      # ── DB Migration Gate (PostGIS)（#476；2026-12-20 P1 提速 WP3 迁入，
+      #    与上方 postgis service 复用同一容器；步骤逐字保留）──
+      # 背景（#476）：此前所有测试从全新 create_all 起步——迁移链从未在真实
+      # Postgres 上执行过（含 PostGIS 专属的 0011），模型↔迁移漂移完全不可见
+      # （如 0016 修复的 knowledge_documents.org_id/creator_id）。deploy 路径
+      # （entrypoint / k8s initContainer）会真正执行 alembic upgrade head，
+      # 本 gate 在 PR 阶段验证同一件事：链能在 PostGIS 上跑通，且产出与
+      # Base.metadata 一致。
+      - name: Bootstrap fresh PostGIS through production entrypoint
+        # PostGIS 自带 extension 表：必须通过真实入口探测，再跑完整迁移链。
+        # 只运行 alembic 会漏掉将扩展表误判成 legacy 的启动拒绝。
+        # 顺序约束：迁移门必须在下方冒烟 pytest 之前——本步骤要求全新受管库
+        # （ADOPT_LEGACY_SCHEMA=false）；冒烟里的
+        # test_postgres_full_chain_and_postgis 会 down base→up head，置于迁移
+        # 门之后不会污染其判定。
+        env:
+          DATABASE_URL: postgresql://test_user:test_pass@localhost:5432/test_db
+          ADOPT_LEGACY_SCHEMA: 'false'
+          SKIP_DB_MIGRATIONS: 'false'
+          DB_MIGRATION_RETRIES: '1'
+        run: sh deploy/docker-entrypoint.sh true
+
+      - name: Run Alembic Upgrade Head against PostGIS
+        env:
+          DATABASE_URL: postgresql://test_user:test_pass@localhost:5432/test_db
+        run: alembic upgrade head
+
+      - name: Migration Number Allocation Check (V9 P6)
+        # 多线并发防撞号（0034×4 / 0035×3 两轮现场）：revision id 全局唯一、
+        # 前缀不得跨段位、单头强校验。规则见 docs/dev/migration-protocol.md，
+        # 登记簿 migrations/.alloc.json。
+        run: python scripts/alloc_migration.py --check
+
+      - name: Model vs Migration Drift Check
+        # 迁移建出的 schema 必须覆盖模型声明的表/列/索引 —— 漂移即失败
+        # （这正是 #476 的根因：模型加列而迁移链不跟，生产库静默缺列）。
+        env:
+          MIGRATION_DRIFT_DB_URL: postgresql://test_user:test_pass@localhost:5432/test_db
+          JWT_SECRET_KEY: ci-test-secret-key-32-chars-ok
+        run: pytest tests/test_deploy_migration_wiring.py::test_migrated_schema_matches_models --no-cov -q
+
       - name: Run Real-Services Smoke
         # 与 test-backend 同批 service container：asyncpg 真实往返、PostGIS
         # geometry 类型、真实 Redis SET/GET/EXPIRE/TTL/pipeline、真实 celery
@@ -741,15 +879,18 @@ jobs:
   # ============ Stage 2a-4: 项目依赖组合并 job（WP2 2026-12-18）============
   # 合并组 C（key 保留 perf-budget-gate 以稳住 release-gate 契约测试与
   # required-check 上下文名），包含三个原独立轻量闸，共享一次检出 + 一次
-  # 全量 Python 安装 + 一个 PostGIS service container：
+  # 全量 Python 安装：
   #   1) GIS Manifest Strict Gate（原 gis-manifest-gate）：非阻塞信号闸，
   #      两步全部 continue-on-error —— 失败标红本步但不拖垮本 job，
-  #      与原「不在 release-gate.needs」语义等价；
+  #      与原「不在 release DAG」语义等价；
   #   2) Performance Budget Gate（TEST-01：纳入发布 DAG）：阻塞，命令逐字
   #      复刻 quality-e2e.yml 的 perf-budgets lane（--self-test 自证 +
   #      20 迭代预算门）；
-  #   3) DB Migration Gate (PostGIS)（#476）：阻塞，PostGIS service 上执行
-  #      完整迁移链 + alloc 检查 + 模型↔迁移 drift check。
+  #   3) DB Migration Gate (PostGIS)（#476）：2026-12-20（P1 提速 WP3）迁入
+  #      real-services-smoke（postgis service 复用，每条 run 少拉一次
+  #      PostGIS、少一次全量安装）；步骤逐字保留、release-blocking 身份不变
+  #      （real-services-smoke 在 release-gate.needs）。本 job 不再有
+  #      service container。
   # 阻塞判定不变：任一阻塞步骤失败 → 本 job 红 → release-gate 跳过 →
   # build/deploy 不启动。单并发执行器上 job 数 -2、全量安装 -2 次、检出 -2 次。
   perf-budget-gate:
@@ -757,22 +898,9 @@ jobs:
     runs-on: ubuntu-latest
     # hang 保护上界（review P3-3：不取原三 job 串行和 70——共享检出/安装
     # 已消除其主要来源）。共享安装后典型实跑 ~10 分钟（run 49574512258
-    # 三闸合计 8.8 分钟）。
+    # 三闸合计 8.8 分钟）；迁移门迁出后本 job 典型实跑 ~6-8 分钟，
+    # 上界不动（预算线 20 迭代的机速方差留余量）。
     timeout-minutes: 45
-    services:
-      postgres:
-        image: postgis/postgis:15-3.4
-        env:
-          POSTGRES_USER: test_user
-          POSTGRES_PASSWORD: test_pass
-          POSTGRES_DB: test_db
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -847,35 +975,9 @@ jobs:
           path: perf-report.json
           retention-days: 14
 
-      # ── 3) DB Migration Gate (PostGIS)（阻塞，#476）──
-      - name: Bootstrap fresh PostGIS through production entrypoint
-        # PostGIS 自带 extension 表：必须通过真实入口探测，再跑完整迁移链。
-        # 只运行 alembic 会漏掉将扩展表误判成 legacy 的启动拒绝。
-        env:
-          DATABASE_URL: postgresql://test_user:test_pass@localhost:5432/test_db
-          ADOPT_LEGACY_SCHEMA: 'false'
-          SKIP_DB_MIGRATIONS: 'false'
-          DB_MIGRATION_RETRIES: '1'
-        run: sh deploy/docker-entrypoint.sh true
-
-      - name: Run Alembic Upgrade Head against PostGIS
-        env:
-          DATABASE_URL: postgresql://test_user:test_pass@localhost:5432/test_db
-        run: alembic upgrade head
-
-      - name: Migration Number Allocation Check (V9 P6)
-        # 多线并发防撞号（0034×4 / 0035×3 两轮现场）：revision id 全局唯一、
-        # 前缀不得跨段位、单头强校验。规则见 docs/dev/migration-protocol.md，
-        # 登记簿 migrations/.alloc.json。
-        run: python scripts/alloc_migration.py --check
-
-      - name: Model vs Migration Drift Check
-        # 迁移建出的 schema 必须覆盖模型声明的表/列/索引 —— 漂移即失败
-        # （这正是 #476 的根因：模型加列而迁移链不跟，生产库静默缺列）。
-        env:
-          MIGRATION_DRIFT_DB_URL: postgresql://test_user:test_pass@localhost:5432/test_db
-          JWT_SECRET_KEY: ci-test-secret-key-32-chars-ok
-        run: pytest tests/test_deploy_migration_wiring.py::test_migrated_schema_matches_models --no-cov -q
+      # ── DB Migration Gate (PostGIS)（阻塞，#476）已迁入 real-services-smoke
+      #    （2026-12-20 P1 提速 WP3，postgis service 复用；步骤/env/顺序逐字
+      #    保留，release-blocking 不变——见该 job 内的同名步骤）──
 
   test-perf:
     name: Performance Regression Gate
@@ -919,63 +1021,8 @@ jobs:
         # 专属，避免打满本 job 的 180s thread timeout。
         run: pytest tests/benchmarks/test_perf_harness.py tests/benchmarks/test_transport_perf.py tests/benchmarks/test_job_runtime_perf.py tests/benchmarks/test_provenance_perf.py tests/benchmarks/test_llm_http_pooling_perf.py tests/benchmarks/test_perf_mapspec_mutation_cost.py tests/benchmarks/test_dispatch_stall_perf.py tests/benchmarks/test_perf_large_workspace.py tests/benchmarks/test_data_control_plane_v5.py tests/perf/test_runtime_v2_perf_contracts.py tests/benchmarks/test_gis_registry_perf.py tests/benchmarks/test_template_registry_perf.py tests/benchmarks/test_planner_runtime_perf.py tests/benchmarks/test_pi_perf.py tests/benchmarks/test_data_runtime_v2_perf.py tests/benchmarks/test_geobench_v3.py tests/benchmarks/test_quality_scenario_corpus_perf.py tests/benchmarks/test_network_closest_facility_perf.py -m perf --no-cov --timeout=180 --timeout-method=thread -q
 
-  # ============ Stage 2c: 制图 / Harness 闭环 smoke（确定性，release-blocking）============
-  cartography-smoke:
-    name: Cartography & Harness Closed-Loop Gate
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    services:
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: 'pip'
-
-      - name: Install CJK fonts + raster/PDF/GDAL CLI tools
-        # 与 test-backend 同口径：cartography/perf 矩阵里的
-        # test_frame_product_export_artifacts 等需要 rsvg-convert/pdftoppm。
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y fonts-noto-cjk librsvg2-bin poppler-utils gdal-bin
-          fc-cache -f
-
-      - name: Install Dependencies
-        # 仅装核心依赖 + 测试工具（无需 Postgres service）。cartography smoke
-        # 走纯 Python 语义校验 + Harness V2 evidence model + ref 真实解析，
-        # 不依赖 Node / Chromium（浏览器 runtime 门在独立 runtime-validator
-        # lane，#532）。
-        run: pip install -c requirements.lock -r requirements-dev.txt
-
-      - name: Set Environment Variables
-        run: |
-          echo "REDIS_URL=redis://localhost:6379/0" >> $GITHUB_ENV
-          echo "JWT_SECRET_KEY=ci-test-secret-key-32-chars-ok" >> $GITHUB_ENV
-          echo "ENV=development" >> $GITHUB_ENV
-          echo "LLM_API_KEY=test-key-not-real" >> $GITHUB_ENV
-
-      - name: Run Cartography & Harness Closed-Loop Smoke
-        # 确定性 release-blocking gate（无 Node / 无 Chromium / 无 LLM / 无外网）：
-        #   - MapSpec transaction 语义（invalid mutation 不污染 last-known-good）
-        #   - ref cursor 真实解析（跨 session / 不存在 → fail，而非 100%）
-        #   - MapSpecValidity evidence ladder（no evidence ≠ success）
-        #   - 制图语义 deterministic checks（bbox overlap / geom-type / field-stops / legend）
-        #   - 故障注入子集（Redis/compiler/checkpoint failure 不产生 false-success）
-        # Playwright runtime（真实 MapLibre 渲染门）在独立的 runtime-validator
-        # lane（nightly + 手动，#532）；5~6 类 E2E 场景仍待建。
-        run: pytest -m cartography --no-cov --timeout=120 --timeout-method=thread -q
+  # ============ Stage 2c: 制图 / Harness 闭环 smoke（已前移至快门层，
+  # 与镜像构建同层并行；2026-12-20 P1 提速 WP3，步骤逐字未变）============
 
   # ============ Stage 2c-2: Playwright runtime validator（#532；nightly + 手动）============
   # test_runtime_validator_full_flow 之前在**所有** lane 都 self-skip：没有任何 lane
@@ -1300,7 +1347,8 @@ jobs:
     # #400: nginx -t SSE/keepalive 语法门必须进入发布 DAG —— 否则坏的
     # location 正则可以带着绿色 release-gate 上生产。（WP2 后位于 config-gates。）
     # #476: PostGIS 上执行迁移链 + drift check 同理 —— 迁移跑不通 / 模型与
-    # 迁移漂移的 PR 不能进入 build→deploy。（WP2 后位于 perf-budget-gate。）
+    # 迁移漂移的 PR 不能进入 build→deploy。（WP2 后位于 perf-budget-gate；
+    # 2026-12-20 P1 提速 WP3 起位于 real-services-smoke，needs 成员不变。）
     # #477: real-services-smoke（真实 PostGIS/Redis/celery 投递 smoke）同理
     # —— prod-backend 回归不能带着绿色 gate 上生产。
     # TEST-01：contract-gate（API 契约 / OpenAPI 快照 / api-docs drift /
@@ -1311,10 +1359,13 @@ jobs:
     # db-migrations 由 perf-budget-gate 覆盖（迁移步骤 blocking）。
     # gis-manifest-gate 与 dependency-audit 原本就不在 needs（非阻塞），
     # 合并后靠步骤级 continue-on-error 维持同一非阻塞语义。
-    needs: [lint, config-gates, test-backend-gate, test-frontend, test-perf, cartography-smoke, real-services-smoke, contract-gate, perf-budget-gate]
+    # 2026-12-20（P1 提速 WP2，needs 9→10，闸门集合等价）：ruff-quickcheck
+    # 加入 needs —— 原 Ruff 是 lint 内的阻塞步骤，迁出到独立快门作业后，
+    # 由本 needs 维持同一 release-blocking 身份（Ruff 红即 release-gate 红）。
+    needs: [ruff-quickcheck, lint, config-gates, test-backend-gate, test-frontend, test-perf, cartography-smoke, real-services-smoke, contract-gate, perf-budget-gate]
     steps:
       - name: Release gate passed
-        run: echo "All release-blocking checks (quality, backend, frontend, security, perf, cartography, contract, perf-budget) passed."
+        run: echo "All release-blocking checks (ruff, quality, backend, frontend, security, perf, cartography, contract, perf-budget) passed."
 
   # ============ Stage 4: 构建镜像 ============
   build:
