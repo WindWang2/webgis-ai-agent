@@ -10,7 +10,7 @@
 - PR #2490 p4: Python 执行工作台 v4——排队行续租、环境锁文件、运行对比与回放、单元格依赖图、整页刷新恢复（ADR-0358）。
 - PR #2491 p5: 工作流通知投递强化——在途租约清扫、按工作流维度匹配纠错、入队失败自愈、投递健康视图、签名固定向量（ADR-0359）。
 - PR #2499 merge: P1–P5 五路一次集成——P5 迁移撞号重编 0127→0128 并按协议补领号、追加型冲突收口、派生文件统一再生成、owner-isolation 矩阵补登记 P4 四端点。
-- 主干修复：ADS Source Registry Lint 补齐 `pydantic-settings` / `httpx` 钉版；移除已不存在的 `Security Scan` 必检上下文（bandit 仍为 Code Quality Check 阻塞步骤）；通知出站模型显式注册；测试环境补齐两个 egress 扩展键；栅格 opener 测试显式钉定超时；补齐 `fetch_external_json` / `geodesy_overlay` 能力声明与平台绑定、StoryMap 域关键词；修正 artifact_registry 静态探针误报；刷新 parity golden；加固 j95 刷新后 tab/面板恢复等待，消除并发负载下的折叠竞态；导入工作台测试等待提交按钮可用窗口放宽至 5s，消除高负载假红；`fastapi` 补丁版随 lockfile-freshness 更新至 0.168.4 并验证。
+- PR #2500 fix: 主干修复——ADS Source Registry Lint 补齐 `pydantic-settings` / `httpx` 钉版；移除已不存在的 `Security Scan` 必检上下文（bandit 仍为 Code Quality Check 阻塞步骤）；通知出站模型显式注册；测试环境补齐两个 egress 扩展键；栅格 opener 测试显式钉定超时；补齐 `fetch_external_json` / `geodesy_overlay` 能力声明与平台绑定、StoryMap 域关键词；修正 artifact_registry 静态探针误报；刷新 parity golden；加固 j95 刷新后 tab/面板恢复等待，消除并发负载下的折叠竞态；导入工作台测试等待提交按钮可用窗口放宽至 5s，消除高负载假红；`fastapi` 补丁版随 lockfile-freshness 更新至 0.168.4 并验证。
 
 ## [0.1.19] - 2026-12-20
 
