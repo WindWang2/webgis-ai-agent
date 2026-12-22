@@ -119,6 +119,14 @@ MATRIX: Dict[Tuple[str, str, str], Tuple[str, Tuple[str, ...]]] = {
     # ADR-0354 WP5 产物直接出版（#2484 合并时漏标 —— P3 收口 2026-12-20 按真实
     # 接线补注：require_owned_session 依赖级守卫，体内无额外归属谓词）。
     ("python_exec", "POST", "/sessions/{session_id}/python/runs/{run_id}/publish"): ("session", ()),
+    # ADR-0358 Python 工作台 v4 四端点（#2490 合并时漏标 —— 五路集成 2026-12-22 按
+    # 真实接线补注：全部挂 require_owned_session 依赖级守卫；run_id / other_run_id
+    # 经 run_store.get_run_row(db, session_id, …) 会话域守卫（compare 两次读取同门），
+    # 体内无额外归属谓词——与上方 python_exec 各行同款标注）。
+    ("python_exec", "GET", "/sessions/{session_id}/python/runs/{run_id}/compare/{other_run_id}"): ("session", ()),
+    ("python_exec", "POST", "/sessions/{session_id}/python/runs/{run_id}/env-lock"): ("session", ()),
+    ("python_exec", "POST", "/sessions/{session_id}/python/runs/{run_id}/replay"): ("session", ()),
+    ("python_exec", "POST", "/sessions/{session_id}/python/workflow/preview"): ("session", ()),
     # ── 会话分叉/模型/导出导入（ADR-0344 + #2465）────────────────────────
     ("session_fork_views", "GET", "/chat/sessions/{session_id}/fork-tree"): ("session", ()),
     ("session_model_views", "GET", "/sessions/{session_id}/model"): ("session", ()),
