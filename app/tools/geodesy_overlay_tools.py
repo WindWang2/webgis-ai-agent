@@ -17,7 +17,7 @@ import math
 from datetime import datetime, timezone
 from typing import Any, List, Optional
 
-from app.lib.gis.geodesy import geodesic_circle_ring
+from app.lib.gis.geodesy import geodesic_arc_split, geodesic_circle_ring
 from app.lib.gis.longitude import split_geometry_at_antimeridian
 from app.lib.gis.solar import night_terminator_ring, subsolar_point
 from app.tools.registry import ToolRegistry, tool
@@ -107,18 +107,22 @@ def register_geodesy_overlay_tools(registry: ToolRegistry) -> None:
             "测地/晨昏几何覆加计算（纯几何，无网络）："
             "solar_terminator=给定 UTC 时刻的全球昼夜晨昏线夜侧多边形（真实波浪边界，"
             "约覆盖一半地表）；geodesic_circle=WGS84 椭球测地圆（高纬自然变形，"
-            "跨 ±180 已正确拆段——ISS 可视覆盖圈/测地缓冲）；split_track=位置序列"
+            "跨 ±180 已正确拆段——ISS 可视覆盖圈/测地缓冲）；great_circle_arc=两点间大圆航线"
+            "（椭球面等距插值、向高纬自然弯曲、跨 ±180 拆段无拉丝——跨洋航线/光缆路径）；split_track=位置序列"
             "跨反子午线拆段轨迹（轨道正弦波无横穿全图的水平拉丝）。"
             "\n何时用：航天追踪（ISS 星下点轨迹+覆盖圈+晨昏线）、测地缓冲、昼夜态势。"
             "\n交付：内联 GeoJSON Feature（小载荷）—— 再以 webgis_layer_upsert 等"
             "图层事务挂载；属性携带计算证据（直射点/半径/时刻）。"
         ),
         param_descriptions={
-            "op": "solar_terminator | geodesic_circle | split_track",
+            "op": "solar_terminator | geodesic_circle | great_circle_arc | split_track",
             "when_utc": "ISO8601 时刻（solar_terminator 用；缺省=当前 UTC）",
             "center": "[lng, lat]（geodesic_circle 用）",
             "radius_km": "半径公里（geodesic_circle 用；0 < r ≤ 20000）",
             "coordinates": "[[lng,lat],...]（split_track 用；≤2000 点）",
+            "start": "[lng,lat] 起点（great_circle_arc 用）",
+            "end": "[lng,lat] 终点（great_circle_arc 用）",
+            "n_points": "弧插值点数（great_circle_arc 用，默认 96，2~512）",
             "session_id": "会话 id（dispatch 自动注入）",
         },
         examples=[
@@ -147,6 +151,9 @@ def register_geodesy_overlay_tools(registry: ToolRegistry) -> None:
         center: Any = None,
         radius_km: Optional[float] = None,
         coordinates: Any = None,
+        start: Any = None,
+        end: Any = None,
+        n_points: Optional[int] = None,
         session_id: str = "",
     ) -> dict[str, object]:
         kind = (op or "").strip().lower()
@@ -222,6 +229,49 @@ def register_geodesy_overlay_tools(registry: ToolRegistry) -> None:
                 },
                 "parts": len(parts),
                 "message": "WGS84 测地圆（高纬自然变形）；跨 ±180 已拆段无拉丝。",
+            }
+
+        if kind == "great_circle_arc":
+            s, err = _parse_center(start)
+            if err:
+                return _err(f"start: {err}")
+            e, err = _parse_center(end)
+            if err:
+                return _err(f"end: {err}")
+            try:
+                nn = int(n_points) if n_points is not None else 96
+            except (TypeError, ValueError):
+                return _err("n_points 非整数")
+            if not (2 <= nn <= 512):
+                return _err("n_points 须在 [2,512]")
+            try:
+                parts = geodesic_arc_split(list(s), list(e), n=nn)
+            except ValueError as exc:
+                return _err(str(exc))
+            lines = [[[lng, lat] for lng, lat in part] for part in parts if len(part) >= 2]
+            if not lines:
+                return _err("arc 计算为空")
+            if len(lines) == 1:
+                out_geom = {"type": "LineString", "coordinates": lines[0]}
+            else:
+                out_geom = {"type": "MultiLineString", "coordinates": lines}
+            return {
+                "status": "success",
+                "feature": {
+                    "type": "Feature",
+                    "geometry": out_geom,
+                    "properties": {
+                        "kind": "great_circle_arc",
+                        "start_lng": s[0],
+                        "start_lat": s[1],
+                        "end_lng": e[0],
+                        "end_lat": e[1],
+                        "datum": "WGS84",
+                        "antimeridian_split": len(lines) > 1,
+                    },
+                },
+                "parts": len(lines),
+                "message": "两点间大圆航线（椭球面等距插值、向高纬弯曲）；跨 ±180 已拆段无拉丝。",
             }
 
         if kind == "split_track":

@@ -17,6 +17,7 @@ from app.tools.strict_schema_types import (
 )
 from app.lib.geo_processor.core import extract_declared_crs
 from app.services.spatial_analyzer import SpatialAnalyzer
+from app.lib.geo_analysis.statistics import calculate_sde
 from app.tools._utils import cached_tool, trim_features, std_error_response
 from app.lib.gis.algorithm_registry import get_algorithm_registry
 from app.lib.gis.backend_selection import ScaleProfile, select_backend
@@ -175,6 +176,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            tier=2, domains=["statistics"],
            param_descriptions={
                "geojson": "输入点要素 GeoJSON FeatureCollection 或数据引用(ref:xxx)",
+               "scale": "椭圆的 σ 倍数（默认 1.0 即 1σ；双业态对比常用 1σ+2σ 双环——分两次调用传 1.0/2.0）",
            },
            side_effect="deterministic_compute",
            network=False,
@@ -187,12 +189,14 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="inline_small",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def standard_deviational_ellipse(geojson: GeoJSONArg) -> dict:
+    def standard_deviational_ellipse(geojson: GeoJSONArg, scale: float = 1.0) -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
             raise ValueError("invalid GeoJSON input: could not parse a FeatureCollection")
         # #1110 review M5: forward the full FC (CRS preservation).
-        res = SpatialAnalyzer.statistics(data, spatial_stats=True)
+        # qa-cases-v2（Case-11）：直链 calculate_sde 透传 scale σ 倍数——
+        # statistics dispatcher 无 scale 通道，绕行避免侵入签名。
+        res = calculate_sde(data, scale=float(scale))
         return res.to_llm_response()
 
     @tool(registry, name="moran_i",
@@ -814,7 +818,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
                "凸包计算：包住整组要素的最小凸多边形，附 area_km2 与 feature_count。可选 group_by 分组。"
                "\n何时用：『XX 类设施的服务范围大致是多大』；做点群空间范围的快速包络；"
                "聚类预处理 (找出几个 group 的大致边界)。"
-               "\n何时不用：(1) 要紧贴形状的边界 — 用 alpha shape (需自定义) 或 concave hull (未实现)；"
+               "\n何时不用：(1) 要紧贴形状的边界 — 用 concave_hull（已支持分组凹包）；"
                "(2) 仅需 bbox — 用 spatial_stats 看 bbox 字段；"
                "(3) 圈出 DBSCAN 聚类的核心 — 用 spatial_cluster 后再 convex_hull 配合 group_by。"
                "\n关键约束：至少 3 个要素；输出始终 Polygon (即使输入是线/面)。"
@@ -837,6 +841,79 @@ def register_spatial_stats_tools(registry: ToolRegistry):
     def convex_hull(geojson: GeoJSONArg, group_by: str = "") -> dict:
         res = SpatialAnalyzer.convex_hull(geojson, group_by=group_by)
         return res.to_llm_response()
+
+    @tool(registry, tier=2, domains=["statistics"], name="concave_hull",
+           description=(
+               "凹包计算：为点群生成贴合凹凸轮廓的边界多边形（shapely 原生 concave hull，"
+               "ratio 控制贴合度：0 最凹、1 等同凸包）。按 group_field 分组逐簇生成，"
+               "噪点组（label=-1）自动排除——DBSCAN 商圈/栖息地范围/簇边界的标准配套。"
+               "\n何时用：DBSCAN 聚类后的商圈边界勾勒；点群的贴合外包络（非粗糙矩形/凸包）。"
+               "\n何时不用：(1) 只需凸包 — convex_hull 更快；(2) 组内点数 < 3 无法成面。"
+               "\n关键约束：输入需带分组字段（默认 cluster，与 spatial_cluster 输出契约对齐）。"
+           ),
+           param_descriptions={
+               "geojson": "输入点要素 GeoJSON FeatureCollection 或数据引用(ref:xxx)",
+               "group_field": "分组属性字段名（默认 cluster，承接 spatial_cluster 输出）",
+               "ratio": "贴合度 0~1（0 最凹贴合、1 凸包），默认 0.3",
+           },
+           side_effect="deterministic_compute",
+           network=False,
+           deterministic=True,
+           latency_class="fast",
+           memory_class="medium",
+           scale_class="medium",
+           tags=("凹包", "concave hull", "商圈边界", "簇边界", "包络"),
+           output_semantic_type="geojson_fc",
+           result_size_policy="inline_small",
+           crs_semantics="auto_project",
+           failure_modes=("invalid_args", "missing_data"))
+    def concave_hull(geojson: GeoJSONArg, group_field: str = "cluster", ratio: float = 0.3) -> dict:
+        from app.lib.geo_analysis.hull_ops import concave_hulls_by_group
+        data = safe_parse_geojson(geojson)
+        if not isinstance(data, dict):
+            raise ValueError("invalid GeoJSON input: could not parse a FeatureCollection")
+        res = concave_hulls_by_group(data, group_field=group_field, ratio=float(ratio))
+        return res.to_llm_response()
+
+    @tool(registry, tier=2, domains=["statistics"], name="lorenz_gini",
+           description=(
+               "洛伦兹曲线+基尼系数：资源分配公平性的经典测度。输入各区单元的资源量"
+               "（如绿地面积/收入）与人口权重，返回按人均升序的累计份额曲线点列"
+               "（population_share/value_share 成对，可直接给图表绘制，45° 平等线"
+               "为 y=x 参照）与 0~1 域基尼系数。"
+               "\n何时用：公园绿地/医疗资源/收入的人口加权分配公平性评估。"
+               "\n何时不用：纯空间分布集聚（用 moran_i/hotspot_analysis）。"
+               "\n关键约束：values 与 weights 等长、非负有限；全零资源返回退化标记。"
+           ),
+           param_descriptions={
+               "values": "各区单元资源量数组（如每普查区绿地面积 m²）",
+               "weights": "可选人口权重数组（缺省等权）",
+           },
+           side_effect="deterministic_compute",
+           network=False,
+           deterministic=True,
+           latency_class="fast",
+           memory_class="light",
+           scale_class="small",
+           tags=("洛伦兹", "基尼", "gini", "lorenz", "公平性", "inequality"),
+           output_semantic_type="json",
+           result_size_policy="inline_small",
+           failure_modes=("invalid_args",))
+    def lorenz_gini_tool(values: list, weights: list = None) -> dict:
+        from app.lib.geo_analysis.inequality import lorenz_gini as _lg
+        try:
+            res = _lg(values, weights)
+        except ValueError as exc:
+            return {"status": "error", "code": "invalid_args", "message": str(exc)}
+        return {
+            "status": "ok",
+            "gini": res["gini"],
+            "curve": res["curve"],
+            "total_value": res.get("total_value"),
+            "total_weight": res.get("total_weight"),
+            "degenerate": res.get("degenerate"),
+            "equality_line": [{"population_share": 0.0, "value_share": 0.0}, {"population_share": 1.0, "value_share": 1.0}],
+        }
 
     @tool(registry, tier=2, domains=["statistics"], name="multi_ring_buffer",
            description=(
