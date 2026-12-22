@@ -357,6 +357,40 @@ def cache_stats() -> Dict[str, Any]:
 def cached_bytes() -> int:
     """进程内缓存的近似常驻字节合计（``MAX_BYTES`` 预算的当前占用）。"""
     return sum(entry.approx_bytes for entry in _MEM.values())
+async def cached_get_text(
+    provider: str,
+    url: str,
+    *,
+    ttl_s: float = DEFAULT_TTL_S,
+    timeout: float = 30.0,
+) -> str | dict:
+    """``cached_get_json`` 的 raw-text 变体 —— qa-cases-v2（CSV/DAT 表格接入层）。
+
+    与 JSON 版共享：熔断/限流（tracked 同通道）+ 进程内 TTL + 磁盘缓存
+    （文本载荷以 {"_text": ...} 封套复用同一落盘格式——键派生/读取链不变）。
+    返回文本字符串；失败返回 {"error": ...}（不缓存）。
+    """
+    key = cache_key(provider, url)
+    now = time.time()
+    if ttl_s > 0:
+        hit = _mem_get(key, now)
+        if hit is not None and now - hit.fetched_at < ttl_s and isinstance(hit.data, dict) and "_text" in hit.data:
+            return hit.data["_text"]
+        disk = await asyncio.to_thread(_read_disk, key, ttl_s)
+        if isinstance(disk, dict) and "_text" in disk:
+            await _mem_put(key, disk, ttl_s, now)
+            return disk["_text"]
+
+    from app.services.provider_health import tracked_provider_get_text
+
+    result = await tracked_provider_get_text(provider, url, timeout=timeout)
+    if isinstance(result, str):
+        if ttl_s > 0:
+            envelope = {"_text": result}
+            await _mem_put(key, envelope, ttl_s, time.time())
+            _write_disk(key, url, envelope)
+        return result
+    return result
 
 
 def clear_memory_cache() -> None:
