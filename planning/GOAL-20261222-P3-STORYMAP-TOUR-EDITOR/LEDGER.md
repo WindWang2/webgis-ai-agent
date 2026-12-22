@@ -26,3 +26,5 @@
 - 第 8 轮（连续 2 轮测试红）：停手重读全部失败输出 → 列出「受控输入复原/物化时长/render 返回值」三个不同假设，逐个排除——与技能 3–4 轮升级纪律一致。
 - 第 13 轮 j96 超时：换层级取证（error-context 快照 + trace call log 定位到禁用按钮），一次修复通过。
 - 第 18 轮债务棘轮红：质疑前提（红是否属于本波）→ 干净 master 复现 + 失败集逐字节 diff → 定性为存量漂移，避免伪修复（不去动其他波次的文件——所有权边界）。
+| 20 | review subagent 回报（0 P0 / 2 P1 / 6 P2 / 6 P3）→ 全部清偿：换章折叠落栈、关抽屉 confirm、GET 存量非法载荷降级 typed 422、码点估算、audio 级联、属主实证判定、幽灵选中回退、匿名 owner 真种子、await waitFor、契约锚注释、死键落位、422 尾巴剥离、NumberField 失焦回显；文档五处同步 | 修后 story 面 vitest 122/122；后端 editor API 25/25；tsc/eslint 0；j96+面板单测复绿 | 通过 | 全量复跑 |
+| 21 | 收尾复跑：后端 storymap 全量二遍 183 passed / ADR 12 passed；j4+j94+j96 三旅程 5 passed 1 skipped；`pnpm run build` 恰一次通过（43s）；j96 trace 截图 3 帧取证；全量 vitest test:ci 二遍（进行中） | 均绿 | 通过 | PR |

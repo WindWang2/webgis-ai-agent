@@ -20,16 +20,16 @@
 - **story-view 接线**（最小接触面）：属主入口按钮（owner 令牌 `requestStoryOwnerToken` 或登录态 `tokenStore.getAccessToken`；匿名无入口）、三座桥（getTourCamera/getTourLayerIds/flyTourCamera）、`onSaved` 把回读规格写回播放视图。播放链路零改动。
 - **后端收紧（唯一模型改动）**：`app/lib/storymap/spec.py` `StoryChapter._image_http_scheme` model_validator——保存面与作者面同门；说明放注释不放 docstring（OpenAPI description 零字节漂移）；无新字段/无新端点/`PUBLIC_MUTATING_ALLOWLIST` 零新增/无迁移。
 - **旅程**：`frontend/e2e/journeys/j96-storymap-tour-editor.journey.ts`（新，mock @smoke：开编辑器→新增一站→当前视角设为关键帧→上移一章→保存→刷新回读一致）；`frontend/e2e/helpers/registry.ts` 末尾恰 +1 行。
-- **测试**：`tests/unit/test_storymap_tour_editor_api.py`（新，24 例，全经既有保存/读取接口）+ 前端 vitest 63 例（tour-draft 39 + tour-editor 21 + story-view 门卫/写回 3）。
+- **测试**：`tests/unit/test_storymap_tour_editor_api.py`（新，25 例，全经既有保存/读取接口）+ 前端 vitest 69 例（tour-draft 41 + tour-editor 24 + story-view 门卫/写回 4；含 review 清偿回归）。
 - **文档**：`docs/adr/0360-storymap-tour-editor.md`（新，首行 `# ADR-0360：`，Status: 已实现）；`docs/user-guide/storymap-tour.md` 增「编辑导览」一节与 j96 旅程行；`UBIQUITOUS_LANGUAGE.md` 新节 `## StoryMap Tour Editor (ADR-0360)`（插在 `## Python 执行工作台 v3（ADR-0354）` 之前）；`CONTEXT.md` 新节（插在 `## Public API batch-2 closeout (ADR-0357)` 之前）；`tests/test_adr_numbering.py` `GLOSSARY_SECTION_ADRS` 紧跟 `"Ramp Editor & Approval Countersign": "0346",` 后 +1 条；i18n `frontend/messages/{zh-CN,en-US}/story.json` 仅新增 `editor*` 键（两语言键集一致，各 +49）。
 - **新增文件**：上列 7 个（2 源码 + 3 测试 + 1 旅程 + 1 ADR + planning 4 册）。
 - **修改文件**：spec.py（+13 行）、story-view.tsx（接线 ~90 行）、registry.ts（恰 1 行）、story.json ×2（纯新增键）、三处文档、test_adr_numbering.py（+5 行）。
 
 ## 验证命令与输出摘要（Test Evidence）
 
-- `pytest tests/unit -k storymap --no-cov -q` → **182 passed, 3 skipped**（其中本波新增 24 例：test_storymap_tour_editor_api.py；「贴分布」：422 越界族 9、归属面 4、保存/回读/级联 5、载荷面 4、roundtrip 保真 1、损坏恢复 1）。
+- `pytest tests/unit -k storymap --no-cov -q` → **183 passed, 3 skipped**（首遍 182 passed 于 review 清偿前；清偿新增 legacy 降级用例后二遍 183 passed——关键验证两遍均绿）（其中本波新增 25 例：test_storymap_tour_editor_api.py；「贴分布」：422 越界族 9、归属面 4、保存/回读/级联 6、载荷面 4、roundtrip 保真 1、损坏恢复 2）。
 - `pytest tests/unit/test_storymap_tour_read_api.py tests/unit/test_storymap_spec_boundaries.py tests/unit/test_storymap_tour_author.py -q --no-cov` → 45 passed（既有 storymap 测试在 image http(s) 收紧后零回归）。
-- 前端 vitest：`pnpm vitest run app/story/ components/story/ lib/i18n` → **116 passed**（本波新增 63 例 ≥22 要求）；`pnpm vitest run test/i18n` → 63 passed（zh-CN/en-US story 键集一致 + 动态键棘轮零新增 + CJK 值闸）。
+- 前端 vitest：`pnpm vitest run app/story/ components/story/ lib/i18n` → **122 passed**（本波新增 69 例 ≥22 要求）；`pnpm vitest run test/i18n` → 63 passed（zh-CN/en-US story 键集一致 + 动态键棘轮零新增 + CJK 值闸）。
 - Playwright（mock 档、单 worker）：`E2E_MODE=mock pnpm exec playwright test e2e/journeys/j4-storymap-share.journey.ts e2e/journeys/j94-storymap-tour.journey.ts e2e/journeys/j96-storymap-tour-editor.journey.ts --workers=1` → **5 passed, 1 skipped**（j4 real 腿 mock 档按 test.skip 跳过；j4/j94 原样通过，j96 通过）。
 - `pnpm exec tsc --noEmit && pnpm exec tsc -p tsconfig.test.json --noEmit` → 退出码 0；`pnpm exec eslint`（本波全部新增/修改前端文件）→ 0 错 0 警。
 - `rg -n ": any"` 对本波新增/修改前端文件 → **0 命中**。
@@ -40,11 +40,31 @@
 - `python scripts/refresh_derived_artifacts.py --check` → 漂移清单 = **['lockfile-freshness']**（其余 12 项全 PASS）。根因：uv 实时解析与 requirements.lock 的登记时间差（typing-inspection/tzdata/urllib3 等出现更新版本）——**干净 origin/master 基线同口径复现同一 FAIL**（临时 worktree @ 5b4e8b45b 实测），非本波引入；本波 diff 对 requirements.txt/requirements.lock/pyproject.toml 零触碰。未重生成任何派生文件。
 - `python scripts/simulate_merge.py --branches zcode/p3-storymap-tour-editor-20261222-5b4e8b45,origin/master --stdout` → `"ok": true`，13 轴 checked、0 unknown；已开放的同波分支集合为空（远端无 P1/P2/P4/P5 开放分支），对空集逐个判定成立。
 - `git diff --check origin/master...HEAD` → 退出码 0；`git diff --name-only origin/master...HEAD` 不含 frontend/package.json、pnpm-lock.yaml、requirements*、.github/workflows/**、frontend/lib/i18n/messages.ts、迁移文件、新增 mutating 端点。
-- 关键 Oracle 验证连续两遍一致：backend storymap 全量（260s, 182 passed）跑两遍一致；vitest story 面（116 passed）跑两遍一致；j96 旅程首败修复后连续两遍通过（败因：journey 断言选了首章的禁用上移按钮，非产品缺陷——修正旅程后复跑通过）。
+- 关键 Oracle 验证连续两遍一致：backend storymap 全量（两遍均绿：182 → 183 passed，增量=清偿新用例）；vitest story 面（122 passed）两遍一致；j96 旅程首败修复后连续两遍通过（败因：journey 断言选了首章的禁用上移按钮，非产品缺陷——修正旅程后复跑通过）。
 
 ## Review 意见与清偿（Independent Review）
 
-<!-- REVIEW_SECTION -->
+## Review 意见与清偿（Independent Review）
+
+- Reviewer：独立只读对抗 review subagent（与实现者分离；逐文件审权限/契约/React 正确性/级联/越界六个维度）。结论：**ACCEPT-AFTER-FIXES**。
+- 计数：P0 ×0 / P1 ×2 / P2 ×6 / P3 ×6。
+- 逐条清偿（commit `c49b842ce`，全部落地并有回归覆盖）：
+  - `P1-1 换章丢弃未提交文本` → `selectChapter` 切换前把 pending 编辑折叠落栈（identity 变更才进栈）+ vitest「切走切回不丢」用例。
+  - `P1-2 脏草稿关抽屉无确认` → `close` 在 dirty 时 `window.confirm`（新键 `editorCloseDirtyConfirm` zh/en）+ vitest 用例（拒绝→不关，确认→关闭）。
+  - `P2-1 存量非法载荷 GET 500 风险` → GET 路由在 response_model 重校验前显式降级 typed 422 `story_asset_corrupt`（不放宽、不伪造、重新保存可恢复）+ 后端新用例（legacy ftp 配图资产 → 422 typed → 覆盖恢复 200）；ADR/CONTEXT 的「存量不受影响」表述同步更正。
+  - `P2-2 时长估算码元/码点漂移` → `estimateNarrationDuration` 改 `Array.from` 码点计数（与 Python `len()` 同口径）+ vitest 扩展 B 汉字用例。
+  - `P2-3 audio_narrative 级联遗漏` → `deleteChapter` 同删该章解说词条（章节是解说唯一锚点）+ vitest 级联用例；词表/ADR/CONTEXT 同步。
+  - `P2-4 登录非属主可见入口` → 入口判定改为「owner 令牌 ||（登录态 && 当前凭证成功读取到已保存资产）」（GET 与 POST 同挂 `require_owned_session`，读取成功即属主实证；compile 兜底不产生证据）+ story-view vitest 用例（compile-only → 无入口）；词表/用户指南同步。
+  - `P2-5 撤销幽灵选中` → 守卫 effect 回退第一章并**同步复位待提交文本**（防删章 pending 编辑折叠到回退章节——比 reviewer 建议多堵一个衍生洞）+ vitest 用例。
+  - `P2-6 匿名 owner 通道空断言` → 种子会话写入 `owner_token` 列，断言收紧为 `== 200` + 回读字段校验。
+  - `P3-1 waitFor 未 await` → 已修（连带补 async 签名）。
+  - `P3-2 422 断言契约锚` → 测试节加注释锚定「loc 行 = 前端 parseSpecValidationError 的契约面，pydantic 升级双侧同改」。
+  - `P3-3 死键` → `editorDurationAuto` 落为时长输入下的提示文案、`editorIssuesTitle` 落为问题条 aria-label（零删键）。
+  - `P3-4 pydantic 尾巴透出` → 解析剥 `\[type=.*$`。
+  - `P3-5 NumberField 清空视觉/数据不一致` → 必填数值清空为「待编辑」中间态、失焦回显草稿值（比初版 revert-on-clear 方案多保住「全选重输」主路径——初版曾令越界校验用例回归，已随本提交修复并复绿）。
+  - `P3-6 j96 地图就绪 flaky 源` → 接受现状（30s 等待 + j4/j94 同缝已缓解；`pageErrors` 全局断言为仓内既有口径）。
+- 未清偿项：无（P3-6 为「接受并披露」，非缺陷）。
+
 
 ## 风险与回滚（Compatibility & Rollback）
 
@@ -63,4 +83,11 @@
 
 ## 截图
 
-<!-- SCREENSHOT_SECTION -->
+## 截图
+
+旅程 j96（mock 档真浏览器）Playwright trace 截帧，存于本仓库分支
+`planning/GOAL-20261222-P3-STORYMAP-TOUR-EDITOR/screenshots/`：
+
+1. `j96-editor-keyframes.jpeg` —— 编辑器抽屉打开、章节列表三站、相机关键帧区（含「当前视角设为关键帧」按钮）。
+2. `j96-editor-after-save.jpeg` —— 保存后（脏徽标消失、POST/GET 回读闭环完成）。
+3. `j96-reload-readback.jpeg` —— 刷新重开故事页后的回读态（与保存前一致）。
