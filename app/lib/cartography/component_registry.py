@@ -172,6 +172,7 @@ COMPONENT_SEMANTIC_ROLES: dict = {
     "scene_disclosure": "disclosure",
     "elevation_profile": "statistics",
     "exploration_chart_panel": "statistics",
+    "param_slider": "statistics",
 }
 
 
@@ -199,6 +200,7 @@ _COMPONENT_EXAMPLES: dict = {
     "design_candidates": "表达模型层设计候选对比（为何选/为何弃/typed blocked）",
     "scene_disclosure": "三维场景模式/夸张系数/垂直基准/比例尺可信度披露卡",
     "elevation_profile": "沿线路的高程剖面折线面板（距离-高程轴）",
+    "param_slider": "交互重算参数滑块（DBSCAN eps/minPts、塔高等 compute 型控件）",
     "exploration_chart_panel": "联合探索的分类/区间筛选图表实例（G46 条件控件）",
 }
 
@@ -241,6 +243,8 @@ COMPONENT_SEARCH_KEYWORDS: dict = {
                          "比例尺可信", "scene", "disclosure", "场景说明"],
     "elevation_profile": ["剖面", "高程剖面", "纵断面", "海拔", "profile",
                           "elevation", "路线剖面", "地形剖面"],
+    "param_slider": ["滑块", "参数", "slider", "param", "重算", "拖动",
+                     "eps", "minpts", "塔高", "交互"],
 }
 
 
@@ -268,6 +272,7 @@ COMPONENT_PREVIEWS: dict = {
     "label_layer": {"glyph": "A", "accent": "#0f766e"},
     "scene_disclosure": {"glyph": "◈", "accent": "#0e7490"},
     "elevation_profile": {"glyph": "∠", "accent": "#4d7c0f"},
+    "param_slider": {"glyph": "⇄", "accent": "#7c3aed"},
 }
 
 
@@ -724,6 +729,29 @@ _SEED_DESCRIPTORS: List[MapComponentDescriptor] = [
         states=["visible", "hidden", "collapsed"], collision_class="panel",
         responsive="hide",
         accessibility={"role": "img", "label_zh": "高程剖面"},
+    ),
+    # qa-cases-v2：compute 型参数滑块 —— 拖动经 /api/v1/analysis/rerun
+    # 白名单工具重算，user-mutation 写回目标图层数据源。无导出孪生
+    # （交互控件非出版图面内容，renderers/exporters 如实不带）。
+    MapComponentDescriptor(
+        id="param_slider", category="analysis.param_slider",
+        type="param_slider",
+        name="Param Slider", name_zh="参数滑块",
+        description="Interactive recompute param slider — drag triggers "
+                    "analysis/rerun whitelist tool and writes result back "
+                    "to target layer source (qa-cases-v2)",
+        placement_domain="panel", supported_outputs=["interactive"],
+        renderer_support=["interactive"], exporter_support=[],
+        default_variant="default", variants=["default"],
+        default_position="bottom-right",
+        allowed_positions=["bottom-right", "bottom-left", "top-right", "none"],
+        cardinality="multiple", requires_layer_binding=False,
+        priority=43, runtime_status="native",
+        required_context=["analysis_params"],
+        tags=["analysis", "interactive", "slider", "重算"],
+        states=["visible", "hidden"], collision_class="panel",
+        responsive="hide",
+        accessibility={"role": "slider", "label_zh": "参数滑块"},
     ),
 ]
 
