@@ -122,6 +122,18 @@ export function TourEditor(props: TourEditorProps): React.ReactElement {
   const { sessionId, spec, ownerToken, getCamera, getMapLayerIds, flyTo, onClose, onSaved } = props;
   const t = useT('story');
 
+  /** arc_role → 静态 i18n 键（全字面量；i18n 动态键棘轮零拼接点）。 */
+  const arcLabel = useCallback((arc: string): string => {
+    switch (arc) {
+      case 'introduction': return t('editorArcintroduction');
+      case 'macro_situation': return t('editorArcmacro_situation');
+      case 'focus_dissection': return t('editorArcfocus_dissection');
+      case 'dynamic_simulation': return t('editorArcdynamic_simulation');
+      case 'recommendation': return t('editorArcrecommendation');
+      default: return arc;
+    }
+  }, [t]);
+
   const [history, setHistory] = useState<UndoHistory>(() => initHistory(spec));
   const draft = useMemo(() => historyDraft(history), [history]);
   // 文本输入的未提交编辑（提交点 = 换章 / 保存 / 撤销重做 / 结构操作 / 失焦）。
@@ -476,7 +488,7 @@ export function TourEditor(props: TourEditorProps): React.ReactElement {
                   {index + 1}. {ch.title}
                 </span>
                 <span className="rounded-full border border-edge-subtle px-1.5 py-0 text-meta text-ink-muted" title={t('editorArcRoleReadonly')}>
-                  {t(`editorArc${ch.arc_role}`)}
+                  {arcLabel(ch.arc_role)}
                 </span>
                 <button
                   type="button"
@@ -549,7 +561,7 @@ export function TourEditor(props: TourEditorProps): React.ReactElement {
                 className="mt-0.5 w-full rounded-md border border-edge-subtle bg-surface-raised px-2 py-1 text-body-sm text-ink outline-none focus:border-status-info"
               />
             </label>
-            <label className="block">
+            <div>
               <span className="text-meta text-ink-muted">{t('editorDurationField')}</span>
               <NumberField
                 testid="tour-editor-duration-input"
@@ -562,9 +574,9 @@ export function TourEditor(props: TourEditorProps): React.ReactElement {
               {chapterIssues('duration_hint_s').map((msg, idx) => (
                 <p key={idx} data-tour-issue="duration_hint_s" className="text-meta text-status-critical">{msg}</p>
               ))}
-            </label>
+            </div>
             <p className="text-meta text-ink-muted">
-              {t('editorArcRoleReadonly')}: <span data-testid="tour-editor-arc-role">{t(`editorArc${selectedChapter.arc_role}`)}</span>
+              {t('editorArcRoleReadonly')}: <span data-testid="tour-editor-arc-role">{arcLabel(selectedChapter.arc_role)}</span>
             </p>
 
             {/* 配图（http(s) + 长度上限与后端同门）+ 预览 */}
@@ -690,7 +702,7 @@ export function TourEditor(props: TourEditorProps): React.ReactElement {
                   >
                     <div className="flex flex-wrap items-center gap-1.5 pb-1">
                       <span className="text-meta text-ink-muted">#{idx + 1}</span>
-                      <label className="flex items-center gap-1 text-meta text-ink-muted">
+                      <span className="flex items-center gap-1 text-meta text-ink-muted">
                         t
                         <NumberField
                           testid={`tour-editor-kf-t-${idx}`}
@@ -702,7 +714,7 @@ export function TourEditor(props: TourEditorProps): React.ReactElement {
                           }}
                           className="w-14 rounded-sm border border-edge-subtle bg-surface-raised px-1 py-0.5 text-body-sm text-ink outline-none"
                         />
-                      </label>
+                      </span>
                       <select
                         data-testid={`tour-editor-kf-easing-${idx}`}
                         aria-label={t('editorFieldEasing')}
@@ -726,7 +738,7 @@ export function TourEditor(props: TourEditorProps): React.ReactElement {
                           ['bearing', 'editorFieldBearing'],
                         ] as Array<['zoom' | 'pitch' | 'bearing', string]>
                       ).map(([field, label]) => (
-                        <label key={field} className="flex items-center gap-1 text-meta text-ink-muted">
+                        <span key={field} className="flex items-center gap-1 text-meta text-ink-muted">
                           {t(label)}
                           <NumberField
                             testid={`tour-editor-kf-${field}-${idx}`}
@@ -737,7 +749,7 @@ export function TourEditor(props: TourEditorProps): React.ReactElement {
                               apply((base) => updateKeyframe(base, selectedId, idx, { [field]: n }));
                             }}
                           />
-                        </label>
+                        </span>
                       ))}
                     </div>
                     {(['t', 'zoom', 'pitch', 'bearing', 'easing'] as const).map((field) =>
