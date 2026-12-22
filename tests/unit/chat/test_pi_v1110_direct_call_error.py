@@ -43,8 +43,10 @@ _DUMP = {
          "exposure": "deferred",
          "parameters": {"type": "object", "properties": {},
                         "additionalProperties": False}},
-        {"name": "webgis_execute", "label": "proxy", "description": "proxy",
-         "exposure": "deferred",
+        # review P2-b：替身名不用 webgis_execute —— 生产 dump 从不含该
+        # 条目（execute_proxy 是独立键），fixture 形状与生产面一致。
+        {"name": "fixture_only_tail", "label": "fixture_only_tail",
+         "description": "tail", "exposure": "deferred",
          "parameters": {"type": "object", "properties": {},
                         "additionalProperties": False}},
     ],

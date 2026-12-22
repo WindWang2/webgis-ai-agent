@@ -922,6 +922,10 @@ export default function webgisToolsExtension(pi) {
     ].join("\n"),
     // 代理可派发读写混合的长尾 —— readOnlyHint 未知即缺席（保守语义）。
     exposure: "direct",
+    // ADR-0362 review P2-e：webgis_execute 是第 8 个常驻 active 的 direct
+    // 面 —— 同挂 directCallError，直呼未装载 deferred 工具时与其他前门
+    // 工具同样给出 tool_search 激活指引（不留死槽）。
+    directCallError: directCallErrorForRegistry,
     promptSnippet:
       "Long-tail GIS via webgis_execute(toolName, arguments) — only for tool names absent from your tool list. First for 分布/密度: webgis_map_intent {query}. After map changes only: webgis_cartography_status {}.",
     promptGuidelines: [

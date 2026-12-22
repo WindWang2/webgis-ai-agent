@@ -77,7 +77,7 @@ git 端点返回真身（v1.11.0 tag 与 release/API/npm 元数据三方一致�
      fixture 扩展 + stub LLM 2 lane（指引回传 LLM / 未知名默认文本对照）
      全绿。裁决：落地（WP4）。
    - **c ModelRuntime.dispose()：不消费**。上游事实：`dispose()` =
-     abort lifetime + 等 credential writes 结束（model-runtime.ts:676-679，
+     abort lifetime + 等 credential writes 结束（model-runtime.ts:675-678，
      #11692），由 AgentSessionRuntime 会话替换路径内部调用；SDK 导出但
      扩展 API 不暴露。宿主影响：宿主经 RPC spawn 管理 vendor 进程生命周期
      （`PiRpcClient.stop` 有序停机已有 settlement 等待），无进程内

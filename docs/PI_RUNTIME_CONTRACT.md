@@ -1371,7 +1371,8 @@ pin 与 floor不因哨兵改变；若上游出现比 v1.10.0 更新的正式发�
 
 ### 26.2 directCallError 宿主消费形状（WP4 落地）
 
-前门 7 个 `exposure:"direct"` 工具常驻 active，注册时携带
+前门 7 个 `exposure:"direct"` 工具与手工注册的 `webgis_execute`（第 8 个
+常驻 active 的 direct 面，review P2-e 补挂不留死槽）注册时携带
 `directCallErrorForRegistry`（index.mjs）：dump 内 `exposure:"deferred"`
 且本轮未 `declared` 的工具名 → 指引文本「先 `tool_search {"query": <名>}`
 激活，装载后按名直呼」（与 webgis_execute `native_wrap_rejected` 的

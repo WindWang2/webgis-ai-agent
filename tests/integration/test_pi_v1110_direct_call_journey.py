@@ -91,7 +91,6 @@ const srv = http.createServer((req, res) => {
         : Array.isArray(m.content)
           ? m.content.map((p) => (p && p.text) || '').join(' ')
           : JSON.stringify(m.content)));
-      console.error(`DCE_RESULT:${toolMsgs.length}:${body.includes(marker) ? 1 : 0}`);
       console.error(`DCE_TEXT:${toolMsgs.length}:${JSON.stringify(texts)}`);
     }
     res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -121,7 +120,7 @@ process.on('SIGTERM', () => process.exit(0));
 PROBE_JS = """
 // Drive the real rpc-entry: one prompt turn; dump stdout/stderr as JSON.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -162,6 +161,7 @@ while (Date.now() < deadline) {
 }
 child.kill();
 await sleep(300);
+rmSync(agentDir, { recursive: true, force: true }); // review P2-a：不残留临时目录
 process.stdout.write(JSON.stringify({ stdout: out, stderr: err }));
 """
 
