@@ -73,6 +73,18 @@ describe('ChartCore line hover 通道', () => {
     expect(onHoverPoint).toHaveBeenCalledWith(null);
   });
 
+  it('recharts v3 字符串索引（activeTooltipIndex="1"）→ 回调收到对应点（ADR-0357 回归：v3 TooltipIndex=string，v2 number 检查会全部拒掉）', () => {
+    const onHoverPoint = vi.fn();
+    render(<ChartCore chart={{ type: 'line', title: 't', data: LINE_DATA }} onHoverPoint={onHoverPoint} />);
+    const move = lineChartProps.current?.['onMouseMove'] as (s: unknown) => void;
+    move({ activeTooltipIndex: '1' });
+    expect(onHoverPoint).toHaveBeenCalledWith(LINE_DATA[1]);
+    move({ activeTooltipIndex: '99' });
+    expect(onHoverPoint).toHaveBeenCalledWith(null);
+    move({ activeTooltipIndex: 'x' });
+    expect(onHoverPoint).toHaveBeenCalledWith(null);
+  });
+
   it('hover 状态越界/缺席 → 回调 null 而非异常（容错，不伪造点位）', () => {
     const onHoverPoint = vi.fn();
     render(<ChartCore chart={{ type: 'line', title: 't', data: LINE_DATA }} onHoverPoint={onHoverPoint} />);

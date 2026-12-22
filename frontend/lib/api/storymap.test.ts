@@ -154,3 +154,81 @@ describe('specToNarratorView 章节配图穿透（Open-10）', () => {
     expect(view.chapters[0]?.imageUrl).toBeUndefined();
   });
 });
+
+// ── ADR-0357 WP5：导览规格读取通道（GET /sessions/{id}/spec）──────────────
+
+import { vi, beforeAll, afterEach } from 'vitest';
+import { ApiError } from './transport';
+import { loadSessionStorySpec, saveSessionStorySpec } from './storymap';
+import { installInMemoryLocalStorage } from '../../test/in-memory-local-storage';
+
+const mockFetch = vi.fn();
+vi.stubGlobal('fetch', mockFetch);
+
+const jsonResp = (status: number, body: unknown) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  statusText: status === 404 ? 'Not Found' : 'X',
+  headers: { get: () => null },
+  text: () => Promise.resolve(JSON.stringify(body)),
+  json: () => Promise.resolve(body),
+});
+
+const tourSpec = () => ({
+  ...baseSpec(),
+  chapters: baseSpec().chapters.map((c, i) => ({
+    ...c,
+    image: `https://img.example/ch-${i}.jpg`,
+    image_alt: `配图 ${i}`,
+  })),
+});
+
+beforeAll(() => installInMemoryLocalStorage());
+
+describe('loadSessionStorySpec（导览规格读取通道，ADR-0357 WP5）', () => {
+  afterEach(() => mockFetch.mockReset());
+
+  it('GET /api/v1/storymap/sessions/{id}/spec 且带 ownerToken 头', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResp(200, tourSpec()));
+    await loadSessionStorySpec('s-j94', { ownerToken: 'tok-1' });
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(new URL(String(url)).pathname).toBe(
+      '/api/v1/storymap/sessions/s-j94/spec');
+    expect((init as RequestInit).method).toBe('GET');
+    expect((init as RequestInit).headers).toMatchObject({
+      'X-Session-Token': 'tok-1',
+    });
+  });
+
+  it('200 → 已创作的导览规格可读回（章节配图穿透）', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResp(200, tourSpec()));
+    const dto = await loadSessionStorySpec('s-j94');
+    expect(dto).not.toBeNull();
+    expect(dto?.chapters[0]?.image).toBe('https://img.example/ch-0.jpg');
+    expect(isValidStorySpecDto(dto)).toBe(true);
+  });
+
+  it('404（会话无资产）→ ApiError status=404（/story 页据此降级「无编排」）', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResp(404, { detail: 'story spec not saved' }));
+    await expect(loadSessionStorySpec('s-empty')).rejects.toBeInstanceOf(ApiError);
+    mockFetch.mockResolvedValueOnce(jsonResp(404, { detail: 'story spec not saved' }));
+    const err = await loadSessionStorySpec('s-empty').catch((e: unknown) => e);
+    expect((err as ApiError).status).toBe(404);
+  });
+
+  it('跨用户（403/404 统一面）→ 同样 typed 抛错，不伪造空 spec', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResp(404, { detail: 'Session not found' }));
+    const err = await loadSessionStorySpec('s-other').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(404);
+  });
+
+  it('saveSessionStorySpec POST 路径 + 保存回执形状', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResp(200, { saved: true, revision: 1, title: '罗马一日' }));
+    const receipt = await saveSessionStorySpec('s-j94', tourSpec(), { ownerToken: 'tok-1' });
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(new URL(String(url)).pathname).toBe('/api/v1/storymap/sessions/s-j94/spec');
+    expect((init as RequestInit).method).toBe('POST');
+    expect(receipt).toEqual({ saved: true, revision: 1, title: '罗马一日' });
+  });
+});

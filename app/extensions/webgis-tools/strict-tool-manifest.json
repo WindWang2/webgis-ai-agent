@@ -420,6 +420,11 @@
     "strict_upload": false
   },
   "fetch_dem": {
+    "bucket": "typed_non_strict",
+    "strict_clean": false,
+    "strict_upload": false
+  },
+  "fetch_external_json": {
     "bucket": "clean",
     "strict_clean": true,
     "strict_upload": true
@@ -583,6 +588,11 @@
     "bucket": "clean",
     "strict_clean": true,
     "strict_upload": true
+  },
+  "geodesy_overlay": {
+    "bucket": "bare",
+    "strict_clean": false,
+    "strict_upload": false
   },
   "geodetector": {
     "bucket": "clean",
@@ -1825,6 +1835,11 @@
     "strict_upload": true
   },
   "standard_deviational_ellipse": {
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": true
+  },
+  "storymap_author": {
     "bucket": "clean",
     "strict_clean": true,
     "strict_upload": true

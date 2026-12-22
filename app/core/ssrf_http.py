@@ -179,6 +179,22 @@ def _host_in_public_data(hostname_lower: str) -> bool:
     return False
 
 
+def public_data_hosts() -> frozenset:
+    """内置公开数据源主机 ∪ ``DATA_FABRIC_PUBLIC_HOSTS`` 环境扩展（只读投影）。
+
+    P3 收口（ADR-0357）：``fetch_external_json`` 的取数白名单门以此为唯一
+    事实源——默认不扩大（扩面属运维配置：env 追加）；清单内容被
+    ``tests/unit/test_public_fetch_boundary.py`` 逐项钉住，任何扩大多数
+    都必须同时改测试。
+    """
+    return _public_data_hosts()
+
+
+def is_public_data_host(hostname: str) -> bool:
+    """主机名（精确或 ``*.suffix`` 通配）是否在公开取数白名单内。"""
+    return _host_in_public_data((hostname or "").lower().strip("."))
+
+
 def _public_source_fake_ip_allowed(hostname_lower: str, ip_str: str) -> bool:
     """白名单公开数据源主机 + fake-ip 段 → True（代理正常行为，豁免私网误伤）。"""
     if not _host_in_public_data(hostname_lower):

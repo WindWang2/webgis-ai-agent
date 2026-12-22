@@ -115421,7 +115421,7 @@
   },
   "/api/v1/storymap/sessions/{session_id}/spec": {
    "get": {
-    "description": "读会话最新 StoryMap 资产；无资产 404；损坏资产 typed 标记不伪造。",
+    "description": "读会话最新 StoryMap 资产（含受控导览规格）；无资产 404；损坏 typed 不伪造。\n\nADR-0357 scope 标注：已登录用户须持 ``session:read``（ADR-0139 词汇）；\n``allow_anonymous_owner`` 保留匿名分享回放面——匿名属主仍由\n``require_owned_session``（owner_token / user 归属）收口。",
     "operationId": "get_session_story_spec_api_v1_storymap_sessions__session_id__spec_get",
     "parameters": [
      {

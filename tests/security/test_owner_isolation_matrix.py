@@ -116,6 +116,9 @@ MATRIX: Dict[Tuple[str, str, str], Tuple[str, Tuple[str, ...]]] = {
     ("python_exec", "POST", "/sessions/{session_id}/python/notebook/export"): ("session", ()),
     ("python_exec", "POST", "/sessions/{session_id}/python/workflow"): ("session", ()),
     ("python_exec", "GET", "/sessions/{session_id}/python/workspace"): ("session", ()),
+    # ADR-0354 WP5 产物直接出版（#2484 合并时漏标 —— P3 收口 2026-12-20 按真实
+    # 接线补注：require_owned_session 依赖级守卫，体内无额外归属谓词）。
+    ("python_exec", "POST", "/sessions/{session_id}/python/runs/{run_id}/publish"): ("session", ()),
     # ── 会话分叉/模型/导出导入（ADR-0344 + #2465）────────────────────────
     ("session_fork_views", "GET", "/chat/sessions/{session_id}/fork-tree"): ("session", ()),
     ("session_model_views", "GET", "/sessions/{session_id}/model"): ("session", ()),
