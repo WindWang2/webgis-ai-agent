@@ -512,7 +512,7 @@ simplejson==4.3.0
     # via rasterstats
 six==1.17.0
     # via python-dateutil
-soupsieve==4.1.5
+soupsieve==4.1.6
     # via beautifulsoup4
 sqlalchemy==2.0.59
     # via
