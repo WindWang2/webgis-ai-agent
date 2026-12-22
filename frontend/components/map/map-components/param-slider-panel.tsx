@@ -99,6 +99,13 @@ interface RerunResponse {
   tool?: string;
   result?: unknown;
   error?: string;
+  writeback?: {
+    attempted?: boolean;
+    success?: boolean;
+    layer_id?: string;
+    error?: string;
+    mutation_revision?: number;
+  } | null;
 }
 
 function formatValue(v: number, step: number): string {
@@ -150,13 +157,22 @@ function ParamSliderPanelView({ component, ctx }: { component: MapSpecComponent;
           session_id: sessionId,
           tool: options.tool,
           arguments: { ...options.baseArgs, [options.paramKey]: value },
+          // 服务端一体化写回（qa-cases-v2）：重算产物同 id 替换目标层
+          // 数据源——spec 单一真相经服务端 mutation 链推进，前端零自写。
+          target_layer_id: options.targetLayerId,
         },
         ownerToken,
         timeoutMs: 120_000,
         label: 'analysis rerun',
       });
-      if (resp.ok) {
+      if (resp.ok && resp.writeback?.success !== false) {
         setRerun({ status: 'ok' });
+      } else if (resp.ok) {
+        // 重算成功但写回失败——如实区分（数据没上屏，不是重算错）。
+        setRerun({
+          status: 'error',
+          message: `写回失败：${(resp.writeback?.error ?? 'unknown').slice(0, 140)}`,
+        });
       } else {
         setRerun({ status: 'error', message: (resp.error ?? 'unknown').slice(0, 160) });
       }

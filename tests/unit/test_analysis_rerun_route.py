@@ -143,3 +143,159 @@ async def test_tool_exception_typed_disclosure(client, passthrough_auth, registr
     body = resp.json()
     assert body["ok"] is False
     assert "boom-detail" in body["error"]
+
+
+# ── writeback 服务端一体化（qa-cases-v2 设计在案：同 id 替换语义）──────────
+
+
+def _fc(n=2):
+    return {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "properties": {"cluster": i},
+             "geometry": {"type": "Point", "coordinates": [103.9 + i * 0.1, 30.6]}}
+            for i in range(n)
+        ],
+    }
+
+
+class _FakeMapspecStore:
+    """get_mapspec 桩：返回含目标层的迷你 spec。"""
+
+    def __init__(self, spec):
+        self._spec = spec
+
+    async def get_mapspec(self, session_id, state_hint=None):
+        return self._spec
+
+
+def _spec_with_layer(layer_id="clusters"):
+    return {
+        "version": "1.0",
+        "layers": [
+            {"id": layer_id, "type": "circle", "source": f"{layer_id}-source",
+             "paint": {"circle-color": "#e8590c"}, "layout": {"visibility": "visible"}},
+        ],
+        "sources": {},
+    }
+
+
+@pytest.fixture
+def writeback_env(monkeypatch, registry):
+    """装配写回链：spec store 桩 + webgis_layer_upsert 桩 + 产 FC 的重算工具。"""
+    import app.services.mapspec_store as store_mod
+
+    monkeypatch.setattr(store_mod, "mapspec_store", _FakeMapspecStore(_spec_with_layer()))
+    captured = {}
+
+    def _upsert(layer=None, source_data=None, session_id=None):
+        captured["layer"] = layer
+        captured["source_data"] = source_data
+        captured["session_id"] = session_id
+        return {"success": True, "mapspec": {"mutation_revision": 7}}
+
+    registry.register(
+        "webgis_layer_upsert", "upsert 桩", _upsert,
+        parameters={"type": "object", "properties": {}},
+    )
+    registry.register(
+        "concave_hull", "产 FC 桩",
+        lambda session_id=None: {"success": True, "data": _fc(), "summary": "ok"},
+        parameters={"type": "object", "properties": {}},
+    )
+    return captured
+
+
+@pytest.mark.asyncio
+async def test_writeback_happy_path_inline_fc(client, passthrough_auth, writeback_env):
+    resp = await client.post("/api/v1/analysis/rerun", json={
+        "session_id": "s-wb", "tool": "concave_hull", "arguments": {},
+        "target_layer_id": "clusters",
+    })
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    wb = body["writeback"]
+    assert wb["success"] is True
+    assert wb["mutation_revision"] == 7
+    # 同 id 替换语义：upsert 的 layer 保留原 paint/layout。
+    layer = writeback_env["layer"]
+    assert layer["id"] == "clusters"
+    assert layer["paint"]["circle-color"] == "#e8590c"
+    assert layer["layout"]["visibility"] == "visible"
+    # 内联 FC 载荷直通 upsert。
+    sd = writeback_env["source_data"]
+    assert isinstance(sd, dict) and sd["type"] == "FeatureCollection"
+    assert len(sd["features"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_writeback_layer_not_found_honest(client, passthrough_auth, writeback_env):
+    resp = await client.post("/api/v1/analysis/rerun", json={
+        "session_id": "s-wb", "tool": "concave_hull", "arguments": {},
+        "target_layer_id": "ghost-layer",
+    })
+    body = resp.json()
+    assert body["ok"] is True  # 重算本身成功——失败只在写回环
+    assert body["writeback"]["success"] is False
+    assert "不在当前 spec" in body["writeback"]["error"]
+
+
+@pytest.mark.asyncio
+async def test_writeback_no_payload_honest(client, passthrough_auth, writeback_env, registry):
+    registry.register(
+        "central_feature", "无载荷桩",
+        lambda session_id=None: {"success": True, "stats": {"n": 3}, "summary": "stats only"},
+        parameters={"type": "object", "properties": {}},
+    )
+    resp = await client.post("/api/v1/analysis/rerun", json={
+        "session_id": "s-wb", "tool": "central_feature", "arguments": {},
+        "target_layer_id": "clusters",
+    })
+    body = resp.json()
+    assert body["writeback"]["success"] is False
+    assert "无" in body["writeback"]["error"] or "载荷" in body["writeback"]["error"]
+
+
+@pytest.mark.asyncio
+async def test_writeback_ref_passthrough(client, passthrough_auth, writeback_env, registry):
+    registry.register(
+        "convex_hull", "产 ref 桩",
+        lambda session_id=None: {"success": True, "data": {"ref": "ref:geojson-abc123"}},
+        parameters={"type": "object", "properties": {}},
+    )
+    resp = await client.post("/api/v1/analysis/rerun", json={
+        "session_id": "s-wb", "tool": "convex_hull", "arguments": {},
+        "target_layer_id": "clusters",
+    })
+    body = resp.json()
+    assert body["writeback"]["success"] is True
+    assert writeback_env["source_data"] == "ref:geojson-abc123"
+
+
+@pytest.mark.asyncio
+async def test_no_target_layer_no_writeback(client, passthrough_auth, writeback_env):
+    resp = await client.post("/api/v1/analysis/rerun", json={
+        "session_id": "s-wb", "tool": "concave_hull", "arguments": {},
+    })
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["writeback"] is None
+
+
+def test_extract_geojson_payload_cascade():
+    """提取级联单元矩阵：inline/信封/ref/空。"""
+    from app.api.routes.analysis_rerun import _extract_geojson_payload
+
+    kind, payload = _extract_geojson_payload({"data": _fc()})
+    assert kind == "inline" and payload["type"] == "FeatureCollection"
+    kind, payload = _extract_geojson_payload({"data": {"geojson": _fc()}})
+    assert kind == "inline"
+    kind, payload = _extract_geojson_payload({"result": {"ref": "ref:x1"}})
+    assert kind == "ref" and payload == "ref:x1"
+    kind, payload = _extract_geojson_payload({"data": "ref:direct"})
+    assert kind == "ref" and payload == "ref:direct"
+    kind, payload = _extract_geojson_payload({"stats": {"n": 1}})
+    assert kind is None and payload is None
+    kind, payload = _extract_geojson_payload("not-a-dict")
+    assert kind is None

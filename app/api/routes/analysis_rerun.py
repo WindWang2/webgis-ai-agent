@@ -46,6 +46,55 @@ class AnalysisRerunRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=128)
     tool: str = Field(min_length=1, max_length=96)
     arguments: Dict[str, Any] = Field(default_factory=dict)
+    #: 交互重算的服务端一体化写回目标层（compute 型滑块闭环）：
+    #: 在场且 dispatch 成功时，以同 id 替换语义把重算产物重新 upsert
+    #: 进该层的数据源（paint/layout/visible 原样保留——只换数据）。
+    target_layer_id: Optional[str] = Field(default=None, max_length=256)
+
+
+def _extract_geojson_payload(result: Any) -> tuple:
+    """从重算工具结果提取可写回的 geojson 载荷。
+
+    返回 ("inline", FeatureCollection) / ("ref", "ref:xxx") / (None, None)。
+    白名单工具的结果形状不一（ref_offload 政策族可能被 dispatch 包装），
+    按诚实级联逐形判决；皆不命中时如实 None——端点不伪造写回。
+    """
+    if not isinstance(result, dict):
+        return (None, None)
+
+    def _as_fc(v: Any) -> Optional[Dict[str, Any]]:
+        if not isinstance(v, dict):
+            return None
+        if v.get("type") == "FeatureCollection" and isinstance(v.get("features"), list):
+            return v
+        # 信封解包（{"geojson": <FC>} —— 上传/字段计算产物惯用形状）。
+        inner = v.get("geojson")
+        if isinstance(inner, dict) and inner.get("type") == "FeatureCollection":
+            return inner
+        return None
+
+    for key in ("data", "geojson", "result"):
+        fc = _as_fc(result.get(key))
+        if fc is not None:
+            return ("inline", fc)
+    # ref 形态：显式 ref 字段或 data 本身是 ref 字符串。
+    for key in ("ref", "result_ref", "data_ref"):
+        v = result.get(key)
+        if isinstance(v, str) and v.startswith("ref:"):
+            return ("ref", v)
+    data = result.get("data")
+    if isinstance(data, str) and data.startswith("ref:"):
+        return ("ref", data)
+    # 内层载荷容器（data/geojson/result）的 ref 键一并判决——工具结果
+    # 的 ref 落点因族而异，级联宁可宽判不可漏判（漏判=写回静默弃权）。
+    for outer in ("data", "geojson", "result"):
+        inner = result.get(outer)
+        if isinstance(inner, dict):
+            for key in ("ref", "result_ref"):
+                v = inner.get(key)
+                if isinstance(v, str) and v.startswith("ref:"):
+                    return ("ref", v)
+    return (None, None)
 
 
 class AnalysisRerunResponse(BaseModel):
@@ -53,6 +102,9 @@ class AnalysisRerunResponse(BaseModel):
     tool: str
     result: Any = None
     error: Optional[str] = None
+    #: 服务端一体化写回回执（target_layer_id 在场时必填）：
+    #: attempted/success/layer_id/error——失败如实披露，绝不静默。
+    writeback: Optional[Dict[str, Any]] = None
 
 
 @router.post("/analysis/rerun", response_model=AnalysisRerunResponse)
@@ -109,4 +161,47 @@ async def analysis_rerun(
         return AnalysisRerunResponse(
             ok=False, tool=req.tool, error=message[:300], result=result,
         )
-    return AnalysisRerunResponse(ok=True, tool=req.tool, result=result)
+
+    # ── 服务端一体化写回（qa-cases-v2 writeback 设计在案）────────────
+    # 滑块闭环：重算产物 → 同 id 替换目标层数据源（paint/layout 原样保留）。
+    # 复用 agent 写入面（webgis_layer_upsert 内部再派）——零新 mutation
+    # 机制，CAS/审计/指纹链路与 agent 挂载完全同轨。
+    writeback: Optional[Dict[str, Any]] = None
+    if req.target_layer_id:
+        writeback = {"attempted": True, "success": False, "layer_id": req.target_layer_id}
+        try:
+            from app.services.mapspec_store import mapspec_store
+
+            spec = await mapspec_store.get_mapspec(req.session_id)
+            layers = (spec or {}).get("layers") or []
+            current = next(
+                (l for l in layers if isinstance(l, dict) and l.get("id") == req.target_layer_id),
+                None,
+            )
+            if current is None:
+                writeback["error"] = f"目标层 {req.target_layer_id} 不在当前 spec"
+            else:
+                kind, payload = _extract_geojson_payload(result)
+                if kind is None:
+                    writeback["error"] = "重算结果无可写回的 geojson 载荷（形状级联皆未命中）"
+                else:
+                    upsert_layer = dict(current)
+                    upsert_args: Dict[str, Any] = {
+                        "layer": upsert_layer,
+                        "source_data": payload,
+                    }
+                    wb = await registry.dispatch(
+                        "webgis_layer_upsert", upsert_args, session_id=req.session_id,
+                    )
+                    if isinstance(wb, dict) and wb.get("success"):
+                        writeback["success"] = True
+                        rev = (wb.get("mapspec") or {}).get("mutation_revision")
+                        if rev is not None:
+                            writeback["mutation_revision"] = rev
+                    else:
+                        msg = (wb or {}).get("message") if isinstance(wb, dict) else str(wb)
+                        writeback["error"] = f"upsert 写回被拒：{str(msg)[:200]}"
+        except Exception as exc:  # noqa: BLE001 — 写回异常 typed 披露，不吞
+            logger.warning("[analysis_rerun] writeback failed: %s", exc)
+            writeback["error"] = str(exc)[:300]
+    return AnalysisRerunResponse(ok=True, tool=req.tool, result=result, writeback=writeback)
