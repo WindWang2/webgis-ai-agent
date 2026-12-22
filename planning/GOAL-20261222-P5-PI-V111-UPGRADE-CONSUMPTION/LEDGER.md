@@ -14,3 +14,4 @@
 - 第10轮 | WP7 文档：ADR-0362、矩阵（头部 pin/§3 六步/§4.17 H56–H63/§5 历史行）、契约 §26、哨兵 §15/§16 | ADR 编号测试 12 passed；文档提交 f1ea8cd25 | 通过 | 独立 review 运行中
 - 第11轮 | 独立对抗 review（只读 subagent）：无 P0/P1；P2×5（探针临时目录/死通道、fixture 保留名、release 原文归档、行号引用、webgis_execute 死槽）| 全部当场清偿（6ebab60bb），6 测试复跑全绿 + doctor 零漂移 | 通过 | REVIEW.md 落盘
 - 第12轮 | 收尾链：rebase（origin/master 未动，no-op）、preflight EXIT=0、derived --check（1 项 lockfile-freshness FAIL——零 requirements 变更下 master 同态继承，只记录不重生成）、simulate_merge P2/P3 双 EXIT=0、ci-local --fast（首两跑 127=venv 缺 ruff 的调用方式问题；补装 uv==0.13.1/ruff==0.17.6 后三跑）| 结果见 PR body | 进行中 | 推送 + PR
+- 第13轮 | ci-local --fast 十道车道逐一验毕：9/10 PASS（ruff/mypy/deps/eslint/typecheck/vitest/契约层101/import-boundaries/skills-lock）；唯一 FAIL=debt ratchet 为 master 同态继承（pristine master measure 逐值相同；漂移=python_exec×2〔12-19 P5〕+notification_delivery×1〔P4 并行所有权〕，越界不可修、重锁=放宽护栏禁止）| 证据链入 PR body | 通过（本波边界内最大诚实口径）| 推送 + PR

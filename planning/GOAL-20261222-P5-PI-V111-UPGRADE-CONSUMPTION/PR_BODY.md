@@ -57,7 +57,7 @@
 - bridge 套件 + 结构门禁 + 工具说明护栏：`pytest tests/unit/test_pi_bridge_{compat,concurrency,leak,low_review,nested_no_progress,payload_budget}.py tests/quality/test_structural_perf_gates.py tests/quality/test_tool_description_guardrail.py tests/quality/test_param_description_guardrail.py --no-cov -q` → **96 passed, 1 skipped**（31.54s；结构门禁基线值零改动）
 - 双验证第二遍（关键验证跑两遍）：契约 23 + 新测试 6 + ADR 编号 12 → **41 passed**（140.36s）；`pytest tests/test_adr_numbering.py tests/test_adr_numbering_contract.py -q` → **12 passed**
 - 预算命令行：`python scripts/pi_tool_description_budget.py --check --report --json` 与 `--report --json` 的 stdout **恒为单个 JSON 文档**、`json.loads` 解析通过（两遍，top keys `ok/violations/param_violations/report` 与 `cases/description_top/param_description_top`）
-- `bash scripts/ci-local.sh --fast` → **EXIT=0**（venv PATH 下；首跑因 shell 未带 venv PATH 缺 ruff 报 127，属调用方式非代码问题，复跑全绿）
+- `bash scripts/ci-local.sh --fast`：**9/10 车道 PASS**（ruff ✓、mypy ✓〔41 文件无问题〕、dependency-bounds ✓、eslint ✓、typecheck ✓、vitest ✓、contract tier ✓〔101 passed〕、import-boundaries ✓、skills-lock + source-registry ✓）；**唯一 FAIL = debt ratchet（第 3 道），master 同态继承红灯，非本波引入**——pristine master（`/tmp/wt-baseline2` @ `5b4e8b45b`）measure 与本分支**完全相同**（unannotated_defs 1874 vs 基线 1866、dict_str_any 9477 vs 9474），漂移文件 = `app/services/python_exec/{replay,run_compare}.py`（+7，12-19 python-workbench-v3 合入）与 `app/services/workflow_runtime/notification_delivery.py`（+1，**本波 P4 兄弟分支所有权且正在并行修改**）——均不在本波文件所有权内（越界即不合格），重锁债务基线 = 放宽护栏（禁止）；该红灯清偿归质量车道所有者（P1 占红灯清单），本波如实记录不掩盖。环境补齐说明：首两跑 127 为 venv 缺 ruff（调用方式，装 ruff==0.17.6 同版解决）；frontend 车道经同基线 P2 worktree 的 node_modules 符号链接补齐（package.json 与 pnpm-lock 双 diff 为空后复用）。
 
 ## 派生文件漂移清单（`refresh_derived_artifacts.py --check`，只记录不重生成）
 
