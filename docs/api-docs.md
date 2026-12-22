@@ -1132,6 +1132,10 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `POST` | `/api/v1/sessions/{session_id}/python/notebook/import` | Import Python Notebook | PythonNotebookImportResponse |
 | `POST` | `/api/v1/sessions/{session_id}/python/notebook/export` | Export Python Notebook | PythonNotebookExportResponse |
 | `POST` | `/api/v1/sessions/{session_id}/python/workflow` | Save Python Flow Workflow | PythonFlowWorkflowResponse |
+| `POST` | `/api/v1/sessions/{session_id}/python/runs/{run_id}/env-lock` | Generate Python Run Env Lock | PythonEnvLockGenerateResponse |
+| `GET` | `/api/v1/sessions/{session_id}/python/runs/{run_id}/compare/{other_run_id}` | Compare Python Runs | PythonRunCompareResponse |
+| `POST` | `/api/v1/sessions/{session_id}/python/runs/{run_id}/replay` | Replay Python Run | PythonRunReplayDraftResponse |
+| `POST` | `/api/v1/sessions/{session_id}/python/workflow/preview` | Preview Python Flow Graph | PythonWorkflowPreviewResponse |
 | `POST` | `/api/v1/sessions/{session_id}/python/runs/{run_id}/publish` | Publish Python Run Artifact | PythonArtifactPublishResponse |
 | `GET` | `/api/v1/sessions/{session_id}/python/workspace` | Get Python Workspace | PythonWorkspaceResponse |
 
@@ -2021,6 +2025,6 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 | `DELETE` | `/api/v1/temporal-media/jobs/{job_id}` | Cancel Job | object |
 | `GET` | `/api/v1/temporal-media/jobs/{job_id}/result` | Get Job Result | object |
 
-_端点总数：1029（OpenAPI operations，不含流式豁免面外资源）_
+_端点总数：1033（OpenAPI operations，不含流式豁免面外资源）_
 
 <!-- END GENERATED:API-CATALOG -->

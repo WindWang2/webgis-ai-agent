@@ -262,6 +262,39 @@ def _save(*, db: Any, project_id: str, create: Any, user_id: Optional[str], org_
     return workflow
 
 
+def preview_flow_graph(cells: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """单元格流 → ``{nodes, edges, warnings}``（ADR-0358 WP5 依赖图数据面）。
+
+    与 ``save_flow_as_workflow`` 共用 ``build_steps_from_cells``（另存工作流
+    的步骤与依赖边推导权威）—— preview 是其**只读**投影：不校验 DAG、
+    不落库、不建工作流。动态 globals / eval 无法静态捕获的既有口径不变。
+    """
+    steps, _schema, views, warnings = build_steps_from_cells(cells)
+    nodes = [
+        {
+            "step_id": view.step_id,
+            "label": f"step {view.step_id.split('_', 1)[-1]}",
+            "bound_variables": list(view.bound_variables),
+            "dependencies": list(view.dependencies),
+        }
+        for view in views
+    ]
+    edges: list[dict[str, Any]] = []
+    for step in steps:
+        roles: dict[str, str] = step.get("input_roles") or {}
+        by_upstream: dict[str, list[str]] = {}
+        for name, role in roles.items():
+            upstream = str(role).split(".", 1)[0]
+            by_upstream.setdefault(upstream, []).append(name)
+        for upstream, names in sorted(by_upstream.items()):
+            edges.append({
+                "from_step": upstream,
+                "to_step": step["step_id"],
+                "variables": sorted(names),
+            })
+    return {"nodes": nodes, "edges": edges, "warnings": warnings}
+
+
 __all__ = [
     "EmptyFlowError",
     "TooManyStepsError",
@@ -269,4 +302,5 @@ __all__ = [
     "FlowStepView",
     "build_steps_from_cells",
     "save_flow_as_workflow",
+    "preview_flow_graph",
 ]

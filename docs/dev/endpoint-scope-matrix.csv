@@ -824,10 +824,14 @@ GET,/api/v1/sessions/{session_id}/python/runs,session:read,N,N
 POST,/api/v1/sessions/{session_id}/python/runs,session:write,N,N
 GET,/api/v1/sessions/{session_id}/python/runs/{run_id},session:read,N,N
 POST,/api/v1/sessions/{session_id}/python/runs/{run_id}/cancel,session:write,N,N
+GET,/api/v1/sessions/{session_id}/python/runs/{run_id}/compare/{other_run_id},session:read,N,N
+POST,/api/v1/sessions/{session_id}/python/runs/{run_id}/env-lock,session:write,N,N
 GET,/api/v1/sessions/{session_id}/python/runs/{run_id}/outputs,session:read,N,N
 POST,/api/v1/sessions/{session_id}/python/runs/{run_id}/publish,session:write,N,N
+POST,/api/v1/sessions/{session_id}/python/runs/{run_id}/replay,session:write,N,N
 GET,/api/v1/sessions/{session_id}/python/runs/{run_id}/state,session:read,N,N
 POST,/api/v1/sessions/{session_id}/python/workflow,session:write,N,N
+POST,/api/v1/sessions/{session_id}/python/workflow/preview,session:write,N,N
 GET,/api/v1/sessions/{session_id}/python/workspace,session:read,N,N
 GET,/api/v1/sessions/{session_id}/raster/{raster_id}.png,session:read,N,Y
 GET,/api/v1/skill-jobs/catalog,jobs:read,N,Y

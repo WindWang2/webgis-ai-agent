@@ -5,9 +5,9 @@
 
 ## 现场闸（生成时真实执行）
 
-- [pass] quality_manifest
+- [fail] quality_manifest
 - [pass] contract_drift
-- [pass] integration_preflight
+- [fail] integration_preflight
 - [pass] frontend_behavior
 
 ## 车道证据
@@ -26,6 +26,8 @@
 
 ## 政策缺口
 
+- gate integration_preflight 未通过
+- gate quality_manifest 未通过
 - lane backend 状态 not-run（需 pass 证据或显式 waiver）
 - lane quick 状态 not-run（需 pass 证据或显式 waiver）
 

@@ -378,6 +378,7 @@ export const JOURNEYS: JourneyEntry[] = [
   { id: 'j91', file: 'journeys/j91-python-env-async-publish.journey.ts', title: 'Python 工作台 v3：环境声明拒绝→修正→异步出版→刷新页面后轮询恢复到完成不重复提交（mock 档；ADR-0354）', smoke: true, modes: ['mock'], owner: 'p5-python-workbench-v3-20261219' },
   { id: 'j92', file: 'journeys/j92-notification-subscription-delivery.journey.ts', title: '通知出站订阅与投递：新建订阅握手通过→预算阈值事件投递成功→手动重投新增记录（mock 档；ADR-0356）', smoke: true, modes: ['mock'], owner: 'p7-workflow-notification-outbound' },
   { id: 'j94', file: 'journeys/j94-storymap-tour.journey.ts', title: 'P3 收口三段冒烟：导览站点逐站切换→章节配图→规格可读回；剖面悬停→地图光标→统计行；分类图例点击过滤（mock 档；ADR-0357）', smoke: true, modes: ['mock'], owner: 'p3-public-api-batch2-closeout-20261220' },
+  { id: 'j95', file: 'journeys/j95-python-compare-replay-restore.journey.ts', title: 'Python 工作台 v4：两次运行→对比视图显示脚本指纹与产物差异→回放为草稿（不自动执行）→刷新页面后未保存草稿仍在（mock 档；ADR-0358）', smoke: true, modes: ['mock'], owner: 'p4-python-workbench-v4-20261220' },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

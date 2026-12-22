@@ -43,6 +43,7 @@ from app.schemas.python_exec_schema import (
     PythonStagedInputView,
 )
 from app.services.python_exec import env_check as env_check_service
+from app.services.python_exec import env_lock as env_lock_service
 from app.services.python_exec import executor
 from app.services.python_exec import run_lock
 from app.services.python_exec.models import PythonExecOutcome
@@ -89,6 +90,20 @@ class RunLockUnavailableError(RuntimeError):
     故障不是「锁被占用」，旧实现把它吞成假 409 —— 503 才是诚实的码，
     客户端按可重试处理。
     """
+
+
+class RunReferenceError(Exception):
+    """请求引用的运行不存在 / 引用目标不可用（路由层按 reason_code 翻译）。
+
+    ``PYTHON_ENV_LOCK_SOURCE_NOT_FOUND`` / ``PYTHON_REPLAY_SOURCE_NOT_FOUND``
+    → 404（同会话找不到 = 不可见，不泄漏存在性）；
+    ``PYTHON_ENV_LOCK_UNAVAILABLE``（来源运行无锁）→ 422。
+    """
+
+    def __init__(self, reason_code: str, message: str) -> None:
+        super().__init__(message)
+        self.reason_code = reason_code
+        self.message = message
 
 
 #: 异步排队等待他实例持锁时，给 queued 行续租约的间隔（跨实例清扫对账面：
@@ -186,6 +201,14 @@ def _detail_response(row: PythonExecRun) -> PythonRunDetailResponse:
             correction_hint=row.correction_hint,
             result_data=row.result_data,
             result_images=row.result_images if isinstance(row.result_images, list) else [],
+            env_lock=row.env_lock if isinstance(row.env_lock, dict) else None,
+            env_requirements=(
+                [str(r) for r in row.env_requirements]
+                if isinstance(row.env_requirements, list) else []
+            ),
+            replay_of_run_id=(
+                str(row.replay_of_run_id) if row.replay_of_run_id else None
+            ),
             created_at=row.created_at,
             finished_at=row.finished_at,
         )
@@ -450,6 +473,8 @@ async def _build_run_row(
     mode: str,
     status: str,
     run_id: Optional[str] = None,
+    env_requirements: Optional[Sequence[str]] = None,
+    replay_of_run_id: Optional[str] = None,
 ) -> PythonExecRun:
     """运行行构造（同步 / 异步共用）：指纹 + 归属投影（代码不落原文）。"""
     code_sha, code_len = _script_fingerprint(session_id, code=code, script_path=script_path)
@@ -463,6 +488,9 @@ async def _build_run_row(
         code_bytes=code_len if (code_sha) else 0,
         input_refs=[str(r) for r in (input_refs or [])] or None,
         owner_token=owner_token,
+        # ADR-0358 WP2/WP4：环境声明原文（回放数据面）与回放来源标注。
+        env_requirements=[str(r) for r in (env_requirements or [])] or None,
+        replay_of_run_id=replay_of_run_id,
         lease_until=_utcnow() + timedelta(
             seconds=ORPHAN_SWEEP_GRACE_S if status == "queued" else RUN_LEASE_S
         ),
@@ -540,6 +568,133 @@ async def _reject_run_for_env(
     )
 
 
+async def _reject_run_for_env_lock(
+    db: AsyncSession,
+    session_id: str,
+    *,
+    lock: dict[str, object],
+    verify_result: "env_lock_service.EnvLockVerifyResult",
+    code: Optional[str],
+    script_path: Optional[str],
+    save_as: Optional[str],
+    input_refs: Optional[Sequence[str]],
+    owner_token: Optional[str],
+    mode: str,
+    env_requirements: Optional[Sequence[str]] = None,
+    replay_of_run_id: Optional[str] = None,
+) -> PythonRunResultResponse:
+    """按锁校验不通过：落 failed 行（逐项差异进 result_data / env_lock_verify）。
+
+    与 ``_reject_run_for_env`` 同款形状：结构化差异是拒绝理由，不进沙箱、
+    不取运行锁、**不安装任何包**。声明原文随行落库（拒绝行保持完整回放面，
+    review P3-3）。
+    """
+    row = await _build_run_row(
+        db, session_id,
+        code=code, script_path=script_path, save_as=save_as,
+        input_refs=input_refs, owner_token=owner_token,
+        mode=mode, status="running",
+        env_requirements=env_requirements,
+        replay_of_run_id=replay_of_run_id,
+    )
+    diff_desc = "; ".join(
+        f"{item.name}: {item.reason}"
+        + (f"（锁内 {item.locked}，当前 {item.installed}）" if item.installed else "（缺失）")
+        for item in verify_result.diffs
+    )
+    await _finalize_row(
+        db, str(row.id),
+        status="failed",
+        exit_code=-1,
+        error_code="PYTHON_ENV_LOCK_MISMATCH",
+        error_message=f"Environment lock verification failed: {diff_desc[:1000]}",
+        correction_hint="当前环境与所选环境锁不一致：请按差异清单修正环境，或选择其他锁（校验只读，不安装包）。",
+        result_data={"env_lock_verify": verify_result.to_dict(), "env_lock_source": lock.get("generated_at")},
+    )
+    await db.refresh(row)
+    return PythonRunResultResponse(
+        run_id=str(row.id),
+        session_id=session_id,
+        status=str(row.status),
+        mode=mode,
+        ok=False,
+        exit_code=-1,
+        script=str(row.script_label or "<inline>"),
+        result_data=row.result_data,
+        error_code=row.error_code,
+        error_message=row.error_message,
+        correction_hint=row.correction_hint,
+        created_at=row.created_at,
+        finished_at=row.finished_at,
+    )
+
+
+async def _verify_env_lock_reference(
+    db: AsyncSession,
+    session_id: str,
+    verify_env_lock_run_id: Optional[str],
+    *,
+    mode: str,
+    code: Optional[str],
+    script_path: Optional[str],
+    save_as: Optional[str],
+    input_refs: Optional[Sequence[str]],
+    owner_token: Optional[str],
+    env_requirements: Optional[Sequence[str]] = None,
+    replay_of_run_id: Optional[str] = None,
+) -> Optional[PythonRunResultResponse]:
+    """按锁校验前置（ADR-0358 WP2）：返回 None = 放行；否则为拒绝响应。
+
+    - 引用运行同会话不存在 → ``RunReferenceError``（404 面）；
+    - 来源运行无锁 → ``PYTHON_ENV_LOCK_UNAVAILABLE``（422 面）；
+    - 校验一致 → 放行（返回 None）；不一致 → 落 failed 行（typed 逐项差异）。
+    """
+    if not verify_env_lock_run_id:
+        return None
+    source_row = await get_run_row(db, session_id, verify_env_lock_run_id)
+    if source_row is None:
+        raise RunReferenceError(
+            "PYTHON_ENV_LOCK_SOURCE_NOT_FOUND",
+            f"Referenced run {verify_env_lock_run_id} does not exist in this session.",
+        )
+    lock = source_row.env_lock if isinstance(source_row.env_lock, dict) else None
+    if not lock:
+        raise RunReferenceError(
+            "PYTHON_ENV_LOCK_UNAVAILABLE",
+            f"Referenced run {verify_env_lock_run_id} has no environment lock to verify against.",
+        )
+    verify_result = env_lock_service.verify_env_lock_against_runtime(lock)
+    if verify_result.ok:
+        return None
+    return await _reject_run_for_env_lock(
+        db, session_id,
+        lock=lock,
+        verify_result=verify_result,
+        code=code, script_path=script_path, save_as=save_as,
+        input_refs=input_refs, owner_token=owner_token,
+        mode=mode,
+        env_requirements=env_requirements,
+        replay_of_run_id=replay_of_run_id,
+    )
+
+
+async def _validate_replay_source(
+    db: AsyncSession, session_id: str, replay_of: Optional[str]
+) -> None:
+    """回放来源校验（ADR-0358 WP4）：同会话必须存在，否则 typed 404 面。
+
+    标注只是审计回指（不改执行语义），但指向不存在的运行会制造不可追溯
+    的来源链 —— 提交面拒绝（与锁引用同款会话域守卫）。
+    """
+    if not replay_of:
+        return
+    if await get_run_row(db, session_id, replay_of) is None:
+        raise RunReferenceError(
+            "PYTHON_REPLAY_SOURCE_NOT_FOUND",
+            f"Replay source run {replay_of} does not exist in this session.",
+        )
+
+
 async def create_run(
     db: AsyncSession,
     session_id: str,
@@ -552,6 +707,8 @@ async def create_run(
     timeout_s: Optional[int] = None,
     owner_token: Optional[str] = None,
     env_requirements: Optional[Sequence[str]] = None,
+    verify_env_lock_run_id: Optional[str] = None,
+    replay_of: Optional[str] = None,
 ) -> PythonRunResultResponse:
     """落 running 记录 → 转发既有沙箱 → 终态收口（含产物登记投影）。
 
@@ -575,6 +732,9 @@ async def create_run(
         if busy.scalars().first() is not None:
             raise RunBusyError(f"session {session_id} already has a running python run")
 
+        # ADR-0358 WP4：回放来源校验（同会话存在性；typed 404 面）。
+        await _validate_replay_source(db, session_id, replay_of)
+
         # ADR-0354 WP4：环境声明可用性检查（只检查不安装；声明不进沙箱）。
         # 不满足 → 落 failed 行 + 结构化缺失清单，不进沙箱、不取运行锁。
         _, env_result = env_check_service.check_declaration_lines(
@@ -587,6 +747,19 @@ async def create_run(
                 code=code, script_path=script_path, save_as=save_as,
                 input_refs=input_refs, owner_token=owner_token, mode="sync",
             )
+
+        # ADR-0358 WP2：按锁校验（引用同会话持锁运行；一致放行、不一致
+        # 落 failed 行 + 逐项差异）。仍然不安装任何包。
+        lock_rejection = await _verify_env_lock_reference(
+            db, session_id, verify_env_lock_run_id,
+            mode="sync",
+            code=code, script_path=script_path, save_as=save_as,
+            input_refs=input_refs, owner_token=owner_token,
+            env_requirements=env_requirements,
+            replay_of_run_id=replay_of,
+        )
+        if lock_rejection is not None:
+            return lock_rejection
 
         # ADR-0354 WP3：跨实例会话运行锁（DB 租约行）。另一实例持有 →
         # typed 409（PYTHON_RUN_LOCK_BUSY）；单实例锁空闲即取得，行为不变。
@@ -628,6 +801,8 @@ async def create_run(
                 code=code, script_path=script_path, save_as=save_as,
                 input_refs=input_refs, owner_token=owner_token,
                 mode="sync", status="running", run_id=run_id,
+                env_requirements=env_requirements,
+                replay_of_run_id=replay_of,
             )
         except BaseException:
             executor.unregister_active(run_id)
@@ -742,6 +917,8 @@ async def create_run_async(
     timeout_s: Optional[int] = None,
     owner_token: Optional[str] = None,
     env_requirements: Optional[Sequence[str]] = None,
+    verify_env_lock_run_id: Optional[str] = None,
+    replay_of: Optional[str] = None,
 ) -> Union[PythonRunAcceptedResponse, PythonRunResultResponse]:
     """异步提交临界区（P1 review：并发 POST 的 FIFO 原子分配点）。
 
@@ -760,6 +937,8 @@ async def create_run_async(
             timeout_s=timeout_s,
             owner_token=owner_token,
             env_requirements=env_requirements,
+            verify_env_lock_run_id=verify_env_lock_run_id,
+            replay_of=replay_of,
         )
 
 
@@ -775,6 +954,8 @@ async def _create_run_async_locked(
     timeout_s: Optional[int] = None,
     owner_token: Optional[str] = None,
     env_requirements: Optional[Sequence[str]] = None,
+    verify_env_lock_run_id: Optional[str] = None,
+    replay_of: Optional[str] = None,
 ) -> Union[PythonRunAcceptedResponse, PythonRunResultResponse]:
     """异步模式（ADR-0348 WP1）：行落 ``queued`` → 入执行器队列 → 立即返回。
 
@@ -783,6 +964,8 @@ async def _create_run_async_locked(
     代码不落库（payload 驻留执行器内存，隐私口径与同步一致）。
     """
     await sweep_stale_runs(db, session_id)
+    # ADR-0358 WP4：回放来源校验（同会话存在性；typed 404 面）。
+    await _validate_replay_source(db, session_id, replay_of)
     # ADR-0354 WP4：环境声明不满足 → 直接落 failed 终态（不排队、不执行）。
     _, env_result = env_check_service.check_declaration_lines(
         [str(r) for r in (env_requirements or [])]
@@ -794,6 +977,17 @@ async def _create_run_async_locked(
             code=code, script_path=script_path, save_as=save_as,
             input_refs=input_refs, owner_token=owner_token, mode="async",
         )
+    # ADR-0358 WP2：按锁校验（异步同口径；不一致落 failed 行，不排队）。
+    lock_rejection = await _verify_env_lock_reference(
+        db, session_id, verify_env_lock_run_id,
+        mode="async",
+        code=code, script_path=script_path, save_as=save_as,
+        input_refs=input_refs, owner_token=owner_token,
+        env_requirements=env_requirements,
+        replay_of_run_id=replay_of,
+    )
+    if lock_rejection is not None:
+        return lock_rejection
     if executor.queued_count(session_id) >= executor.MAX_QUEUE_PER_SESSION:
         raise RunBusyError(f"session {session_id} async queue is full")
     row = await _build_run_row(
@@ -801,6 +995,8 @@ async def _create_run_async_locked(
         code=code, script_path=script_path, save_as=save_as,
         input_refs=input_refs, owner_token=owner_token,
         mode="async", status="queued",
+        env_requirements=env_requirements,
+        replay_of_run_id=replay_of,
     )
     payload = executor.QueuedPayload(
         run_id=str(row.id),
@@ -1018,6 +1214,51 @@ async def execute_queued_run(payload: executor.QueuedPayload) -> None:
                 )
     finally:
         executor.unregister_active(run_id)
+
+
+async def renew_queued_rows_lease_loop(session_id: str) -> None:
+    """排队行租约续租循环（ADR-0358 WP1；v3 review R3-2 的修复）。
+
+    问题：``_build_run_row`` 给 queued 行的租约只有 ``ORPHAN_SWEEP_GRACE_S``
+    （15s）；本进程 FIFO 队列里**尚未出队**的行（同会话连发多个异步运行时
+    第 2 行起）没有任何心跳，而清扫白名单是进程内的 —— 多实例下该会话的
+    任意读/写被路由到另一实例时，对方 ``sweep_stale_runs`` 会把它们扫成
+    ``PYTHON_RUN_EXECUTOR_LOST``（单实例不受影响）。
+
+    语义：
+    - 每 ``QUEUE_HEARTBEAT_INTERVAL_S``（宽限期 1/3）给仍在 ``executor``
+      队列里的全部 queued 行续 15s 租约（条件 UPDATE：仅 ``status='queued'``
+      —— 行被认领后由 ``execute_queued_run`` 的等待环心跳接手，被取消后
+      ``remove_queued`` 使其从队列消失，都不会被本循环碰）；
+    - 队列清空（全部出队/被取消）→ 立即返回；``enqueue`` 再次入队时由
+      ``executor._ensure_lease_renewer`` 重新拉起 —— 与执行调度器同生命周期；
+    - 取消语义：本协程被 task.cancel() 时 ``CancelledError`` 直接上抛，
+      绝不吞掉（v3 review 实测的「清理路径吞取消 → 进程挂起」同类风险）；
+    - 进程退出 → task 随事件循环消亡 → 续租停止 → 行由其他实例按既有
+      宽限期收敛（这是期望行为，不是缺陷）；
+    - DB 工厂缺席（部分测试/未初始化环境）→ 静默退出：单实例语义不变
+      （本进程清扫白名单覆盖），与 ``_watch_run_lock`` 同款退化。
+    """
+    while True:
+        queued_ids = [payload.run_id for payload in executor.queue_of(session_id)]
+        if not queued_ids:
+            return
+        try:
+            async with _session_factory() as db:
+                await db.execute(
+                    update(PythonExecRun)
+                    .where(PythonExecRun.id.in_(queued_ids), PythonExecRun.status == "queued")
+                    .values(lease_until=_utcnow() + timedelta(seconds=ORPHAN_SWEEP_GRACE_S))
+                )
+                await db.commit()
+        except RuntimeError:
+            return  # 测试/未初始化环境：无工厂即无跨实例语义，行为同前
+        except Exception:  # noqa: BLE001 — 瞬时 DB 抖动下一轮重试；宽限期兜底
+            logger.warning(
+                "[python_exec_runs] queued lease renew failed session=%s (%d rows)",
+                session_id[:16], len(queued_ids), exc_info=True,
+            )
+        await asyncio.sleep(QUEUE_HEARTBEAT_INTERVAL_S)
 
 
 async def sweep_stale_runs(db: AsyncSession, session_id: str) -> int:

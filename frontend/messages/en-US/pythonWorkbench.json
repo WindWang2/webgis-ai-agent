@@ -102,7 +102,19 @@
     "replayTitle": "Read-only replay",
     "closeReplay": "Close read-only replay",
     "replayDuration": "Duration",
-    "replayExit": "Exit code"
+    "replayExit": "Exit code",
+    "compare": "Compare",
+    "comparePicked": "Picked",
+    "compareAria": "Select run {runId} for comparison",
+    "envLock": "Env lock",
+    "envLockAria": "Generate the environment lock of run {runId}",
+    "envLockFailed": "Failed to generate environment lock (run may lack sandbox introspection)",
+    "envLockTitle": "Environment lock (actually imported third-party packages and versions)",
+    "lockCopy": "Copy lock",
+    "closeEnvLock": "Close environment lock",
+    "replayDraft": "Replay",
+    "replayDraftAria": "Replay run {runId} as a draft (does not auto-run)",
+    "replayDraftFailed": "Failed to load replay draft"
   },
   "errors": {
     "runFailed": "Run request failed",
@@ -133,9 +145,47 @@
     "opened": "Workflow \"{name}\" generated; editor opened"
   },
   "workbench": {
-    "asyncToggle": "Async run"
+    "asyncToggle": "Async run",
+    "depGraph": "Dependency graph",
+    "depGraphAria": "View cell dependency graph (preview of save-as-workflow steps and edges)",
+    "draftRestored": "Restored unsaved drafts from local storage (server history remains authoritative)",
+    "clearDrafts": "Clear local drafts",
+    "clearDraftsAria": "Clear local drafts for this session",
+    "draftsCleared": "Local drafts cleared",
+    "replayBanner": "Replay mode: runs submitted now will be marked with their source run",
+    "replayDismiss": "Exit replay mode",
+    "replayLoaded": "Replay draft loaded (source run {runId}); review before running",
+    "replayLoadedNoCode": "Replay draft loaded (inline run; source code was not persisted — fill in the code before running)",
+    "replayLoadedLocal": "Replay draft loaded (source run {runId}; code restored from this machine's local memory): review before running",
+    "draftRestoredSessioned": "Restored unsaved drafts of session {sessionId} from local storage (server history remains authoritative once a session is selected)",
+    "replayUndo": "Undo replay (restore previous flow)",
+    "replayUndone": "Replay undone: previous flow restored"
   },
   "env": {
-    "unsatisfiedHint": "Environment declaration not satisfied: subsequent code cells were refused (see the missing list in outputs)."
+    "unsatisfiedHint": "Environment declaration not satisfied: subsequent code cells were refused (see the missing list in outputs).",
+    "lockMismatchHint": "Environment lock verification failed: see the diff list in outputs; fix the environment or pick another lock (read-only verification, nothing is installed)"
+  },
+  "compare": {
+    "title": "Run comparison",
+    "pending": "Pick one more run to compare",
+    "loadFailed": "Failed to load comparison",
+    "clear": "Clear comparison",
+    "scriptSame": "Script identical",
+    "scriptDiff": "Script differs",
+    "shaLabel": "Script fingerprint",
+    "scriptLabel": "Script",
+    "duration": "Duration",
+    "statusLabel": "Status",
+    "inputRefs": "Input refs",
+    "artifacts": "Artifacts",
+    "variables": "Variable summary (name / type)",
+    "packages": "Imported packages",
+    "none": "No difference"
+  },
+  "graph": {
+    "aria": "Cell dependency graph (steps and edges)",
+    "nodeAria": "Step {index}; bound variables {vars}",
+    "binds": "binds: {vars}",
+    "unavailable": "Dependency graph preview unavailable (no executable code cells)"
   }
 }

@@ -15,6 +15,7 @@ REPO = Path(__file__).resolve().parents[3]
 MIGRATION = REPO / "migrations" / "versions" / "0121_python_exec_runs.py"
 MIGRATION_V2 = REPO / "migrations" / "versions" / "0123_python_workbench_v2.py"
 MIGRATION_V3 = REPO / "migrations" / "versions" / "0126_python_workbench_v3.py"
+MIGRATION_V4 = REPO / "migrations" / "versions" / "0127_python_workbench_v4.py"
 ALLOC = REPO / "migrations" / ".alloc.json"
 
 
@@ -78,41 +79,33 @@ def _migration_columns():
     return columns
 
 
+def _add_column_names(src: str) -> set[str]:
+    """解析迁移文件里 add_column('python_exec_runs', Column('name', …)) 的列名集合。"""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(src)):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "add_column"):
+            continue
+        if not (len(node.args) >= 2 and isinstance(node.args[0], ast.Constant)
+                and node.args[0].value == "python_exec_runs"
+                and isinstance(node.args[1], ast.Call)
+                and isinstance(node.args[1].func, ast.Attribute)
+                and node.args[1].func.attr == "Column"):
+            continue
+        names.add(node.args[1].args[0].value)
+    return names
+
+
 def test_migration_columns_match_model():
     from app.models.python_exec_run import PythonExecRun
 
     model_columns = {c.name for c in PythonExecRun.__table__.columns}
     mig_columns = set(_migration_columns())
-    # 0123 的加列（mode/state）补进迁移侧列集合（create_all 开发库由
-    # 模型建齐；upgrade 链由 0123 add_column 补齐）。
-    v2_src = MIGRATION_V2.read_text(encoding="utf-8")
-    for node in ast.walk(ast.parse(v2_src)):
-        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "add_column"):
-            continue
-        if not (len(node.args) >= 2 and isinstance(node.args[0], ast.Constant)
-                and node.args[0].value == "python_exec_runs"
-                and isinstance(node.args[1], ast.Call)
-                and isinstance(node.args[1].func, ast.Attribute)
-                and node.args[1].func.attr == "Column"):
-            continue
-        col_name = node.args[1].args[0].value
-        mig_columns.add(col_name)
-    # 0124（ADR-0354）的加列（staged_inputs / created_files / modified_files）
-    # 同款纳入列集合护栏。
-    v3_src = MIGRATION_V3.read_text(encoding="utf-8")
-    for node in ast.walk(ast.parse(v3_src)):
-        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "add_column"):
-            continue
-        if not (len(node.args) >= 2 and isinstance(node.args[0], ast.Constant)
-                and node.args[0].value == "python_exec_runs"
-                and isinstance(node.args[1], ast.Call)
-                and isinstance(node.args[1].func, ast.Attribute)
-                and node.args[1].func.attr == "Column"):
-            continue
-        col_name = node.args[1].args[0].value
-        mig_columns.add(col_name)
+    # 加列迁移逐波纳入列集合护栏（create_all 开发库由模型建齐；upgrade
+    # 链由各波 add_column 补齐）：0123（mode/state，ADR-0348）、
+    # 0126（staged_inputs 等，ADR-0354）、0127（env_lock 等，ADR-0358）。
+    for migration in (MIGRATION_V2, MIGRATION_V3, MIGRATION_V4):
+        mig_columns |= _add_column_names(migration.read_text(encoding="utf-8"))
     assert mig_columns == model_columns, (
         f"migration/model column drift: missing_in_migration={model_columns - mig_columns}, "
         f"extra_in_migration={mig_columns - model_columns}"
@@ -168,3 +161,14 @@ def test_model_boolean_columns_default_python_bool():
     for col in PythonExecRun.__table__.columns:
         if isinstance(col.type.__class__.__name__, str) and col.type.__class__.__name__ == "BOOLEAN":
             assert isinstance(col.default.arg, bool)
+
+
+def test_alloc_reservation_0127():
+    """0127（ADR-0358）段位登记：本波新列（env_lock / env_requirements / replay_of_run_id）。"""
+    data = json.loads(ALLOC.read_text(encoding="utf-8"))
+    branch = "zcode/p4-python-workbench-v4-20261220-345d3c4a"
+    assert branch in data["segments"] and "0127" in data["segments"][branch]
+    reservation = data["reservations"]["0127"]
+    assert reservation["revision"] == "0127_python_workbench_v4"
+    assert reservation["down_revision"] == "0126_python_workbench_v3"
+    assert reservation["branch"] == branch

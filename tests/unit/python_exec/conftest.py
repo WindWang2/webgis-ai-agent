@@ -205,3 +205,7 @@ def _reset_executor_registry():
     for task in list(executor._DISPATCHERS.values()):
         task.cancel()
     executor._DISPATCHERS.clear()
+    # ADR-0358 WP1：排队行租约续租 task 同账面清空（取消后等待收尾）。
+    for task in list(executor._LEASE_RENEWERS.values()):
+        task.cancel()
+    executor._LEASE_RENEWERS.clear()

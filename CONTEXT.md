@@ -816,6 +816,32 @@ URL 直链 / 超 16 行 typed 400 拒绝，不截断；marker 按当前解释器
 双写，挂载合并恢复（记录自带 sessionId 兜底；只轮询不重提交；两条恢复
 路径同一数据面；完成结果直接落会话缓存）。旅程 j91。新端点零进入
 PUBLIC_MUTATING_ALLOWLIST。
+v4（ADR-0358，迁移 **0127**：`env_lock` / `env_requirements` /
+`replay_of_run_id` 三 nullable 列）：（1）**排队行续租（R3-2 修复）**：
+每会话续租 task（宽限期 1/3 周期，`executor._ensure_lease_renewer` +
+`runs.renew_queued_rows_lease_loop`），给仍在进程内 FIFO 队列未出队的行
+条件续租——多实例下他实例清扫器不再误扫（两进程 spawn + 共享 SQLite 用例
+钉住：存活 0 误扫、SIGKILL 后宽限期收敛 typed EXECUTOR_LOST）；队列空即
+退出、enqueue 再启、取消不吞、进程退出即停；（2）**环境锁**：
+`env_lock.py` 从运行行 `state.packages`（sys.modules 差集 + 版本）固化
+`{generated_at, packages}`（`POST /runs/{run_id}/env-lock` 生成落库，detail
+可查看/复制；内省缺席 typed 422 不伪造锁）；`POST /runs` 加
+`verify_env_lock_run_id` 引用同会话持锁运行做只读校验（importlib.metadata
+对照，缺失/版本不符逐项列出 → failed 行 `PYTHON_ENV_LOCK_MISMATCH`），
+**不安装任何包**；（3）**运行对比**：`GET /runs/{a}/compare/{b}`（脚本
+指纹相等且非空才 same、输入/产物增删、变量名/类型、包名/版本、耗时
+delta；双会话域守卫）+ 前端并排视图（历史面板两次点选）；（4）**回放**：
+`POST /runs/{run_id}/replay` 只读草稿（不建行不执行；script_path 读工作区
+全文，inline 诚实缺席 → 前端本机草稿记忆带回并披露「取自本机」）；
+`POST /runs` 加 `replay_of`（同会话校验，落 `replay_of_run_id`）——回放
+横幅激活期间提交的运行回指来源；（5）**依赖图预览**：
+`POST /python/workflow/preview`（`to_workflow.preview_flow_graph` 与另存
+工作流同一 AST 推导，只读不落库）+ 原生 SVG 组件（键盘可达）；（6）**整页
+刷新恢复**：`draft-store.ts` 未保存单元格草稿入 localStorage（按会话键控，
+帽 30 格/256KB，可清除；会话未选中时恰一个会话有草稿才恢复并披露来源；
+恢复横幅注明服务器历史仍是权威视图）；运行代码本机记忆（帽 50 FIFO）服务
+回放。旅程 j95（对比→回放→刷新恢复）。v4 新端点零进入
+PUBLIC_MUTATING_ALLOWLIST。
 ## Ramp editor & approval countersign (ADR-0346)
 
 色带与分级编辑器 + 审批会签/委派的产品面（ADR-0346，基线 `314a441fa`，

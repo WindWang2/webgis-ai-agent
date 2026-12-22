@@ -31,6 +31,10 @@ export interface PythonRunCreateRequest {
   timeout_s?: number;
   /** 环境声明单元格收集的 pip 风格声明行（WP4；只检查不安装）。 */
   env_requirements?: string[];
+  /** ADR-0358 WP2：按该运行的环境锁校验当前环境（只读，不安装）。 */
+  verify_env_lock_run_id?: string;
+  /** ADR-0358 WP4：本次运行来自哪次历史运行的回放草稿（来源标注）。 */
+  replay_of?: string;
 }
 
 /** 环境声明检查的单条未满足项（WP4 结构化披露面）。 */
@@ -122,8 +126,81 @@ export interface PythonRunDetail {
   correction_hint?: string | null;
   result_data?: unknown;
   result_images?: Array<{ type: string; mimeType: string; data: string }>;
+  /** 环境锁（ADR-0358 WP2：实际导入包 + 固化版本；可查看 / 复制）。 */
+  env_lock?: PythonEnvLock | null;
+  /** 提交时的环境声明原文（ADR-0358 WP4 回放数据面）。 */
+  env_requirements?: string[];
+  /** 回放来源运行（ADR-0358 WP4：经回放草稿提交的运行回指来源）。 */
+  replay_of_run_id?: string | null;
   created_at?: string | null;
   finished_at?: string | null;
+}
+
+/** 环境锁（ADR-0358 WP2：可复现的「实际导入第三方包 + 版本」固化）。 */
+export interface PythonEnvLock {
+  generated_at: string;
+  packages: Array<{ name: string; version?: string | null }>;
+}
+
+/** 环境锁生成响应（POST …/runs/{run_id}/env-lock）。 */
+export interface PythonEnvLockResponse {
+  run_id: string;
+  session_id: string;
+  env_lock: PythonEnvLock;
+  package_count: number;
+}
+
+/** 运行对比响应（ADR-0358 WP3：added = 仅 target 有 / removed = 仅 source 有）。 */
+export interface PythonRunCompareResponse {
+  source_run_id: string;
+  target_run_id: string;
+  script: {
+    same: boolean;
+    source_sha256: string;
+    target_sha256: string;
+    source_bytes: number;
+    target_bytes: number;
+    source_label: string;
+    target_label: string;
+  };
+  input_refs: { added: string[]; removed: string[] };
+  artifacts: { added: string[]; removed: string[] };
+  variables: {
+    added: string[];
+    removed: string[];
+    type_changed: Array<{ name: string; source_type: string; target_type: string }>;
+  };
+  packages: {
+    added: Array<{ name: string; version: string }>;
+    removed: Array<{ name: string; version: string }>;
+    version_changed: Array<{ name: string; source_version: string; target_version: string }>;
+  };
+  duration_ms: { source: number | null; target: number | null; delta: number | null };
+  status: { source: string; target: string };
+}
+
+/** 回放草稿（ADR-0358 WP4：只读；inline 运行 code_available=false 诚实缺席）。 */
+export interface PythonRunReplayDraft {
+  source_run_id: string;
+  session_id: string;
+  code?: string | null;
+  code_available: boolean;
+  code_source: 'workspace_script' | 'workspace_script_missing'
+    | 'workspace_script_unreadable' | 'inline_unretained';
+  script_path?: string | null;
+  input_refs: string[];
+  env_requirements: string[];
+  replay_of: string;
+  source_status: string;
+  source_script_label: string;
+  source_sha256: string;
+}
+
+/** 依赖图预览（ADR-0358 WP5：另存工作流将生成的步骤与依赖边，只读）。 */
+export interface PythonFlowGraphPreview {
+  nodes: Array<{ step_id: string; label: string; bound_variables: string[]; dependencies: string[] }>;
+  edges: Array<{ from_step: string; to_step: string; variables: string[] }>;
+  warnings: Array<Record<string, string>>;
 }
 
 export interface PythonRunHistoryResponse {
@@ -462,6 +539,76 @@ export async function publishPythonRunArtifact(
       ownerToken: options.ownerToken ?? undefined,
       signal: options.signal,
       label: 'Python artifact publish API error',
+    },
+  );
+}
+
+/** 生成环境锁（ADR-0358 WP2：从本次运行实际导入的第三方包固化；不安装）。 */
+export async function generatePythonRunEnvLock(
+  sessionId: string,
+  runId: string,
+  options: CommonOptions = {},
+): Promise<PythonEnvLockResponse> {
+  return apiFetch<PythonEnvLockResponse>(
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/python/runs/${encodeURIComponent(runId)}/env-lock`,
+    {
+      method: 'POST',
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: 'Python env lock API error',
+    },
+  );
+}
+
+/** 两次运行对比（ADR-0358 WP3：脚本指纹 / 输入 / 产物 / 变量 / 包 / 耗时）。 */
+export async function comparePythonRuns(
+  sessionId: string,
+  sourceRunId: string,
+  targetRunId: string,
+  options: CommonOptions = {},
+): Promise<PythonRunCompareResponse> {
+  return apiFetch<PythonRunCompareResponse>(
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/python/runs/${encodeURIComponent(sourceRunId)}/compare/${encodeURIComponent(targetRunId)}`,
+    {
+      method: 'GET',
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: 'Python run compare API error',
+    },
+  );
+}
+
+/** 回放历史运行为只读草稿（ADR-0358 WP4：不建行、不执行）。 */
+export async function replayPythonRun(
+  sessionId: string,
+  runId: string,
+  options: CommonOptions = {},
+): Promise<PythonRunReplayDraft> {
+  return apiFetch<PythonRunReplayDraft>(
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/python/runs/${encodeURIComponent(runId)}/replay`,
+    {
+      method: 'POST',
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: 'Python run replay API error',
+    },
+  );
+}
+
+/** 单元格流依赖图预览（ADR-0358 WP5：与另存工作流同一推导，只读）。 */
+export async function previewPythonFlowGraph(
+  sessionId: string,
+  cells: PythonNotebookCell[],
+  options: CommonOptions = {},
+): Promise<PythonFlowGraphPreview> {
+  return apiFetch<PythonFlowGraphPreview>(
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/python/workflow/preview`,
+    {
+      method: 'POST',
+      body: { cells },
+      ownerToken: options.ownerToken ?? undefined,
+      signal: options.signal,
+      label: 'Python flow preview API error',
     },
   );
 }
