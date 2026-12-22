@@ -1,0 +1,66 @@
+# PR: feat(p3-storymap-tour-editor): StoryMap 导览编辑器——章节与相机关键帧可视化编辑（ADR-0360）
+
+## 来源（issue / 文档债 / 任务书）
+
+- 目标来源：goal 任务书「P3 ｜ 增加功能（制图叙事）：StoryMap 导览编辑器」（旅程 j96，九个工作包 WP1–WP9）；依赖顺序独立（无前置目标）。
+- Baseline：`origin/master @ 5b4e8b45b`（2026-12-22，执行时实测 `git log origin/master --first-parent -1` 与任务书快照一致，无漂移；收尾 rebase 二次核对仍为 `5b4e8b45b`）。
+- Dedup：开放 PR 仅 7 个 dependabot 依赖升级（2492–2498），与本波文件面零交集；无开放 issue；同波（P1/P2/P4/P5）分支在远端无已开放分支（实测 `gh pr list --state open` + `git branch -r | grep 20261222` 仅有已合并的 integration 分支）。ADR 最大编号 0359，本波预分配 0360（ADR-0357「交互式导览编辑器留作后续」在本波兑现）。
+
+## 根因与证据（Problem Evidence）
+
+1. 导览创作只有 `storymap_author` 工具一次落成（`app/lib/storymap/tour_spec.py:106`），`/story` 页只有只读播放视图——章节、配图、相机关键帧无人工编辑入口（`frontend/app/story/story-view.tsx` 基线上无任何编辑面，ADR-0357 边界明确留作后续）。
+2. 配图 http(s) 口径只拦在作者面（`app/lib/storymap/tour_spec.py:61` `_norm_image_url`），保存面模型只有长度上限（`app/lib/storymap/spec.py:179` `max_length=2048`）——保存接口可落 `ftp://`/`data:` 配图，口径不一致。
+3. 规格保存接口已具备覆盖式保存 + revision 单调 +1 + 严格校验（`app/api/routes/storymap.py:104`、`app/services/storymap/assets.py:23`），前端 `saveSessionStorySpec`/`loadSessionStorySpec` 已有（`frontend/lib/api/storymap.ts:105,120`）但「保存成功」无回读验证——落库内容漂移会静默。
+
+## 改动清单（Architecture & Files）
+
+- **编辑范围成文**（WP1）：PLAN.md 可编辑/只读字段清单（`planning/GOAL-20261222-P3-STORYMAP-TOUR-EDITOR/PLAN.md`）。可编辑：章节顺序/增删（≥1 章）、title/narrative/duration_hint_s、image（http(s) ≤2048）/image_alt（≤512）、visible_layer_ids（≤32）、关键帧 t/center/zoom/pitch/bearing/easing；只读：linked_widgets 数据（级联仅摘 chapter_id）、audio_narrative、metadata、arc_role、keyframe.scene；未知键经全量 JSON 草稿无损 round-trip。
+- **草稿模型**：`frontend/app/story/tour-draft.ts`（新）——纯函数：增删移/级联/校验（后端同上下限）/422 逐字段解析/回读比对（规范化剥 `asset_revision`/null、两侧同补契约默认）/撤销栈（帽 50）/时长估算（与后端 `estimate_duration` 同式）。
+- **编辑器抽屉**：`frontend/components/story/tour-editor.tsx`（新）——BriefPanel 同构；「当前视角设为关键帧」（读真实 maplibre 实例，无帧新建 t=0 落点帧）、「跳到这一帧」（既有 `fly_to` 命令通道）、配图预览、图层多选（`map.getStyle().layers` 滤 background）、撤销/重做（Ctrl+Z / Ctrl+Shift+Z + 按钮）、脏徽标 + beforeunload、保存三段（先行校验 → 既有 POST → GET 回读逐字段比对，不一致按失败处理、草稿保留可重试；422 定位到具体输入框）。
+- **story-view 接线**（最小接触面）：属主入口按钮（owner 令牌 `requestStoryOwnerToken` 或登录态 `tokenStore.getAccessToken`；匿名无入口）、三座桥（getTourCamera/getTourLayerIds/flyTourCamera）、`onSaved` 把回读规格写回播放视图。播放链路零改动。
+- **后端收紧（唯一模型改动）**：`app/lib/storymap/spec.py` `StoryChapter._image_http_scheme` model_validator——保存面与作者面同门；说明放注释不放 docstring（OpenAPI description 零字节漂移）；无新字段/无新端点/`PUBLIC_MUTATING_ALLOWLIST` 零新增/无迁移。
+- **旅程**：`frontend/e2e/journeys/j96-storymap-tour-editor.journey.ts`（新，mock @smoke：开编辑器→新增一站→当前视角设为关键帧→上移一章→保存→刷新回读一致）；`frontend/e2e/helpers/registry.ts` 末尾恰 +1 行。
+- **测试**：`tests/unit/test_storymap_tour_editor_api.py`（新，24 例，全经既有保存/读取接口）+ 前端 vitest 63 例（tour-draft 39 + tour-editor 21 + story-view 门卫/写回 3）。
+- **文档**：`docs/adr/0360-storymap-tour-editor.md`（新，首行 `# ADR-0360：`，Status: 已实现）；`docs/user-guide/storymap-tour.md` 增「编辑导览」一节与 j96 旅程行；`UBIQUITOUS_LANGUAGE.md` 新节 `## StoryMap Tour Editor (ADR-0360)`（插在 `## Python 执行工作台 v3（ADR-0354）` 之前）；`CONTEXT.md` 新节（插在 `## Public API batch-2 closeout (ADR-0357)` 之前）；`tests/test_adr_numbering.py` `GLOSSARY_SECTION_ADRS` 紧跟 `"Ramp Editor & Approval Countersign": "0346",` 后 +1 条；i18n `frontend/messages/{zh-CN,en-US}/story.json` 仅新增 `editor*` 键（两语言键集一致，各 +49）。
+- **新增文件**：上列 7 个（2 源码 + 3 测试 + 1 旅程 + 1 ADR + planning 4 册）。
+- **修改文件**：spec.py（+13 行）、story-view.tsx（接线 ~90 行）、registry.ts（恰 1 行）、story.json ×2（纯新增键）、三处文档、test_adr_numbering.py（+5 行）。
+
+## 验证命令与输出摘要（Test Evidence）
+
+- `pytest tests/unit -k storymap --no-cov -q` → **182 passed, 3 skipped**（其中本波新增 24 例：test_storymap_tour_editor_api.py；「贴分布」：422 越界族 9、归属面 4、保存/回读/级联 5、载荷面 4、roundtrip 保真 1、损坏恢复 1）。
+- `pytest tests/unit/test_storymap_tour_read_api.py tests/unit/test_storymap_spec_boundaries.py tests/unit/test_storymap_tour_author.py -q --no-cov` → 45 passed（既有 storymap 测试在 image http(s) 收紧后零回归）。
+- 前端 vitest：`pnpm vitest run app/story/ components/story/ lib/i18n` → **116 passed**（本波新增 63 例 ≥22 要求）；`pnpm vitest run test/i18n` → 63 passed（zh-CN/en-US story 键集一致 + 动态键棘轮零新增 + CJK 值闸）。
+- Playwright（mock 档、单 worker）：`E2E_MODE=mock pnpm exec playwright test e2e/journeys/j4-storymap-share.journey.ts e2e/journeys/j94-storymap-tour.journey.ts e2e/journeys/j96-storymap-tour-editor.journey.ts --workers=1` → **5 passed, 1 skipped**（j4 real 腿 mock 档按 test.skip 跳过；j4/j94 原样通过，j96 通过）。
+- `pnpm exec tsc --noEmit && pnpm exec tsc -p tsconfig.test.json --noEmit` → 退出码 0；`pnpm exec eslint`（本波全部新增/修改前端文件）→ 0 错 0 警。
+- `rg -n ": any"` 对本波新增/修改前端文件 → **0 命中**。
+- `bash scripts/ci-local.sh --fast`（ruff 0.16.8 pin + mypy + 债务棘轮 + 依赖边界 + eslint + typecheck + vitest + 契约层）→ 见下方「收尾门禁」实测结果。
+- `pnpm run build` → 仅终验 1 次，结果见下。
+- `pytest tests/test_adr_numbering.py tests/test_adr_numbering_contract.py -q` → **12 passed**。
+- `python scripts/check_integration_preflight.py` → **PASS（退出码 0，6 项全 ok）**。
+- `python scripts/refresh_derived_artifacts.py --check` → 漂移清单 = **['lockfile-freshness']**（其余 12 项全 PASS）。根因：uv 实时解析与 requirements.lock 的登记时间差（typing-inspection/tzdata/urllib3 等出现更新版本）——**干净 origin/master 基线同口径复现同一 FAIL**（临时 worktree @ 5b4e8b45b 实测），非本波引入；本波 diff 对 requirements.txt/requirements.lock/pyproject.toml 零触碰。未重生成任何派生文件。
+- `python scripts/simulate_merge.py --branches zcode/p3-storymap-tour-editor-20261222-5b4e8b45,origin/master --stdout` → `"ok": true`，13 轴 checked、0 unknown；已开放的同波分支集合为空（远端无 P1/P2/P4/P5 开放分支），对空集逐个判定成立。
+- `git diff --check origin/master...HEAD` → 退出码 0；`git diff --name-only origin/master...HEAD` 不含 frontend/package.json、pnpm-lock.yaml、requirements*、.github/workflows/**、frontend/lib/i18n/messages.ts、迁移文件、新增 mutating 端点。
+- 关键 Oracle 验证连续两遍一致：backend storymap 全量（260s, 182 passed）跑两遍一致；vitest story 面（116 passed）跑两遍一致；j96 旅程首败修复后连续两遍通过（败因：journey 断言选了首章的禁用上移按钮，非产品缺陷——修正旅程后复跑通过）。
+
+## Review 意见与清偿（Independent Review）
+
+<!-- REVIEW_SECTION -->
+
+## 风险与回滚（Compatibility & Rollback）
+
+- 兼容性：StoryMapSpec schema 无新字段（validator 仅收紧 value 域，OpenAPI 字节零漂移——编号/契约测试通过）；存量资产读取不经 model_validate 不受影响，仅下次保存时须满足 http(s) 口径（与 ADR-0357 文档口径一致）；前端 DTO 零改动；迁移零。
+- 回滚开关：无 flag——回滚 = revert 本分支单 commit 系列（2 commits，见分支头）；播放器主链路 diff 仅「入口按钮 + 抽屉挂载」两段插入，可独立摘除。
+- 残余风险：可见图层多选的数据源是 `map.getStyle().layers`（含底图风格图层 id）；`visible_layer_ids` 的播放期应用语义沿用现状（本波不引入消费方变化）；回读比对对后端未来新增的「内容型默认」（如时长估算变化）理论上会误报不一致——按保存失败处理（草稿保留），不落错误数据。
+
+## Out of Scope
+
+- 协作实时编辑 / 多人草稿合并、关键帧插值预览轨道（播放端取样语义不变）、拖拽排序（按钮+键盘承载，零新依赖）、metadata / audio_narrative 编辑、`storymap_author` 工具契约改动、`index.mjs`、迁移、mutating 端点、CI——均为任务书边界明文排除项。
+- P1（质量运行器）、P2（既有测试与旅程）、P4（通知面）、P5（pi 面）文件零触碰（DEDUP_MATRIX.md 逐项比对）。
+
+## 未使用 CI 声明
+
+**未使用 CI，验收全部来自本地命令**：本波未读取任何 CI 运行结果或 PR 检查状态（无 `gh run`/`gh pr checks`/statusCheckRollup），未修改 `.github/workflows/**`；全部验收命令与输出摘要见上节。
+
+## 截图
+
+<!-- SCREENSHOT_SECTION -->

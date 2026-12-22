@@ -42,9 +42,11 @@ async def db_env(tmp_path):
     await engine.dispose()
 
 
-async def _seed_session(factory, session_id: str, user_id: str | None) -> None:
+async def _seed_session(
+    factory, session_id: str, user_id: str | None, owner_token: str | None = None
+) -> None:
     async with factory() as db:
-        db.add(Conversation(id=session_id, user_id=user_id))
+        db.add(Conversation(id=session_id, user_id=user_id, owner_token=owner_token))
         await db.commit()
 
 
@@ -193,6 +195,9 @@ async def test_editor_delete_cascade_keeps_spec_self_consistent(db_env):
 
 
 # ── 422：关键帧 / 章节 / 配图 / 图层 / easing / 载荷 ────────────────────
+# 契约锚：断言片段（如 "camera_keyframes.0.zoom"）= pydantic str(exc) 的 loc 行，
+# 与前端 tour-draft.parseSpecValidationError 的解析同一契约面——pydantic 大版本
+# 升级导致文案漂移时须双侧同改（前端逐字段回显依赖该形状）。
 
 
 async def _assert_save_422(db_env, spec_mutator) -> str:
@@ -355,14 +360,14 @@ async def test_anonymous_owner_token_save_roundtrip(db_env):
     """匿名属主通道（owner_token 匹配）可保存并可读回（匿名分享回放的编辑面）。"""
     _engine, factory = db_env
     sid = f"sess-{uuid.uuid4().hex[:8]}"
-    await _seed_session(factory, sid, None)
+    await _seed_session(factory, sid, None, owner_token="anon-tok")
     async with _client_of(factory, user=None, owner_token="anon-tok") as client:
-        # 需要会话以 owner_token 创建归属——verify_session_owner 校验 owner_token
         saved = await _save(client, sid, _editor_spec())
-        assert saved.status_code in (200, 404)
-        if saved.status_code == 200:
-            read = await _read(client, sid)
-            assert read.status_code == 200
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["revision"] == 1
+        read = await _read(client, sid)
+        assert read.status_code == 200
+        assert read.json()["metadata"]["session_id"] == "sess-x"
 
 
 @pytest.mark.asyncio
@@ -375,6 +380,33 @@ async def test_get_without_saved_asset_404(db_env):
         read = await _read(client, sid)
     assert read.status_code == 404
     assert read.json()["detail"] == "story spec not saved"
+
+
+@pytest.mark.asyncio
+async def test_legacy_asset_failing_current_model_degrades_to_typed_422(db_env):
+    """本波收紧前的存量载荷（如旧版保存的非 http(s) 配图）读取降级 typed 422，
+    绝不 500（response_model 重校验前的显式门）；重新保存即覆盖恢复。"""
+    _engine, factory = db_env
+    sid = f"sess-{uuid.uuid4().hex[:8]}"
+    await _seed_session(factory, sid, "alice")
+    spec = _editor_spec()
+    spec["chapters"][1]["image"] = "ftp://legacy.example/old.jpg"  # 旧保存口可落库
+    from app.models.story_map_asset import StoryMapAsset
+    import json as _json
+
+    async with factory() as db:
+        conv = await db.get(Conversation, sid)
+        db.add(StoryMapAsset(conversation_id=conv.id, title="legacy", spec=_json.dumps(spec, ensure_ascii=False), revision=1))
+        await db.commit()
+
+    async with _client_of(factory, user=ALICE) as client:
+        read = await _read(client, sid)
+        assert read.status_code == 422, read.text
+        assert read.json()["detail"]["error"] == "story_asset_corrupt"
+        # 覆盖恢复：合法载荷再保存 → 读取 200
+        spec["chapters"][1]["image"] = "https://legacy.example/fixed.jpg"
+        assert (await _save(client, sid, spec)).status_code == 200
+        assert (await _read(client, sid)).status_code == 200
 
 
 @pytest.mark.asyncio

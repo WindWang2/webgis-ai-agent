@@ -43,7 +43,9 @@ ADR-0357 WP5 补齐了读取接口），`/story` 页只有只读播放视图与�
   （`tour-editor.tsx`）为 BriefPanel 同构布局，story-view 只做接线
   （入口按钮、地图相机/图层/飞行三座桥）。
 - 撤销/重做：有界快照栈（帽 50 ≥ 20 步要求）；脏标记 = 与最近保存快照
-  比较；`beforeunload` 提示。
+  比较；`beforeunload` 提示 + 抽屉关闭 confirm（脏草稿不静默丢弃）；
+  换章前未提交文本折叠落栈（切换不丢输入）；撤销跨结构操作后幽灵选中
+  回退第一章（待提交文本同步复位，不折到回退章节上）。
 - 保存三段：前端先行校验（后端规格同上下限）→ 既有 POST（覆盖式）→
   GET 回读**逐字段比对**（规范化：剥 `asset_revision` 与 null/缺省差异、
   补契约默认，两侧同补保等价）；比对不一致按保存失败处理（草稿保留、
@@ -56,8 +58,9 @@ ADR-0357 WP5 补齐了读取接口），`/story` 页只有只读播放视图与�
 ### WP3–WP5 级联与素材
 
 - 删除章节 = 删该章全部相机关键帧 + 摘除指向它的 `linked_widgets[].chapter_id`
-  （置回默认 ""）——保证保存前规格自洽（既有 spec 级 validator：关键帧
-  必须引用真实章节），且不毁只读的 widget 数据。
+  （置回默认 ""，widget 数据保留）+ 同删该章解说词条（`audio_narrative`
+  以章节为唯一锚点，无锚词条是永久悬空脏数据）——保证保存前规格自洽
+  （既有 spec 级 validator：关键帧必须引用真实章节）。
 - 「当前视角设为关键帧」读取的是真实内嵌地图实例（`useMap()` →
   `getCenter/getZoom/getPitch/getBearing`），不是本地状态猜测。
 - 可见图层数据源 = `map.getStyle().layers`（诚实「当前地图图层列表」，
@@ -66,9 +69,11 @@ ADR-0357 WP5 补齐了读取接口），`/story` 页只有只读播放视图与�
 ### WP6 权限
 
 - 编辑入口仅对会话属主可见：判定沿用既有通道——owner 令牌
-  （`requestStoryOwnerToken` postMessage 握手）**或**登录态
-  （tokenStore accessToken）。匿名观看者无入口；只读播放器行为零变化。
-  服务端归属守卫（`require_owned_session`）不因前端入口而放松。
+  （`requestStoryOwnerToken` postMessage 握手），**或**登录态且当前凭证
+  **成功读取到已保存资产**（GET spec 与 POST 同挂 `require_owned_session`，
+  读取成功即属主实证；compile 兜底路径不产生归属证据——登录非属主不显示
+  入口，纯 affordance 不误导）。匿名观看者无入口；只读播放器行为零变化；
+  服务端归属守卫不因前端入口而放松（保存越权仍 404 fail-closed，有测试）。
 
 ### 后端唯一模型改动（收紧非放宽）
 

@@ -107,12 +107,16 @@ function NumberField(props: {
         const next = e.target.value;
         setRaw(next);
         if (next.trim() === '') {
-          props.onClear?.();
+          // 无 onClear 语义的必填数值（t/zoom/pitch/bearing）：清空为「待编辑」
+          // 中间态，草稿仍持最后合法值；失焦时回显草稿值（rest 态视觉/数据一致，
+          // 且不打断全选重输——review P3-5）。
+          if (props.onClear) props.onClear();
           return;
         }
         const num = parseFloat(next);
         if (!Number.isNaN(num)) onCommit(num);
       }}
+      onBlur={() => setRaw(value === undefined ? '' : String(value))}
       className={props.className ?? 'w-16 rounded-sm border border-edge-subtle bg-surface-raised px-1 py-0.5 text-body-sm text-ink outline-none'}
     />
   );
@@ -181,6 +185,18 @@ export function TourEditor(props: TourEditorProps): React.ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 图层列表随选中章节刷新；地图样式变化由「刷新」兜底
   }, [selectedId]);
 
+  // P2-5（review 清偿）：撤销/重做跨结构操作后 selectedId 可能指向已不存在的
+  // 章节（幽灵选中）——回退到第一章，避免以幽灵 id 造出「引用未知章节」的关键帧。
+  useEffect(() => {
+    if (selectedId && !draft.chapters.some((c) => c.id === selectedId)) {
+      const fallback = draft.chapters[0]?.id ?? null;
+      setSelectedId(fallback);
+      setSelectedKf(0);
+      // 同步复位待提交文本：否则被删章的 pending 编辑会折到回退章节上
+      setEdits(editsOf(chapterOf(draft, fallback)));
+    }
+  }, [draft, selectedId]);
+
   // 脏标记：离开页面前提示（刷新 / 关闭 / 外链）。
   useEffect(() => {
     if (!dirty) return;
@@ -225,11 +241,14 @@ export function TourEditor(props: TourEditorProps): React.ReactElement {
 
   const selectChapter = useCallback(
     (id: string): void => {
+      // P1-1（review 清偿）：切换前把旧章未提交文本折叠落栈（identity 变更才进栈），
+      // 否则切走再切回会静默丢失输入。
+      if (id !== selectedId) apply((base) => base);
       setSelectedId(id);
       setSelectedKf(0);
       setEdits(editsOf(chapterOf(effective, id)));
     },
-    [effective],
+    [apply, effective, selectedId],
   );
 
   const addStop = useCallback((): void => {
@@ -346,8 +365,10 @@ export function TourEditor(props: TourEditorProps): React.ReactElement {
   }, [effective, onSaved, ownerToken, saving, sessionId, t]);
 
   const close = useCallback((): void => {
+    // D9（review P1-2 清偿）：脏草稿关闭前确认——未提交编辑不静默丢弃。
+    if (dirty && typeof window !== 'undefined' && !window.confirm(t('editorCloseDirtyConfirm'))) return;
     onClose();
-  }, [onClose]);
+  }, [dirty, onClose, t]);
 
   const issuesFor = useCallback(
     (pred: (i: DraftIssue) => boolean): string[] => allIssues.filter(pred).map((i) => i.message),
@@ -440,7 +461,7 @@ export function TourEditor(props: TourEditorProps): React.ReactElement {
       </div>
 
       {generalIssues.length > 0 ? (
-        <div role="alert" data-testid="tour-editor-general-issues" className="border-b border-status-critical-border bg-status-critical-soft px-3 py-2">
+        <div role="alert" aria-label={t('editorIssuesTitle')} data-testid="tour-editor-general-issues" className="border-b border-status-critical-border bg-status-critical-soft px-3 py-2">
           {generalIssues.map((i, idx) => (
             <p key={idx} className="text-meta text-status-critical">{i.message}</p>
           ))}
@@ -571,6 +592,7 @@ export function TourEditor(props: TourEditorProps): React.ReactElement {
                 onClear={() => apply((base) => updateChapter(base, selectedChapter.id, { duration_hint_s: undefined }))}
                 className="mt-0.5 w-full rounded-md border border-edge-subtle bg-surface-raised px-2 py-1 text-body-sm text-ink outline-none focus:border-status-info"
               />
+              <span className="mt-0.5 block text-meta text-ink-muted">{t('editorDurationAuto')}</span>
               {chapterIssues('duration_hint_s').map((msg, idx) => (
                 <p key={idx} data-tour-issue="duration_hint_s" className="text-meta text-status-critical">{msg}</p>
               ))}

@@ -123,6 +123,28 @@ describe('StoryView 导览编辑器入口（ADR-0360 WP6）', () => {
     expect(screen.getByText('1/2')).toBeInTheDocument();
   });
 
+  it('P2-4 清偿：登录但资产仅来自 compile 兜底（无已保存资产实证）→ 无编辑入口', async () => {
+    routeFetch();
+    const user = userEvent.setup();
+    // spec GET 404 → compile 兜底（compile 不产生归属证据）
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(typeof input === 'string' ? input : (input as URL).toString());
+      if (url.pathname === `/api/v1/chat/sessions/${mockSessionId}`) return jsonOk({ messages: MESSAGES });
+      if (url.pathname === `/api/v1/chat/sessions/${mockSessionId}/map-state`) return jsonOk({ map_state: null });
+      if (url.pathname === `/api/v1/storymap/sessions/${mockSessionId}/spec`) {
+        if ((init?.method ?? 'GET') === 'POST') return jsonOk({ saved: true, revision: 1, title: 'x' });
+        return { ok: false, status: 404, statusText: 'Not Found', text: () => Promise.resolve(JSON.stringify({ detail: 'story spec not saved' })) };
+      }
+      if (url.pathname === '/api/v1/storymap/compile') return jsonOk(SPEC);
+      return jsonOk({});
+    });
+    render(<StoryView />);
+    // compile 兜底后编排视图照常（数据面不变）
+    expect(await screen.findByTestId('story-orchestrated')).toBeInTheDocument();
+    expect(screen.queryByTestId('tour-editor-toggle')).toBeNull();
+    void user;
+  });
+
   it('编辑保存后回读规格写回播放视图（narrator 跟进新章节）', async () => {
     routeFetch();
     const user = userEvent.setup();

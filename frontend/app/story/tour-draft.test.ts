@@ -67,6 +67,21 @@ describe('章节结构操作', () => {
     expect(next.linked_widgets?.[0].data).toEqual({ kind: 'bar' });
   });
 
+  it('deleteChapter 同删该章解说词条（audio_narrative 级联），他章词条保留', () => {
+    const spec = baseSpec() as StoryMapSpecDto & { audio_narrative?: Array<{ chapter_id: string; text: string }> };
+    spec.audio_narrative = [
+      { chapter_id: 'tour-1', text: '斗兽场解说' },
+      { chapter_id: 'tour-2', text: '万神殿解说' },
+    ];
+    const next = deleteChapter(spec, 'tour-2') as typeof spec;
+    expect(next.audio_narrative?.map((a) => a.chapter_id)).toEqual(['tour-1']);
+  });
+
+  it('estimateNarrationDuration 按码点计数（与后端 Python len 同口径）', () => {
+    // 8 个扩展 B 汉字 = 8 码点 = 16 UTF-16 码元；ceil(8/4)=2（码点口径）
+    expect(estimateNarrationDuration('𠀀𠀀𠀀𠀀𠀀𠀀𠀀𠀀')).toBe(2);
+  });
+
   it('deleteChapter 不碰其他章节的 widget 引用', () => {
     const spec = baseSpec();
     spec.linked_widgets = [

@@ -110,6 +110,41 @@ describe('TourEditor 章节列表', () => {
     expect((screen.getByTestId('tour-editor-delete-tour-1') as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('P1-1 清偿：换章前未提交文本折叠落栈，切回不丢', async () => {
+    const user = userEvent.setup();
+    renderEditor();
+    const title = screen.getByTestId('tour-editor-title-input');
+    await user.clear(title);
+    await user.type(title, '未提交的标题');
+    // 直接点另一章（不经 blur 提交路径）
+    fireEvent.click(screen.getByText(/万神殿/));
+    expect(screen.getByTestId('tour-editor-title-input')).toHaveValue('万神殿');
+    fireEvent.click(screen.getByText(/未提交的标题/));
+    expect(screen.getByTestId('tour-editor-title-input')).toHaveValue('未提交的标题');
+  });
+
+  it('P1-2 清偿：脏草稿关闭需 confirm 确认；确认后 onClose 才触发', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { onClose } = renderEditor();
+    fireEvent.click(screen.getByTestId('tour-editor-add-chapter'));
+    fireEvent.click(screen.getByTestId('tour-editor-close'));
+    expect(confirmSpy).toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    confirmSpy.mockReturnValue(true);
+    fireEvent.click(screen.getByTestId('tour-editor-close'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    confirmSpy.mockRestore();
+  });
+
+  it('P2-5 清偿：撤销新增后幽灵选中回退到第一章', async () => {
+    renderEditor();
+    fireEvent.click(screen.getByTestId('tour-editor-add-chapter'));
+    fireEvent.click(screen.getByTestId('tour-editor-undo'));
+    await waitFor(() => {
+      expect(screen.getByTestId('tour-editor-title-input')).toHaveValue('斗兽场');
+    });
+  });
+
   it('标题编辑失焦提交进草稿（正文/配图同法）', async () => {
     const user = userEvent.setup();
     const { onSaved } = renderEditor();
@@ -203,13 +238,13 @@ describe('TourEditor 配图与可见图层', () => {
     void onSaved;
   });
 
-  it('可见图层多选写回 visible_layer_ids', () => {
+  it('可见图层多选写回 visible_layer_ids', async () => {
     renderEditor();
     fireEvent.click(screen.getByTestId('tour-editor-layer-ly-a'));
     saveMock.mockResolvedValueOnce({ saved: true, revision: 2, title: '罗马一日' });
     loadMock.mockResolvedValueOnce(null);
     fireEvent.click(screen.getByTestId('tour-editor-save'));
-    waitFor(() => {
+    await waitFor(() => {
       const payload = saveMock.mock.calls[0]?.[1];
       expect(payload?.chapters[0].visible_layer_ids).toEqual(['ly-a']);
     });

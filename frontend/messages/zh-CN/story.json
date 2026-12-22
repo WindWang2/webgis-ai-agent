@@ -209,5 +209,6 @@
   "editorArcmacro_situation": "宏观态势",
   "editorArcfocus_dissection": "重点解剖",
   "editorArcdynamic_simulation": "动态推演",
-  "editorArcrecommendation": "决策建言"
+  "editorArcrecommendation": "决策建言",
+  "editorCloseDirtyConfirm": "有未保存的导览修改，确定丢弃并关闭编辑器？"
 }

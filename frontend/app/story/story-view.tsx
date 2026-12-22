@@ -131,10 +131,13 @@ export function StoryView(): React.ReactElement {
   // ADR-0196：后端编排 spec（null = 本地派生兜底）与排版模式
   const [storySpec, setStorySpec] = useState<StoryMapSpecDto | null>(null);
   const [briefPanelOpen, setBriefPanelOpen] = useState(false);
-  // ADR-0360：导览编辑器入口（仅会话属主可见——owner 令牌或登录态）
+  // ADR-0360：导览编辑器入口（仅会话属主可见——owner 令牌，或登录态且
+  // 当前凭证成功读取到已保存资产：GET spec 与 POST 同挂 require_owned_session，
+  // 读取成功即属主实证；compile 兜底路径不产生归属证据）
   const [tourEditorOpen, setTourEditorOpen] = useState(false);
   const [sessionOwnerToken, setSessionOwnerToken] = useState<string | null>(null);
   const [authedForTour, setAuthedForTour] = useState(() => Boolean(getAccessToken()));
+  const [specFromSaved, setSpecFromSaved] = useState(false);
   const [immersive, setImmersive] = useState(false);
   const [bundleExporting, setBundleExporting] = useState(false);
   // #2158：分享卡 pending 防重入（状态化 —— 按钮 disabled 需要响应式）。
@@ -356,6 +359,7 @@ export function StoryView(): React.ReactElement {
     setMapFade(false);
     setTourEditorOpen(false);
     setSessionOwnerToken(null);
+    setSpecFromSaved(false);
     userNavigatedRef.current = false;
 
     // 首章落位在装载路径内同步完成（派生+编排为纯函数，可在此直接计算）。
@@ -420,6 +424,7 @@ export function StoryView(): React.ReactElement {
               sessionId, { signal: controller.signal, ownerToken });
             if (!controller.signal.aborted && isValidStorySpecDto(saved)) {
               setStorySpec(saved);
+              setSpecFromSaved(true);
               if (!userNavigatedRef.current) {
                 setActiveId(saved.chapters[0]?.id ?? null);
               }
@@ -555,7 +560,9 @@ export function StoryView(): React.ReactElement {
 
   // 登录态订阅（编辑入口用；tokenStore 是普通模块 + subscribeAuth）。
   useEffect(() => subscribeAuth(() => setAuthedForTour(Boolean(getAccessToken()))), []);
-  const isSessionOwner = Boolean(sessionOwnerToken || authedForTour);
+  const isSessionOwner = Boolean(
+    sessionOwnerToken || (authedForTour && specFromSaved),
+  );
 
   const handleShareCard = useCallback(async () => {
     const map = getMapInstance();

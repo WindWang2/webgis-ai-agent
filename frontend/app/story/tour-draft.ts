@@ -73,7 +73,11 @@ export function addChapter(
   return { ...draft, chapters: [...draft.chapters, chapter] };
 }
 
-/** 删除章节 + 级联：删该章全部关键帧；指向它的 widget 摘除 chapter_id（数据保留）。 */
+/**
+ * 删除章节 + 级联：删该章全部关键帧；指向它的 widget 摘除 chapter_id
+ * （widget 数据保留）；该章解说词条（audio_narrative）随章同删——解说以
+ * 章节为唯一锚点（review P2-3：无锚词条是永久悬空脏数据）。
+ */
 export function deleteChapter(draft: StoryMapSpecDto, chapterId: string): StoryMapSpecDto {
   const chapters = draft.chapters
     .filter((c) => c.id !== chapterId)
@@ -82,11 +86,15 @@ export function deleteChapter(draft: StoryMapSpecDto, chapterId: string): StoryM
   const widgets = (draft.linked_widgets ?? []).map((w) =>
     w.chapter_id === chapterId ? { ...w, chapter_id: '' } : w,
   );
+  const audio = (draft as { audio_narrative?: Array<{ chapter_id?: string }> }).audio_narrative?.filter(
+    (a) => a.chapter_id !== chapterId,
+  );
   return {
     ...draft,
     chapters,
     camera_keyframes: keyframes,
     linked_widgets: widgets,
+    ...(audio ? { audio_narrative: audio } : {}),
   };
 }
 
@@ -318,7 +326,9 @@ export function parseSpecValidationError(detail: unknown, chapterIds: string[] =
     const msgLine = line.trim();
     if (!msgLine || msgLine.startsWith('║') || msgLine.startsWith('╰') || msgLine.startsWith('╭')) continue;
     if (current && !current.message) {
-      current.message = msgLine.replace(/^Value error,\s*/, '');
+      // P3-4：剥掉 pydantic 的 "[type=value_error, input_value=…]" 尾巴——
+      // 用户回显只要语义句。
+      current.message = msgLine.replace(/^Value error,\s*/, '').replace(/\s*\[type=.*$/, '');
     } else if (!current && /validation error/i.test(msgLine)) {
       continue; // 首行标题「N validation error for StoryMapSpec」
     } else if (current) {
@@ -447,7 +457,10 @@ export function narrationText(markdown: string): string {
 }
 
 export function estimateNarrationDuration(markdown: string): number {
-  const n = narrationText(markdown).length;
+  // P2-2（review 清偿）：按码点计数（Array.from 拆分代理对），与后端
+  // Python len() 同口径——UTF-16 码元计数会让含 emoji/扩展 B 汉字的正文
+  // 两侧估时不一致 → compareSpecDraft 误报「回读不一致」。
+  const n = Array.from(narrationText(markdown)).length;
   return Math.min(120, Math.max(2, Math.ceil(n / 4)));
 }
 

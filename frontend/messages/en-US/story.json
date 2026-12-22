@@ -209,5 +209,6 @@
   "editorArcmacro_situation": "Macro situation",
   "editorArcfocus_dissection": "Focus dissection",
   "editorArcdynamic_simulation": "Dynamic simulation",
-  "editorArcrecommendation": "Recommendation"
+  "editorArcrecommendation": "Recommendation",
+  "editorCloseDirtyConfirm": "You have unsaved tour edits. Discard and close the editor?"
 }
