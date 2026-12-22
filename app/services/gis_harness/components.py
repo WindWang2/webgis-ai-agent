@@ -9,6 +9,7 @@ chart 协议的行为面：variant 目录权威（coerce_variant）、组件工�
 from __future__ import annotations
 from app.services.gis_harness.failure_observation import observe_optional_failure
 
+import json
 import math
 
 from typing import Any, Dict, List, Optional
@@ -571,6 +572,7 @@ def param_slider_component(
     max_value: float = 100.0,
     step: float = 1.0,
     value: float = 50.0,
+    base_args: Optional[Dict[str, Any]] = None,
     component_id: str = "param-slider",
     variant: str = "default",
     position: str = "bottom-right",
@@ -596,6 +598,7 @@ def param_slider_component(
         "tool": tool[:96], "targetLayerId": target_layer_id[:96],
         "min": float(min_value), "max": float(max_value),
         "step": float(step), "value": float(value),
+        "baseArgsJson": json.dumps(base_args or {}, ensure_ascii=False)[:4096],
     }
     return CartographyComponent(
         id=component_id, type="param_slider", position=position,

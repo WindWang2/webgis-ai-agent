@@ -280,6 +280,8 @@ COMPONENT_ABI_META: Dict[str, ComponentABIMeta] = {
                    description="重算工具名（限 /analysis/rerun 白名单：spatial_cluster/viewshed_analysis 等）"),
         "targetLayerId": _f("str", max_len=96,
                             description="重算结果写回的图层 id（数据源替换目标）"),
+        "baseArgsJson": _f("str", max_len=4096,
+                           description="重算全参基线 JSON 串（props 词表无 dict 型——序列化承载；paramKey 滑块值覆盖单键后提交 rerun）"),
     }),
     "elevation_profile": ComponentABIMeta(props_schema={
         "variant": _f("str", enum=("default", "compact"), default="default",
