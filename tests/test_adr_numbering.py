@@ -77,6 +77,9 @@ GLOSSARY_SECTION_ADRS = {
     # 12-12 波新增 section 进位（标题已按 docs/adr/0340、0341 核验：
     # 年鉴出版与本地制图工作台 / 工作流运行时 v6 治理面）。
     "Yearbook & Local Cartography Workbench": "0340",
+    # 2026-12-22 P4 新增 section（ADR-0361：通知渠道扩展——适配层/三家 IM/
+    # 邮件摘要/重试链行自愈；标题已按 docs/adr/0361 核验）。
+    "Workflow notification channels": "0361",
     "Workflow Runtime v6": "0341",
     # 8a9ade987（#2458）新增 section 进位；2026-12-19 P5 实测合并波次漏更
     # 后补入（标题已按 docs/adr/0346 核验：色带编辑器 + 审批会签/委派）。

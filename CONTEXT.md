@@ -842,6 +842,29 @@ delta；双会话域守卫）+ 前端并排视图（历史面板两次点选）�
 恢复横幅注明服务器历史仍是权威视图）；运行代码本机记忆（帽 50 FIFO）服务
 回放。旅程 j95（对比→回放→刷新恢复）。v4 新端点零进入
 PUBLIC_MUTATING_ALLOWLIST。
+## Workflow notification channels (ADR-0361)
+
+通知出站的渠道扩展（ADR-0361，基线 `5b4e8b45b`，迁移 **0129**）。适配层在
+`app/services/workflow_runtime/notification_channels/`：每渠道两动作
+（构造请求/判定响应）+ 注册表，零网络 IO——出站统一走既有
+`http_post_signed`（`make_safe_session(allow_private=False)`，SSRF/egress
+只消费不修改）。五渠道：webhook（ADR-0356 语义零变化——t=,v1= 签名头与
+2xx 判定原样）、钉钉（`oapi.dingtalk.com` 白名单 + HMAC(key=secret,
+msg=毫秒ts+\n+secret) urlencode 拼 query + markdown）、飞书
+（`open.feishu.cn` 白名单 + HMAC(key=秒ts+\n+secret, msg=空串) 进 body +
+text）、企业微信（`qyapi.weixin.qq.com` 白名单 + 无加签 + markdown）、
+邮件摘要（标准库 smtplib + EmailMessage multipart/alternative，daily/weekly
+正文窗口，SMTP env `GIS_SMTP_*` 未配置 typed CHANNEL_NOT_CONFIGURED；测试
+进程内 SMTP 桩收信）。平台返回码判定成功/可重试/永久失败（permanent 集：
+钉钉 310000/400xxx/430xxx、飞书 19022/19024/9499、企业微信 93000/93001/
+45002；原因 `channel_permanent` + 平台原始码落 last_error）。IM 加签密钥
+存 `channel_config.sign_key`（数据库明文——HMAC 不可逆推；视图一律掩码
+`SEC****abcd`）。重试链行自愈 `requeue_expired_retry_deliveries`（retrying
+∧ next_attempt_at 过期 ∧ 预算未耗尽 → 扣 self_heal_count 重入队；清扫任务
+返回 dict 增 `healed_retry`）。订阅表 additive JSON 列 `channel_config` +
+渠道词表 CheckConstraint 扩五渠道（SQLite batch_alter_table / PG ALTER）。
+前端渠道选择器按渠道渲染字段 + 掩码配置回显；健康视图渠道徽标；零新增
+端点（PUBLIC_MUTATING_ALLOWLIST 零新增）。
 ## Ramp editor & approval countersign (ADR-0346)
 
 色带与分级编辑器 + 审批会签/委派的产品面（ADR-0346，基线 `314a441fa`，

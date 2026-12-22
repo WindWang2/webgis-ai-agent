@@ -13,6 +13,7 @@ import {
   type NotificationSubscriptionWire,
   type NotificationType,
   type Severity,
+  type SubscriptionChannel,
 } from '@/lib/workflow/governance';
 import { describeApiError } from '@/lib/api/transport';
 import { DeliveryHealthPanel } from './DeliveryHealthPanel';
@@ -23,10 +24,25 @@ import { DeliveryHealthPanel } from './DeliveryHealthPanel';
  *
  * 纪律：
  * - 明文密钥仅在创建/轮换响应出现一次——显示后即丢弃，绝不入列表态；
- * - 全控件原生键盘可达（input/checkbox/button），aria-live 播报结果；
- * - email_digest 渠道未实现——如实说明（仓库无邮件发送基建）；
+ * - 全控件原生键盘可达（input/select/checkbox/button），aria-live 播报结果；
+ * - 渠道选择器（ADR-0361）：五渠道各按自身字段渲染——IM 渠道为官方主机
+ *   URL + 可选加签密钥；email_digest 为收件人/摘要节奏（无 URL 语义）；
+ *   渠道配置回显一律取掩码投影（sign_key_masked），任何接口不回显明文；
  * - i18n 静态键映射（ADR-0330 动态键棘轮：本目录禁拼接）。
  */
+
+const CHANNEL_KEYS: Record<SubscriptionChannel, string> = {
+  webhook: 'notifications.subscriptions.channel_webhook',
+  dingtalk: 'notifications.subscriptions.channel_dingtalk',
+  feishu: 'notifications.subscriptions.channel_feishu',
+  wecom: 'notifications.subscriptions.channel_wecom',
+  email_digest: 'notifications.subscriptions.channel_email_digest',
+};
+const ALL_CHANNELS: SubscriptionChannel[] = [
+  'webhook', 'dingtalk', 'feishu', 'wecom', 'email_digest',
+];
+/** 需要「加签密钥」输入的 IM 渠道（官方机器人安全设置里的签名密钥）。 */
+const SIGN_KEY_CHANNELS: SubscriptionChannel[] = ['dingtalk', 'feishu'];
 
 const TYPE_KEYS: Record<NotificationType, string> = {
   budget_threshold_exceeded: 'notifications.type_budget_threshold_exceeded',
@@ -58,6 +74,11 @@ export function SubscriptionPanel({ projectId }: { projectId: string }) {
   const [note, setNote] = useState('');
   const [secretRevealed, setSecretRevealed] = useState<string | null>(null);
   const [urlInput, setUrlInput] = useState('');
+  const [channelSel, setChannelSel] = useState<SubscriptionChannel>('webhook');
+  const [signKeyInput, setSignKeyInput] = useState('');
+  const [recipientsInput, setRecipientsInput] = useState('');
+  const [cadenceSel, setCadenceSel] = useState<'daily' | 'weekly'>('daily');
+  const [subjectPrefixInput, setSubjectPrefixInput] = useState('');
   const [typeSel, setTypeSel] = useState<Set<NotificationType>>(new Set());
   const [sevSel, setSevSel] = useState<Set<Severity>>(new Set());
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -89,18 +110,44 @@ export function SubscriptionPanel({ projectId }: { projectId: string }) {
   };
 
   const create = async () => {
-    if (busy || !urlInput.trim()) return;
+    if (busy) return;
+    const isEmail = channelSel === 'email_digest';
+    if (!isEmail && !urlInput.trim()) return;
+    if (isEmail && !recipientsInput.trim()) return;
     setBusy(true);
     setNote('');
     setSecretRevealed(null);
     try {
-      const resp = await createNotificationSubscription(projectId, {
-        target_url: urlInput.trim(),
+      const body: Parameters<typeof createNotificationSubscription>[1] = {
+        channel: channelSel,
         event_types: Array.from(typeSel),
         severities: Array.from(sevSel),
-      });
+      };
+      if (isEmail) {
+        body.target_url = '';
+        body.channel_config = {
+          recipients: recipientsInput
+            .split(/[,;，；]\s*/)
+            .map((r) => r.trim())
+            .filter(Boolean),
+          cadence: cadenceSel,
+          ...(subjectPrefixInput.trim()
+            ? { subject_prefix: subjectPrefixInput.trim() }
+            : {}),
+        };
+      } else {
+        body.target_url = urlInput.trim();
+        if (SIGN_KEY_CHANNELS.includes(channelSel) && signKeyInput.trim()) {
+          body.channel_config = { sign_key: signKeyInput.trim() };
+        }
+      }
+      const resp = await createNotificationSubscription(projectId, body);
       if (resp.secret) setSecretRevealed(resp.secret);
       setUrlInput('');
+      setSignKeyInput('');
+      setRecipientsInput('');
+      setSubjectPrefixInput('');
+      setCadenceSel('daily');
       setTypeSel(new Set());
       setSevSel(new Set());
       await load();
@@ -187,20 +234,86 @@ export function SubscriptionPanel({ projectId }: { projectId: string }) {
       </div>
 
       <p className="text-[10px] opacity-60" data-testid="wf-subscriptions-email-note">
-        {t('notifications.subscriptions.emailNote')}
+        {t('notifications.subscriptions.channelsNote')}
       </p>
 
-      {/* 创建表单——原生控件键盘可达 */}
+      {/* 创建表单——原生控件键盘可达；渠道选择器按渠道渲染各自字段 */}
       <fieldset className="space-y-1 rounded-sm border border-[var(--theme-border)] p-1.5">
-        <input
-          type="url"
-          aria-label={t('notifications.subscriptions.urlAria')}
-          data-testid="wf-subscription-url-input"
-          value={urlInput}
-          onChange={(e) => setUrlInput(e.target.value)}
-          placeholder={t('notifications.subscriptions.urlPlaceholder')}
-          className="w-full rounded-sm border border-[var(--theme-border)] bg-[var(--theme-surface-raised)] px-1.5 py-0.5 font-mono text-[11px]"
-        />
+        <label className="flex items-center gap-1 text-[11px]">
+          <span className="opacity-60">{t('notifications.subscriptions.channelLabel')}</span>
+          <select
+            aria-label={t('notifications.subscriptions.channelLabel')}
+            data-testid="wf-subscription-channel-select"
+            value={channelSel}
+            onChange={(e) => setChannelSel(e.target.value as SubscriptionChannel)}
+            className="rounded-sm border border-[var(--theme-border)] bg-[var(--theme-surface-raised)] px-1 py-0.5 text-[11px]"
+          >
+            {ALL_CHANNELS.map((ch) => (
+              <option key={ch} value={ch}>{t(CHANNEL_KEYS[ch])}</option>
+            ))}
+          </select>
+        </label>
+        {channelSel !== 'email_digest' ? (
+          <input
+            type="url"
+            aria-label={t('notifications.subscriptions.urlAria')}
+            data-testid="wf-subscription-url-input"
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            placeholder={t('notifications.subscriptions.urlPlaceholder')}
+            className="w-full rounded-sm border border-[var(--theme-border)] bg-[var(--theme-surface-raised)] px-1.5 py-0.5 font-mono text-[11px]"
+          />
+        ) : (
+          <p className="text-[10px] opacity-60" data-testid="wf-subscription-email-url-note">
+            {t('notifications.subscriptions.emailUrlNote')}
+          </p>
+        )}
+        {SIGN_KEY_CHANNELS.includes(channelSel) && (
+          <input
+            type="password"
+            aria-label={t('notifications.subscriptions.signKeyAria')}
+            data-testid="wf-subscription-signkey-input"
+            value={signKeyInput}
+            onChange={(e) => setSignKeyInput(e.target.value)}
+            placeholder={t('notifications.subscriptions.signKeyPlaceholder')}
+            autoComplete="off"
+            className="w-full rounded-sm border border-[var(--theme-border)] bg-[var(--theme-surface-raised)] px-1.5 py-0.5 font-mono text-[11px]"
+          />
+        )}
+        {channelSel === 'email_digest' && (
+          <>
+            <input
+              type="text"
+              aria-label={t('notifications.subscriptions.recipientsAria')}
+              data-testid="wf-subscription-recipients-input"
+              value={recipientsInput}
+              onChange={(e) => setRecipientsInput(e.target.value)}
+              placeholder={t('notifications.subscriptions.recipientsPlaceholder')}
+              className="w-full rounded-sm border border-[var(--theme-border)] bg-[var(--theme-surface-raised)] px-1.5 py-0.5 font-mono text-[11px]"
+            />
+            <label className="flex items-center gap-1 text-[11px]">
+              <span className="opacity-60">{t('notifications.subscriptions.cadenceLabel')}</span>
+              <select
+                aria-label={t('notifications.subscriptions.cadenceLabel')}
+                data-testid="wf-subscription-cadence-select"
+                value={cadenceSel}
+                onChange={(e) => setCadenceSel(e.target.value === 'weekly' ? 'weekly' : 'daily')}
+                className="rounded-sm border border-[var(--theme-border)] bg-[var(--theme-surface-raised)] px-1 py-0.5 text-[11px]"
+              >
+                <option value="daily">{t('notifications.subscriptions.cadence_daily')}</option>
+                <option value="weekly">{t('notifications.subscriptions.cadence_weekly')}</option>
+              </select>
+            </label>
+            <input
+              type="text"
+              aria-label={t('notifications.subscriptions.subjectPrefixAria')}
+              data-testid="wf-subscription-subjectprefix-input"
+              value={subjectPrefixInput}
+              onChange={(e) => setSubjectPrefixInput(e.target.value)}
+              className="w-full rounded-sm border border-[var(--theme-border)] bg-[var(--theme-surface-raised)] px-1.5 py-0.5 font-mono text-[11px]"
+            />
+          </>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[10px] opacity-60">{t('notifications.subscriptions.typesLegend')}</span>
           {ALL_TYPES.map((nt) => (
@@ -232,7 +345,9 @@ export function SubscriptionPanel({ projectId }: { projectId: string }) {
         <button
           type="button"
           data-testid="wf-subscription-create"
-          disabled={busy || !urlInput.trim()}
+          disabled={busy || (channelSel === 'email_digest'
+            ? !recipientsInput.trim()
+            : !urlInput.trim())}
           onClick={() => void create()}
           className="rounded-md border border-[var(--theme-border)] px-2 py-0.5 text-xs font-medium hover:bg-[var(--theme-surface-raised)] disabled:opacity-40"
         >
@@ -260,6 +375,29 @@ export function SubscriptionPanel({ projectId }: { projectId: string }) {
               <li key={s.id} data-testid={`wf-subscription-row-${s.id}`}
                 className="rounded-sm border border-[var(--theme-border)] px-1.5 py-1">
                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                  <span
+                    data-testid={`wf-subscription-channel-${s.id}`}
+                    className="rounded-pill border border-[var(--theme-border)] px-1.5 py-0.5 text-[10px] opacity-85"
+                  >
+                    {t(CHANNEL_KEYS[s.channel] ?? CHANNEL_KEYS.webhook)}
+                  </span>
+                  {s.channel === 'email_digest' && s.channel_config_masked && (
+                    <span data-testid={`wf-subscription-config-${s.id}`} className="opacity-70">
+                      {t('notifications.subscriptions.maskRecipients', {
+                        count: (s.channel_config_masked.recipients ?? []).length,
+                        cadence: s.channel_config_masked.cadence === 'weekly'
+                          ? t('notifications.subscriptions.cadence_weekly')
+                          : t('notifications.subscriptions.cadence_daily'),
+                      })}
+                    </span>
+                  )}
+                  {s.channel_config_masked?.sign_key_masked && (
+                    <span data-testid={`wf-subscription-config-${s.id}`} className="opacity-70">
+                      {t('notifications.subscriptions.maskSignKey', {
+                        key: s.channel_config_masked.sign_key_masked,
+                      })}
+                    </span>
+                  )}
                   <span className="opacity-85 break-all">{s.target_url}</span>
                   <span data-testid={`wf-subscription-state-${s.id}`} className="opacity-70">
                     {t(STATE_KEYS[s.handshake_state] ?? STATE_KEYS.pending)}

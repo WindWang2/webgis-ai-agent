@@ -394,6 +394,16 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **审批会签 (Approval countersign)** | N 个不同评审者批准才可进入 approved / 允许发布（ADR-0346 WP6）：active 会签配置（`(domain, target_id)` 部分唯一索引——cancelled 行留账不占位）是唯一事实源；approve = 记账式（每评审者一行，重复批准 typed 409），达阈值才翻转状态；人数不足发布 typed 409（进度 n/N 披露）；单审批语义零变化（无配置 = 既有四动作）。 | 联合签发（无文档签名语义）、多数投票（是「恰 N 个」不是过半） |
 | **评审委派 (Review delegation)** | reviewer 把本评审周期的批准权**转移**给同项目另一 reviewer 授权成员（或 owner）（ADR-0346 WP7）：理由必填、活跃委派唯一、原评审者自批 409（批准权已转移）；被委派者批准计入会签（delegated_by 委派链入账）；撤回 = active→withdrawn 行态翻转（行不删，审计只增不减）。 | 代理投票（无权重语义）、转发（非通知语义）、跨组织评审（边界外——资格锚定同 project） |
 
+## Workflow notification channels (ADR-0361)
+
+| Term | Definition | Aliases to avoid |
+| ---- | ---------- | ---------------- |
+| **渠道适配器 (Channel adapter)** | 每渠道只实现「构造请求」（build_request/probe_request）与「判定响应」（classify）两个动作的对象（`notification_channels/`，ADR-0361 WP3）：零网络 IO——出站统一经既有 `http_post_signed`（make_safe_session 会话）；`CHANNEL_ADAPTERS` 注册表按渠道词表索引，词表与注册表失同步即测试红。 | 渠道客户端（适配器不做连接管理）、webhook 处理器（那是入站面） |
+| **平台加签密钥 (Platform sign key)** | 钉钉/飞书机器人「加签」安全设置的密钥（ADR-0361 WP2）：发送侧必须持明文（HMAC 算法要求），存 `channel_config.sign_key`；视图一律掩码（`SEC****abcd`），任何接口不回显明文。与 webhook 的「摘要即密钥」（digest-as-key）模型并存——自签对称可验、平台加签非对称。 | 加密密钥（无加密语义）、webhook secret（那是自签密钥） |
+| **主机白名单 (Host allowlist)** | IM 渠道目标地址限定各平台官方主机（钉钉 oapi.dingtalk.com / 飞书 open.feishu.cn / 企业微信 qyapi.weixin.qq.com，ADR-0361 WP4）：精确 host 匹配，与既有 SSRF/egress 校验双门串联；白名单外 typed TARGET_URL_REJECTED。 | 域名后缀匹配（是精确 host 不是 suffix）、出站策略（那是 ADR-0202 的另一道门） |
+| **摘要节奏 (Digest cadence)** | 邮件摘要的**正文窗口**定义（ADR-0361 WP5）：daily=UTC 当日零点起、weekly=近 7×24h——不是定时任务（仓内无 beat），每条命中投递行照常走既有 attempt 链，正文为窗口内命中事件的汇总。 | 定时发送（无调度语义）、批量重试（attempt 链语义不变） |
+| **重试链行自愈 (Retry-chain self-heal)** | 「retrying ∧ next_attempt_at 已过期（+60s 余量窗）∧ self_heal 预算未耗尽」行的自动重入队（ADR-0361 WP6，ADR-0359 首发自愈的续篇）：先扣预算再入队、入队再失败也计入、next_attempt_at 同步推进防重复烧预算、失败证据字段不改写。 | 租约清扫（那是 delivering 行的面）、手动重投（预算耗尽后的兜底） |
+
 ## Visual loop closing（ADR-0349）
 
 | 术语 | 定义 | 不混淆 |

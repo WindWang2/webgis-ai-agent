@@ -283,7 +283,15 @@ export async function setApprovalRoles(
 
 // ── 通知订阅（ADR-0356 出站渠道）─────────────────────────────────────
 
-export type SubscriptionChannel = 'webhook' | 'email_digest';
+export type SubscriptionChannel = 'webhook' | 'email_digest' | 'dingtalk' | 'feishu' | 'wecom';
+
+/** 渠道配置掩码投影（ADR-0361 WP7：sign_key 只回显掩码，无明文）。 */
+export interface ChannelConfigMaskedWire {
+  recipients?: string[];
+  cadence?: string | null;
+  subject_prefix?: string;
+  sign_key_masked?: string;
+}
 export type HandshakeState = 'pending' | 'verified' | 'failed';
 export type Severity = 'info' | 'warning' | 'critical';
 export type DeliveryStatus = 'pending' | 'delivering' | 'success' | 'retrying' | 'failed' | 'superseded';
@@ -293,6 +301,7 @@ export interface NotificationSubscriptionWire {
   project_id: string;
   workflow_id?: string | null;
   channel: SubscriptionChannel;
+  channel_config_masked?: ChannelConfigMaskedWire | null;
   target_url: string;
   event_types: NotificationType[];
   severities: Severity[];
@@ -343,10 +352,13 @@ function subscriptionsBase(projectId: string): string {
 export async function createNotificationSubscription(
   projectId: string,
   body: {
-    target_url: string;
+    channel?: SubscriptionChannel;
+    target_url?: string;
     workflow_id?: string | null;
     event_types?: NotificationType[];
     severities?: Severity[];
+    channel_config?: Record<string, unknown>;
+    secret?: string;
   },
   options: { signal?: AbortSignal } = {},
 ): Promise<SubscriptionMutationWire> {
@@ -374,6 +386,7 @@ export async function updateNotificationSubscription(
     workflow_id?: string | null;
     event_types?: NotificationType[];
     severities?: Severity[];
+    channel_config?: Record<string, unknown>;
     enabled?: boolean;
     rotate_secret?: boolean;
   },
@@ -427,6 +440,7 @@ export async function redeliverNotificationDelivery(
 export interface DeliveryHealthWire {
   subscription_id: string;
   target_url: string;
+  channel?: string;
   enabled: boolean;
   handshake_state: string;
   window: number;

@@ -129,6 +129,10 @@
     ],
     "zcode/p5-notification-delivery-hardening-20261220-345d3c4a": [
       "0128"
+    ],
+    "zcode/p4-notification-channels-im-email-20261222-5b4e8b45": [
+      "0129",
+      "0130"
     ]
   },
   "legacy_merged": {
@@ -283,6 +287,11 @@
       "branch": "zcode/p5-notification-delivery-hardening-20261220-345d3c4a",
       "revision": "0128_notification_delivery_self_heal",
       "down_revision": "0127_python_workbench_v4"
+    },
+    "0129": {
+      "branch": "zcode/p4-notification-channels-im-email-20261222-5b4e8b45",
+      "revision": "0129_notification_channel_config",
+      "down_revision": "0128_notification_delivery_self_heal"
     }
   }
 }

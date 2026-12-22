@@ -204,7 +204,25 @@
       "createdNote": "Subscription created — handshake {state}.",
       "emailNote": "The email digest channel is not implemented — this repository has no mail-sending configuration or implementation; registered honestly. Webhook is the only outbound channel.",
       "scopeAllTypes": "all types",
-      "scopeAllSeverities": "all severities"
+      "scopeAllSeverities": "all severities",
+      "channelLabel": "Channel",
+      "channel_webhook": "Webhook",
+      "channel_dingtalk": "DingTalk bot",
+      "channel_feishu": "Feishu bot",
+      "channel_wecom": "WeCom bot",
+      "channel_email_digest": "Email digest",
+      "signKeyAria": "Platform signing secret (optional)",
+      "signKeyPlaceholder": "SEC… (from the bot's signing security setting)",
+      "recipientsAria": "Recipients",
+      "recipientsPlaceholder": "a@example.com, b@example.com (comma separated, ≤10)",
+      "cadenceLabel": "Digest cadence",
+      "cadence_daily": "Daily window",
+      "cadence_weekly": "Weekly window",
+      "subjectPrefixAria": "Email subject prefix (optional)",
+      "channelsNote": "Channels: generic signed webhook / DingTalk, Feishu, WeCom bots (official host allowlist + platform signing) / email digest (honestly rejected when SMTP is unconfigured). IM targets are restricted to each platform's official host.",
+      "emailUrlNote": "Email digest has no target URL — recipients are the delivery target.",
+      "maskSignKey": "Sign key {key}",
+      "maskRecipients": "Recipients ×{count} · {cadence}"
     },
     "health": {
       "title": "Delivery health",
@@ -220,7 +238,8 @@
       "noFailure": "No failures recorded",
       "stuck": "{count} stuck delivering",
       "nextRetry": "Next retry",
-      "noRetry": "No retry scheduled"
+      "noRetry": "No retry scheduled",
+      "channel": "Channel"
     }
   }
 }
