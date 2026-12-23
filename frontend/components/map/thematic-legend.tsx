@@ -14,11 +14,13 @@ interface Props {
   onFilterChange?: (visibleBreaks: number[][]) => void;
   /** qa-openapi-b2（Open-7/8）：categorical 图例点击过滤（可见键集上行）。 */
   onFilterKeysChange?: (visibleKeys: (string | number | boolean)[]) => void;
+  /** R4 评审 F206：categorical 图例的受控可见键集（父面板当前过滤态；透传）。 */
+  activeFilterKeys?: (string | number | boolean)[];
   /** G40：同层符号资产绑定（类别/统一 swatch 同语义消费；缺席不变） */
   symbolAsset?: Record<string, unknown> | null;
 }
 
-export const ThematicLegend = React.memo(function ThematicLegend({ spec, onFilterChange, onFilterKeysChange, symbolAsset }: Props) {
+export const ThematicLegend = React.memo(function ThematicLegend({ spec, onFilterChange, onFilterKeysChange, activeFilterKeys, symbolAsset }: Props) {
   if (!spec) return null;
   switch (spec.type) {
     case 'graduated':
@@ -26,7 +28,7 @@ export const ThematicLegend = React.memo(function ThematicLegend({ spec, onFilte
     case 'continuous':
       return <ContinuousLegend spec={spec} />;
     case 'categorical':
-      return <CategoricalLegend spec={spec} symbolAsset={symbolAsset} onFilterKeysChange={onFilterKeysChange} />;
+      return <CategoricalLegend spec={spec} symbolAsset={symbolAsset} onFilterKeysChange={onFilterKeysChange} activeFilterKeys={activeFilterKeys} />;
     case 'divergent':
       return <DivergentLegend spec={spec} />;
     case 'bivariate':

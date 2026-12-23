@@ -52,7 +52,7 @@ from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Tupl
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, update
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models.project import Workflow, WorkflowSchedule, WorkflowScheduleRun
@@ -597,7 +597,7 @@ class TickResult:
     workflow_id: str
     project_id: str
     triggered: bool
-    misfire_applied: str  # "" = 正常触发；"skip" / "run_once" = 停摆收敛
+    misfire_applied: str  # "" = 正常触发；"skip" / "run_once" = 停摆收敛；"already_triggered" = run_now 同 slot 落败
     run_id: Optional[str] = None
     #: durable 通路：durable job id（同步通路为 None）。
     job_id: Optional[int] = None
@@ -616,7 +616,7 @@ def _ledger_insert(
     *,
     status: str = "pending",
     error_code: Optional[str] = None,
-) -> None:
+) -> bool:
     """认领事务内写台账行（status=pending / skipped）；同 slot 已存在则跳过。
 
     幂等性：PG 下调度行本身被 FOR UPDATE 锁定，同 slot 的并发写者只能
@@ -635,7 +635,7 @@ def _ledger_insert(
         )
     ).scalar_one_or_none()
     if existing is not None:
-        return
+        return False
     # savepoint 包裹：任何残余竞态（理论上面级）只回滚本插入，不毒化
     # 整批认领事务。
     with db.begin_nested():
@@ -646,6 +646,7 @@ def _ledger_insert(
             triggered_at=now,
             error_code=error_code,
         ))
+    return True
 
 
 def _ledger_finish(
@@ -876,6 +877,36 @@ def tick(
     return results
 
 
+def _same_slot_conflict(
+    db: Session, schedule_id: str, slot: str, exc: SQLAlchemyError,
+) -> bool:
+    """同秒并发 run_now 的落败判定：唯一约束冲突**且**同 slot 台账行已在账。"""
+    if not isinstance(exc, IntegrityError):
+        return False
+    return db.execute(
+        select(WorkflowScheduleRun.id).where(
+            WorkflowScheduleRun.schedule_id == schedule_id,
+            WorkflowScheduleRun.slot == slot,
+        )
+    ).scalar_one_or_none() is not None
+
+
+def _already_triggered(row: WorkflowSchedule, slot: str) -> TickResult:
+    """run_now 落败于同 slot 竞争者的 typed 账目（不触发、不推进 last_run_*）。"""
+    logger.info(
+        "[workflow-schedule] run_now schedule=%s slot=%s already triggered by a "
+        "concurrent run_now; skipping", row.id, slot)
+    return TickResult(
+        schedule_id=row.id,
+        workflow_id=row.workflow_id,
+        project_id=row.project_id,
+        triggered=False,
+        misfire_applied="already_triggered",
+        run_id=None,
+        slot=slot,
+    )
+
+
 def run_now(
     db: Session,
     row: WorkflowSchedule,
@@ -886,6 +917,11 @@ def run_now(
 
     永远走同步通路（绕过 slot 节拍语义，ADR-0334 WP1 验收项）；
     台账照记（slot = 本次运行的 now）。
+
+    同秒并发（review F185）：两个 run_now 落同一 slot 时，台账
+    ``(schedule_id, slot)`` 唯一约束只让先落行者通过；落败方 typed 返回
+    ``triggered=False`` / ``misfire_applied="already_triggered"``，**不再
+    触发**（否则同一 slot 的工作流执行两遍）。
     """
     if trigger is None:
         trigger = _default_trigger
@@ -898,14 +934,28 @@ def run_now(
         "inputs_json": dict(row.inputs_json or {}),
         "slot": slot,
     }
-    _ledger_insert(db, row.id, slot, now)
+    try:
+        inserted = _ledger_insert(db, row.id, slot, now)
+        if not inserted:
+            # 同 slot 已落账（前一次 run_now 已提交）—— 不能只让唯一约束兜住
+            # 「检查与插入之间」的竞态，已存在账目也必须阻止第二次触发。
+            db.rollback()
+            return _already_triggered(row, slot)
+    except IntegrityError as exc:
+        # 唯一约束在 _ledger_insert 的 SAVEPOINT 刷写时浮出（竞争事务已落
+        # 同 slot 行）。回滚后 typed 返回「已触发」；其余完整性错误原样抛出。
+        db.rollback()
+        if not _same_slot_conflict(db, row.id, slot, exc):
+            raise
+        return _already_triggered(row, slot)
     try:
         db.commit()
-    except SQLAlchemyError:
-        # 并发同秒 run_now：对方已插入同 slot 台账行（唯一约束兜底）——
-        # 回滚后继续执行（run 本身照跑，台账由对方行承载，收尾 UPDATE
-        # 写同一行）。
+    except SQLAlchemyError as exc:
         db.rollback()
+        # 同一冲突若推迟到提交才浮出（延迟约束等方言差异）：同样不再触发；
+        # 其余提交错误保持既有「回滚后继续执行」语义。
+        if _same_slot_conflict(db, row.id, slot, exc):
+            return _already_triggered(row, slot)
     run_id = trigger(claim)
     row.last_run_at = now
     if run_id:

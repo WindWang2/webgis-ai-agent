@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone as dt_timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, TypedDict
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -242,7 +242,16 @@ def list_events(
 # ── 统一预算口径（ADR-0341 WP2）──────────────────────────────────────
 
 
-def project_chat_cost_totals(db: Session, project_id: str) -> Dict[str, Any]:
+class ChatCostTotals(TypedDict):
+    """``project_chat_cost_totals`` 的响应形状（键面稳定，消费方零漂移）。"""
+
+    cost_total_micro_usd: int
+    cost_source: str
+    sessions_counted: int
+    usage_rows: int
+
+
+def project_chat_cost_totals(db: Session, project_id: str) -> ChatCostTotals:
     """会话聊天合流口径成本合计（只读消费 ADR-0329/0337 台账）。
 
     ``session_source_policies.project_id`` 桥 → 该项目会话的
@@ -250,7 +259,21 @@ def project_chat_cost_totals(db: Session, project_id: str) -> Dict[str, Any]:
     ``closure_cost`` 四态闭合（全 provider→provider；掺多源→mixed…）。
     **只读 SQL，不改 ``app/services/chat/**`` 实现**；无桥会话不计入
     （与 ``project_usage_summary`` 同一桥口径，不产假数）。
+
+    单一事实源（review F171）——每笔模型调用只计一次：
+    ``persist_turn_records`` 把每笔调用**同时**写进 turn 汇总行与逐笔明细
+    行（汇总 = Σ明细），两表相加即双计。故：
+
+    - **有逐笔明细的 turn**：只取明细（``Σ chat_usage_records.cost_total``）；
+    - **无逐笔明细的 turn**（逐笔明细上线前的存量行）：回退取 turn 汇总；
+    - **无 turn 面的明细行**（带外 ``oob:`` 行，及汇总行缺席的孤儿行）：
+    照常全量计入。
+
+    ``usage_rows`` = 实际计入成本的台账行数（明细 + 回退的 turn 汇总 +
+    无 turn 面明细）；``cost_source`` 仍取 turn 行的闭合标签。
     """
+    from sqlalchemy import func
+
     from app.models.db_model import ChatTurnRuntime, ChatUsageRecord, SessionSourcePolicyRow
     from app.services.workflow_runtime.run_costs import closure_cost
 
@@ -259,30 +282,52 @@ def project_chat_cost_totals(db: Session, project_id: str) -> Dict[str, Any]:
     bridge = select(SessionSourcePolicyRow.session_id).where(
         SessionSourcePolicyRow.project_id == str(project_id)
     ).subquery()
+    # 挂在 turn 行上的逐笔明细，按 turn 聚合（真实调用的 per-call 行）。
+    detail = (
+        select(
+            ChatUsageRecord.turn_id.label("turn_id"),
+            func.count(ChatUsageRecord.id).label("n"),
+            func.sum(ChatUsageRecord.cost_total).label("cost"),
+        )
+        .join(bridge, ChatUsageRecord.session_id == bridge.c.session_id)
+        .join(ChatTurnRuntime, ChatTurnRuntime.turn_id == ChatUsageRecord.turn_id)
+        .group_by(ChatUsageRecord.turn_id)
+        .subquery()
+    )
     turn_rows = list(
         db.execute(
-            select(ChatTurnRuntime.cost_total, ChatTurnRuntime.cost_source)
+            select(
+                ChatTurnRuntime.cost_total,
+                ChatTurnRuntime.cost_source,
+                func.coalesce(detail.c.n, 0),
+                detail.c.cost,
+            )
             .join(bridge, ChatTurnRuntime.session_id == bridge.c.session_id)
+            .outerjoin(detail, detail.c.turn_id == ChatTurnRuntime.turn_id)
+        ).all()
+    )
+    # 无 turn 面的明细行：带外 ``oob:`` 行按设计不写 chat_turn_runtime。
+    # 以「无同 turn_id 的 turn 行」判定（与 project_usage_summary 的 ``oob:``
+    # 前缀过滤同集），不把 chat 模块的前缀常量引入本模块。
+    standalone_rows = list(
+        db.execute(
+            select(ChatUsageRecord.cost_total)
+            .join(bridge, ChatUsageRecord.session_id == bridge.c.session_id)
+            .outerjoin(ChatTurnRuntime, ChatTurnRuntime.turn_id == ChatUsageRecord.turn_id)
+            .where(ChatTurnRuntime.id.is_(None))
         ).all()
     )
     if not turn_rows:
-        oob_only = list(
-            db.execute(
-                select(ChatUsageRecord.cost_total)
-                .join(bridge, ChatUsageRecord.session_id == bridge.c.session_id)
-            ).all()
-        )
-        if not oob_only:
+        if not standalone_rows:
             return {"cost_total_micro_usd": 0, "cost_source": "unknown",
                     "sessions_counted": 0, "usage_rows": 0}
-        costs = [int(c) for (c,) in oob_only if c is not None]
+        costs = [int(c) for (c,) in standalone_rows if c is not None]
         return {
             "cost_total_micro_usd": sum(costs) if costs else 0,
             "cost_source": closure_cost({"unknown"}, sum(costs) if costs else None)[1],
-            "sessions_counted": 0,  # 仅 oob 行（无 turn 面）——会话计数诚实为 0
-            "usage_rows": len(oob_only),
+            "sessions_counted": 0,  # 仅无 turn 面的行——会话计数诚实为 0
+            "usage_rows": len(standalone_rows),
         }
-    from sqlalchemy import func
 
     sessions_counted = int(
         db.execute(
@@ -291,22 +336,27 @@ def project_chat_cost_totals(db: Session, project_id: str) -> Dict[str, Any]:
         ).scalar()
         or 0
     )
-    sources = {str(src or "unknown") for (_c, src) in turn_rows}
-    costs = [int(c) for (c, _s) in turn_rows if c is not None]
-    oob_rows = list(
-        db.execute(
-            select(ChatUsageRecord.cost_total)
-            .join(bridge, ChatUsageRecord.session_id == bridge.c.session_id)
-        ).all()
-    )
-    costs += [int(c) for (c,) in oob_rows if c is not None]
+    sources = {str(src or "unknown") for (_c, src, _n, _d) in turn_rows}
+    costs = [int(c) for (c,) in standalone_rows if c is not None]
+    usage_rows = len(standalone_rows)
+    for cost_total, _src, detail_count, detail_cost in turn_rows:
+        if int(detail_count or 0) > 0:
+            # 有逐笔明细：汇总行是同一批调用的聚合，只取明细。
+            if detail_cost is not None:
+                costs.append(int(detail_cost))
+            usage_rows += int(detail_count)
+        else:
+            # 无明细的存量 turn：回退取汇总行。
+            if cost_total is not None:
+                costs.append(int(cost_total))
+            usage_rows += 1
     cost_sum = sum(costs) if costs else None
     cost, cost_source = closure_cost(sources, cost_sum)
     return {
         "cost_total_micro_usd": int(cost or 0),
         "cost_source": cost_source,
         "sessions_counted": sessions_counted,
-        "usage_rows": len(turn_rows) + len(oob_rows),
+        "usage_rows": usage_rows,
     }
 
 
@@ -570,6 +620,7 @@ __all__ = [
     "BUDGET_PAUSE_ERROR_CODE",
     "USAGE_SCOPES",
     "BudgetError",
+    "ChatCostTotals",
     "budget_view",
     "create_budget",
     "delete_budget",

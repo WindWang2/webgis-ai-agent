@@ -185,8 +185,10 @@ export interface PythonRunReplayDraft {
   session_id: string;
   code?: string | null;
   code_available: boolean;
-  code_source: 'workspace_script' | 'workspace_script_missing'
-    | 'workspace_script_unreadable' | 'inline_unretained';
+  code_source: 'workspace_script' | 'workspace_script_drifted'
+    | 'workspace_script_missing' | 'workspace_script_too_large'
+    | 'workspace_script_hardlink' | 'workspace_script_unreadable'
+    | 'inline_unretained';
   script_path?: string | null;
   input_refs: string[];
   env_requirements: string[];

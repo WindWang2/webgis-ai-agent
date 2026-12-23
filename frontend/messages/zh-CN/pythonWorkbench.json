@@ -52,6 +52,9 @@
     "stagedInputs": "已暂存输入",
     "download": "下载",
     "downloadAria": "下载产物 {name}",
+    "downloadStale": "下载链接已过期，点击重新获取",
+    "downloadRefreshing": "正在重新获取下载链接…",
+    "downloadExpired": "下载链接已过期且无法刷新：请重新运行生成新产物",
     "addToMap": "加入图层",
     "addToMapAria": "把 {name} 加入会话图层",
     "useForCartography": "用于制图",
@@ -88,6 +91,7 @@
     "refresh": "刷新历史",
     "saveAsStep": "另存为工作流步骤",
     "saveAsStepAria": "把运行 {runId} 另存为工作流步骤",
+    "saveAsStepNoCode": "该运行为 inline 内联代码，原文未在本机保留，无法另存为步骤",
     "stepDraftTitle": "工作流步骤草稿（WorkflowStepSpec 参数模板化口径）",
     "copyDraft": "复制草稿",
     "copied": "已复制",
@@ -114,7 +118,10 @@
     "closeEnvLock": "关闭环境锁",
     "replayDraft": "回放",
     "replayDraftAria": "回放运行 {runId} 为草稿（不自动执行）",
-    "replayDraftFailed": "回放草稿载入失败"
+    "replayDraftFailed": "回放草稿载入失败",
+    "loadMore": "加载更多",
+    "loadMoreFailed": "加载更多失败",
+    "endOfList": "已显示全部运行记录"
   },
   "errors": {
     "runFailed": "运行请求失败",

@@ -12,16 +12,20 @@
  * 前端只生成草稿 JSON（展示 + 复制），不新增后端端点。
  * 「只读重开」= 该行展开为只读回放面板（详情 + outputs 产物清单投影，
  * 只读，不重跑）。
+ * R4 评审 F193/F194：inline 运行的步骤代码取自本机运行代码记忆（缺席即
+ * 禁用动作，不生成空 code 步骤）；对比请求带代次；历史按 until 游标翻页。
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Copy, Eye, Save, Scale, Lock, RotateCcw } from 'lucide-react';
 import { useT } from '@/lib/i18n/useT';
 import { RunStatusChip } from './run-status';
 import { RunCompareView } from './run-compare';
+import { recallRunCode } from './draft-store';
 import {
   comparePythonRuns,
   generatePythonRunEnvLock,
   getPythonRunOutputs,
+  listPythonRuns,
   replayPythonRun,
   type PythonEnvLock,
   type PythonRunArtifact,
@@ -44,14 +48,18 @@ export interface WorkflowStepDraft {
   description: string;
 }
 
-/** 运行详情 → WorkflowStepSpec 草稿（参数模板化口径：字面默认进 args_template）。 */
-export function buildWorkflowStepDraft(run: PythonRunDetail): WorkflowStepDraft {
+/**
+ * 运行详情 → WorkflowStepSpec 草稿（参数模板化口径：字面默认进 args_template）。
+ * `inlineCode`：inline 运行的原文（服务端不落库，只能来自本机运行代码记忆
+ * —— 见 resolveStepCodeSource）；脚本运行忽略此参。
+ */
+export function buildWorkflowStepDraft(run: PythonRunDetail, inlineCode?: string | null): WorkflowStepDraft {
   const args: Record<string, unknown> = {};
   if (run.script_label && run.script_label !== '<inline>') {
     // 工作区脚本运行：script_path 语义（复跑取工作区同名脚本）。
     args.script_path = run.script_label;
   } else {
-    args.code = '';
+    args.code = inlineCode ?? '';
   }
   if (run.input_refs.length > 0) args.input_refs = run.input_refs;
   return {
@@ -68,12 +76,43 @@ export function buildWorkflowStepDraft(run: PythonRunDetail): WorkflowStepDraft 
   };
 }
 
+/** 「另存为工作流步骤」的代码来源判定结果。 */
+export type StepCodeSource =
+  | { available: true; inlineCode: string | null }
+  | { available: false };
+
+/**
+ * 该行能否「另存为工作流步骤」（R4 评审 F193）：脚本运行恒可用（script_path）；
+ * inline 运行的原文服务端不落库（隐私口径），只有本机运行代码记忆
+ * （draft-store，ADR-0358 WP4 回放同一数据面）在场时才有真实 code ——
+ * 否则不可用：不生成 `"code": ""` 的空步骤。
+ */
+export function resolveStepCodeSource(
+  run: PythonRunDetail,
+  sessionId: string | null | undefined,
+): StepCodeSource {
+  if (run.script_label && run.script_label !== '<inline>') return { available: true, inlineCode: null };
+  const local = sessionId ? recallRunCode(sessionId, run.run_id) : null;
+  return local != null ? { available: true, inlineCode: local } : { available: false };
+}
+
+/** 父面板拉取 `items` 时生效的历史过滤（游标页必须沿用同一过滤）。 */
+export interface RunHistoryFilters {
+  status?: string;
+  since?: string;
+  until?: string;
+}
+
+/** 游标页大小（服务端单请求 limit 默认 50、上限 200）。 */
+const HISTORY_PAGE_SIZE = 50;
+
 export function RunHistoryView({
   items,
   truncated,
   sessionId,
   ownerToken,
   onReplayDraft,
+  filters,
 }: {
   items: PythonRunDetail[];
   truncated: boolean;
@@ -81,6 +120,11 @@ export function RunHistoryView({
   ownerToken?: string | null;
   /** ADR-0358 WP4：回放草稿载入回调（父面板换单元格流；不自动执行）。 */
   onReplayDraft?: (draft: PythonRunReplayDraft) => void;
+  /**
+   * R4 评审 F194：父面板拉取 `items` 时生效的过滤。「加载更多」游标页必须
+   * 沿用同一过滤，否则会把不匹配的行追加进来 —— 缺席时不提供翻页入口。
+   */
+  filters?: RunHistoryFilters;
 }) {
   const t = useT('pythonWorkbench');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -94,11 +138,50 @@ export function RunHistoryView({
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compare, setCompare] = useState<PythonRunCompareResponse | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
+  // R4 评审 F194：对比请求代次 —— 只有最后一次选择产生的响应可以落地
+  //（乱序迟到的旧响应不得覆盖新选择，旧失败不得写成当前错误）。
+  const compareGenRef = useRef(0);
   // ADR-0358 WP2：环境锁（生成后可查看 / 复制）。
   const [envLock, setEnvLock] = useState<{ runId: string; lock: PythonEnvLock } | null>(null);
   const [lockCopied, setLockCopied] = useState(false);
+  // R4 评审 F194：游标页（「加载更多」）。API 没有 offset —— 用
+  // until = 已加载最旧一行的 created_at 做闭区间游标（服务端
+  // created_at <= until，新→旧）；边界行会被重取，按 run_id 去重，同一
+  // 时刻的多行既不重复也不漏。
+  const [older, setOlder] = useState<{ rows: PythonRunDetail[]; hasMore: boolean } | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreFailed, setLoadMoreFailed] = useState(false);
+  const loadMoreGenRef = useRef(0);
+  const filtersKey = filters
+    ? `${filters.status ?? ''}\u0000${filters.since ?? ''}\u0000${filters.until ?? ''}`
+    : null;
 
-  const sorted = useMemo(() => items, [items]);
+  const shownIds = useMemo(() => new Set(items.map((r) => r.run_id)), [items]);
+  const olderRows = useMemo(
+    () => (older ? older.rows.filter((r) => !shownIds.has(r.run_id)) : []),
+    [older, shownIds],
+  );
+  const sorted = useMemo(() => [...items, ...olderRows], [items, olderRows]);
+  // 每行的步骤代码来源（读 localStorage）只随列表 / 会话变化重算；点击时
+  // 再实时判定一次（「清除本地草稿」等不改列表的记忆变化不靠它失效）。
+  const stepSources = useMemo(
+    () => new Map<string, StepCodeSource>(
+      sorted.map((r): [string, StepCodeSource] => [r.run_id, resolveStepCodeSource(r, sessionId)]),
+    ),
+    [sorted, sessionId],
+  );
+  // 父面板刷新列表（新运行置顶 / 过滤变化）或换会话 → 游标页作废：首页
+  // 变了，旧游标页与首页之间可能出现缺口；回到「仅首页」重新翻页，不藏行。
+  useEffect(() => {
+    loadMoreGenRef.current += 1;
+    setOlder(null);
+    setLoadingMore(false);
+    setLoadMoreFailed(false);
+  }, [items, filtersKey, sessionId]);
+
+  const canPage = filters !== undefined && sessionId != null;
+  // 首页之后是否还有更早的行：未翻页时以父面板的 truncated 为准。
+  const hasMore = older ? older.hasMore : truncated;
 
   if (sorted.length === 0) {
     return (
@@ -109,9 +192,55 @@ export function RunHistoryView({
   }
 
   const saveAsStep = (run: PythonRunDetail) => {
-    const step = buildWorkflowStepDraft(run);
+    const source = resolveStepCodeSource(run, sessionId);
+    // 无代码来源（inline 且本机无记忆）不生成草稿：空 code 步骤是坏产物。
+    if (!source.available) return;
+    const step = buildWorkflowStepDraft(run, source.inlineCode);
     setDraft({ runId: run.run_id, json: JSON.stringify(step, null, 2) });
     setCopied(false);
+  };
+
+  /**
+   * R4 评审 F194：游标翻页。直到游标页拿不到新行为止 —— 其中「服务端仍
+   * truncated 却没有新行」只可能是边界同一时刻的行数 ≥ 单页 limit（微秒
+   * 时间戳下不可达）：当前端点没有第二游标维（id），只能就此收尾；要做到
+   * 完全穷尽需要 (created_at, id) keyset 游标参数。
+   */
+  const loadMore = async () => {
+    if (!sessionId || !filters || loadingMore) return;
+    const gen = ++loadMoreGenRef.current;
+    setLoadMoreFailed(false);
+    const cursor = sorted[sorted.length - 1]?.created_at ?? null;
+    if (!cursor) {
+      // 边界行没有 created_at（旧形状）→ 无游标可用：诚实报失败，不猜。
+      setLoadMoreFailed(true);
+      return;
+    }
+    setLoadingMore(true);
+    try {
+      const pageRes = await listPythonRuns(sessionId, {
+        ownerToken,
+        limit: HISTORY_PAGE_SIZE,
+        status: filters.status,
+        since: filters.since,
+        // 游标页的 until = 游标本身：已加载行都满足父面板的 until 过滤，
+        // 游标必不超过它。
+        until: cursor,
+      });
+      if (gen !== loadMoreGenRef.current) return;
+      // 已显示 = 首页 + 已追加的游标页：闭区间游标会把边界行再取回来。
+      const known = new Set(sorted.map((r) => r.run_id));
+      const fresh = pageRes.items.filter((r) => !known.has(r.run_id));
+      setOlder((prev) => ({
+        rows: [...(prev?.rows ?? []), ...fresh],
+        hasMore: pageRes.truncated && fresh.length > 0,
+      }));
+    } catch {
+      if (gen !== loadMoreGenRef.current) return;
+      setLoadMoreFailed(true);
+    } finally {
+      if (gen === loadMoreGenRef.current) setLoadingMore(false);
+    }
   };
 
   /** ADR-0348 WP6：只读重开 —— 详情 + 产物清单投影（不重跑）。 */
@@ -128,8 +257,10 @@ export function RunHistoryView({
     setReplay({ run, artifacts });
   };
 
-  /** ADR-0358 WP3：对比选择。选满两次 → 拉取对比；再点同一行取消选择。 */
+  /** ADR-0358 WP3：对比选择。选满两次 → 拉取对比；再点同一行取消选择。
+   * R4 评审 F194：每次选择推进代次，只有最新代次的响应落地。 */
   const toggleCompareSelect = async (run: PythonRunDetail) => {
+    const gen = ++compareGenRef.current;
     setCompareError(null);
     if (compareIds.includes(run.run_id)) {
       const rest = compareIds.filter((id) => id !== run.run_id);
@@ -146,8 +277,10 @@ export function RunHistoryView({
     if (!sessionId) return;
     try {
       const res = await comparePythonRuns(sessionId, next[0], next[1], { ownerToken });
+      if (gen !== compareGenRef.current) return;
       setCompare(res);
     } catch {
+      if (gen !== compareGenRef.current) return;
       setCompareError(t('compare.loadFailed'));
       setCompareIds([]);
     }
@@ -171,6 +304,7 @@ export function RunHistoryView({
       <ul className="space-y-1">
         {sorted.map((run) => {
           const open = expandedId === run.run_id;
+          const stepSource = stepSources.get(run.run_id) ?? { available: false };
           return (
             <li key={run.run_id} className="rounded border border-edge-subtle" data-testid="pyexec-history-row">
               <div className="flex items-center gap-2 px-2 py-1 text-xs">
@@ -247,8 +381,10 @@ export function RunHistoryView({
                   type="button"
                   data-testid="pyexec-save-as-step"
                   aria-label={t('history.saveAsStepAria', { runId: run.run_id })}
-                  title={t('history.saveAsStep')}
-                  className="inline-flex items-center gap-1 rounded border border-edge-subtle px-1.5 py-0.5 text-[11px] text-body hover:bg-surface-sunken"
+                  // 用 aria-disabled 而非 disabled：保留可聚焦与悬停说明（禁用原因可见）。
+                  aria-disabled={!stepSource.available}
+                  title={stepSource.available ? t('history.saveAsStep') : t('history.saveAsStepNoCode')}
+                  className={`inline-flex items-center gap-1 rounded border border-edge-subtle px-1.5 py-0.5 text-[11px] text-body hover:bg-surface-sunken${stepSource.available ? '' : ' cursor-not-allowed opacity-50'}`}
                   onClick={() => saveAsStep(run)}
                 >
                   <Save className="h-3 w-3" aria-hidden />
@@ -280,7 +416,37 @@ export function RunHistoryView({
           );
         })}
       </ul>
-      {truncated && <p className="mt-1 text-[11px] text-body-faint">…</p>}
+      {canPage ? (
+        <>
+          {loadingMore && (
+            <p role="status" aria-busy="true" className="mt-1 text-[11px] text-body-faint">
+              {t('history.loadMore')}…
+            </p>
+          )}
+          {loadMoreFailed && (
+            <p role="alert" className="mt-1 text-[11px] text-rose-700 dark:text-rose-300" data-testid="pyexec-history-load-more-error">
+              {t('history.loadMoreFailed')}
+            </p>
+          )}
+          {hasMore && !loadingMore && (
+            <button
+              type="button"
+              data-testid="pyexec-history-load-more"
+              className="mt-1 rounded border border-edge-subtle px-1.5 py-0.5 text-[11px] text-body hover:bg-surface-sunken"
+              onClick={() => void loadMore()}
+            >
+              {t('history.loadMore')}
+            </button>
+          )}
+          {!hasMore && older !== null && (
+            <p className="mt-1 text-[11px] text-body-faint" data-testid="pyexec-history-end">
+              {t('history.endOfList')}
+            </p>
+          )}
+        </>
+      ) : (
+        truncated && <p className="mt-1 text-[11px] text-body-faint">…</p>
+      )}
       {compareIds.length > 0 && compareIds.length < 2 && (
         <p className="mt-1 text-[11px] text-body-faint" data-testid="pyexec-compare-pending">
           {t('compare.pending')}
@@ -299,6 +465,8 @@ export function RunHistoryView({
             data-testid="pyexec-compare-clear"
             className="mt-1 rounded border border-edge-subtle px-1.5 py-0.5 text-[11px] text-body hover:bg-surface-sunken"
             onClick={() => {
+              // 清除即作废在途的对比请求（迟到的响应不得复活面板）。
+              compareGenRef.current += 1;
               setCompare(null);
               setCompareIds([]);
             }}

@@ -9,7 +9,12 @@
 2. **签名与握手**（WP2）：镜像入站 webhooks.py 的 ``t=,v1=`` 头格式与
    ``ts.body`` 消息——生态内同一份签名食谱，接收方可用同一套校验逻辑。
    出站请求只消费既有出站策略（egress + SSRF validate_url +
-   make_safe_session），本模块不放宽任何限制。
+   make_safe_session），本模块不放宽任何限制。R4 收紧三处（只紧不松）：
+   webhook 目标是**用户提供的地址**，不继承数据源的受信私网出口
+   ``NETWORK_EGRESS_TRUSTED_PRIVATE_TARGETS``（预检与投递会话同口径）；
+   不跟随重定向（3xx → ``redirect_blocked``）；响应正文有墙钟预算
+   ``WALL_CLOCK_TIMEOUT_S``（字节间读超时拦不住滴流应答）。连接与响应头
+   仍由 requests 的 connect/read 超时约束，尚非覆盖慢速滴流响应头的硬总时限。
 3. **投递与重试**（WP3）：fanout 同事务落 delivery 行（唯一约束 =
    幂等锚），celery countdown 链驱动尝试；指数退避、次数上限、手动
    重投。无新增调度器（仓内本无 beat——schedule tick 亦系外部触发）。
@@ -22,13 +27,17 @@ from __future__ import annotations
 
 import hashlib
 import hmac as hmac_mod
+import io
 import json
 import logging
+import re
 import secrets as secrets_mod
+import time
 import uuid
 from datetime import datetime, timezone as dt_timezone
-from typing import Callable, Dict, List, Literal, Optional, Tuple, TypedDict
+from typing import Any, Callable, Dict, List, Literal, Optional, Tuple, TypedDict
 
+import requests
 from sqlalchemy.orm import Session
 
 from app.models.workflow_notification_outbound import (
@@ -47,6 +56,8 @@ from app.models.workflow_notification_outbound import (
     REASON_HTTP_ERROR,
     REASON_LEASE_EXPIRED,
     REASON_OK,
+    REASON_REDIRECT_BLOCKED,
+    REASON_RESPONSE_INVALID,
     REASON_ROW_MISSING,
     REASON_SUPERSEDED,
     REASON_TIMEOUT,
@@ -77,6 +88,19 @@ CONNECT_TIMEOUT_S = 5.0
 READ_TIMEOUT_S = 10.0
 HANDSHAKE_TIMEOUT_S = 5.0
 MAX_RESPONSE_BYTES = 16 * 1024
+
+#: 整次出站请求（含响应体读取）的墙钟预算（R4 F166a）。字节间读超时
+#: ``READ_TIMEOUT_S`` 只约束「两次到达之间」的间隔——对端每几秒滴一字节
+#: 即可无限期占住同步线程池 / celery worker，而 ``iter_content(4096)`` 在
+#: Content-Length 正文上会一直阻塞到凑满 4KiB。预算 = 连接+读取超时上限的
+#: 双份余量（与租约 ``STUCK_DELIVERING_S`` 同一推导），且远小于租约：一次
+#: 在途发送在清扫器可能接管之前必然已经结束。
+WALL_CLOCK_TIMEOUT_S = 2 * (CONNECT_TIMEOUT_S + READ_TIMEOUT_S)
+
+#: 过滤列表长度上限（R4 F177）：合法的不同取值不会多于词表本身——超过
+#: 即必然是重复或词表外项。路由模型 ``max_length`` 与服务层复核同值。
+MAX_EVENT_TYPES = len(NOTIFICATION_TYPES)
+MAX_SEVERITIES = len(SEVERITIES)
 
 #: 重试策略：指数退避 base 30s ×4，上限 5 次尝试（含首发）。
 MAX_ATTEMPTS = 5
@@ -116,6 +140,10 @@ class HandshakeInfo(TypedDict, total=False):
     status: int
     error: str
     echo: bool
+    #: typed 原因码（未通过时恒有）：redirect_blocked / http_error /
+    #: response_invalid / timeout / connection_error——路由以
+    #: ``handshake_reason`` 回显，用户能分清「端点重定向被拒」与其它失败。
+    reason: str
 
 
 HandshakePerformer = Callable[..., Tuple[bool, HandshakeInfo]]
@@ -201,6 +229,36 @@ def parse_signature_header(header: str) -> Tuple[Optional[int], Optional[str]]:
 # ── 出站执行面（WP2；只消费既有出站策略，不放宽任何限制）──────────────
 
 
+def sanitize_error_text(text: Optional[str]) -> str:
+    """落库 / 回显前的错误文本脱敏（R4 F167）：剥离 URL userinfo、去掉
+    query 与 fragment。
+
+    requests 的异常文本会带 ``url: /hook?token=…``，远端错误页也可能回显
+    完整请求地址——原文写进 ``last_error`` 即把 webhook 凭证泄露给项目
+    读权限成员。只保留诊断骨架（主机 / 路径 / 原因），幂等。"""
+    if not text:
+        return ""
+    # userinfo 取到最后一个 @（与 DataFabricSecurity.redact_url 的 rsplit 同义）；
+    # 协议前缀可选——``//user:pass@host`` 形态同样剥离。
+    stripped = _URL_USERINFO_RE.sub(r"\1//", text)
+    return _URL_QUERY_RE.sub("", stripped)
+
+
+#: ``scheme://`` + authority 里的 userinfo（至最后一个 @）。
+_URL_USERINFO_RE = re.compile(r"(\b[a-zA-Z][a-zA-Z0-9+.\-]*:)?//[^\s/?#]*@")
+#: query / fragment：自 ``?`` / ``#`` 起到下一个空白或引号/括号类分隔符。
+_URL_QUERY_RE = re.compile(r"[?#][^\s\"'<>)\]]*")
+
+
+def redact_target_url(url: Optional[str]) -> str:
+    """视图投影用的目标地址：剥离 userinfo、凭证类 query 值打码
+    （``DataFabricSecurity.redact_url`` 同一策略——数据源 egress 面同款）。
+    库中原值不动：投递必须用完整地址。"""
+    from app.services.data_fabric.security import DataFabricSecurity
+
+    return DataFabricSecurity.redact_url(url) or ""
+
+
 def validate_url_shape(url: str) -> str:
     """形状校验（恒执行，不经注入点）：绝对 http/https 地址。"""
     if not isinstance(url, str) or not url.startswith(("https://", "http://")):
@@ -209,21 +267,119 @@ def validate_url_shape(url: str) -> str:
 
 
 def validate_target_url(url: str) -> str:
-    """生产网络策略链（注入点）：egress 策略 + SSRF 私网/元数据拒绝。"""
+    """生产网络策略链（注入点）：egress 策略 + SSRF 私网/元数据拒绝。
+
+    ``honor_trusted_private=False``（R4 F168）：受信私网出口是给数据源的
+    部署配置，用户提供的 webhook 目标不继承——否则配置该清单后项目写
+    用户可对清单网段内任意主机 POST。与 ``http_post_signed`` 的投递会话
+    同口径（预检过、连接挂的撕裂不允许出现）。"""
     validate_url_shape(url)
     try:
         from app.core.egress import assert_egress_allowed
 
         assert_egress_allowed(url, dependency_id="workflow-notification-webhook")
     except Exception as exc:  # egress 拒绝（allowlist 模式）→ typed 拒收
-        raise DeliveryError("TARGET_URL_REJECTED", f"出站策略拒绝：{exc}") from exc
+        raise DeliveryError(
+            "TARGET_URL_REJECTED",
+            f"出站策略拒绝：{sanitize_error_text(str(exc))}") from exc
     try:
         from app.services.data_fabric.security import DataFabricSecurity
 
-        DataFabricSecurity.validate_url(url, allow_private=False)
+        DataFabricSecurity.validate_url(
+            url, allow_private=False, honor_trusted_private=False)
     except Exception as exc:
-        raise DeliveryError("TARGET_URL_REJECTED", f"SSRF 校验拒绝：{exc}") from exc
+        raise DeliveryError(
+            "TARGET_URL_REJECTED",
+            f"SSRF 校验拒绝：{sanitize_error_text(str(exc))}") from exc
     return url
+
+
+def _reason_from_exception(exc: BaseException) -> str:
+    """按异常族分类原因码（投递与握手同一口径）。"""
+    name = type(exc).__name__
+    if "Timeout" in name:
+        return REASON_TIMEOUT
+    if "Connection" in name:
+        return REASON_CONNECTION_ERROR
+    return REASON_CONNECTION_ERROR
+
+
+def _tighten_socket_timeout(resp: requests.Response, seconds: float) -> None:
+    """把底层 socket 超时收紧到「读超时与剩余预算的较小者」。
+
+    字节步进里每一次 ``next()`` 至多一次 recv；recv 自身的阻塞上限由
+    socket 超时决定——不收紧则最后一步仍可能多等一个读超时。urllib3 在
+    响应头到达后不再改写该超时，本会话用完即关，不会外溢到连接复用。
+    取不到连接（非 urllib3 应答对象）则跳过，退回「循环内查墙钟」。"""
+    conn = getattr(resp.raw, "connection", None)
+    sock = getattr(conn, "sock", None)
+    if sock is None:
+        return
+    sock.settimeout(seconds)
+
+
+def _read_body_bounded(
+    resp: requests.Response,
+    *,
+    timeout_s: float,
+    max_bytes: int,
+    budget_s: float,
+) -> bytes:
+    """响应体有界读取 + 墙钟预算（R4 F166a）。
+
+    逐字节、不解码地读（``stream(1, decode_content=False)``）：
+    - ``iter_content(4096)`` 的 ``read(amt)`` 在 Content-Length 正文上
+      阻塞到凑满 amt 才返回——滴流对端让「块间」墙钟检查永远执行不到；
+    - 解码读取（gzip 等）在解压器无输出时于生成器内部空转，同样不把
+      控制权交回。原字节步进两种编码（chunked / content-length）下每步
+      至多一次 recv，预算在每一步之前都可执行。
+    超预算抛 ``requests.exceptions.ReadTimeout``——调用方既有的异常族
+    分类（``"Timeout" in name``）即 ``REASON_TIMEOUT``。"""
+    deadline = time.monotonic() + budget_s
+    buf = bytearray()
+    chunks = iter(resp.raw.stream(1, decode_content=False))
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise requests.exceptions.ReadTimeout(
+                f"response body exceeded the wall-clock budget of {budget_s:g}s")
+        _tighten_socket_timeout(resp, min(timeout_s, remaining))
+        try:
+            chunk = next(chunks)
+        except StopIteration:
+            break
+        if len(buf) + len(chunk) > max_bytes:
+            break
+        buf += chunk
+    return bytes(buf)
+
+
+def _decode_body(raw: bytes, content_encoding: Optional[str], max_bytes: int) -> bytes:
+    """按 ``Content-Encoding`` 解码已读满的原字节（解压后仍受 ``max_bytes``）。
+
+    解码器交给 urllib3 自己的 ``HTTPResponse``（gzip / deflate / br / zstd、
+    多段 gzip、deflate 回退——与 requests 原路径同一实现，不手写解压）；
+    解不开则沿用 requests 的 ``ContentDecodingError`` 语义。"""
+    encoding = (content_encoding or "").strip().lower()
+    if not encoding or encoding == "identity":
+        return raw
+    from urllib3.exceptions import DecodeError
+    from urllib3.response import HTTPResponse as Urllib3Response
+
+    decoded = bytearray()
+    try:
+        with Urllib3Response(
+            body=io.BytesIO(raw), headers={"Content-Encoding": encoding},
+            preload_content=False,
+        ) as stream:
+            while len(decoded) <= max_bytes:
+                piece = stream.read(amt=4096)
+                if not piece:
+                    break
+                decoded += piece
+    except DecodeError as exc:
+        raise requests.exceptions.ContentDecodingError(str(exc)) from exc
+    return bytes(decoded)
 
 
 def http_post_signed(
@@ -235,8 +391,14 @@ def http_post_signed(
     max_bytes: int = MAX_RESPONSE_BYTES,
     extra_headers: Optional[Dict[str, str]] = None,
 ) -> Tuple[int, str]:
-    """带签名 POST（生产实现）：make_safe_session 每跳 redirect 过
-    SSRF+egress 门；响应体逐块上限。返回 (status, 截断响应文本)。
+    """带签名 POST（生产实现）：make_safe_session 逐跳过 SSRF+egress 门；
+    响应体逐字节上限 + 正文墙钟预算。返回 (status, 截断响应文本)。
+
+    - 不跟随重定向（R4 F168）：307/308 会把带签名的 POST（含签名头）原样
+      重放到 Location 目标，内网应答正文再经 ``last_error`` 回显。3xx 原样
+      返回，由调用方落 ``REASON_REDIRECT_BLOCKED``；
+    - 会话以 ``honor_trusted_private=False`` 建立，与 ``validate_target_url``
+      预检同口径。
 
     异常语义（调用方映射原因码）：timeout/connection 走 requests 原生
     异常族，由调用方 catch 分类。"""
@@ -250,22 +412,22 @@ def http_post_signed(
         "X-WebGIS-Signature": build_signature_header(ts, sig),
         **(extra_headers or {}),
     }
-    session = make_safe_session(allow_private=False)
+    session = make_safe_session(allow_private=False, honor_trusted_private=False)
     try:
         resp = session.post(
             url, data=body.encode("utf-8"), headers=headers,
             timeout=(CONNECT_TIMEOUT_S, timeout_s), stream=True,
+            allow_redirects=False,
         )
-        chunks: List[bytes] = []
-        total = 0
-        for chunk in resp.iter_content(chunk_size=4096):
-            total += len(chunk)
-            if total > max_bytes:
-                break
-            chunks.append(chunk)
-        resp.close()
-        text = b"".join(chunks).decode("utf-8", errors="replace")[:512]
-        return resp.status_code, text
+        try:
+            raw = _read_body_bounded(
+                resp, timeout_s=timeout_s, max_bytes=max_bytes,
+                budget_s=WALL_CLOCK_TIMEOUT_S)
+            encoding = resp.headers.get("Content-Encoding") if resp.headers else None
+            text = _decode_body(raw, encoding, max_bytes)
+        finally:
+            resp.close()
+        return resp.status_code, text.decode("utf-8", errors="replace")[:512]
     finally:
         session.close()
 
@@ -280,7 +442,9 @@ def perform_handshake(
     *,
     http_post: Optional[Callable[..., Tuple[int, str]]] = None,
 ) -> Tuple[bool, HandshakeInfo]:
-    """带挑战握手：POST {"type","challenge"}——2xx 且回显 challenge 才过。"""
+    """带挑战握手：POST {"type","challenge"}——2xx 且回显 challenge 才过。
+
+    未通过时 ``info["reason"]`` 给 typed 原因码；``info["error"]`` 已脱敏。"""
     challenge = secrets_mod.token_hex(8)
     body = json.dumps(
         {"type": HANDSHAKE_PAYLOAD_TYPE, "challenge": challenge},
@@ -292,15 +456,23 @@ def perform_handshake(
             timeout_s=HANDSHAKE_TIMEOUT_S,
         )
     except Exception as exc:  # noqa: BLE001 — 握手失败即未通过，不炸创建面
-        return False, {"error": str(exc)[:200]}
+        return False, {"reason": _reason_from_exception(exc),
+                       "error": sanitize_error_text(str(exc))[:200]}
+    if 300 <= status < 400:
+        # 不跟随重定向（R4 F168）：如实给出原因，不降格成「challenge 不匹配」；
+        # 正文与 Location 一律不回显（可能带令牌）。
+        return False, {"status": status, "reason": REASON_REDIRECT_BLOCKED,
+                       "error": f"HTTP {status} redirect not followed"}
     if not (200 <= status < 300):
-        return False, {"status": status, "error": text[:200]}
+        return False, {"status": status, "reason": REASON_HTTP_ERROR,
+                       "error": sanitize_error_text(text)[:200]}
     try:
         echoed = json.loads(text).get("challenge") if text else None
     except (ValueError, AttributeError):
         echoed = None
     if echoed != challenge:
-        return False, {"status": status, "error": "challenge mismatch"}
+        return False, {"status": status, "reason": REASON_RESPONSE_INVALID,
+                       "error": "challenge mismatch"}
     return True, {"status": status, "echo": True}
 
 
@@ -321,10 +493,26 @@ def _read_guard(db: Session, project_id: str, user_id: Optional[str], org_id: Op
         raise DeliveryError("PROJECT_NOT_WRITABLE", "Project not found")
 
 
+def _dedupe(values: Optional[List[str]]) -> List[str]:
+    """保序去重（R4 F177）：过滤列表落库前折叠重复项——重复项不承载语义，
+    留着只会让每次 fanout 线性匹配更长。"""
+    return list(dict.fromkeys(values or []))
+
+
 def _validate_vocabulary(
     event_types: Optional[List[str]],
     severities: Optional[List[str]],
 ) -> None:
+    # 长度上限先于成员校验（R4 F177）：路由模型 ``max_length`` 是同一道门的
+    # 入口形态，这里兜住不经路由的调用方。超长 = 重复或词表外项，直接拒收。
+    if event_types is not None and len(event_types) > MAX_EVENT_TYPES:
+        raise DeliveryError(
+            "EVENT_TYPES_TOO_LONG",
+            f"event_types 至多 {MAX_EVENT_TYPES} 项（词表共 {MAX_EVENT_TYPES} 项，重复项请去重）")
+    if severities is not None and len(severities) > MAX_SEVERITIES:
+        raise DeliveryError(
+            "SEVERITIES_TOO_LONG",
+            f"severities 至多 {MAX_SEVERITIES} 项（词表共 {MAX_SEVERITIES} 项，重复项请去重）")
     for t in event_types or []:
         if t not in NOTIFICATION_TYPES:
             raise DeliveryError(
@@ -355,18 +543,69 @@ def _cap_count(db: Session, project_id: str) -> int:
     ).count()
 
 
+def _serialize_project_writes(db: Session, project_id: str) -> None:
+    """让同项目的并发创建在「复核上限 → 落账 → 提交」上串行化（R4 F166b）。
+
+    与 ``cartography/memory_harvest`` 同一原语：Postgres 锁稳定的父项目行
+    （``FOR UPDATE``，并发创建在此排队，后到者提交前读得到先到者的行）；
+    SQLite 方言忽略 FOR UPDATE，改用一次**空写**取得库级写锁——显式
+    ``updated_at=Project.updated_at`` 以免触发列级 onupdate 刷新项目活跃度。"""
+    from sqlalchemy import select as sql_select
+    from sqlalchemy import update as sql_update
+
+    from app.models.project import Project
+
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(
+            sql_update(Project)
+            .where(Project.id == project_id)
+            .values(updated_at=Project.updated_at))
+    else:
+        db.execute(
+            sql_select(Project.id)
+            .where(Project.id == project_id)
+            .with_for_update())
+
+
+def _insert_within_cap(
+    db: Session, row: WorkflowNotificationSubscription,
+) -> None:
+    """上限的事务内复核并落账（R4 F166b）。
+
+    握手前的 ``_cap_count`` 只是廉价预检（快速失败，省一次无谓出站）；
+    握手是阻塞网络调用，N 个并发创建全都读得到「还差一条」再各自落账——
+    check-then-act。复核移到这里并持有项目行锁 / 库写锁，与 INSERT 同一
+    事务：后到者读到先到者已提交的行，如实拒收。握手本身在任何锁之外。
+    锁与计数都以 ``row.project_id``（落库值）为准。"""
+    project_id = row.project_id
+    _serialize_project_writes(db, project_id)
+    if _cap_count(db, project_id) >= MAX_SUBSCRIPTIONS_PER_PROJECT:
+        db.rollback()  # 先释放行锁 / 写锁，再抛 typed 错误
+        raise DeliveryError(
+            "SUBSCRIPTION_LIMIT_EXCEEDED",
+            f"每项目订阅上限 {MAX_SUBSCRIPTIONS_PER_PROJECT} 条")
+    db.add(row)
+    db.flush()
+    db.commit()  # 路由直面服务——schedules.py 同款纪律（fanout/deliver 不commit：
+    # 前者乘产生方事务，后者由 celery 任务体提交）
+
+
 def _run_handshake_gate(
     target_url: str,
     secret_digest: str,
     handshake_performer: Optional[HandshakePerformer],
-) -> Tuple[str, bool]:
+) -> Tuple[str, bool, HandshakeInfo]:
     """握手门控：通过 → (verified, 可启用)；未过 → (failed, 强制禁用)。
+    第三项 ``info`` 供调用方向用户如实披露未通过的原因（typed 原因码）。
 
     注入契约统一 ``(target_url, *, secret_digest) -> (ok, info)``——生产
     默认 ``perform_handshake``，测试注入同形桩。"""
     performer = handshake_performer or perform_handshake
-    ok, _info = performer(target_url, secret_digest=secret_digest)
-    return (HANDSHAKE_VERIFIED, True) if ok else (HANDSHAKE_FAILED, False)
+    ok, info = performer(target_url, secret_digest=secret_digest)
+    state, enabled = (
+        (HANDSHAKE_VERIFIED, True) if ok else (HANDSHAKE_FAILED, False)
+    )
+    return state, enabled, info
 
 
 def create_subscription(
@@ -383,14 +622,18 @@ def create_subscription(
     secret: Optional[str] = None,
     handshake_performer: Optional[HandshakePerformer] = None,
     url_validator: Optional[Callable[[str], str]] = None,
+    handshake_result: Optional[Dict[str, HandshakeInfo]] = None,
 ) -> Tuple[WorkflowNotificationSubscription, str]:
     """创建订阅（写守卫 + 上限 + 词表 + URL 出站校验 + 握手门控）。
 
-    返回 (row, 明文密钥)——明文仅此一次可得。"""
+    返回 (row, 明文密钥)——明文仅此一次可得。``handshake_result`` 传入
+    字典则回收本次握手结果（``handshake_result["handshake"]``），路由据此
+    回显未通过的原因；不传则丢弃（返回形状不变）。"""
     _write_guard(db, project_id, user_id, org_id)
     _validate_channel(channel)
     _validate_vocabulary(event_types, severities)
     if _cap_count(db, project_id) >= MAX_SUBSCRIPTIONS_PER_PROJECT:
+        # 廉价预检：已满就不做握手（见 _insert_within_cap 的事务内复核）。
         raise DeliveryError(
             "SUBSCRIPTION_LIMIT_EXCEEDED",
             f"每项目订阅上限 {MAX_SUBSCRIPTIONS_PER_PROJECT} 条")
@@ -400,13 +643,15 @@ def create_subscription(
 
     plaintext = secret or generate_secret()
     digest = secret_digest_of(plaintext)
-    state, enabled = _run_handshake_gate(target_url, digest, handshake_performer)
+    state, enabled, info = _run_handshake_gate(target_url, digest, handshake_performer)
+    if handshake_result is not None:
+        handshake_result["handshake"] = info
     row = WorkflowNotificationSubscription(
         id=f"wfns_{uuid.uuid4().hex[:20]}",
         project_id=str(project_id),
         workflow_id=workflow_id or None,
-        event_types=list(event_types or []),
-        severities=list(severities or []),
+        event_types=_dedupe(event_types),
+        severities=_dedupe(severities),
         channel=channel,
         target_url=target_url,
         secret_digest=digest,
@@ -417,10 +662,7 @@ def create_subscription(
         created_at=_utcnow(),
         updated_at=_utcnow(),
     )
-    db.add(row)
-    db.flush()
-    db.commit()  # 路由直面服务——schedules.py 同款纪律（fanout/deliver 不commit：
-    # 前者乘产生方事务，后者由 celery 任务体提交）
+    _insert_within_cap(db, row)
     return row, plaintext
 
 
@@ -469,11 +711,13 @@ def update_subscription(
     rotate_secret: bool = False,
     handshake_performer: Optional[HandshakePerformer] = None,
     url_validator: Optional[Callable[[str], str]] = None,
+    handshake_result: Optional[Dict[str, HandshakeInfo]] = None,
 ) -> Tuple[WorkflowNotificationSubscription, Optional[str]]:
     """部分更新（写守卫）。url/密钥变更 → 强制重握手；启用请求在
     未 verified 时触发重握手，仍败则保持禁用（spec：握手未通过不启用）。
     返回 (row, 轮换明文或 None)——rotate_secret 时新明文仅此一次可得，
-    不回吐则接收方永远无法校验（轮换即死密钥）。"""
+    不回吐则接收方永远无法校验（轮换即死密钥）。``handshake_result``
+    同 ``create_subscription``：传入字典则回收本次握手结果。"""
 
     _write_guard(db, project_id, user_id, org_id)
     row = get_subscription(
@@ -492,9 +736,9 @@ def update_subscription(
     if event_types is not None or severities is not None:
         _validate_vocabulary(event_types, severities)
         if event_types is not None:
-            row.event_types = list(event_types)
+            row.event_types = _dedupe(event_types)
         if severities is not None:
-            row.severities = list(severities)
+            row.severities = _dedupe(severities)
     rotated_plaintext: Optional[str] = None
     if rotate_secret:
         rotated_plaintext = generate_secret()
@@ -506,11 +750,13 @@ def update_subscription(
         or (wants_enable and row.handshake_state != HANDSHAKE_VERIFIED)
     )
     if needs_handshake:
-        state, can_enable = _run_handshake_gate(
+        state, can_enable, info = _run_handshake_gate(
             row.target_url, row.secret_digest, handshake_performer)
         row.handshake_state = state
         row.handshake_attempted_at = _utcnow()
         row.enabled = bool(enabled if enabled is not None else row.enabled) and can_enable
+        if handshake_result is not None:
+            handshake_result["handshake"] = info
     elif enabled is not None:
         # 无握手需求时的启停：仅在已 verified 时允许启用。
         row.enabled = bool(enabled) and row.handshake_state == HANDSHAKE_VERIFIED
@@ -528,12 +774,21 @@ def delete_subscription(
     user_id: Optional[str],
     org_id: Optional[int],
 ) -> None:
-    """删除（写守卫；投递行 FK CASCADE 随灭——账本语义：订阅删除后
-    既有投递记录不再可查，与配置面同生命周期）。"""
+    """删除（写守卫；投递行随灭——账本语义：订阅删除后既有投递记录不再
+    可查，与配置面同生命周期）。
+
+    投递行由应用层显式先删（R4 F205）：``workflow_notification_deliveries``
+    的 FK 声明了 ``ON DELETE CASCADE``，但 SQLite 连接默认
+    ``foreign_keys=0`` 不强制（#1750-1 契约——依赖级联的删除必须自行处理）；
+    Postgres 上该 DELETE 与 FK 级联结果相同。与删订阅同一事务。"""
     _write_guard(db, project_id, user_id, org_id)
     row = get_subscription(
         db, project_id=project_id, subscription_id=subscription_id,
         user_id=user_id, org_id=org_id)
+    # 默认 synchronize 策略：已加载到会话的投递行同步标记为已删（不滞留幻影）。
+    db.query(WorkflowNotificationDelivery).filter(
+        WorkflowNotificationDelivery.subscription_id == row.id,
+    ).delete()
     db.delete(row)
     db.flush()
     db.commit()
@@ -661,14 +916,25 @@ def _backoff_delay(attempt_count: int) -> int:
     return BACKOFF_BASE_S * (BACKOFF_MULTIPLIER ** max(0, attempt_count - 1))
 
 
-def _writeback(db: Session, delivery_id: str, **values) -> bool:
+def _writeback(
+    db: Session,
+    delivery_id: str,
+    expected_attempt: int,
+    **values: Any,
+) -> bool:
     """在途回写（ADR-0359 WP1 竞态不变量）：条件 UPDATE，只在本行仍处
-    ``delivering``（本尝试的认领态）时落结果。
+    ``delivering`` **且仍是本次认领的尝试**（``attempt_count`` 等于认领时
+    原子写入的值 ``expected_attempt``）时落结果。
 
     不变量「写手只在在途时落结果」：清扫器先转移（delivering→retrying）
     则迟到回写 0 行命中不落——行由重投链给出真实结果；真实回写先落
     （终态）则清扫器 WHERE 不命中零覆盖。清扫器与发送回写的两种交错
-    都不会让中间态覆盖真实结果。返回是否落账。"""
+    都不会让中间态覆盖真实结果。
+
+    attempt 绑定（R4 F182）：清扫后已被**重新认领**的行重新回到
+    ``delivering``——只看状态，旧 worker 的迟到结果就会覆盖新尝试的在途
+    态。认领使 ``attempt_count`` 原子 +1，把该值写进 WHERE，旧尝试的回写
+    0 行命中。返回是否落账。"""
     values.setdefault("updated_at", _utcnow())
     from sqlalchemy import update as sql_update
 
@@ -676,6 +942,7 @@ def _writeback(db: Session, delivery_id: str, **values) -> bool:
         sql_update(WorkflowNotificationDelivery)
         .where(WorkflowNotificationDelivery.id == delivery_id)
         .where(WorkflowNotificationDelivery.status == DELIVERY_DELIVERING)
+        .where(WorkflowNotificationDelivery.attempt_count == expected_attempt)
         .values(**values)
         .execution_options(synchronize_session="fetch"))
     return bool(res.rowcount == 1)
@@ -693,7 +960,8 @@ def deliver_one(
     - 行缺席 → row_missing（worker 自愈语义由 celery 任务体消费）；
     - 终态 → skipped（链式不重复投递）；
     - 订阅禁用/失验证/删除 → failed(disabled)，不发请求；
-    - 2xx → success；非 2xx/超时/连接错 → 退避重投或封顶 failed。
+    - 2xx → success；3xx（不跟随）→ redirect_blocked；非 2xx/超时/连接错
+      → 退避重投或封顶 failed。
     """
     post = http_post or http_post_signed
     enq = enqueue or _enqueue_celery
@@ -701,13 +969,28 @@ def deliver_one(
     # redeliver 分叉 / broker 重投下的第二执行者 rowcount=0 → skipped，
     # 绝不双重发送。attempt_count 随认领原子递增——它是认领凭证的一部分，
     # 不是事后记账。替代了原先的「读行→终端检查」非原子序列。
+    #
+    # attempt 门（R4 F182）：先读旧 attempt，UPDATE 再以
+    # ``attempt_count == 旧值`` 为门——命中即证明本次认领把它写成了
+    # ``旧值+1``，回写以此为凭。比「认领后再读」精确：读与认领之间哪怕
+    # 被清扫并重新认领，凭据也不会错绑到后继尝试上。
+    from sqlalchemy import select as sql_select
     from sqlalchemy import update as sql_update
+
+    previous = db.execute(
+        sql_select(WorkflowNotificationDelivery.attempt_count)
+        .where(WorkflowNotificationDelivery.id == delivery_id)
+    ).scalar_one_or_none()
+    if previous is None:
+        return {"result": "row_missing", "delivery_id": delivery_id}
+    attempt = int(previous or 0) + 1
 
     claim = db.execute(
         sql_update(WorkflowNotificationDelivery)
         .where(WorkflowNotificationDelivery.id == delivery_id)
         .where(WorkflowNotificationDelivery.status.in_(
             (DELIVERY_PENDING, DELIVERY_RETRYING)))
+        .where(WorkflowNotificationDelivery.attempt_count == previous)
         .values(
             status=DELIVERY_DELIVERING,
             attempt_count=WorkflowNotificationDelivery.attempt_count + 1,
@@ -732,7 +1015,7 @@ def deliver_one(
 
     sub = db.get(WorkflowNotificationSubscription, row.subscription_id)
     if sub is None or not sub.enabled or sub.handshake_state != HANDSHAKE_VERIFIED:
-        _writeback(db, delivery_id,
+        _writeback(db, delivery_id, attempt,
                    status=DELIVERY_FAILED,
                    last_reason_code=REASON_DISABLED,
                    last_error="subscription disabled/unverified/deleted")
@@ -744,7 +1027,7 @@ def deliver_one(
 
     note = db.get(WorkflowNotification, row.notification_id)
     if note is None:
-        _writeback(db, delivery_id,
+        _writeback(db, delivery_id, attempt,
                    status=DELIVERY_FAILED,
                    last_reason_code=REASON_ROW_MISSING,
                    last_error="notification row missing")
@@ -768,21 +1051,22 @@ def deliver_one(
         )
         if 200 <= status_code < 300:
             reason = REASON_OK
+        elif 300 <= status_code < 400:
+            # 不跟随重定向（R4 F168）：正文与 Location 一律不落账——
+            # 它们可能带令牌，或是经重定向才可达的内网应答。
+            reason = REASON_REDIRECT_BLOCKED
+            error_text = f"HTTP {status_code} redirect not followed"
         else:
             reason = REASON_HTTP_ERROR
-            error_text = (text or "")[:300]
+            # 远端错误页可能回显完整请求地址（含凭证）——脱敏后再落账。
+            error_text = sanitize_error_text(text)[:300]
     except Exception as exc:  # noqa: BLE001 — 按异常族分类原因码
-        name = type(exc).__name__
-        if "Timeout" in name:
-            reason = REASON_TIMEOUT
-        elif "Connection" in name:
-            reason = REASON_CONNECTION_ERROR
-        else:
-            reason = REASON_CONNECTION_ERROR
-        error_text = str(exc)[:300]
+        reason = _reason_from_exception(exc)
+        # requests 异常文本带 ``url: /hook?token=…``——脱敏后再落账。
+        error_text = sanitize_error_text(str(exc))[:300]
 
     if reason == REASON_OK:
-        landed = _writeback(db, delivery_id,
+        landed = _writeback(db, delivery_id, attempt,
                             status=DELIVERY_SUCCESS,
                             last_reason_code=REASON_OK,
                             last_http_status=status_code,
@@ -793,9 +1077,9 @@ def deliver_one(
         return {"result": "success", "status": status_code,
                 "result_landed": landed}
 
-    if row.attempt_count < MAX_ATTEMPTS:
-        delay = _backoff_delay(row.attempt_count)
-        landed = _writeback(db, delivery_id,
+    if attempt < MAX_ATTEMPTS:
+        delay = _backoff_delay(attempt)
+        landed = _writeback(db, delivery_id, attempt,
                             status=DELIVERY_RETRYING,
                             last_reason_code=reason,
                             last_http_status=status_code,
@@ -820,7 +1104,7 @@ def deliver_one(
         return {"result": "retry", "delay": delay, "reason": reason,
                 "result_landed": landed}
 
-    landed = _writeback(db, delivery_id,
+    landed = _writeback(db, delivery_id, attempt,
                         status=DELIVERY_FAILED,
                         last_reason_code=reason,
                         last_http_status=status_code,
@@ -828,7 +1112,7 @@ def deliver_one(
                         next_attempt_at=None)
     db.commit()
     return {"result": "failed", "reason": reason,
-            "attempts": row.attempt_count, "result_landed": landed}
+            "attempts": attempt, "result_landed": landed}
 
 
 def list_deliveries(
@@ -886,7 +1170,9 @@ def delivery_health(
     - ``stuck_delivering``：滞留「投递中」行数（delivering ∧ updated_at
       超租约 ``STUCK_DELIVERING_S``——与清扫器同源判定）；
     - ``next_retry_at``：非终态行最近的 next_attempt_at（ISO 字符串）。
-    只读（不 commit 不 flush）；投影绝不含 secret_digest。"""
+    只读（不 commit 不 flush）；投影绝不含 secret_digest，``target_url``
+    经 ``redact_target_url`` 脱敏（R4 F167：读权限成员不看 userinfo /
+    query 令牌）。"""
     from datetime import timedelta
 
     subs = list_subscriptions(db, project_id=project_id, user_id=user_id,
@@ -915,7 +1201,7 @@ def delivery_health(
         ).order_by(WorkflowNotificationDelivery.next_attempt_at.asc()).first()
         healths.append(DeliveryHealth(
             subscription_id=sub.id,
-            target_url=sub.target_url,
+            target_url=redact_target_url(sub.target_url),
             enabled=bool(sub.enabled),
             handshake_state=sub.handshake_state or "",
             window=len(rows),
@@ -945,7 +1231,9 @@ def redeliver_delivery(
       ``DELIVERY_IN_FLIGHT`` 拒投（防与在途发送并行双发）；
     - 当前链行非终态（pending/retrying，或超龄 delivering=崩溃卡死）
       → 原子取代为 superseded 终态（其 countdown 链任务迟到即 skipped——
-      认领门天然排除终态，链隔离不靠默契）；
+      认领门天然排除终态，链隔离不靠默契）；取代 UPDATE 必须 rowcount=1，
+      否则回滚并拒投（R4 F204：读链之后被 worker 认领 / 回写先落——再插
+      新链行即两条并行投递）；
     - 新行 chain_seq+1/pending/attempt 0 落账，commit 后 countdown=0
       入队（review P1-2 纪律）；返回**新行**（账本新增一条——spec 验收）。"""
     _write_guard(db, project_id, user_id, org_id)
@@ -968,8 +1256,9 @@ def redeliver_delivery(
     # 卡死——staleness 进 WHERE 即竞态安全：活 worker 会在完成时刷新
     # updated_at，0 行命中即不取代）。终态行（success/failed/superseded）
     # 不受影响——历史原样保留。
+    superseded = None
     if latest.status in (DELIVERY_PENDING, DELIVERY_RETRYING):
-        db.execute(
+        superseded = db.execute(
             sql_update(WorkflowNotificationDelivery)
             .where(WorkflowNotificationDelivery.id == latest.id)
             .where(WorkflowNotificationDelivery.status.in_(
@@ -979,19 +1268,27 @@ def redeliver_delivery(
                     next_attempt_at=None,
                     updated_at=now)
             .execution_options(synchronize_session="fetch"))
-    elif latest.status == "delivering":
+    elif latest.status == DELIVERY_DELIVERING:
         from datetime import timedelta
         stale_before = now - timedelta(seconds=STUCK_DELIVERING_S)
-        db.execute(
+        superseded = db.execute(
             sql_update(WorkflowNotificationDelivery)
             .where(WorkflowNotificationDelivery.id == latest.id)
-            .where(WorkflowNotificationDelivery.status == "delivering")
+            .where(WorkflowNotificationDelivery.status == DELIVERY_DELIVERING)
             .where(WorkflowNotificationDelivery.updated_at < stale_before)
             .values(status=DELIVERY_SUPERSEDED,
                     last_reason_code=REASON_SUPERSEDED,
                     next_attempt_at=None,
                     updated_at=now)
             .execution_options(synchronize_session="fetch"))
+    if superseded is not None and superseded.rowcount != 1:
+        # rowcount 约束（R4 F204）：读链与取代 UPDATE 之间当前链行已离开
+        # 「可取代」态——worker 认领了它、迟到的真实回写先落、或并发重投
+        # 抢先取代。此时仍插新链行并入队 = 两条并行投递。回滚并按既有在途
+        # 语义拒投（DELIVERY_IN_FLIGHT → 路由 422），用户重试即可。
+        db.rollback()
+        raise DeliveryError(
+            "DELIVERY_IN_FLIGHT", "投递正在进行中，稍后再试或等其结束")
     new_row = WorkflowNotificationDelivery(
         id=f"wfnd_{uuid.uuid4().hex[:20]}",
         subscription_id=latest.subscription_id,

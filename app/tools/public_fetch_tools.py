@@ -57,6 +57,53 @@ _MAX_KEYS = 24
 #: 文件名 slug 允许字符（防路径遍历；写盘前再过 resolve_workspace_path 收容）。
 _SLUG_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
+#: 已知数据源标签 → 自有主机（后缀匹配）。R4 review F161：``provider`` 是 LLM
+#: 可控参数，而它直接成为缓存键 / 限流桶 / 熔断状态键——任意字符串 = 无限铸造
+#: 新桶（绕过按 provider 的限流；内存按 provider 永久建键）。只有「已知标签 +
+#: 其自有主机」才按标签分桶（与专用工具共享同一限流 / 熔断 / 缓存桶，行为与
+#: 既往一致）；其余一律回落为 URL 主机名分桶（工具文档的缺省语义）并以
+#: warnings 显式披露——标签既不能无限铸造，也不能跨主机劫持别的 provider 的
+#: 熔断态（如借 ``amap`` 标签打失败请求熔断地理编码）。
+_KNOWN_PROVIDER_HOSTS: dict[str, tuple[str, ...]] = {
+    "amap": ("restapi.amap.com",),
+    "baidu": ("api.map.baidu.com",),
+    "tianditu": ("tianditu.gov.cn",),
+    "overpass": ("overpass-api.de", "overpass.kumi.systems", "overpass.private.coffee"),
+    "nominatim": ("nominatim.openstreetmap.org",),
+    "gbif": ("api.gbif.org",),
+    "osrm": ("router.project-osrm.org",),
+    "open-meteo": ("api.open-meteo.com",),
+    "rainviewer": ("rainviewer.com",),
+    "rainviewer-api": ("api.rainviewer.com",),
+    "natural-earth": ("raw.githubusercontent.com",),
+    "worldbank": ("api.worldbank.org",),
+}
+
+
+def resolve_provider_bucket(provider: Any, host: str) -> tuple[str, list[str]]:
+    """``provider`` 实参 → (熔断 / 缓存 / 限流桶标签, warnings)（F161）。
+
+    - 空 / 空白 → 主机名（缺省语义，无告警）；
+    - 已知标签且 URL 主机是其自有主机 → 沿用标签（大小写 / 首尾空白归一）；
+    - 其余（未知标签、已知标签打在别家主机、非字符串）→ 主机名 + 显式告警，
+      绝不静默替换，也绝不把任意字符串放行成新桶。
+    """
+    host_label = host.casefold()
+    if not isinstance(provider, str):
+        if provider is None or provider == "":
+            return host, []
+        return host, [f"provider 实参须为字符串（收到 {type(provider).__name__}），已按主机名 {host!r} 分桶"]
+    label = provider.strip().casefold()
+    if not label or label == host_label:
+        return label or host, []
+    suffixes = _KNOWN_PROVIDER_HOSTS.get(label)
+    if suffixes and any(host_label == s or host_label.endswith("." + s) for s in suffixes):
+        return label, []
+    return host, [(
+        f"provider 标签 {label[:40]!r} 未采纳：仅已知数据源标签（如 osrm/gbif/nominatim）"
+        f"在其自有主机上生效，已按 URL 主机名 {host!r} 分桶"
+    )]
+
 
 def validate_fetch_url(url: str) -> tuple[Optional[str], Optional[str]]:
     """https-only + 白名单门 + SSRF 全门。返回 ``(规范化 url, 错误消息)``。"""
@@ -214,7 +261,11 @@ def register_public_fetch_tools(registry: ToolRegistry) -> None:
         output_semantic_type="json",
         param_descriptions={
             "url": "完整 https URL（含 query string；单 URL 上限 2048 字符；主机须在公开取数白名单内）",
-            "provider": "可选：熔断/缓存桶标签（缺省取主机名）——同 provider 共享限流与熔断状态",
+            "provider": (
+                "可选：已知数据源标签（osrm/gbif/nominatim 等），仅在其自有主机上生效——"
+                "同标签共享限流、熔断与缓存；缺省按 URL 主机名分桶。未采纳的标签按主机名"
+                "分桶并在 warnings 中披露"
+            ),
             "ttl_s": "可选：缓存 TTL 秒（默认 3600；实时遥测类应传小值如 30-120）",
             "save_as": "可选：工作区文件名 slug（缺省按 URL 哈希；非法字符归一化）",
             "session_id": "会话 id（dispatch 自动注入）",
@@ -241,8 +292,10 @@ def register_public_fetch_tools(registry: ToolRegistry) -> None:
         if not session_id or not session_id.strip():
             return {"success": False, "code": "missing_session", "message": "缺少 session_id，无法写入会话工作区"}
 
-        host = cleaned.split("/", 3)[2] if "://" in cleaned else ""
-        bucket = (provider or "").strip() or host
+        # 桶标签只可能是「已知标签 + 其自有主机」或 URL 主机名（F161：provider 是
+        # LLM 可控参数，任意字符串曾是新的缓存键 / 限流桶 / 熔断状态键）；未采纳
+        # 的标签以 warnings 披露。hostname 已小写且不含 userinfo / 端口。
+        bucket, provider_warnings = resolve_provider_bucket(provider, urlparse(cleaned).hostname or "")
         try:
             ttl = max(0, min(int(ttl_s), 86400))
         except (TypeError, ValueError):
@@ -302,6 +355,7 @@ def register_public_fetch_tools(registry: ToolRegistry) -> None:
             "provider": bucket,
             "url": cleaned,
             "ttl_s": ttl,
+            "warnings": provider_warnings,
             "usage_hint": (
                 "在 execute_python 中以 open('<workspace>/{}') 读取（工作区根即 cwd）；"
                 "变换后写 .geojson 文件即自动注册会话 ref 供上图".format(rel_path)

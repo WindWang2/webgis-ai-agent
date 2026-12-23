@@ -1628,6 +1628,11 @@ jobs:
     name: Deploy to Production
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # 与 rollback 共用生产 Compose 互斥组（R4 F170）：同一时刻只允许一个生产变更，
+    # 且已在执行的回滚/部署不被另一个事件取消。顶层 workflow 组仍按事件隔离。
+    concurrency:
+      group: production-compose-mutation
+      cancel-in-progress: false
     needs: [build]
     if: github.ref == 'refs/heads/master' && github.event_name == 'push'
     environment: production
@@ -1783,6 +1788,10 @@ jobs:
     name: Rollback Deployment
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # R4 F170：与 deploy-prod 同一生产 Compose 互斥组；等待而非取消在途变更。
+    concurrency:
+      group: production-compose-mutation
+      cancel-in-progress: false
     # TC-02：此前任何分支上的任何手动 dispatch（包括重跑 nightly）都会触发生产
     # 回滚。现在必须同时满足：master 分支 + rollback 输入为 true + 确认串。
     if: >-

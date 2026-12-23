@@ -145,6 +145,7 @@ import { FeatureLayerEditor } from "./feature-layer-editor"
 import { SpatialSketchTool } from "@/components/copilot/spatial-sketch-tool"
 import { WidgetHost } from "@/components/copilot/generative-widgets/widget-host"
 import { LegendStack } from "./legend-stack"
+import { categoricalKeyIdentity } from "./legends/categorical-legend"
 import { MapDecorations } from "./map-decorations"
 import { CHROME_RENDERABLE_TYPES, specHasDecorationComponent } from '@/lib/map-components/chrome-types'
 import { MapToolbarHUD, type MeasureMode } from "./map-toolbar-hud"
@@ -637,13 +638,15 @@ export function MapPanel({
   useEffect(() => {
     const nextKeys: Record<string, string> = {}
     for (const l of layers) {
-      const ls: any = l.legend_spec
+      const ls = l.legend_spec
       // qa-openapi-b2：categorical 的类别键集并入身份 —— 同字段重分类
       // （键集变化）必须失效陈旧可见键过滤，否则新数据被旧键集错杀。
-      const catKeys = ls?.type === 'categorical'
-        ? (ls.categories ?? []).map((c: { key: unknown }) => String(c.key)).join(',')
-        : ''
-      nextKeys[l.id] = ls ? `${l._mapspecFingerprint ?? ''}:${ls.breaks?.join(',') ?? ''}:${ls.field ?? ''}:${catKeys}` : ''
+      // R4 评审 F207：键集身份用带类型的 JSON（逗号拼接让 ["a,b","c"] 与
+      // ["a","b,c"] 同键）；外层同样改为 JSON 数组，各段含 ":"/"," 时不再歧义。
+      const catKeys = ls?.type === 'categorical' ? categoricalKeyIdentity(ls.field, ls.categories) : ''
+      const breaks = ls && 'breaks' in ls && Array.isArray(ls.breaks) ? ls.breaks.join(',') : ''
+      const field = ls && 'field' in ls && typeof ls.field === 'string' ? ls.field : ''
+      nextKeys[l.id] = ls ? JSON.stringify([l._mapspecFingerprint ?? '', breaks, field, catKeys]) : ''
     }
     const prevKeys = prevSpecKeysRef.current
     let changed = false
@@ -2378,6 +2381,8 @@ export function MapPanel({
             legendSpec: l.legend_spec!,
             onFilterChange: legendFilterHandlers[l.id],
             onFilterKeysChange: legendKeysHandlers[l.id],
+            // R4 评审 F206：把当前过滤态交给图例（收折重挂后仍显示被关掉的类别）。
+            activeFilterKeys: activeCategoryFilters[l.id],
             flashing: focusLayerId === l.id,
             symbolAsset: (l as { symbol_asset?: Record<string, unknown> })
               .symbol_asset ?? null,

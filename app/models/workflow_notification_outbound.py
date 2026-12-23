@@ -74,6 +74,10 @@ REASON_URL_REJECTED = "url_rejected"
 REASON_RESPONSE_INVALID = "response_invalid"
 REASON_ROW_MISSING = "row_missing"
 REASON_DISABLED = "disabled"
+#: webhook 端点以 3xx 应答（R4 F168）：出站 POST 不跟随重定向——307/308
+#: 会把带签名的请求原样重放到 Location 目标（可能是内网），且应答正文经
+#: ``last_error`` 回显。单独成码，不并入 http_error（排障语义不同）。
+REASON_REDIRECT_BLOCKED = "redirect_blocked"
 #: 被手动重投新链取代（ledger 清晰性——superseded 不是投递失败）。
 REASON_SUPERSEDED = "superseded"
 #: 在途租约过期（ADR-0359 WP1：worker 崩溃断链，发送结果不可考——

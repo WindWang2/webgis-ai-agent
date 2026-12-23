@@ -45,6 +45,15 @@ from app.contracts.cartography_components import (  # noqa: F401
     _valid_lnglat,
 )
 
+
+class ComponentPayloadError(ValueError):
+    """组件 options 载荷校验失败（``mutate_component`` 的类型化拒绝）。
+
+    调用方（webgis_component_update）据此映射为模块既有的校验错误信封；
+    引擎事务路径（mutation_handlers → mutate_component）按异常回滚、不持久化。
+    """
+
+
 def valid_variants_for_type(component_type: str) -> tuple:
     """从 descriptor registry 读取类型合法 variant 集（目录缺失 → 空集=不限）。"""
     try:
@@ -732,6 +741,16 @@ def mutate_component(
                 merged_opts[k] = {**merged_opts[k], **v}
             else:
                 merged_opts[k] = v
+        if mutated.type == "elevation_profile" and (
+            "points" in options or "profileRef" in options
+        ):
+            # R4 F195：数据绑定键被突变时，对**合并后**的 options 跑与工厂同一
+            # 校验 —— 此前更新路径不校验，负里程 / 越界 lon-lat 可持久化并
+            # 驱动地图光标。纯样式/位置突变（不含这两个键）不受影响，模板
+            # 形态（尚未绑定 points/profileRef）的组件照常可突变。
+            err = validate_elevation_profile_payload(merged_opts)
+            if err:
+                raise ComponentPayloadError(f"elevation_profile options 不合法: {err}")
         changes["options"] = {"from": mutated.options, "to": merged_opts}
         mutated.options = merged_opts
 
@@ -981,6 +1000,7 @@ __all__ = [
     "map_border_component",
     "annotation_component",
     "inset_map_component",
+    "ComponentPayloadError",
     "MAX_ANNOTATION_ITEMS",
     "MAX_INSET_BOUNDARY_POINTS",
 ]

@@ -32,6 +32,14 @@ from app.services.network.routing import NetworkRoutingService
 # (and by latitude within it). Buffer radii are now meters in a local UTM zone.
 _ISOCHRONE_BUFFER_M = 150.0  # road-width smoothing in meters
 
+# R4 F199：等时面几何方法（additive 披露 —— 几何本身不变）。
+# network_buffer —— 可达路网 150 m 米制缓冲并集（真实等时圈）；
+# convex_hull_fallback —— 无局部 UTM 投影 / 可达边并集为空时的凸包
+# （<3 点为点缓冲）近似：桥接不可达缺口、高估覆盖。此前该回退以成功
+# 返回且结果不带任何信号，调用方无从分辨近似与真实等时圈。
+GEOMETRY_METHOD_NETWORK_BUFFER = "network_buffer"
+GEOMETRY_METHOD_FALLBACK = "convex_hull_fallback"
+
 
 _ALLOWED_BREAK_UNITS = {"minutes", "meters", "seconds"}
 _BREAK_UNIT_ALIASES = {"minutes": "minutes", "meters": "meters", "seconds": "seconds", "km": "meters"}
@@ -98,6 +106,8 @@ class NetworkServiceAreaService:
         profile: Optional[TravelProfile] = None,
         impedance: Optional[Impedance] = None,
         barriers: Optional[List[Barrier]] = None,
+        *,
+        warnings: Optional[List[str]] = None,
     ) -> List[ServiceArea]:
         """
         Calculates service areas and isochrone polygons for facilities across specified breaks.
@@ -111,6 +121,9 @@ class NetworkServiceAreaService:
             profile: TravelProfile.
             impedance: Impedance model.
             barriers: Optional barriers list.
+            warnings: 可选输出汇（additive）：某个 break 的等时面回退为凸包/
+                点缓冲近似（GEOMETRY_METHOD_FALLBACK）时追加一条显式告警；
+                缺省 None = 不收集。几何与此前完全相同。
 
         Returns:
             List of ServiceArea objects.
@@ -305,10 +318,21 @@ class NetworkServiceAreaService:
             sa_breaks: List[ServiceAreaBreak] = []
             for bi, brk_val in enumerate(sorted_breaks):
                 # Build boundary polygon (GIS-08/09)
-                poly_geojson = self._build_isochrone_polygon(
-                    node_coords_per_break[bi], line_geoms_per_break[bi], fac_coords,
-                    to_utm=to_utm, to_wgs=to_wgs,
+                poly_geojson, geometry_method, fallback_reason = (
+                    self._isochrone_polygon_with_method(
+                        node_coords_per_break[bi], line_geoms_per_break[bi], fac_coords,
+                        to_utm=to_utm, to_wgs=to_wgs,
+                    )
                 )
+                if warnings is not None and geometry_method == GEOMETRY_METHOD_FALLBACK:
+                    # R4 F199：近似几何必须带信号 —— 凸包桥接不可达缺口。
+                    warnings.append(
+                        f"service_area {GEOMETRY_METHOD_FALLBACK}: facility "
+                        f"{fac.facility_id!r} break {brk_val} {break_unit}: polygon is a "
+                        f"convex-hull / point-buffer approximation ({fallback_reason}), "
+                        "not a network isochrone — unreachable gaps inside the hull "
+                        "are bridged and coverage is overstated"
+                    )
 
                 reachable_line_geoms = line_geoms_per_break[bi]
                 reachable_net_dict = (
@@ -348,15 +372,20 @@ class NetworkServiceAreaService:
         v_d = graph_view.nodes[v]
         return LineString([(u_d["x"], u_d["y"]), (v_d["x"], v_d["y"])])
 
-    def _build_isochrone_polygon(
+    def _isochrone_polygon_with_method(
         self,
         node_coords: List[Tuple[float, float]],
         line_geoms: List[LineString],
         fac_coords: Tuple[float, float],
         to_utm: Any = None,
         to_wgs: Any = None,
-    ) -> Dict[str, Any]:
-        """Constructs smoothed isochrone boundary polygon.
+    ) -> Tuple[Dict[str, Any], str, str]:
+        """Constructs smoothed isochrone boundary polygon and reports how it was built.
+
+        几何与 ``_build_isochrone_polygon`` 完全相同（后者是本函数的薄包装）。
+        返回 ``(geojson_mapping, geometry_method, fallback_reason)``：
+        ``geometry_method`` ∈ {GEOMETRY_METHOD_NETWORK_BUFFER,
+        GEOMETRY_METHOD_FALLBACK}；``fallback_reason`` 仅在回退时非空。
 
         GIS-08/09 (deep-audit round 3):
         - The old code buffered by 0.005 DEGREES (non-uniform: ~425 m of
@@ -368,6 +397,7 @@ class NetworkServiceAreaService:
           actual road network (concave, no gap-bridging). Without projection
           (e.g. polar regions) it degrades to a point-buffer fallback.
         """
+        fallback_reason = "no local UTM projection for the dataset extent"
         if to_utm is not None:
             try:
                 # Project reachable edges + facility into UTM, buffer in meters,
@@ -393,10 +423,13 @@ class NetworkServiceAreaService:
                             return wx, wy
 
                         net_union = shp_transform(_to_wgs, net_union)
-                    return mapping(net_union)
-            except Exception:
-                # Fall through to the point-buffer fallback below.
-                pass
+                    return mapping(net_union), GEOMETRY_METHOD_NETWORK_BUFFER, ""
+                fallback_reason = "no reachable edges to buffer"
+            except Exception as exc:
+                # 回退到下方的点缓冲；原因随 fallback_reason 进入告警（不静默）。
+                fallback_reason = (
+                    f"reachable-edge buffering failed: {type(exc).__name__}: {exc}"
+                )
 
         # Fallback (no projection or empty reachable edges): buffer the node
         # cluster using latitude-adjusted degree distance (150m equivalent).
@@ -409,14 +442,29 @@ class NetworkServiceAreaService:
         if len(points) >= 3:
             mp = MultiPoint(points)
             hull = mp.convex_hull.buffer(buf_deg)
-            return mapping(hull)
+            return mapping(hull), GEOMETRY_METHOD_FALLBACK, fallback_reason
         elif len(points) > 0:
             mp = MultiPoint(points)
             buffered = mp.buffer(buf_deg)
-            return mapping(buffered)
+            return mapping(buffered), GEOMETRY_METHOD_FALLBACK, fallback_reason
         else:
             p = Point(fac_coords).buffer(buf_deg)
-            return mapping(p)
+            return mapping(p), GEOMETRY_METHOD_FALLBACK, fallback_reason
+
+    def _build_isochrone_polygon(
+        self,
+        node_coords: List[Tuple[float, float]],
+        line_geoms: List[LineString],
+        fac_coords: Tuple[float, float],
+        to_utm: Any = None,
+        to_wgs: Any = None,
+    ) -> Dict[str, Any]:
+        """Constructs smoothed isochrone boundary polygon（几何方法见
+        ``_isochrone_polygon_with_method``；本包装保持既有返回形状）。"""
+        poly, _method, _reason = self._isochrone_polygon_with_method(
+            node_coords, line_geoms, fac_coords, to_utm=to_utm, to_wgs=to_wgs
+        )
+        return poly
 
     def _normalize_facilities(
         self,

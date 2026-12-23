@@ -52,6 +52,9 @@
     "stagedInputs": "Staged inputs",
     "download": "Download",
     "downloadAria": "Download artifact {name}",
+    "downloadStale": "Download link expired — click to fetch a new one",
+    "downloadRefreshing": "Fetching a new download link…",
+    "downloadExpired": "Download link expired and could not be refreshed — run the cell again to produce a new artifact",
     "addToMap": "Add as layer",
     "addToMapAria": "Add {name} as a session layer",
     "useForCartography": "Use for cartography",
@@ -88,6 +91,7 @@
     "refresh": "Refresh history",
     "saveAsStep": "Save as workflow step",
     "saveAsStepAria": "Save run {runId} as a workflow step",
+    "saveAsStepNoCode": "This was an inline run and its code was not kept on this device, so it cannot be saved as a step",
     "stepDraftTitle": "Workflow step draft (WorkflowStepSpec args-template contract)",
     "copyDraft": "Copy draft",
     "copied": "Copied",
@@ -114,7 +118,10 @@
     "closeEnvLock": "Close environment lock",
     "replayDraft": "Replay",
     "replayDraftAria": "Replay run {runId} as a draft (does not auto-run)",
-    "replayDraftFailed": "Failed to load replay draft"
+    "replayDraftFailed": "Failed to load replay draft",
+    "loadMore": "Load more runs",
+    "loadMoreFailed": "Could not load more runs",
+    "endOfList": "All runs shown"
   },
   "errors": {
     "runFailed": "Run request failed",

@@ -1332,7 +1332,10 @@ def register_terrain_tools(registry: ToolRegistry):
             cy,
             cell_size_x=cx,
             method=method_v,
-            slope_units="percent",
+            # F178：_dem_slope_and_accum 给的是 Horn **度** 坡度（与相邻 TWI/SPI
+            # 工具同一口径）。此前声明 percent，lib 按 arctan(s/100) 换算 ——
+            # 45° 坡面被当成 24.2°，McCool LS 从 76.5 低估成 27.5。
+            slope_units="degrees",
             flow_accum=acc if method_v == "desmet_govers" else None,
         )
         payload = {

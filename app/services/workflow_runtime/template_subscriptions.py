@@ -21,6 +21,11 @@ last_seen_version）与三面：
    （``templates.parameter_schema_compatibility`` + 工作流侧旧
    ``param_values`` 对新 schema 的 ``validate_param_values``），
    不兼容 typed 422 ``template_upgrade_incompatible``（字段级原因）。
+   升级（手动 / 自动两路）先以**订阅时刻同一口径**复核上游对订阅方
+   项目的**当前**可见性（review F41）：订阅建立后上游可见域可能被收窄、
+   订阅方项目也可能换 org —— 不可见则不复制上游内容，typed
+   ``TEMPLATE_UPSTREAM_NOT_VISIBLE``（自动通路折成通知载荷
+   ``auto_upgrade.status=skipped`` 的跳过原因）。
 
 权限：全部经 ``ProjectService``（订阅方写权限；跨域不可见 404 不
 泄露存在性，与模板面同纪律）。通知写入走通知总线 SAVEPOINT 旁路面。
@@ -36,7 +41,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.atlas_template import AtlasTemplate
-from app.models.project import Workflow
+from app.models.project import Project, Workflow
 from app.models.workflow_governance import TemplateSubscription
 from app.services.project_service import ProjectService
 from app.services.workflow_runtime.templates import (
@@ -55,6 +60,14 @@ TRACKING_MODES = (TRACKING_LATEST, TRACKING_PINNED)
 
 #: 升级不兼容 typed 拒绝码（TemplateError.code；路由 422）。
 UPGRADE_INCOMPATIBLE = "TEMPLATE_UPGRADE_INCOMPATIBLE"
+
+#: 上游对订阅方项目**当前**不可见（订阅后可见域被收窄 / 订阅方项目换 org）
+#: 的 typed 拒绝码（TemplateError.code；两域手动升级路由映射 422）。
+UPSTREAM_NOT_VISIBLE = "TEMPLATE_UPSTREAM_NOT_VISIBLE"
+
+#: 通知载荷 ``auto_upgrade.code`` 披露面的 HTTP 词表（小写，与
+#: ``template_upgrade_incompatible`` 同纪律）。
+UPSTREAM_NOT_VISIBLE_NOTE = "template_upstream_not_visible"
 
 
 class SubscriptionError(Exception):
@@ -263,6 +276,16 @@ def fire_version_available(
             "template_workflow_bound" if workflow_bound
             else "template_not_workflow_bound")
         for sub in subs:
+            # review F41：可见域收窄后，「新版可得」本身也属于上游信息——
+            # 不通知、不推进 last_seen_version；可见性恢复后仍可补收该版本。
+            if not _upstream_visible_for_subscription(
+                db, domain, source_template_id, source_lineage_id,
+                sub.subscriber_project_id,
+            ):
+                logger.info(
+                    "[template-subscriptions] version event suppressed (upstream "
+                    "not visible) sub=%s source=%s", sub.id, source_template_id)
+                continue
             prev_version = int(sub.last_seen_version or 1)
             if prev_version >= int(new_version):
                 continue
@@ -297,6 +320,101 @@ def fire_version_available(
             "[template-subscriptions] fire failed source=%s", source_template_id,
             exc_info=True)
         return 0
+
+
+# ── 上游当前可见性复核（review F41）────────────────────────────────────
+#
+# 订阅时刻的可见性判定内联在两域的 subscribe / market 里、无可复用谓词
+# （``template_sharing.subscribe_workflow_template`` /
+# ``template_market.subscribe_template``）。下面两个判定与之逐条同口径
+# —— 上游或订阅方任一侧的可见域变化（收窄 / 换 org）都会让升级被拒。
+
+
+def _workflow_upstream_visible(
+    db: Session, source: Workflow, subscriber_project_id: str,
+) -> bool:
+    """订阅方项目**当前**能否看到上游工作流模板。
+
+    与 ``subscribe_workflow_template`` 同口径：published 模板哨兵行 ×
+    （project 域 = 同项目 | org 域 = 订阅方与上游项目同 org 且双侧有 org）。
+    """
+    if not is_template(source) or (source.template_status or "") != "published":
+        return False
+    visibility = source.template_visibility or ""
+    if visibility == "project":
+        return source.project_id == subscriber_project_id
+    if visibility != "org":
+        return False
+    subscriber = db.execute(
+        select(Project).where(Project.id == subscriber_project_id)
+    ).scalar_one_or_none()
+    src_project = db.execute(
+        select(Project).where(Project.id == (source.project_id or ""))
+    ).scalar_one_or_none()
+    return (subscriber is not None and src_project is not None
+            and subscriber.org_id is not None
+            and subscriber.org_id == src_project.org_id)
+
+
+def _atlas_upstream_visible(
+    db: Session, upstream: AtlasTemplate, subscriber_project_id: str,
+) -> bool:
+    """与 ``template_market.subscribe_template`` 同口径：published ×
+    visibility ∈ (project, org) ×（project 域 = 同项目 | org 域 = 模板
+    org_id 等于订阅方项目 org_id 且双侧有 org）。"""
+    if (upstream.status or "") != "published":
+        return False
+    visibility = upstream.visibility or ""
+    if visibility == "project":
+        return upstream.project_id == subscriber_project_id
+    if visibility != "org":
+        return False
+    subscriber = db.execute(
+        select(Project).where(Project.id == subscriber_project_id)
+    ).scalar_one_or_none()
+    subscriber_org = subscriber.org_id if subscriber is not None else None
+    return upstream.org_id is not None and upstream.org_id == subscriber_org
+
+
+def _upstream_visible_for_subscription(
+    db: Session,
+    domain: str,
+    source_template_id: str,
+    source_lineage_id: str,
+    subscriber_project_id: str,
+) -> bool:
+    """发射事件前的当前可见性门（workflow / atlas 同一权威谓词）。
+
+    查不到上游同样视为不可见：宁可不推送版本元数据，也不向已失去权限的
+    订阅方泄漏新版本存在。``last_seen_version`` 由调用方在可见时才会推进。
+    """
+    if domain == "workflow":
+        source = db.execute(
+            select(Workflow).where(Workflow.id == source_template_id)
+        ).scalar_one_or_none()
+        return (
+            source is not None
+            and _workflow_upstream_visible(db, source, subscriber_project_id)
+        )
+    upstream = db.execute(
+        select(AtlasTemplate).where(
+            AtlasTemplate.lineage_id == source_lineage_id,
+            AtlasTemplate.is_latest.is_(True),
+        )
+    ).scalar_one_or_none()
+    return (
+        upstream is not None
+        and _atlas_upstream_visible(db, upstream, subscriber_project_id)
+    )
+
+
+def _require_upstream_visible(source_template_id: str) -> None:
+    """上游对订阅方已不可见 → typed 拒绝（不复制任何上游内容）。"""
+    raise TemplateError(
+        UPSTREAM_NOT_VISIBLE,
+        f"upstream template {source_template_id} is no longer visible to the "
+        "subscriber project (visibility narrowed or project moved to another "
+        "org); upgrade skipped - re-subscribe from the marketplace")
 
 
 # ── 兼容性判定 + 升级草稿 ────────────────────────────────────────────────
@@ -343,6 +461,13 @@ def _auto_upgrade_draft(
             # 披露面统一 HTTP 词表（小写 template_upgrade_incompatible）。
             return {"status": "rejected", "code": "template_upgrade_incompatible",
                     "reasons": _parse_rejection_reasons(exc.detail)}
+        if exc.code == UPSTREAM_NOT_VISIBLE:
+            # review F41：发射门之后可见性又收窄的竞态 —— 仍不复制内容；
+            # typed 跳过原因留给直接调用 _auto_upgrade_draft 的旁路披露。
+            logger.info(
+                "[template-subscriptions] auto upgrade skipped (upstream not "
+                "visible) sub=%s source=%s", sub.id, source_template_id)
+            return {"status": "skipped", "code": UPSTREAM_NOT_VISIBLE_NOTE}
         return {"status": "failed", "code": exc.code}
     except Exception as exc:  # noqa: BLE001 — 自动升级失败披露不抛出
         logger.warning(
@@ -368,6 +493,9 @@ def _perform_upgrade(
 ) -> Dict[str, Any]:
     """执行升级（手动/自动共用核心；权限在调用方）。
 
+    两域都先复核上游对订阅方项目的**当前**可见性（review F41）——订阅
+    建立后可见域可能被收窄，不可见则 typed 拒绝、不复制上游内容。
+
     - workflow：上游行（published 模板哨兵）→ 订阅哨兵行原位更新
       （graph_spec/inputs_schema 深拷贝 + revision 发布；param_values
       metadata 保留——先校验后覆盖）；
@@ -389,6 +517,8 @@ def _upgrade_workflow_copy(
     if source is None or not is_template(source) \
             or (source.template_status or "") != "published":
         raise TemplateError("TEMPLATE_NOT_FOUND", "Template not found")
+    if not _workflow_upstream_visible(db, source, sub.subscriber_project_id):
+        _require_upstream_visible(source_template_id)
     copy_row = db.execute(
         select(Workflow).where(
             Workflow.id == sub.subscriber_template_id,
@@ -443,6 +573,8 @@ def _upgrade_atlas_copy(
     ).scalar_one_or_none()
     if upstream is None:
         raise TemplateError("TEMPLATE_NOT_FOUND", "Template not found")
+    if not _atlas_upstream_visible(db, upstream, sub.subscriber_project_id):
+        _require_upstream_visible(upstream.id)
     reasons = list(parameter_schema_compatibility(
         latest.param_schema, upstream.param_schema).get("reasons") or [])
     if reasons:
@@ -500,6 +632,8 @@ __all__ = [
     "TRACKING_PINNED",
     "SubscriptionError",
     "UPGRADE_INCOMPATIBLE",
+    "UPSTREAM_NOT_VISIBLE",
+    "UPSTREAM_NOT_VISIBLE_NOTE",
     "fire_version_available",
     "list_subscriptions",
     "register_subscription",

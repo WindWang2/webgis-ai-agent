@@ -205,6 +205,10 @@ async def list_python_runs(
     ADR-0348 WP6：``status``（逗号分隔闭词表子集）与 ``since``/``until``
     （created_at 边界）过滤。
     """
+    # since/until 的时区语义（review F202）：带偏移的输入换算到 UTC、naive 按 UTC
+    # 解释 —— 归一在 ``run_store.list_run_rows``（``_as_naive_utc``）。说明写在
+    # 代码注释而非 docstring：OpenAPI 快照是字节一致闸（tests/quality/
+    # snapshots/openapi.json），改 docstring 需显式刷新快照。
     response.headers["Cache-Control"] = "private, no-store"
     rows, truncated = await run_store.list_run_rows(
         db, session_id, limit=limit, status=status, since=since, until=until,

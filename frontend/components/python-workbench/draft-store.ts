@@ -11,11 +11,28 @@
  * 纪律：按会话键控（跨会话不串写）；容量帽（30 单元格 / 256KB，超帽丢
  * 最旧）；可清除（恢复横幅与工具栏都有入口）；服务器运行历史仍是权威
  * 视图 —— 本地草稿只在模块缓存未命中（= 整页刷新）时恢复，并显式提示。
+ * 登出 / 换号即清（R4 评审 F190，见文件头部钩子）。
  */
+import { onAuthIdentityLeft } from '@/lib/auth/tokenStore';
+import { clearWorkbenchCache } from './workbench-cache';
 
 const KEY_PREFIX = 'geoagent-python-workbench-drafts:';
 const MAX_CELLS = 30;
 const MAX_BYTES = 256 * 1024;
+
+/* ── 登出即清（R4 评审 F190）──
+ * 草稿与运行代码记忆只按 sessionId 入 localStorage，而会话未选中时
+ * 「恰一个会话有草稿」即恢复 —— 共享设备上后一账号能恢复前一账号的源码。
+ * 身份被离开（登出 / 换号）时连同回放暂存、会话模块缓存（含在途记录）
+ * 一并清除。注册在模块加载期（与 useHudStore 的身份同步同款纪律），
+ * 不依赖工作台面板是否挂载过；整页刷新不触发 —— token 仅在内存，刷新后
+ * 没有「被离开的身份」。 */
+if (typeof window !== 'undefined') {
+  onAuthIdentityLeft(() => {
+    clearAllWorkbenchDrafts();
+    clearWorkbenchCache();
+  });
+}
 
 /** 草稿单元格（WorkbenchCell 的可序列化投影；运行态不落盘）。 */
 export interface WorkbenchDraftCell {
