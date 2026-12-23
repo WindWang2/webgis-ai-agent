@@ -317,6 +317,7 @@ def register_public_fetch_tools(registry: ToolRegistry) -> None:
         # 需要镜像容灾——r2 实证主实例 502 重试风暴吃光 300s 回合预算，分析
         # 完成但样式收尾被 budget kill。镜像清单与 osm.py 同一权威来源，
         # 仅对已知 overpass 宿主生效，其余宿主单发即决。
+        host = (urlparse(cleaned).hostname or "").lower()
         if isinstance(data, dict) and "error" in data and "overpass" in host:
             from app.tools.osm import _OVERPASS_MIRRORS
 
@@ -327,6 +328,7 @@ def register_public_fetch_tools(registry: ToolRegistry) -> None:
                 alt = cleaned.replace(host, mirror_host, 1)
                 alt_data = await cached_get_json(
                     bucket, alt, ttl_s=ttl, timeout=30.0, json_content_type=None,
+                    max_bytes=MAX_PAYLOAD_BYTES, redirect_gate=redirect_gate,
                 )
                 if not (isinstance(alt_data, dict) and "error" in alt_data):
                     data = alt_data
