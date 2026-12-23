@@ -22,7 +22,7 @@
 | 安全回归（W15） | `scripts/gen_security_manifest.py` + `tests/quality/test_security_regression.py` | control→test 清单闸（无孤儿行） |
 | API 兼容（W16） | `tests/quality/test_api_compatibility.py` | 快照 + breaking 分类（API_SNAPSHOT_UPDATE=1 刷新） |
 | Flaky/夹具（W17/18） | `tests/fixtures/gis_samples.py` | 确定性/小/可检出坏样本 |
-| 本地 runner（W19） | `scripts/quality`（`quick/backend/frontend/science/cartography/data/security/quality/perf/full`） | JSON+MD 报告 → `.agent-work/quality-v1/runner-report.*`（gitignored；该目录其余为已入库审计文档） |
+| 本地 runner（W19） | `scripts/quality`（`quick/backend/frontend/science/cartography/data/security/quality/perf/full`） | JSON+MD 报告 → `.agent-work/quality-v2/runner-report.*`（gitignored；该目录其余为已入库审计文档） |
 | 质量报告（W20） | `scripts/gen_quality_report.py` | 聚合投影，字节一致 |
 
 ### 一键刷新（合并前必跑）
@@ -55,6 +55,49 @@ python scripts/refresh_derived_artifacts.py --lock   # 只重编译 requirements
 
 跨波集成：`tests/quality/test_system_scenarios.py`（全链
 plan→tools→MapSpec→verify→trace 认证）。
+
+## CI 不可用时的本地完整验证流程（12-23 P1）
+
+CI 队列不可用时，发布级验证可以完全在本地自证。backend 车道支持与
+production.yml 六分片同口径的显式分片模式（`--backend-sharded`，默认关闭时行为不变）：
+
+```bash
+# ① 快反馈闸（质量红线 + 漂移 + 生成物一致性）
+python scripts/quality_runner.py quick
+
+# ② 单独跑分片 backend 全量（六片串行，片内 pytest -n 2 --dist loadfile；
+#    单片帽 90 分钟；每片 record，六片全绿后 combine 并套用 75% 覆盖率下限）
+python scripts/quality_runner.py backend --backend-sharded
+
+# ③ 发布级完整验证：同一份 runner 报告同时包含 quick 与 backend 证据。
+#    接在 ①/② 之后可加 --backend-resume 核验并复用未变化的分片工件，避免重跑。
+python scripts/quality_runner.py quick,backend --backend-sharded --backend-resume
+
+# ④ 本地就绪度判定（READY 需 quick 与 backend 均 pass）。
+#    非 check 模式会改写 docs/integration/RELEASE_READINESS.{json,md}；
+#    入库快照保持 NOT-READY，取证后按需 git checkout 还原。
+python scripts/gen_release_readiness.py \
+  --runner-report .agent-work/quality-v2/runner-report.json
+```
+
+② 与 ③ 是两种使用方式：只需要 backend 证据时用 ②；需要发布级判定（同时要求 `quick`
+与 `backend` 证据）时用 ③ 一次生成两车道报告，不要在已有有效分片工件时不加 `--backend-resume`
+重复全量。分片工件位于 `.agent-work/quality-v2/backend-shards/backend-coverage-<N>/`（原始
+`.coverage`、`coverage-manifest.json`、每片 `coverage.xml`），每片 JUnit 为
+`.agent-work/quality-v2/junit-shard-<N>.xml`。车道判定 fail-closed：缺片、重复片、
+单片失败/超时、JUnit 工件缺失、覆盖率门未运行或低于 75%，任一命中即失败。
+
+中断恢复使用 `--backend-resume`：复用前重新生成并核验分片清单，检查 manifest 身份/结果、
+`.coverage` SHA-256、JUnit 计数，以及保守全局输入指纹。指纹遍历当前仓库全部相关文件（含未跟踪
+源码），仅排除运行时缓存、依赖安装目录、构建产物与非输入型本地证据工件；任一输入新增、删除或编辑
+都会使所有旧片重跑。本轮启动、每片启动与每片结束的指纹必须一致，否则该片失败并拒绝混入
+PASS 报告。`--backend-rerun-shards 3,4` 可在恢复模式下强制重跑指定片。分片子进程在
+未显式设置时固定 `PYTHONHASHSEED=0`（显式数值 seed 原样保留），避免同树不同 hash seed
+被误复用。状态文件 `.agent-work/quality-v2/backend-shard-state.json` 与 combine 的严格
+artifacts 集合分离。
+环境使用 Python 3.12（与 lock 编译口径一致）；若锁内 torch wheel 触发
+`elf_machine_rela_relative` loader 断言，按 12-19 波结论在 venv 侧改装
+`torch==2.16.0+cu132`，仓库依赖文件零改动。
 
 ## CI 队列分诊（过期运行清理，12-17）
 

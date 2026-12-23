@@ -13,16 +13,19 @@
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from app.models.python_exec_run import PythonExecRun
 
 
-def _input_refs(row) -> list[str]:
-    raw = row.input_refs if isinstance(row.input_refs, list) else []
+def _input_refs(row: PythonExecRun) -> list[str]:
+    raw: list[object] = row.input_refs if isinstance(row.input_refs, list) else []
     return [str(r) for r in raw]
 
 
-def _artifact_filenames(row) -> list[str]:
-    raw = row.outputs if isinstance(row.outputs, list) else []
+def _artifact_filenames(row: PythonExecRun) -> list[str]:
+    raw: list[object] = row.outputs if isinstance(row.outputs, list) else []
     names: list[str] = []
     for item in raw:
         if isinstance(item, dict) and item.get("filename"):
@@ -32,19 +35,21 @@ def _artifact_filenames(row) -> list[str]:
     return names
 
 
-def _variable_types(row) -> dict[str, str]:
-    raw = row.state if isinstance(row.state, dict) else {}
+def _variable_types(row: PythonExecRun) -> dict[str, str]:
+    raw: dict[str, object] = row.state if isinstance(row.state, dict) else {}
     out: dict[str, str] = {}
-    for item in raw.get("variables") or []:
+    variables = raw.get("variables")
+    for item in variables if isinstance(variables, list) else []:
         if isinstance(item, dict) and item.get("name"):
             out[str(item["name"])[:128]] = str(item.get("type") or "")[:64]
     return out
 
 
-def _package_versions(row) -> dict[str, str]:
-    raw = row.state if isinstance(row.state, dict) else {}
+def _package_versions(row: PythonExecRun) -> dict[str, str]:
+    raw: dict[str, object] = row.state if isinstance(row.state, dict) else {}
     out: dict[str, str] = {}
-    for item in raw.get("packages") or []:
+    packages = raw.get("packages")
+    for item in packages if isinstance(packages, list) else []:
         if isinstance(item, dict) and item.get("name"):
             out[str(item["name"])[:128]] = str(item.get("version") or "")[:64]
     return out
@@ -58,7 +63,7 @@ def _set_diff(source: list[str], target: list[str]) -> dict[str, list[str]]:
     }
 
 
-def build_run_compare(source, target) -> dict[str, object]:
+def build_run_compare(source: PythonExecRun, target: PythonExecRun) -> dict[str, object]:
     """两次运行行 → 对比投影（调用方负责会话归属守卫）。"""
     source_sha = str(source.code_sha256 or "")
     target_sha = str(target.code_sha256 or "")

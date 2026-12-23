@@ -184,6 +184,10 @@ async def test_renewer_covers_all_queued_rows(
         _both_advanced,
         what="both queued leases advanced",
     )
+    assert await _lease_of(sessions, q2) > lease2
+    assert await _lease_of(sessions, q3) > lease3
+    assert str((await _row(sessions, q2)).status) == "queued"
+    assert str((await _row(sessions, q3)).status) == "queued"
     await _release_all(hold_runner.calls)
 
 
@@ -439,6 +443,7 @@ async def test_renewer_without_session_factory_exits_silently(monkeypatch):
         await asyncio.wait_for(
             run_store.renew_queued_rows_lease_loop(sid), timeout=2.0
         )
+        assert [payload.run_id for payload in executor.queue_of(sid)] == ["ghost-run"]
     finally:
         executor._QUEUES.pop(sid, None)
 

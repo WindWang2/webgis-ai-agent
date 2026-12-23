@@ -17,7 +17,10 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from app.models.python_exec_run import PythonExecRun
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +30,7 @@ _INLINE_LABEL = "<inline>"
 _MAX_DRAFT_CODE_BYTES = 256 * 1024
 
 
-def _workspace_script_path(row) -> Optional[str]:
+def _workspace_script_path(row: PythonExecRun) -> Optional[str]:
     """行 → 工作区脚本相对路径（inline 返回 None）。
 
     ``script_label`` 存 save_as 或 script_path（≤300 截断）或
@@ -40,7 +43,7 @@ def _workspace_script_path(row) -> Optional[str]:
     return label
 
 
-def build_replay_draft(row) -> dict[str, object]:
+def build_replay_draft(row: PythonExecRun) -> dict[str, object]:
     """运行行 → 回放草稿投影（只读；调用方负责会话归属守卫）。"""
     script_path = _workspace_script_path(row)
     code: Optional[str] = None
@@ -78,8 +81,8 @@ def build_replay_draft(row) -> dict[str, object]:
                 row.id, script_path, exc_info=True,
             )
             code_source = "workspace_script_unreadable"
-    refs = row.input_refs if isinstance(row.input_refs, list) else []
-    requirements = (
+    refs: list[object] = row.input_refs if isinstance(row.input_refs, list) else []
+    requirements: list[str] = (
         [str(r) for r in row.env_requirements]
         if isinstance(row.env_requirements, list) else []
     )

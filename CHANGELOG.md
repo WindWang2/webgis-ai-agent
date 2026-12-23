@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 12-23 本地发布就绪度
+
+- p1: 主干首次本地发布就绪度判定——backend 车道分片模式（`--backend-sharded`：六分片 pytest -n 2 --dist loadfile + record/combine 75% 下限，默认串行行为不变，单测超时 120→180 对齐分片口径）+ 六分片全量实测与失败归因/可修项清偿（基线 5b4e8b45b；无归属 = 0，P4 占用面 1 项如实留红）+ runner 报告与发布就绪度本地判定首次供证（quick+backend 同报告 → `gen_release_readiness.py --runner-report`）+ SHARD_RED_LIST.md 按当前头部重写 + docs/quality/README.md 本地完整验证流程。
+
 ### 12-22 五路集成与主干修复
 
 - PR #2487 p1: 流水线依赖链提速——Ruff 独立快门前移、制图闸门前移、迁移门与冒烟服务复用、push 分诊 R3 限定、合并完整性守卫接入夜间、必检名单变更清单。

@@ -1,0 +1,77 @@
+{
+ "2": {
+  "reverse_exit": 0,
+  "reverse_pytest_summary": "6103 passed, 39 skipped, 537 warnings in 2450.10s (0:40:50)",
+  "forward_testcase_elements": 6148,
+  "reverse_testcase_elements": 6142,
+  "forward_unique_cases": 6140,
+  "reverse_unique_cases": 6142,
+  "duplicate_in_forward": {
+   "tests.perf.test_g03_ingest_bounded.TestIngestBoundedTiers::test_tier_100k_scaling_bounded": 9
+  },
+  "multiset_only_in_forward": {
+   "tests.perf.test_g03_ingest_bounded.TestIngestBoundedTiers::test_tier_100k_scaling_bounded": 8
+  },
+  "multiset_only_in_reverse": {
+   "tests.perf.test_g03_ingest_bounded.TestIngestBoundedTiers::test_tier_1m_heavy_budget_rejected_and_preflight_bounded": 1,
+   "tests.perf.test_g03_ingest_bounded.TestAdapterNetworkBudget::test_geojson_url_cache_hits_bound_network_calls": 1
+  },
+  "note": "compare_rc 为官方 check_shard_order_independence.compare 返回值；rc=2 均因 testcase 元素总数不一致保护触发"
+ },
+ "5": {
+  "reverse_exit": 0,
+  "reverse_pytest_summary": "5993 passed, 28 skipped, 5 xfailed, 25637 warnings in 1550.14s (0:25:50)",
+  "forward_testcase_elements": 6015,
+  "reverse_testcase_elements": 6026,
+  "forward_unique_cases": 6015,
+  "reverse_unique_cases": 6026,
+  "duplicate_in_forward": {},
+  "multiset_only_in_forward": {},
+  "multiset_only_in_reverse": {
+   "tests.unit.test_quality_runner_backend_shards::test_missing_input_fingerprint_fails_lane": 1,
+   "tests.unit.test_quality_runner_backend_shards::test_render_md_discloses_unrun_coverage": 1,
+   "tests.unit.test_quality_runner_backend_shards::test_sharded_run_rejects_between_shard_input_drift": 1,
+   "tests.unit.test_quality_runner_backend_shards::test_deterministic_hash_seed_preserves_explicit_numeric_seed": 1,
+   "tests.unit.test_quality_runner_backend_shards::test_resumable_shard_rejects_manifest_or_input_drift": 1,
+   "tests.unit.test_quality_runner_backend_shards::test_shard_input_fingerprint_tracks_global_input_edits": 1,
+   "tests.unit.test_quality_runner_backend_shards::test_shard_input_fingerprint_covers_repository_roots_and_dotfiles": 1,
+   "tests.unit.test_quality_runner_backend_shards::test_shard_input_fingerprint_tracks_git_index_and_execution_identity": 1,
+   "tests.unit.test_quality_runner_backend_shards::test_shard_input_fingerprint_fails_closed_on_identity_errors": 1,
+   "tests.unit.test_quality_runner_backend_shards::test_shard_input_fingerprint_tracks_cross_shard_and_dynamic_scans": 1,
+   "tests.unit.test_quality_runner_backend_shards::test_subprocess_keyboard_interrupt_kills_process_group": 1
+  },
+  "note": "compare_rc 为官方 check_shard_order_independence.compare 返回值；rc=2 均因 testcase 元素总数不一致保护触发"
+ },
+ "4": {
+  "reverse_exit": 1,
+  "reverse_pytest_summary": "1 failed, 8153 passed, 25 skipped, 6751 warnings in 2087.54s (0:34:47)",
+  "forward_testcase_elements": 8179,
+  "reverse_testcase_elements": 8179,
+  "forward_unique_cases": 8179,
+  "reverse_unique_cases": 8179,
+  "duplicate_in_forward": {},
+  "multiset_only_in_forward": {},
+  "multiset_only_in_reverse": {},
+  "note": "compare_rc 为官方 check_shard_order_independence.compare 返回值；rc=2 均因 testcase 元素总数不一致保护触发"
+ },
+ "6": {
+  "reverse_exit": 1,
+  "reverse_pytest_summary": "1 failed, 6154 passed, 35 skipped, 693 warnings in 2048.73s (0:34:08)",
+  "forward_testcase_elements": 6195,
+  "reverse_testcase_elements": 6190,
+  "forward_unique_cases": 6187,
+  "reverse_unique_cases": 6190,
+  "duplicate_in_forward": {
+   "tests.unit.data_fusion_authoring.test_scale::test_scale_20k_recall_and_bounded_time": 9
+  },
+  "multiset_only_in_forward": {
+   "tests.unit.data_fusion_authoring.test_scale::test_scale_20k_recall_and_bounded_time": 8
+  },
+  "multiset_only_in_reverse": {
+   "tests.unit.data_fusion_authoring.test_scale::test_scale_dense_cluster_overflow_forces_review": 1,
+   "tests.unit.data_fusion_authoring.test_scale::test_scale_partition_halo_no_miss_on_tile_boundary": 1,
+   "tests.unit.data_fusion_authoring.test_scale::test_scale_empty_and_single_contract": 1
+  },
+  "note": "compare_rc 为官方 check_shard_order_independence.compare 返回值；rc=2 均因 testcase 元素总数不一致保护触发"
+ }
+}
