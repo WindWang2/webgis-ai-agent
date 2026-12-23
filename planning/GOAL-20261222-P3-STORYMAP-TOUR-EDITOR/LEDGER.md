@@ -27,6 +27,7 @@
 | 23 | 重新 fetch：P2/P4/P5 同波 PR 已开放；逐分支 simulate_merge 均 ok=true（13 轴 / 0 unknown）；Python 3.12 下本分支与干净 master 债务测量 JSON 逐字节一致 | 同波模拟全 OK；本波零债务增量；ci-local --fast 正确环境仍 exit 1 at debt ratchet | 硬阻塞（P1 基线所有权） | 如实更新 PR |
 | 24 | 完整 `pnpm run typecheck` 暴露 test tsconfig 旧断言类型错误（此前串行命令只确认 app tsc）→ 修本波测试：unknown 双向断言、optional delete、null 载荷用可变形、toast setState/type 字段 | 完整 typecheck exit 0；受影响 14 文件 / 132 测试通过；eslint 0；`: any` 0 命中 | 通过 | 截图 / PR 同步 |
 | 25 | j96 增加三个明确动作点的元素截图输出；替换此前凭 trace 时间轴误选的工作台截图；PR body 更新真实门禁状态、3 项派生漂移、P2/P4/P5 模拟结果与环境纠偏；ADR/DECISIONS 存量表述修正 | j96 17.4s 通过；截图 420×900 PNG 三张；提交 `cec723950` 并同步 PR #2501 body | 通过（一个 Oracle 硬阻塞如实保留） | 完结 |
+| 26 | 补齐任务书要求但此前遗漏的 `REVIEW.md`：独立 review 结论、P1/P2/P3 逐条清偿、剩余硬阻塞、P1 可直接采用的债务基线补丁草案（仅记录未应用）；PR body 增加台账链接 | 文档面齐备；未修改 P1 占用文件 | 通过 | 提交 / 同步 PR |
 
 ## 卡壳升级记录
 - 第 8 轮（连续 2 轮测试红）：停手重读全部失败输出 → 列出「受控输入复原/物化时长/render 返回值」三个不同假设，逐个排除。

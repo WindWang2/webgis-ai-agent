@@ -46,6 +46,8 @@
 
 ## Review 意见与清偿（Independent Review）
 
+完整 review 台账与 P1 基线补丁草案：`planning/GOAL-20261222-P3-STORYMAP-TOUR-EDITOR/REVIEW.md`。
+
 - Reviewer：独立只读对抗 review subagent（与实现者分离；逐文件审权限/契约/React 正确性/级联/越界六个维度）。结论：**ACCEPT-AFTER-FIXES**。
 - 计数：P0 ×0 / P1 ×2 / P2 ×6 / P3 ×6。
 - 逐条清偿（commit `c49b842ce`，全部落地并有回归覆盖）：
