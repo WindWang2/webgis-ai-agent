@@ -199,19 +199,20 @@ async def list_python_runs(
     status: Optional[str] = Query(default=None, max_length=120),
     since: Optional[datetime] = Query(default=None),
     until: Optional[datetime] = Query(default=None),
+    until_id: Optional[str] = Query(default=None, max_length=64),
 ) -> PythonRunHistoryResponse:
     """会话级运行历史（新→旧；200 条帽 + truncated 标记；WP6）。
 
     ADR-0348 WP6：``status``（逗号分隔闭词表子集）与 ``since``/``until``
-    （created_at 边界）过滤。
+    （created_at 边界）过滤。``until_id``（可选，R4 F194）与 ``until`` 组成
+    严格开区间 keyset 游标：只取 ``created_at < until`` 或
+    ``created_at == until 且 id < until_id`` 的行 —— 同一时刻超过一页的行
+    也不会重复或漏行；``until_id`` 缺席时保持既有闭区间 ``until`` 行为。
     """
-    # since/until 的时区语义（review F202）：带偏移的输入换算到 UTC、naive 按 UTC
-    # 解释 —— 归一在 ``run_store.list_run_rows``（``_as_naive_utc``）。说明写在
-    # 代码注释而非 docstring：OpenAPI 快照是字节一致闸（tests/quality/
-    # snapshots/openapi.json），改 docstring 需显式刷新快照。
     response.headers["Cache-Control"] = "private, no-store"
     rows, truncated = await run_store.list_run_rows(
         db, session_id, limit=limit, status=status, since=since, until=until,
+        until_id=until_id,
     )
     return PythonRunHistoryResponse(
         session_id=session_id,
@@ -397,9 +398,10 @@ async def save_python_flow_workflow(
 ) -> PythonFlowWorkflowResponse:
     """整条单元格流另存为工作流（ADR-0348 WP5）。
 
-    按单元格顺序生成步骤（execute_python / capability
-    python_code_execution）；单元格间变量引用 → input_bindings + 依赖边
-    （from_session 参数模板化口径）；DAG 校验 + 落 workflows 表。
+    单元格内代码原样落 ``args_template``；跨单元格变量引用不在运行期传递
+    （各步骤独立子进程执行）—— 含跨格变量依赖的流以 422
+    ``WORKFLOW_CROSS_CELL_VARIABLES`` typed 拒绝（F162）；会话属主组织与
+    目标项目组织不一致以 409 ``FLOW_TENANT_MISMATCH`` 拒绝（F196）。
     """
     response.headers["Cache-Control"] = "private, no-store"
     try:
@@ -412,6 +414,22 @@ async def save_python_flow_workflow(
             name=req.name,
             cells=[cell.model_dump() for cell in req.cells],
         )
+    except flow_service.CrossCellVariablesError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": exc.code,
+                "message": str(exc),
+                "action": exc.action,
+                "variables": sorted({v for names in exc.bindings.values() for v in names}),
+                "steps": sorted(exc.bindings),
+            },
+        ) from exc
+    except flow_service.TenantMismatchError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": exc.code, "message": str(exc), "action": exc.action},
+        ) from exc
     except flow_service.EmptyFlowError as exc:
         raise HTTPException(status_code=400, detail=f"单元格流没有可执行的代码单元格：{exc}") from exc
     except flow_service.TooManyStepsError as exc:

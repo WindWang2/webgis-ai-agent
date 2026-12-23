@@ -54,8 +54,24 @@ export function DependencyGraphView({ graph }: { graph: PythonFlowGraphPreview }
     [graph.nodes.length, focusNode],
   );
 
+  const warnings = (graph.warnings ?? []).filter((w) => typeof w.message === 'string' && w.message);
+
   return (
     <div className="overflow-auto" data-testid="pyexec-depgraph">
+      {warnings.length > 0 && (
+        <div
+          role="status"
+          data-testid="pyexec-depgraph-warnings"
+          className="mb-2 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-800 dark:text-amber-200"
+        >
+          <p className="font-medium">{t('graph.warningsTitle')}</p>
+          <ul className="list-disc pl-4">
+            {warnings.map((w, i) => (
+              <li key={`${w.code ?? 'warn'}-${i}`}>{w.message}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <svg
         ref={containerRef}
         role="group"

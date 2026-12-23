@@ -191,8 +191,9 @@
   },
   "graph": {
     "aria": "单元格依赖图（步骤与依赖边）",
-    "nodeAria": "步骤 {index}；绑定变量 {vars}",
-    "binds": "绑定：{vars}",
+    "nodeAria": "步骤 {index}；引用变量 {vars}",
+    "binds": "引用变量：{vars}",
+    "warningsTitle": "另存为工作流限制（图中为静态变量引用，运行时不传递内存变量）",
     "unavailable": "依赖图预览不可用（没有可执行的代码单元格）"
   }
 }

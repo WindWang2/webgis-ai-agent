@@ -239,6 +239,7 @@ describe('运行历史「加载更多」：until 游标翻页（F194）', () => 
     expect(calls[0].path).toBe(RUNS_PATH);
     expect(calls[0].params.get('limit')).toBe('50');
     expect(calls[0].params.get('until')).toBe(oldest.created_at);
+    expect(calls[0].params.get('until_id')).toBe(oldest.run_id);
     expect(calls[0].params.get('status')).toBe('succeeded');
     expect(calls[0].params.get('since')).toBe('2026-11-01');
     expect(screen.getByTestId('pyexec-history-load-more')).toBeInTheDocument();
@@ -255,6 +256,35 @@ describe('运行历史「加载更多」：until 游标翻页（F194）', () => 
     );
     await waitFor(() => expect(screen.getAllByTestId('pyexec-history-row')).toHaveLength(50));
     expect(screen.getByTestId('pyexec-history-load-more')).toBeInTheDocument();
+  });
+
+  it('同一 created_at 超过一页（60 行同刻）→ keyset (until, until_id) 两页取全，无重无漏', async () => {
+    const ts = '2026-12-01T00:00:00.000000';
+    const all = Array.from({ length: 60 }, (_, i) => run(`r${String(i).padStart(2, '0')}`, { created_at: ts }));
+    const sortedDesc = [...all].sort((a, b) => b.run_id.localeCompare(a.run_id));
+    // 模拟修复后服务端的开区间 keyset 语义：(created_at, id) < (until, until_id)
+    routes = [{
+      method: 'GET',
+      path: RUNS_PATH,
+      body: (() => {
+        const last = calls[calls.length - 1];
+        const until = last.params.get('until') ?? '';
+        const untilId = last.params.get('until_id') ?? '';
+        const limit = Number(last.params.get('limit') ?? '50');
+        const matched = sortedDesc.filter(
+          (r) => r.created_at < until || (r.created_at === until && r.run_id < untilId),
+        );
+        return page(matched.slice(0, limit), matched.length > limit);
+      }) as unknown as () => Promise<unknown>,
+    }];
+
+    renderHistory({ items: sortedDesc.slice(0, 50), truncated: true, filters: {} });
+    fireEvent.click(screen.getByTestId('pyexec-history-load-more'));
+
+    await waitFor(() => expect(screen.getAllByTestId('pyexec-history-row')).toHaveLength(60));
+    expect(calls[0].params.get('until_id')).toBe('r10');
+    expect(screen.queryByTestId('pyexec-history-load-more')).toBeNull();
+    expect(screen.getByTestId('pyexec-history-end')).toBeInTheDocument();
   });
 
   it('翻到末页（truncated=false）→ 显示「已显示全部」，入口消失', async () => {

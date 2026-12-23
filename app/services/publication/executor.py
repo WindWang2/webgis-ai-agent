@@ -117,7 +117,9 @@ def materialize_publication(publication_id: str) -> Dict[str, Any]:
         MapPublication,
         utcnow_naive,
     )
-    from app.services.publication.contract import DataMode, PublicationBlockerReason
+    from app.services.publication.contract import (
+        DataMode, PublicationBlockerReason, projected_content_sha256,
+    )
     from app.services.publication.projection import (
         PUBLICATION_TOTAL_BUDGET_BYTES,
         project_feature_collection,
@@ -185,10 +187,13 @@ def materialize_publication(publication_id: str) -> Dict[str, Any]:
                 "source_data_unavailable",
                 f"层 {layer_id} 的源 {source_id} 数据不可用（会话数据可能已失效）",
             )
+        scope_meta = snapshot.get("scope") or {}
+        precision_raw = scope_meta.get("geometry_precision") if isinstance(scope_meta, dict) else None
+        precision = int(6 if precision_raw is None else precision_raw)
         projected, blocker = project_feature_collection(
             fc,
             field_whitelist=list(lyr.get("field_whitelist") or []),
-            precision=int((snapshot.get("scope") or {}).get("geometry_precision") or 6),
+            precision=precision,
             bbox=None,
         )
         if blocker is not None or projected is None:
@@ -219,6 +224,16 @@ def materialize_publication(publication_id: str) -> Dict[str, Any]:
                     f"冻结 {frozen_rev[1]} → 当前 {live_rev}，要素数未变）"
                     "—— 请重新创建草稿",
                 )
+        # review F186：投影后内容的 canonical sha256 —— 草稿时冻结（含白名单与
+        # 精度投影之后的真实待发布内容），不依赖源是否盖 content_revision；无
+        # revision 的源同样能发现「要素数不变但属性/几何已改」。空串 = 存量快照。
+        frozen_hash = str(lyr.get("content_sha256") or "")
+        if frozen_hash and projected_content_sha256(projected) != frozen_hash:
+            raise PublicationMaterializeError(
+                "snapshot_data_drift",
+                f"层 {layer_id} 的投影内容与草稿冻结时不一致（要素数未变，内容已改）"
+                "—— 请重新创建草稿",
+            )
         counts[layer_id] = actual_count
         size = pub_store.write_layer_artifact(publication_id, layer_id, projected)
         written[layer_id] = size

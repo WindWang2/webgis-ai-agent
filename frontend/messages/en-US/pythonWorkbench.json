@@ -191,8 +191,9 @@
   },
   "graph": {
     "aria": "Cell dependency graph (steps and edges)",
-    "nodeAria": "Step {index}; bound variables {vars}",
-    "binds": "binds: {vars}",
+    "nodeAria": "Step {index}; referenced variables {vars}",
+    "binds": "references: {vars}",
+    "warningsTitle": "Workflow save limitation (static variable references are not passed at runtime)",
     "unavailable": "Dependency graph preview unavailable (no executable code cells)"
   }
 }

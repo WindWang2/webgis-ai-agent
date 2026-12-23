@@ -12,9 +12,9 @@
    make_safe_session），本模块不放宽任何限制。R4 收紧三处（只紧不松）：
    webhook 目标是**用户提供的地址**，不继承数据源的受信私网出口
    ``NETWORK_EGRESS_TRUSTED_PRIVATE_TARGETS``（预检与投递会话同口径）；
-   不跟随重定向（3xx → ``redirect_blocked``）；响应正文有墙钟预算
-   ``WALL_CLOCK_TIMEOUT_S``（字节间读超时拦不住滴流应答）。连接与响应头
-   仍由 requests 的 connect/read 超时约束，尚非覆盖慢速滴流响应头的硬总时限。
+   不跟随重定向（3xx → ``redirect_blocked``）；整次出站请求（连接 + 响应头 +
+   响应体）有硬墙钟预算 ``WALL_CLOCK_TIMEOUT_S``（字节间读超时拦不住滴流应答；
+   超时后调用方立即释放并抛 timeout 异常族）。
 3. **投递与重试**（WP3）：fanout 同事务落 delivery 行（唯一约束 =
    幂等锚），celery countdown 链驱动尝试；指数退避、次数上限、手动
    重投。无新增调度器（仓内本无 beat——schedule tick 亦系外部触发）。
@@ -32,6 +32,7 @@ import json
 import logging
 import re
 import secrets as secrets_mod
+import threading
 import time
 import uuid
 from datetime import datetime, timezone as dt_timezone
@@ -96,6 +97,13 @@ MAX_RESPONSE_BYTES = 16 * 1024
 #: 双份余量（与租约 ``STUCK_DELIVERING_S`` 同一推导），且远小于租约：一次
 #: 在途发送在清扫器可能接管之前必然已经结束。
 WALL_CLOCK_TIMEOUT_S = 2 * (CONNECT_TIMEOUT_S + READ_TIMEOUT_S)
+
+#: 并发在途 webhook 出站上限（R4 F166）：整次请求的硬墙钟由 daemon worker
+#: 执行 + 事件等待实现 —— 超时后调用方立即释放，极端不响应 socket close 的
+#: 对端最多滞留有限个后台 daemon 线程；槽位由 worker 退出时释放（调用方超时
+#: 不代还），占满后新出站快速失败，绝不无限堆线程。
+_MAX_INFLIGHT_HTTP_POST = 32
+_INFLIGHT_HTTP_SLOTS = threading.BoundedSemaphore(_MAX_INFLIGHT_HTTP_POST)
 
 #: 过滤列表长度上限（R4 F177）：合法的不同取值不会多于词表本身——超过
 #: 即必然是重复或词表外项。路由模型 ``max_length`` 与服务层复核同值。
@@ -382,6 +390,68 @@ def _decode_body(raw: bytes, content_encoding: Optional[str], max_bytes: int) ->
     return bytes(decoded)
 
 
+def _close_quietly(resource: object) -> None:
+    closer = getattr(resource, "close", None)
+    if callable(closer):
+        try:
+            closer()
+        except Exception as exc:  # 关闭尽力而为；异常留痕不静默
+            logger.debug(
+                "[notification_delivery] close on timeout failed: %s", type(exc).__name__
+            )
+
+
+def _run_http_with_deadline(
+    fn: Callable[[], Tuple[int, str]],
+    budget_s: float,
+    on_timeout: Callable[[], None],
+) -> Tuple[int, str]:
+    """在 daemon worker 中执行 ``fn``，整段墙钟 ``budget_s`` 内必须出结果。
+
+    覆盖连接、响应头与响应体三个阶段 —— ``requests`` 的 ``(connect, read)``
+    元组只约束单次 socket recv 间隔，慢速滴流响应头可让 ``session.post``
+    永不返回。超时即抛 ``requests.exceptions.ReadTimeout``（调用方映射
+    ``REASON_TIMEOUT``）；槽位许可只由 worker 退出时归还（见常量注释）。
+    """
+    budget = max(0.05, float(budget_s))
+    deadline = time.monotonic() + budget
+    slot_wait = max(0.0, min(1.0, deadline - time.monotonic()))
+    if not _INFLIGHT_HTTP_SLOTS.acquire(timeout=slot_wait):
+        raise requests.exceptions.Timeout("webhook outbound concurrency budget exhausted")
+    done = threading.Event()
+    box: List[Tuple[Optional[Tuple[int, str]], Optional[BaseException]]] = []
+
+    def _worker() -> None:
+        try:
+            box.append((fn(), None))
+        except BaseException as exc:  # 异常原样带回给调用线程分类
+            box.append((None, exc))
+        finally:
+            _INFLIGHT_HTTP_SLOTS.release()
+            done.set()
+
+    thread = threading.Thread(
+        target=_worker, name="wf-webhook-egress", daemon=True,
+    )
+    thread.start()
+    remaining = max(0.0, deadline - time.monotonic())
+    if not done.wait(timeout=remaining):
+        try:
+            on_timeout()
+        except Exception as exc:
+            logger.debug(
+                "[notification_delivery] on_timeout interrupt failed: %s", type(exc).__name__
+            )
+        raise requests.exceptions.ReadTimeout(
+            f"webhook request exceeded wall-clock budget of {budget:g}s"
+        )
+    result, exc = box[0]
+    if exc is not None:
+        raise exc
+    assert result is not None
+    return result
+
+
 def http_post_signed(
     url: str,
     *,
@@ -390,15 +460,20 @@ def http_post_signed(
     timeout_s: float,
     max_bytes: int = MAX_RESPONSE_BYTES,
     extra_headers: Optional[Dict[str, str]] = None,
+    wall_clock_s: Optional[float] = None,
 ) -> Tuple[int, str]:
     """带签名 POST（生产实现）：make_safe_session 逐跳过 SSRF+egress 门；
-    响应体逐字节上限 + 正文墙钟预算。返回 (status, 截断响应文本)。
+    响应体逐字节上限 + **整次请求**硬墙钟预算。返回 (status, 截断响应文本)。
 
     - 不跟随重定向（R4 F168）：307/308 会把带签名的 POST（含签名头）原样
       重放到 Location 目标，内网应答正文再经 ``last_error`` 回显。3xx 原样
       返回，由调用方落 ``REASON_REDIRECT_BLOCKED``；
     - 会话以 ``honor_trusted_private=False`` 建立，与 ``validate_target_url``
-      预检同口径。
+      预检同口径；
+    - 硬墙钟（R4 F166）：预算缺省取 ``min(WALL_CLOCK_TIMEOUT_S, 2 * timeout_s)``
+      （握手 5s → 10s，投递 10s → 20s，monkeypatch 模块常量仍生效；可用
+      ``wall_clock_s`` 显式覆盖）。超时后调用线程立即释放并抛
+      ``ReadTimeout``，卡在后端的对端不会无限期占住 Celery worker。
 
     异常语义（调用方映射原因码）：timeout/connection 走 requests 原生
     异常族，由调用方 catch 分类。"""
@@ -412,24 +487,44 @@ def http_post_signed(
         "X-WebGIS-Signature": build_signature_header(ts, sig),
         **(extra_headers or {}),
     }
-    session = make_safe_session(allow_private=False, honor_trusted_private=False)
-    try:
-        resp = session.post(
-            url, data=body.encode("utf-8"), headers=headers,
-            timeout=(CONNECT_TIMEOUT_S, timeout_s), stream=True,
-            allow_redirects=False,
-        )
+    budget = (
+        min(WALL_CLOCK_TIMEOUT_S, timeout_s * 2)
+        if wall_clock_s is None else wall_clock_s
+    )
+    deadline = time.monotonic() + max(0.05, float(budget))
+    # worker 与超时回调共享的句柄槽（仅用 list 追加，避免可变 dict 跨线程同步问题）。
+    sessions: List[object] = []
+    responses: List[object] = []
+
+    def _exchange() -> Tuple[int, str]:
+        session = make_safe_session(allow_private=False, honor_trusted_private=False)
+        sessions.append(session)
         try:
-            raw = _read_body_bounded(
-                resp, timeout_s=timeout_s, max_bytes=max_bytes,
-                budget_s=WALL_CLOCK_TIMEOUT_S)
-            encoding = resp.headers.get("Content-Encoding") if resp.headers else None
-            text = _decode_body(raw, encoding, max_bytes)
+            resp = session.post(
+                url, data=body.encode("utf-8"), headers=headers,
+                timeout=(CONNECT_TIMEOUT_S, timeout_s), stream=True,
+                allow_redirects=False,
+            )
+            responses.append(resp)
+            try:
+                remaining = max(0.05, deadline - time.monotonic())
+                raw = _read_body_bounded(
+                    resp, timeout_s=timeout_s, max_bytes=max_bytes,
+                    budget_s=remaining)
+                encoding = resp.headers.get("Content-Encoding") if resp.headers else None
+                text = _decode_body(raw, encoding, max_bytes)
+                status_code = resp.status_code
+            finally:
+                _close_quietly(resp)
+            return status_code, text.decode("utf-8", errors="replace")[:512]
         finally:
-            resp.close()
-        return resp.status_code, text.decode("utf-8", errors="replace")[:512]
-    finally:
-        session.close()
+            _close_quietly(session)
+
+    def _interrupt() -> None:
+        for item in [*responses, *sessions]:
+            _close_quietly(item)
+
+    return _run_http_with_deadline(_exchange, budget, _interrupt)
 
 
 #: 握手挑战载荷类型标识（接收方据此区分握手与事件投递）。

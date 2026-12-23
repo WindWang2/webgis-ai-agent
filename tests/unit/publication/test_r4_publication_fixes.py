@@ -136,9 +136,9 @@ async def test_f186_unchanged_data_publishes(world, monkeypatch):
     assert row.materialized == 1
 
 
-async def test_f186_unstamped_source_degrades_to_count_check(world, monkeypatch):
-    """诚实边界：冻结 spec 的源未盖 content_revision 时无从比对内容 ——
-    只有要素数核对（旧行为），同要素数编辑不会被本修复拦截。"""
+async def test_f186_unstamped_source_is_still_covered_by_content_hash(world, monkeypatch):
+    """源未盖 ``content_revision`` 也能识别同要素数内容编辑 —— 草稿冻结的
+    ``content_sha256`` 直接比对投影后内容，不依赖描述符 revision（F186 补全）。"""
     revisions = {"ref:schools-1": 3, "ref:districts-1": 1}
     _install_world(monkeypatch, spec=SCHOOL_MAPSPEC, refs=_REFS, revisions=revisions)
     draft_id = await _create_draft(world)
@@ -147,22 +147,55 @@ async def test_f186_unstamped_source_degrades_to_count_check(world, monkeypatch)
         refs={**_REFS, "ref:schools-1": _edited_same_count_fc()},
         revisions={**revisions, "ref:schools-1": 4})
 
-    result = await asyncio.to_thread(executor.materialize_publication, draft_id)
+    with pytest.raises(executor.PublicationMaterializeError) as exc_info:
+        await asyncio.to_thread(executor.materialize_publication, draft_id)
 
+    assert exc_info.value.reason == "snapshot_data_drift"
+    assert "内容已改" in exc_info.value.message
+    assert (await _publication(world, draft_id)).status == "draft"
+
+
+async def test_f186_legacy_snapshot_without_content_hash_falls_back(world, monkeypatch):
+    """兼容边界：修复前创建的存量快照没有 ``content_sha256`` 字段，源也未盖
+    revision 时退回要素数核对（如实声明该回退边界，不冒充新快照的保护力）。"""
+    revisions = {"ref:schools-1": 3, "ref:districts-1": 1}
+    _install_world(monkeypatch, spec=SCHOOL_MAPSPEC, refs=_REFS, revisions=revisions)
+    draft_id = await _create_draft(world)
+    async with world["db_factory"]() as db:
+        row = await db.get(MapPublication, draft_id)
+        snap = dict(row.snapshot)
+        snap["layers"] = [
+            {k: v for k, v in lyr.items() if k != "content_sha256"}
+            for lyr in snap.get("layers") or []
+        ]
+        row.snapshot = snap
+        await db.commit()
+    _install_world(
+        monkeypatch, spec=SCHOOL_MAPSPEC,
+        refs={**_REFS, "ref:schools-1": _edited_same_count_fc()},
+        revisions=revisions)
+
+    result = await asyncio.to_thread(executor.materialize_publication, draft_id)
     assert result["status"] == "published"
 
 
-async def test_f186_live_revision_unavailable_degrades_to_count_check(world, monkeypatch):
-    """ref 描述符不可得（无 get_ref_descriptor 的后端 / 描述符缺失）→
-    不误报冲突，退回要素数核对。"""
+async def test_f186_live_revision_unavailable_still_checks_content_hash(world, monkeypatch):
+    """ref 描述符不可得但数据未变 → 内容哈希一致照常发布；若内容已改，
+    即便拿不到 live revision，投影哈希同样拦截（替代旧降级语义）。"""
     revisions = {"ref:schools-1": 3, "ref:districts-1": 1}
     _install_world(monkeypatch, spec=_spec(revisions), refs=_REFS, revisions=revisions)
     draft_id = await _create_draft(world)
     _install_world(monkeypatch, spec=_spec(revisions), refs=_REFS, revisions={})
-
     result = await asyncio.to_thread(executor.materialize_publication, draft_id)
-
     assert result["status"] == "published"
+
+    draft2 = await _create_draft(world)
+    _install_world(
+        monkeypatch, spec=_spec(revisions),
+        refs={**_REFS, "ref:schools-1": _edited_same_count_fc()}, revisions={})
+    with pytest.raises(executor.PublicationMaterializeError) as exc_info:
+        await asyncio.to_thread(executor.materialize_publication, draft2)
+    assert exc_info.value.reason == "snapshot_data_drift"
 
 
 async def test_f186_count_drift_still_rejected_with_stamped_revision(world, monkeypatch):

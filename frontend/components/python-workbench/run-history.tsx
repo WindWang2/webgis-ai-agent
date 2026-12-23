@@ -144,10 +144,9 @@ export function RunHistoryView({
   // ADR-0358 WP2：环境锁（生成后可查看 / 复制）。
   const [envLock, setEnvLock] = useState<{ runId: string; lock: PythonEnvLock } | null>(null);
   const [lockCopied, setLockCopied] = useState(false);
-  // R4 评审 F194：游标页（「加载更多」）。API 没有 offset —— 用
-  // until = 已加载最旧一行的 created_at 做闭区间游标（服务端
-  // created_at <= until，新→旧）；边界行会被重取，按 run_id 去重，同一
-  // 时刻的多行既不重复也不漏。
+  // R4 评审 F194：游标页（「加载更多」）。用 (created_at, run_id) 组成
+  // 严格开区间 keyset 游标（until + until_id，服务端按 created_at DESC, id DESC
+  // 只返回排在游标之后的行）—— 即使同一时刻超过一页也不会重取或漏行。
   const [older, setOlder] = useState<{ rows: PythonRunDetail[]; hasMore: boolean } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
@@ -201,18 +200,17 @@ export function RunHistoryView({
   };
 
   /**
-   * R4 评审 F194：游标翻页。直到游标页拿不到新行为止 —— 其中「服务端仍
-   * truncated 却没有新行」只可能是边界同一时刻的行数 ≥ 单页 limit（微秒
-   * 时间戳下不可达）：当前端点没有第二游标维（id），只能就此收尾；要做到
-   * 完全穷尽需要 (created_at, id) keyset 游标参数。
+   * R4 评审 F194：keyset 游标翻页。游标取当前已显示最后一行的
+   * ``(created_at, run_id)``（until + until_id，严格开区间）。
    */
   const loadMore = async () => {
     if (!sessionId || !filters || loadingMore) return;
     const gen = ++loadMoreGenRef.current;
     setLoadMoreFailed(false);
-    const cursor = sorted[sorted.length - 1]?.created_at ?? null;
-    if (!cursor) {
-      // 边界行没有 created_at（旧形状）→ 无游标可用：诚实报失败，不猜。
+    const lastRow = sorted[sorted.length - 1];
+    const cursor = lastRow?.created_at ?? null;
+    if (!cursor || !lastRow?.run_id) {
+      // 边界行缺少游标字段 → 诚实报失败，不猜。
       setLoadMoreFailed(true);
       return;
     }
@@ -223,12 +221,13 @@ export function RunHistoryView({
         limit: HISTORY_PAGE_SIZE,
         status: filters.status,
         since: filters.since,
-        // 游标页的 until = 游标本身：已加载行都满足父面板的 until 过滤，
-        // 游标必不超过它。
+        // 游标页的 until = 游标行时间：已加载行都满足父面板的 until 过滤，
+        // 游标必不超过它；until_id 保证同时间戳行也不重复返回。
         until: cursor,
+        until_id: lastRow.run_id,
       });
       if (gen !== loadMoreGenRef.current) return;
-      // 已显示 = 首页 + 已追加的游标页：闭区间游标会把边界行再取回来。
+      // 已显示 = 首页 + 已追加的游标页：前端按 run_id 去重兜底。
       const known = new Set(sorted.map((r) => r.run_id));
       const fresh = pageRes.items.filter((r) => !known.has(r.run_id));
       setOlder((prev) => ({

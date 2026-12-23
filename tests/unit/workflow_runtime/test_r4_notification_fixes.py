@@ -340,8 +340,8 @@ def _signed_post() -> tuple[int, str]:
 
 
 def test_wall_clock_budget_derived_from_timeout_constants_and_below_lease():
-    """正文预算 = 连接+读取超时上限的双份余量，且远小于租约；
-    连接与响应头仍由 requests 的 connect/read 超时约束（F166 残余边界）。"""
+    """整次出站硬墙钟预算上限 < 租约（连接/响应头/响应体均在预算内，
+    一次在途发送在清扫器可能接管之前必然已经结束）。"""
     assert ND.WALL_CLOCK_TIMEOUT_S == 2 * (ND.CONNECT_TIMEOUT_S + ND.READ_TIMEOUT_S)
     assert ND.WALL_CLOCK_TIMEOUT_S < ND.STUCK_DELIVERING_S
 

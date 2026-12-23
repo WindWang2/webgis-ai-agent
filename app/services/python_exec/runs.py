@@ -28,7 +28,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Sequence, Union
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1623,12 +1623,16 @@ async def list_run_rows(
     status: Optional[str] = None,
     since: Optional[datetime] = None,
     until: Optional[datetime] = None,
+    until_id: Optional[str] = None,
 ) -> tuple[list[PythonExecRun], bool]:
     """会话级运行历史（新→旧；200 条帽 + truncated 标记；ADR-0348 WP6 过滤）。
 
     ``status``：逗号分隔闭词表子集（未知词忽略，全未知 = 不过滤）；
-    ``since``/``until``：created_at 闭区间边界 —— aware 输入换算到 UTC，
-    naive 输入按 UTC 解释（``_as_naive_utc``）。
+    ``since``/``until``：created_at 边界 —— aware 输入换算到 UTC，naive 输入
+    按 UTC 解释（``_as_naive_utc``）。同时给定 ``until`` 与 ``until_id``
+    （review F194）时用严格开区间 keyset 游标
+    ``(created_at, id) < (until, until_id)``（按 ``created_at DESC, id DESC``
+    排序），同时间戳的行跨页也不重不漏；``until_id`` 缺席 = 原闭区间行为。
     """
     capped = max(1, min(int(limit), RUN_HISTORY_CAP))
     await sweep_stale_runs(db, session_id)
@@ -1640,7 +1644,16 @@ async def list_run_rows(
     if since is not None:
         stmt = stmt.where(PythonExecRun.created_at >= _as_naive_utc(since))
     if until is not None:
-        stmt = stmt.where(PythonExecRun.created_at <= _as_naive_utc(until))
+        bound = _as_naive_utc(until)
+        if until_id:
+            stmt = stmt.where(
+                or_(
+                    PythonExecRun.created_at < bound,
+                    and_(PythonExecRun.created_at == bound, PythonExecRun.id < until_id),
+                )
+            )
+        else:
+            stmt = stmt.where(PythonExecRun.created_at <= bound)
     result = await db.execute(
         stmt.order_by(PythonExecRun.created_at.desc(), PythonExecRun.id.desc())
         .limit(capped + 1)
