@@ -14,7 +14,11 @@
 | `tests/unit/pi_*` / `tests/contract/pi_*` / `tests/integration/test_pi_*` | 否 | 否 | 否 | 否 | 本波回归+新增落点 | 无冲突 |
 | `tests/unit/test_session_fork_merge.py` | 否 | 否 | 否 | 否 | 本波回归对象 | 无冲突 |
 
-- open PR 去重：开局时 `gh pr list` 因网络失败（GraphQL EOF）；按任务书快照为 7 个
-  dependabot 依赖更新（均不触碰本波文件）。网络恢复后补核一次并记入 LEDGER。
-- 同波分支：恰两个（P1、P2 已在 worktree 列表确认：`wt-20261222-p1`、`wt-20261222-p2`），
-  收尾用 `simulate_merge.py` 逐一判定。
+- open PR 去重（2026-12-23 二次复核）：开放 PR 11 个 = 7 个 dependabot（#2492–#2498）+
+  #2501（P3）/#2502（P2）/#2504（P4，后开放）；P1 分支未推远端未开放。
+  P4 的 DEDUP_MATRIX 明文将 `app/services/workflow_runtime/notification*.py` 列为 P4「唯一所有者」
+  （P5 为 `—`）——该文件不在本波修改。
+- 同波合并模拟（全部已开放同波分支 = 3 个）：
+  - P2 `origin/zcode/p2-local-lanes-frontend-journeys-20261222-5b4e8b45`（2e721fcf7）→ OK（EXIT=0）
+  - P3 `origin/zcode/p3-storymap-tour-editor-20261222-5b4e8b45`（e6cb858d5）→ OK（EXIT=0）
+  - P4 `origin/zcode/p4-notification-channels-im-email-20261222-5b4e8b45`（00a645c49）→ OK（EXIT=0, ok=true）

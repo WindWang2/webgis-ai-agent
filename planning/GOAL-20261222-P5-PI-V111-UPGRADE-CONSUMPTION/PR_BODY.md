@@ -4,7 +4,7 @@
 
 - 目标来源：goal 任务书「P5 ｜ 完成与最新 Pi 结合：vendor Pi v1.10.0 → v1.11.0 正式升级（六步）+ 哨兵复跑 + 新能力消费评估 + 模型数据键核对」；前置 = ADR-0353（12-19 升级 v1.10.0，`directCallError` 当轮属 main 未发布面禁消费）与矩阵 §3 六步义务、SENTINEL §14「待正式 release notes 甄别」义务。
 - Baseline：`origin/master @ 5b4e8b45b6aa0af691489960a773ca5c00026180`（2026-12-23 实测；与任务书快照一致，无漂移，收尾 rebase 时仍为最新）。
-- Dedup：执行时 open PR 9 个 = 7 个 dependabot 依赖更新（#2492–#2498，均不触碰本波文件）+ 同波兄弟分支 #2502（P2 前端车道）与 #2501（P3 StoryMap）——零文件重叠（DEDUP_MATRIX.md 全表）；open issue 0。`simulate_merge.py` 对两个已开放同波分支（P2/P3）判定均 **OK（EXIT=0）**。
+- Dedup：收尾复核 open PR 11 个 = 7 个 dependabot 依赖更新（#2492–#2498，均不触碰本波文件）+ 同波已开放兄弟 PR #2501（P3 StoryMap）、#2502（P2 车道与旅程）、#2504（P4 通知渠道，**后于首报开放**）——与三者文件零重叠（DEDUP_MATRIX.md 全表）；open issue 0；P1 分支未推远端未开放。`simulate_merge.py` 对全部三个已开放同波分支（P2/P3/P4）判定均 **OK（EXIT=0）**。
 
 ## 根因与证据（Problem Evidence）
 
@@ -57,7 +57,11 @@
 - bridge 套件 + 结构门禁 + 工具说明护栏：`pytest tests/unit/test_pi_bridge_{compat,concurrency,leak,low_review,nested_no_progress,payload_budget}.py tests/quality/test_structural_perf_gates.py tests/quality/test_tool_description_guardrail.py tests/quality/test_param_description_guardrail.py --no-cov -q` → **96 passed, 1 skipped**（31.54s；结构门禁基线值零改动）
 - 双验证第二遍（关键验证跑两遍）：契约 23 + 新测试 6 + ADR 编号 12 → **41 passed**（140.36s）；`pytest tests/test_adr_numbering.py tests/test_adr_numbering_contract.py -q` → **12 passed**
 - 预算命令行：`python scripts/pi_tool_description_budget.py --check --report --json` 与 `--report --json` 的 stdout **恒为单个 JSON 文档**、`json.loads` 解析通过（两遍，top keys `ok/violations/param_violations/report` 与 `cases/description_top/param_description_top`）
-- `bash scripts/ci-local.sh --fast`：**9/10 车道 PASS**（ruff ✓、mypy ✓〔41 文件无问题〕、dependency-bounds ✓、eslint ✓、typecheck ✓、vitest ✓、contract tier ✓〔101 passed〕、import-boundaries ✓、skills-lock + source-registry ✓）；**唯一 FAIL = debt ratchet（第 3 道），master 同态继承红灯，非本波引入**——pristine master（`/tmp/wt-baseline2` @ `5b4e8b45b`）measure 与本分支**完全相同**（unannotated_defs 1874 vs 基线 1866、dict_str_any 9477 vs 9474），漂移文件 = `app/services/python_exec/{replay,run_compare}.py`（+7，12-19 python-workbench-v3 合入）与 `app/services/workflow_runtime/notification_delivery.py`（+1，**本波 P4 兄弟分支所有权且正在并行修改**）——均不在本波文件所有权内（越界即不合格），重锁债务基线 = 放宽护栏（禁止）；该红灯清偿归质量车道所有者（P1 占红灯清单），本波如实记录不掩盖。环境补齐说明：首两跑 127 为 venv 缺 ruff（调用方式，装 ruff==0.17.6 同版解决）；frontend 车道经同基线 P2 worktree 的 node_modules 符号链接补齐（package.json 与 pnpm-lock 双 diff 为空后复用）。
+- `bash scripts/ci-local.sh --fast`：**9/10 车道 PASS**（ruff ✓、mypy ✓〔41 文件无问题〕、dependency-bounds ✓、eslint ✓、typecheck ✓、vitest ✓、contract tier ✓〔101 passed〕、import-boundaries ✓、skills-lock + source-registry ✓）；**唯一 FAIL = debt ratchet（第 3 道），master 同态继承红灯，非本波引入**——pristine master（`/tmp/wt-baseline2` @ `5b4e8b45b`）measure 与本分支**逐项完全相同**（本分支 diff 对全局债务增量 = 0：unannotated_defs 1874 vs 基线 1866、dict_str_any 9477 vs 9474、assertless_tests 59 vs 基线 57，本波新增测试 assertless = 0）。完整违规清单与归属：
+  1. `assertless_tests` +2：`tests/unit/python_exec/test_runs_queued_lease_renewer.py` L164/L429（12-20 `df23f5702` python-workbench-v4 ADR-0358 合入）；
+  2. `unannotated_defs` +8：`app/services/python_exec/replay.py`（+2）与 `run_compare.py`（+5）（同上 `df23f5702`）+ `app/services/workflow_runtime/notification_delivery.py:664` `_writeback`（+1，ADR-0359 通知加固合入）；
+  3. `dict_str_any` +3：`app/services/python_exec/to_workflow.py:265` `preview_flow_graph` 等（同 `df23f5702`）。
+  **本波不在分支内清偿的硬约束理由**：`notification_delivery.py` 命中 `app/services/workflow_runtime/notification*.py` —— P4 自己的 DEDUP_MATRIX（`GOAL-20261222-P4-.../DEDUP_MATRIX.md`）明文标注该行 **P4「唯一所有者」**（P5 列为 `—`）且 P4 开放 PR #2504 正在修改此文件（diff 在其上方 +130 行），任务书边界「不改 P4 的占用文件（越界即不合格）」禁止本波触碰；单独修改其他非占用文件无法使 `debt_ratchet.py check` 转绿（per-file `1 > 0` 独立判红），修改 `scripts/debt_ratchet_baseline.json` 抬水位 = 放宽护栏（禁止），跨目录清偿 12-20 python_exec 历史债务超出本波授权范围并增加与在飞波的冲突面。该继承红灯的清偿归质量/主干所有者（P1 占红灯清单与质量运行器），本波如实完整披露证据不掩盖、不放宽护栏。环境补齐说明：首两跑 127 为 venv 缺 ruff（装 ruff==0.17.6 同版解决）；frontend 车道经同基线 P2 worktree 的 node_modules 符号链接补齐（package.json 与 pnpm-lock 双 diff 为空后复用）。
 
 ## 派生文件漂移清单（`refresh_derived_artifacts.py --check`，只记录不重生成）
 
@@ -66,13 +70,16 @@ refresh_derived_artifacts: 1 项漂移/失败 → ['lockfile-freshness']
 [FAIL] lockfile-freshness (check)
 ```
 
-- 说明：本波 diff **零 requirements 变更**（`git diff --name-only origin/master...HEAD` 不含 `requirements.txt`/`requirements.lock`），requirements 两个文件与 master 逐字节一致 → 该项判定与本波改动无关（master 同态继承或检查环境依赖）；首跑曾因 venv 缺 `uv` 模块报 `No module named uv`，装 `uv==0.13.1`（UV_PIN 同版）后检查真实运行并输出上列结果；按任务书口径**不重生成派生文件**，其余 14 项检查全 PASS（openapi-snapshot/field-contract/realtime-contract/api-docs/scope-matrix/execution-catalog/mypy-ratchet/QUALITY_MANIFEST/CONTRACT_DRIFT_REPORT/QUALITY_REPORT/SECURITY_CONTROLS/CANCELLATION_COVERAGE/CHAOS_FAULT_REGISTRY/DETERMINISM/frontend-behavior/generated-artifacts/RELEASE_READINESS）。
+- 说明（2026-12-23 二次复核根因）：本波 diff **零 requirements 变更**（`git diff --stat origin/master...HEAD -- requirements.txt requirements.lock` 为空），两个文件与 master 逐字节一致。按 `LOCKFILE_CHECK_ARGS` 等价命令只读重编译到 `/tmp/requirements.lock.fresh`（EXIT=0）后 `diff` 仅两行上游补丁版差异：`-cuda-pathfinder==1.10.1 / +cuda-pathfinder==1.10.2` 与 `-pygments==2.21.0 / +pygments==2.21.1` —— 即脚本头注明示的「**上游 PyPI 发版即红的时间耦合闸**」在锁定后新发了补丁版，属 master 同态继承，与本波无关。首跑曾因 venv 缺 `uv` 模块报 `No module named uv`，装 `uv==0.13.1`（UV_PIN 同版）后检查真实运行并输出上列结果；按任务书口径**不重生成派生文件、不改 `requirements.lock`**，其余全部检查全 PASS（openapi-snapshot/field-contract/realtime-contract/api-docs/scope-matrix/execution-catalog/mypy-ratchet/QUALITY_MANIFEST/CONTRACT_DRIFT_REPORT/QUALITY_REPORT/SECURITY_CONTROLS/CANCELLATION_COVERAGE/CHAOS_FAULT_REGISTRY/DETERMINISM/frontend-behavior/generated-artifacts/RELEASE_READINESS）。
 
 ## 同波合并模拟
 
-- `python scripts/simulate_merge.py --branches zcode/p5-pi-v111-upgrade-consumption-20261222-5b4e8b45,origin/zcode/p2-local-lanes-frontend-journeys-20261222-5b4e8b45 --stdout` → **EXIT=0（OK，无阻塞冲突）**
-- `python scripts/simulate_merge.py --branches zcode/p5-pi-v111-upgrade-consumption-20261222-5b4e8b45,origin/zcode/p3-storymap-tour-editor-20261222-5b4e8b45 --stdout` → **EXIT=0（OK，无阻塞冲突）**
-- `python scripts/check_integration_preflight.py` → **EXIT=0**（ownership/parity/migration_heads/adr_watermark/generated 全 ok）
+> 收尾时点已开放的同波分支 = 恰三个（P2/P3/P4，P1 未推远端未开放）；以下三条均实跑 `EXIT=0`、`ok: true`。
+
+- P2（`origin/zcode/p2-local-lanes-frontend-journeys-20261222-5b4e8b45` @ `2e721fcf7`）：`python scripts/simulate_merge.py --branches zcode/p5-pi-v111-upgrade-consumption-20261222-5b4e8b45,origin/zcode/p2-local-lanes-frontend-journeys-20261222-5b4e8b45 --stdout` → **EXIT=0（OK）**
+- P3（`origin/zcode/p3-storymap-tour-editor-20261222-5b4e8b45` @ `e6cb858d5`）：`python scripts/simulate_merge.py --branches zcode/p5-pi-v111-upgrade-consumption-20261222-5b4e8b45,origin/zcode/p3-storymap-tour-editor-20261222-5b4e8b45 --stdout` → **EXIT=0（OK）**
+- P4（`origin/zcode/p4-notification-channels-im-email-20261222-5b4e8b45` @ `00a645c49`）：`python scripts/simulate_merge.py --branches zcode/p5-pi-v111-upgrade-consumption-20261222-5b4e8b45,origin/zcode/p4-notification-channels-im-email-20261222-5b4e8b45 --stdout` → **EXIT=0（OK，`ok: true`）**
+- `python scripts/check_integration_preflight.py` → **EXIT=0**（复跑仍 EXIT=0；ownership/parity/migration_heads/adr_watermark/generated 全 ok）
 
 ## Independent Review
 
