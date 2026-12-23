@@ -1,4 +1,5 @@
 import { compileStyleMethod, isStyleMethodObject } from "@/lib/mapspec-compiler/compiler";
+import { CANONICAL_PAINT_KEYS } from "@/lib/mapspec-compiler/paint-dialect";
 import type { MapSpecLayer, StyleMethod } from "@/lib/mapspec-compiler/types";
 import {
   circleRadiusExpression,
@@ -32,62 +33,6 @@ import {
  *    §0.5：后端未下发的 paint 键按默认值兜底 + evidence）。
  */
 
-const CANONICAL_PAINT_KEYS: Record<string, Record<string, string>> = {
-  circle: {
-    color: "circle-color",
-    radius: "circle-radius",
-    opacity: "circle-opacity",
-    strokeColor: "circle-stroke-color",
-    strokeWidth: "circle-stroke-width",
-    blur: "circle-blur",
-    translate: "circle-translate",
-    translateAnchor: "circle-translate-anchor",
-  },
-  line: {
-    color: "line-color",
-    width: "line-width",
-    opacity: "line-opacity",
-    dashArray: "line-dasharray",
-    blur: "line-blur",
-    translate: "line-translate",
-    translateAnchor: "line-translate-anchor",
-  },
-  fill: {
-    color: "fill-color",
-    opacity: "fill-opacity",
-    strokeColor: "fill-outline-color",
-    translate: "fill-translate",
-    translateAnchor: "fill-translate-anchor",
-  },
-  symbol: {
-    color: "text-color",
-    opacity: "text-opacity",
-    strokeColor: "text-halo-color",
-    strokeWidth: "text-halo-width",
-  },
-  background: {
-    color: "background-color",
-    opacity: "background-opacity",
-  },
-  hillshade: {
-    opacity: "hillshade-exaggeration",
-  },
-  "fill-extrusion": {
-    color: "fill-extrusion-color",
-    opacity: "fill-extrusion-opacity",
-    height: "fill-extrusion-height",
-    base: "fill-extrusion-base",
-  },
-  heatmap: {
-    radius: "heatmap-radius",
-    opacity: "heatmap-opacity",
-    intensity: "heatmap-intensity",
-    weight: "heatmap-weight",
-  },
-  raster: {
-    opacity: "raster-opacity",
-  },
-};
 
 const FALLBACK_COLOR = "#cccccc";
 

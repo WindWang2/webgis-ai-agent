@@ -69,6 +69,7 @@ import {
 // #1747：heatmap 表达窗子层的安全 paint 与 live runtime 单一实现
 // （此前只发 heatmap-radius，原生 heatmap-color 色带在导出里掉落）。
 import { heatmapOnlyPaint } from "./heatmap-paint";
+import { normalizePaintDialectKeys } from "./paint-dialect";
 // headless CLI（jiti 直跑本文件）不解析 tsconfig paths。运行时值导入用相对路径。
 import {
   normalizePointParams,
@@ -722,7 +723,20 @@ export function compileMapSpec(
   // review P2-3：layout 透传存活的 text-field 也需要 style 级 glyphs。
   let hasPassthroughTextField = false;
 
-  for (const layer of spec.layers || []) {
+  for (const rawLayer of spec.layers || []) {
+    // snake_case/原生 kebab paint 方言键归一为规范短键（与 live 桥同源词表
+    // paint-dialect.ts —— case07 实证：agent 写 fill_color 等 snake 键，
+    // 双路径方言不漂移的设计不变量要求编译器同构收纳）。无方言键时
+    // normalizePaintDialectKeys 返回原对象（零成本）。
+    // 归一化只重排键名、值逐位不动 —— as 回 MapSpecLayer 是键名层面
+    // TypeScript 无法表达的等价性（类型说谎仅键名，值类型不变）。
+    const layer = (rawLayer.paint && typeof rawLayer.paint === "object"
+      ? {
+          ...rawLayer,
+          paint: normalizePaintDialectKeys(
+            rawLayer.type, rawLayer.paint as Record<string, unknown>),
+        }
+      : rawLayer) as typeof rawLayer;
     const srcDef: MapSpecSource | undefined = spec.sources?.[layer.source];
     const features = srcDef?.type === "geojson" ? srcDef?.inlineData?.features : undefined;
     const featureCount: number | undefined = Array.isArray(features) ? features.length : undefined;
