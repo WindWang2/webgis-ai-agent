@@ -1333,6 +1333,8 @@ app.include_router(data_join_authoring_routes.router, prefix="/api/v1", tags=["�
 # 多源实体融合工作台（独立 router；UI 与 Pi 共用 data_fusion_authoring.service）
 from app.api.routes import data_fusion_authoring as data_fusion_authoring_routes  # noqa: E402
 app.include_router(data_fusion_authoring_routes.router, prefix="/api/v1", tags=["多源实体融合工作台"])
+from app.api.routes import analysis_rerun as analysis_rerun_routes  # noqa: E402
+app.include_router(analysis_rerun_routes.router, prefix="/api/v1", tags=["交互式分析重算"])
 # 任务数据供给工作台（GOAL-20261126-02；UI 与 Pi 工具共用 task_data_supply service）
 app.include_router(task_data_supply_routes.router, prefix="/api/v1", tags=["任务数据供给工作台"])
 from app.api.routes import coordinate_operations as coordinate_operations_routes  # noqa: E402

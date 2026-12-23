@@ -9,6 +9,7 @@ chart 协议的行为面：variant 目录权威（coerce_variant）、组件工�
 from __future__ import annotations
 from app.services.gis_harness.failure_observation import observe_optional_failure
 
+import json
 import math
 
 from typing import Any, Dict, List, Optional
@@ -561,6 +562,51 @@ def elevation_profile_component(
         options=options,
     )
 
+def param_slider_component(
+    param_key: str = "",
+    label: str = "",
+    unit: str = "",
+    tool: str = "",
+    target_layer_id: str = "",
+    min_value: float = 0.0,
+    max_value: float = 100.0,
+    step: float = 1.0,
+    value: float = 50.0,
+    base_args: Optional[Dict[str, Any]] = None,
+    component_id: str = "param-slider",
+    variant: str = "default",
+    position: str = "bottom-right",
+) -> CartographyComponent:
+    """参数滑块组件（qa-cases-v2）：compute 型交互重算控件。
+
+    拖动经 /api/v1/analysis/rerun 白名单工具重算，user-mutation 写回
+    targetLayerId 图层数据源。数值边界 fail-closed（有限+min<max+
+    value 在界内），空 tool/targetLayerId 允许（占位种子形态，挂载
+    同事务内被真实 options 覆盖）。
+    """
+    for name, v in (("min", min_value), ("max", max_value), ("step", step), ("value", value)):
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(float(v)):
+            raise ValueError(f"{name} 必须为有限数值")
+    if float(min_value) >= float(max_value):
+        raise ValueError("min 必须小于 max")
+    if float(step) <= 0:
+        raise ValueError("step 必须为正")
+    if not (float(min_value) <= float(value) <= float(max_value)):
+        raise ValueError("value 必须在 [min, max] 界内")
+    options: Dict[str, Any] = {
+        "paramKey": param_key[:64], "label": label[:64], "unit": unit[:16],
+        "tool": tool[:96], "targetLayerId": target_layer_id[:96],
+        "min": float(min_value), "max": float(max_value),
+        "step": float(step), "value": float(value),
+        "baseArgsJson": json.dumps(base_args or {}, ensure_ascii=False)[:4096],
+    }
+    return CartographyComponent(
+        id=component_id, type="param_slider", position=position,
+        priority=43, variant=coerce_variant("param_slider", variant),
+        options=options,
+    )
+
+
 def build_default_components(
     *,
     primary_cartography: str,
@@ -965,6 +1011,11 @@ _FACTORY_BY_TYPE = {
     "scene_disclosure": lambda component_id: scene_disclosure_component(
         component_id=component_id,
     ),
+    # qa-cases-v2：compute 型参数滑块（占位种子；mount 同事务内真实
+    # options 覆盖——与 elevation_profile 工厂同纪律）。
+    "param_slider": lambda component_id: param_slider_component(
+        component_id=component_id,
+    ),
 }
 
 __all__ = [
@@ -983,6 +1034,7 @@ __all__ = [
     "validate_stats_payload",
     "validate_table_binding",
     "validate_annotation_payload",
+    "param_slider_component",
     "validate_inset_payload",
     "north_arrow_component",
     "scale_bar_component",

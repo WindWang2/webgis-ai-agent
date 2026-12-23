@@ -98,3 +98,24 @@ def test_exemption_predicates_live_in_core_kernel():
     assert ssrf_http._public_source_fake_ip_allowed(
         "earth-search.aws.element84.com", "198.18.1.190"
     ) is True
+
+
+def test_air_quality_open_meteo_fake_ip_exempted():
+    """qa-classic-gis（Open-12 r1）：air-quality-api.open-meteo.com 是独立
+    子域（PM2.5 批量端点），fake-ip 代理环境下被 SSRF 私网门误伤阻断。
+    与 api.open-meteo.com 同族公开免 key 数据服务，应同豁免口径。"""
+    from app.core.ssrf_http import _public_source_fake_ip_allowed
+    assert _public_source_fake_ip_allowed("air-quality-api.open-meteo.com", "198.18.2.221")
+
+
+def test_unhcr_api_fake_ip_exempted():
+    """qa-classic-gis（Open-14）：UNHCR 全球人口统计 API（免 key 公开
+    人道主义数据）同 fake-ip 豁免口径。"""
+    from app.core.ssrf_http import _public_source_fake_ip_allowed
+    assert _public_source_fake_ip_allowed("api.unhcr.org", "198.18.2.230")
+
+
+def test_non_whitelisted_host_fake_ip_still_blocked():
+    """豁免必须以白名单为前提——任意主机解析到 fake-ip 段不得放行。"""
+    from app.core.ssrf_http import _public_source_fake_ip_allowed
+    assert not _public_source_fake_ip_allowed("evil-corp.internal.example.com", "198.18.2.221")

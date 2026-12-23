@@ -44,9 +44,7 @@ function isBoundaryContextLayer(specLayerId: string | undefined): boolean {
 
 /**
  * 同一 spec 层是否另有 HUD 行（SSE addLayer 的 ref 挂载行）。不要求它已带
- * 载荷：收起决策发生在挂载行刚建、数据尚未拉回的瞬间，按载荷判断会漏掉
- * 它（视觉闭环 QA Case 6 r10：镜像行未收起 → 收口把展示目标落到镜像行上，
- * 真正的挂载行被隐藏，图上没有数据层）。
+ * 载荷：挂载映射选择的镜像行逐出发生在挂载行刚建、数据尚未拉回的瞬间。
  */
 function hasMountSibling(row: { id: string; _mapspecLayerId?: string }): boolean {
   const specId = row._mapspecLayerId;
@@ -58,6 +56,17 @@ function hasMountSibling(row: { id: string; _mapspecLayerId?: string }): boolean
 
 function parkStaleLayers(exceptLayerId: string): void {
   const { layers, updateLayer, lockedLayerIds } = useHudStore.getState();
+  // 当轮 spec 提交身份的兄弟继承：任一携带 _specCommittedTurn=当轮 的行，
+  // 其 spec id 家族（镜像行 + 绑定挂载行）整体豁免。绑定发生的时机/路径
+  // 多样（SSE 提交、mutation 刷新、二次绑定），单靠行自体标记会有漏网
+  // ——家族判定一次到位（final20 open15：19 行的挂载行全灭即缺此处继承）。
+  const sameTurnSpecIds = new Set<string>();
+  for (const row of layers ?? []) {
+    if ((row._specCommittedTurn ?? 0) >= turn && row._specCommittedTurn !== undefined) {
+      if (row._mapspecLayerId) sameTurnSpecIds.add(String(row._mapspecLayerId));
+      sameTurnSpecIds.add(String(row.id));
+    }
+  }
   for (const layer of layers ?? []) {
     if (layer.id === exceptLayerId) continue;
     // group 缺失（旧路径恢复的层）按 analysis 处理；只排除显式的 base 等组。
@@ -70,14 +79,30 @@ function parkStaleLayers(exceptLayerId: string): void {
     // 未标记（会话恢复的存量层）视为第 0 轮 —— 新轮展示时同样让位。
     const displayTurn = layer._displayTurn ?? 0;
     if (displayTurn >= turn) continue;
-    // 本轮经 committed MapSpec 新落、且没有挂载行的面板镜像行是它所属
-    // spec 层的唯一呈现（flow 产品、无 geojson_ref 的直写层）：不随同轮
-    // 其它图层的展示而收起。有挂载行的镜像行仍按既有规则收起（镜像与挂载
-    // 同时可见 = 画两遍）。
-    if ((layer._specCommittedTurn ?? 0) >= turn && !hasMountSibling(layer)) continue;
+    // 当轮 spec 家族判定：自体轮次标记 + 兄弟继承（绑定发生的时机/路径
+    // 多样——SSE 提交、mutation 刷新——单靠行自体标记有漏网；final20 open15
+    // 19 行挂载载体全灭即缺继承）。
+    const specLayerId0 = layer._mapspecLayerId ?? layer.id;
+    const sameTurn = Boolean(
+      (layer._specCommittedTurn !== undefined && layer._specCommittedTurn >= turn)
+      || (layer._mapspecLayerId && sameTurnSpecIds.has(String(layer._mapspecLayerId)))
+      || sameTurnSpecIds.has(String(layer.id)),
+    );
+    if (sameTurn) {
+      // 同轮内容绝不写 pending（pending visible:false 会写穿 compose 的
+      // spec 层能见度——挂载一旦断链，整层不可逆消失：open15/open01 polish
+      // 死锁实证）。唯一动作：带挂载兄弟的镜像行做挂载映射选择卫生隐藏
+      // （可见镜像行会在 mountRowBySpecId/ByRef 竞争中挤掉真正的数据挂载行；
+      // 且它自身恒为空占位不渲染）。无挂载兄弟的镜像行是 spec 层在面板的
+      // 唯一呈现（flow 产品/直写层）——完全豁免。
+      if (hasMountSibling(layer)) {
+        updateLayer(layer.id, { visible: false });
+      }
+      continue;
+    }
     // 旧路径恢复层的 id 本身就是 MapSpec 层 id（无 _mapspecLayerId）——
     // 兜底用 layer.id，否则 committed spec 层的收起不生效（#737 变体）。
-    const specLayerId = layer._mapspecLayerId ?? layer.id;
+    const specLayerId = specLayerId0;
     if (isBoundaryContextLayer(specLayerId)) continue;
     if (specLayerId) {
       mergePendingPresentation(specLayerId, { visible: false });

@@ -1010,6 +1010,8 @@ COMPONENT_TYPES = (
     # spec.scene，options 仅样式/附注）与线路高程剖面（points/ref 工件）。
     "scene_disclosure",
     "elevation_profile",
+    # qa-cases-v2：compute 型参数滑块（交互重算控件；v1 无导出孪生）。
+    "param_slider",
 )
 
 

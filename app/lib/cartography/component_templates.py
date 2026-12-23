@@ -585,6 +585,15 @@ SEED_COMPONENT_TEMPLATES: List[ComponentTemplate] = [
         tags=["scene3d", "g3d05"],
     ),
     ComponentTemplate(
+        id="param-slider/default", component_type="param_slider",
+        category="analysis.param_slider",
+        name="Default Param Slider", variant="default",
+        default_options={"variant": "default", "min": 0, "max": 100, "step": 1, "value": 50,
+                         "paramKey": "", "label": "", "unit": "", "tool": "", "targetLayerId": "", "baseArgsJson": "{}"}, priority=10,
+        supported_outputs=["interactive"],
+        tags=["analysis", "interactive", "qa-cases-v2"],
+    ),
+    ComponentTemplate(
         id="elevation-profile/default", component_type="elevation_profile",
         category="analysis.elevation_profile",
         name="Default Elevation Profile", variant="default",

@@ -300,3 +300,63 @@ describe('placeholder panel mirror row (id === _mapspecLayerId, empty payload)',
     expect(source.inlineData?.features).toHaveLength(1);
   });
 });
+
+describe('bivariate 独处过滤的 compose 注入（qa-classic-gis Open-13）', () => {
+  const bivariateLegend = {
+    type: 'bivariate', matrix: 'BiPurpleOrange', n: 3,
+    colors: Array.from({ length: 9 }, (_, i) => `#c0c0c${i}`),
+    label_a: 'A', label_b: 'B', breaks_a: [1, 2, 3], breaks_b: [4, 5, 6],
+    class_field: '__biv_class', field: '__biv_class',
+  };
+  function bivCommitted(): MapSpec {
+    return {
+      version: '1.0',
+      sources: { 'result-x': { type: 'geojson', url: 'ref:geojson-biv' } },
+      layers: [{
+        id: 'result-x', source: 'result-x', type: 'fill',
+        layout: { visibility: 'visible' },
+        paint: { 'fill-color': '#888' },
+        legend_spec: bivariateLegend,
+      } as never],
+    } as MapSpec;
+  }
+  function bivHudRow(): Layer {
+    return hudLayer({
+      id: 'result-x',
+      _mapspecLayerId: 'result-x',
+      _refId: 'ref:geojson-biv',
+      legend_spec: bivariateLegend as never,
+    } as never);
+  }
+
+  it('activeCategoryFilters 键集注入 committed 层 filter（in/__biv_class）', () => {
+    const spec = composeLiveMapSpec(
+      bivCommitted(),
+      {
+        layers: [bivHudRow()], processLayers: {}, activeFilters: {},
+        activeCategoryFilters: { 'result-x': [6] }, is3D: false,
+      },
+      {},
+    );
+    const layer = spec.layers.find((l) => String(l.id).includes('result-x'));
+    const filter = JSON.stringify((layer as { filter?: unknown })?.filter ?? null);
+    expect(filter).toContain('__biv_class');
+    expect(filter).toContain('6');
+  });
+
+  it('memo 不吞 activeCategoryFilters 翻转（solo→复位→solo 身份正确）', () => {
+    const hud = {
+      layers: [bivHudRow()], processLayers: {}, activeFilters: {}, is3D: false,
+    } as const;
+    const first = composeLiveMapSpec(bivCommitted(), { ...hud, activeCategoryFilters: { 'result-x': [6] } }, {});
+    const reset = composeLiveMapSpec(bivCommitted(), { ...hud, activeCategoryFilters: {} }, {});
+    const again = composeLiveMapSpec(bivCommitted(), { ...hud, activeCategoryFilters: { 'result-x': [2] } }, {});
+    const f1 = JSON.stringify((first.layers[0] as { filter?: unknown })?.filter ?? null);
+    const fReset = JSON.stringify((reset.layers[0] as { filter?: unknown })?.filter ?? null);
+    const f2 = JSON.stringify((again.layers[0] as { filter?: unknown })?.filter ?? null);
+    expect(f1).toContain('6');
+    expect(fReset).not.toContain('__biv_class');
+    expect(f2).toContain('2');
+    expect(f2).not.toContain('"literal",[6]');
+  });
+});

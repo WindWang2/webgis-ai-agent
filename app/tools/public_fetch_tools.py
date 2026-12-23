@@ -34,7 +34,7 @@ from typing import Any, MutableMapping, Optional
 from urllib.parse import urlparse
 
 from app.core.ssrf_http import is_public_data_host
-from app.lib.public_api_cache import cached_get_json
+from app.lib.public_api_cache import cached_get_json, cached_get_text
 from app.services.data_fabric.security import DataFabricSecurity, DataFabricSecurityError
 from app.services.python_exec.workspace import (
     WorkspaceError,
@@ -313,6 +313,26 @@ def register_public_fetch_tools(registry: ToolRegistry) -> None:
             bucket, cleaned, ttl_s=ttl, timeout=30.0, json_content_type=None,
             max_bytes=MAX_PAYLOAD_BYTES, redirect_gate=redirect_gate,
         )
+        # qa-classic-gis Open-11：agent 直取裸 Overpass URL（GET 形态）时同样
+        # 需要镜像容灾——r2 实证主实例 502 重试风暴吃光 300s 回合预算，分析
+        # 完成但样式收尾被 budget kill。镜像清单与 osm.py 同一权威来源，
+        # 仅对已知 overpass 宿主生效，其余宿主单发即决。
+        host = (urlparse(cleaned).hostname or "").lower()
+        if isinstance(data, dict) and "error" in data and "overpass" in host:
+            from app.tools.osm import _OVERPASS_MIRRORS
+
+            for mirror in _OVERPASS_MIRRORS:
+                mirror_host = mirror.split("/", 3)[2] if "://" in mirror else ""
+                if not mirror_host or mirror_host == host:
+                    continue
+                alt = cleaned.replace(host, mirror_host, 1)
+                alt_data = await cached_get_json(
+                    bucket, alt, ttl_s=ttl, timeout=30.0, json_content_type=None,
+                    max_bytes=MAX_PAYLOAD_BYTES, redirect_gate=redirect_gate,
+                )
+                if not (isinstance(alt_data, dict) and "error" in alt_data):
+                    data = alt_data
+                    break
         if isinstance(data, dict) and "error" in data:
             err_type = str(data.get("error_type") or "")
             code = {
@@ -361,3 +381,131 @@ def register_public_fetch_tools(registry: ToolRegistry) -> None:
                 "变换后写 .geojson 文件即自动注册会话 ref 供上图".format(rel_path)
             ),
         }
+
+    @tool(
+        registry,
+        name="fetch_external_table",
+        description=(
+            "通用公开表格取数（CSV/无表头 DAT，免 Key 公开数据专用，后端代理）——"
+            "Layer-1 多格式接入层的表格缝：HTTPS+SSRF 防线取回 CSV/DAT 文本，"
+            "写入会话工作区 fetched/ 并返回列模式/行数/样本摘要。"
+            "\n何时用：OWID 系列 CSV（能源/人口/疫情）、OpenFlights 无表头 .dat"
+            "（airports/routes）、USGS 地震 CSV 等**非 JSON 表格**公开数据。"
+            "\n何时不用：(1) JSON/GeoJSON 接口——fetch_external_json；(2) 二进制。"
+            "\n关键约束：无表头文件须传 column_names（OpenFlights 官定列序）；"
+            "响应带 TTL 缓存；失败 typed 披露绝不伪造。"
+        ),
+        tier=2,
+        domains=["dataset"],
+        cost="light",
+        side_effect="cacheable_read",
+        data_mutations=["artifact_write"],
+        network=True,
+        deterministic=False,
+        latency_class="medium",
+        memory_class="light",
+        scale_class="small",
+        result_size_policy="bounded",
+        param_descriptions={
+            "url": "完整 https URL（CSV/DAT 文本端点）",
+            "provider": "可选：熔断/缓存桶标签（缺省取主机名）",
+            "ttl_s": "可选：缓存 TTL 秒（默认 3600）",
+            "save_as": "可选：工作区文件名 slug",
+            "has_header": "首行是否表头（默认 true；OpenFlights .dat 传 false）",
+            "column_names": "无表头文件的列名数组（has_header=false 时必填，如 OpenFlights airports: ['id','name','city','country','iata','icao','lat','lon','altitude','timezone','dst','tz','type','source']）",
+            "session_id": "会话 id（dispatch 自动注入）",
+        },
+        examples=[
+            "取 OWID 能源 CSV：fetch_external_table(url='https://raw.githubusercontent.com/owid/energy-data/master/owid-energy-data.csv', save_as='owid_energy')",
+            "取 OpenFlights 机场：fetch_external_table(url='https://raw.githubusercontent.com/jpatokal/openflights/master/data/airports.dat', has_header=false, column_names=['id','name','city','country','iata','icao','lat','lon','altitude','timezone','dst','tz','type','source'], save_as='airports')",
+        ],
+        anti_examples=["JSON 接口用 fetch_external_json", "世界银行指标用 worldbank 专用工具"],
+        failure_modes=["invalid_args", "network", "missing_data"],
+        tags=("公开API", "fetch", "csv", "dat", "表格", "外部数据"),
+    )
+    async def fetch_external_table(
+        url: str,
+        provider: str = "",
+        ttl_s: int = 3600,
+        save_as: str = "",
+        has_header: bool = True,
+        column_names: Optional[list] = None,
+        session_id: str = "",
+    ) -> dict:
+        cleaned, err = validate_fetch_url(url)
+        if err:
+            return {"success": False, "code": "invalid_args", "message": err}
+        if not session_id or not session_id.strip():
+            return {"success": False, "code": "missing_session", "message": "缺少 session_id，无法写入会话工作区"}
+        if not has_header and not column_names:
+            return {"success": False, "code": "invalid_args", "message": "无表头文件必须提供 column_names"}
+
+        host = cleaned.split("/", 3)[2] if "://" in cleaned else ""
+        bucket = (provider or "").strip() or host
+        try:
+            ttl = max(0, min(int(ttl_s), 86400))
+        except (TypeError, ValueError):
+            ttl = 3600
+
+        text = await cached_get_text(bucket, cleaned, ttl_s=ttl, timeout=45.0)
+        if isinstance(text, dict):
+            return {
+                "success": False,
+                "code": "upstream_error",
+                "message": f"公开表格取回失败：{text.get('error')}",
+                "url": cleaned,
+            }
+        payload = text.encode("utf-8", errors="replace")
+        if len(payload) > MAX_PAYLOAD_BYTES:
+            return {
+                "success": False,
+                "code": "payload_too_large",
+                "message": f"响应 {len(payload)} 字节超上限 {MAX_PAYLOAD_BYTES}（请用带过滤的 narrower 端点）",
+                "url": cleaned,
+            }
+
+        filename = slugify_save_as(save_as, cleaned)
+        if not filename.endswith(".csv") and not filename.endswith(".dat"):
+            filename += ".csv"
+        rel_path, write_err = await write_payload_to_workspace(session_id.strip(), filename, payload)
+        if write_err:
+            return {"success": False, "code": "workspace_error", "message": write_err}
+
+        # 轻量模式剖析（有界：只读前 200 行判结构——全文解析留给 execute_python）
+        import csv as _csv
+        import io as _io
+
+        sample_text = "\n".join(text.splitlines()[:201])
+        rows = []
+        parse_err = None
+        try:
+            reader = _csv.reader(_io.StringIO(sample_text))
+            for row in reader:
+                rows.append(row)
+        except Exception as exc:  # noqa: BLE001 — 剖析失败如实披露，原文已在工作区
+            parse_err = str(exc)
+        if rows and not has_header and column_names:
+            header = list(column_names)
+        elif rows and has_header:
+            header = rows[0]
+            rows = rows[1:]
+        else:
+            header = []
+        return {
+            "success": True,
+            "workspace_path": rel_path,
+            "bytes": len(payload),
+            "columns": header[:40],
+            "column_count": len(header),
+            "sample_rows": rows[:5],
+            "parse_error": parse_err,
+            "provider": bucket,
+            "url": cleaned,
+            "ttl_s": ttl,
+            "usage_hint": (
+                "在 execute_python 中以 pandas.read_csv(open('<workspace>/{}')) 读取"
+                "（无表头文件传 names=column_names 与 header=None）；变换后写 .geojson"
+                " 文件即自动注册会话 ref 供上图".format(rel_path)
+            ),
+        }
+

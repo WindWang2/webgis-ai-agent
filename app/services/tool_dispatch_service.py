@@ -212,6 +212,10 @@ _REPEAT_INFLIGHT_LLMPAYLOAD = (
 _DISPLAY_RESULT_METADATA_KEYS = (
     "type", "summary", "algorithm", "analysis_type", "computed_at",
     "warnings", "legend_spec",
+    # qa-classic-gis Open-15：ui_actions.mount_widget 是声明式部件到达前端的
+    # 唯一通道（ADR-0194）。裸 FC 重构若剥离它，pi 桥 hit/miss 两路提取全成
+    # 空转——widget 永不挂载。部件 spec 有界（kind/payload 经验证），体积安全。
+    "ui_actions",
 )
 
 
@@ -1807,12 +1811,20 @@ class ToolDispatchService:
         else:
             from app.tools.registry import _estimate_json_bytes
 
-            _est = _estimate_json_bytes(result)
+            # qa-classic-gis Open-15：ui_actions 属于 raw_result/details 的
+            # widget 通道，绝不进 LLM 上下文（ADR-0194 契约）。序列化与 slim
+            # 全链改用剥离视图；result 本体保持完整供 raw_result 缓存。
+            _llm_view = (
+                {k: v for k, v in result.items() if k != "ui_actions"}
+                if isinstance(result, dict) and "ui_actions" in result
+                else result
+            )
+            _est = _estimate_json_bytes(_llm_view)
             if _est <= 4096:  # comfortably under MSG_MAX_CHARS even with slack
                 result_str = json.dumps(
-                    result, ensure_ascii=False, default=_numpy_json_default
+                    _llm_view, ensure_ascii=False, default=_numpy_json_default
                 )
-            elif isinstance(result, dict) and "summary" in result:
+            elif isinstance(_llm_view, dict) and "summary" in _llm_view:
                 # slim_tool_result's summary branch never reads result_str.
                 result_str = ""
             else:
@@ -1820,10 +1832,10 @@ class ToolDispatchService:
                 # (review P3 — the space-marker fallback fed the LLM blanks
                 # for oversized non-dict results like bare lists).
                 result_str = await asyncio.to_thread(
-                    json.dumps, result, ensure_ascii=False,
+                    json.dumps, _llm_view, ensure_ascii=False,
                     default=_numpy_json_default,
                 )
-        llm_payload = slim_tool_result(result, result_str, geojson_ref) or result_str
+        llm_payload = slim_tool_result(_llm_view if isinstance(result, dict) and "ui_actions" in result else result, result_str, geojson_ref) or result_str
         if is_suspicious_result(result):
             llm_payload += (
                 "\n\n(注意: 此操作未返回任何空间要素或有效数据。请检查查询范围、关键词或图层名称，"

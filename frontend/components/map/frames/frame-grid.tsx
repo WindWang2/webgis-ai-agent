@@ -140,6 +140,23 @@ export function FrameProductGrid({
   const product = useMemo(() => projectFrameProduct(committedSpec), [committedSpec]);
   const bound = product.bound && product.enabled && product.slots.length > 0;
 
+  // ── 绑定期自动开启（QA case09 灭门案修复）：frame_product 绑定后网格
+  // 仅由角落芯片手动点击开启——agent 会话无点击通路，绑定即死局。
+  // 每段绑定期只自动开启一次：用户手动关闭后不重开（尊重人来主权）；
+  // 解绑后复位，下次重新绑定再次自动开启。──
+  const autoOpenedRef = useRef(false);
+  useEffect(() => {
+    if (!bound) {
+      autoOpenedRef.current = false;
+      return;
+    }
+    if (!gridState.open && !autoOpenedRef.current) {
+      autoOpenedRef.current = true;
+      openFrameGrid(product.activeFrame);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 绑定期一次性动作
+  }, [bound, gridState.open, product.activeFrame]);
+
   // ── 激活（optimistic + CAS 持久化 + live 切换；串行防竞态 A22）。──
   const advanceLiveSlot = useCallback(
     async (next: string | null) => {

@@ -593,11 +593,13 @@ def _bivariate_to_match(
     if field and isinstance(colors, list) and len(colors) >= 2:
         cases = [[i, c] for i, c in enumerate(colors) if c]
         if cases:
+            # qa-classic-gis Open-13 AC1：legend_spec 声明 nodata 时缺数落
+            # 中性灰（制图学标准降级）；未声明保持透明（无数据不得画成最低类）。
             return {
                 "method": "match",
                 "field": field,
                 "cases": cases,
-                "default": "rgba(0,0,0,0)",
+                "default": _nodata_color(legend_spec) or "rgba(0,0,0,0)",
             }, warnings
     warnings.append("bivariate_legend_invalid: missing class_field or colors")
     return None, warnings

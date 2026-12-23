@@ -29,6 +29,8 @@ import './scene-disclosure';
 import './elevation-profile-panel';
 // G46：联合探索条件图表控件（多实例；facet 口径渲染 + 条件发布）。
 import './exploration-chart-panel';
+// qa-cases-v2：compute 型参数滑块（交互重算控件；/analysis/rerun 通道）。
+import './param-slider-panel';
 
 export function renderComponent(component: MapSpecComponent, ctx: RendererContext): React.ReactNode {
   const renderer = getComponentRenderer(component.type);

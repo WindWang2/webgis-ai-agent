@@ -297,7 +297,7 @@ def _filter_numeric_gdf(
     return filter_numeric(gdf, value_field)
 
 
-def calculate_sde(geojson: dict) -> GeoAnalysisResult:
+def calculate_sde(geojson: dict, scale: float = 1.0) -> GeoAnalysisResult:
     """
     Calculate the Standard Deviational Ellipse (SDE) for a set of points.
     Returns a GeoAnalysisResult with the ellipse polygon and a directional insight.
@@ -366,8 +366,10 @@ def calculate_sde(geojson: dict) -> GeoAnalysisResult:
 
     # Create ellipse polygon
     t = np.linspace(0, 2*np.pi, 100)
-    ell_x = sigma_x * np.cos(t)
-    ell_y = sigma_y * np.sin(t)
+    if not (0.0 < scale <= 10.0):
+        return GeoAnalysisResult(False, None, f"scale 必须在 (0,10]（got {scale}）", error_type="InvalidParameter")
+    ell_x = sigma_x * scale * np.cos(t)
+    ell_y = sigma_y * scale * np.sin(t)
     
     rot_x = mean_x + ell_x * cos_t - ell_y * sin_t
     rot_y = mean_y + ell_x * sin_t + ell_y * cos_t
@@ -1219,6 +1221,29 @@ def calculate_central_feature(geojson: dict, method: str = "mean_center") -> Geo
         mc = coords.mean(axis=0)
         center_pt = Point(mc[0], mc[1])
         summary = f"Mean Center: The average geographic center is at {mc[0]:.2f}, {mc[1]:.2f} (UTM)."
+    elif method == "median_center":
+        # 几何中位数（Weiszfeld 迭代）：最小化到各点欧氏距离之和的位置，
+        # 对离群点的抗性优于算术均值（中位数语义）。收敛准则 1e-7 度级
+        # 投影坐标下为亚毫米——64 次迭代上界对城市尺度点集经验充足。
+        if len(coords) > 5000:
+            return GeoAnalysisResult(
+                False, None,
+                f"Too many features ({len(coords)}) for median_center (max 5000).",
+                error_type="InsufficientData",
+            )
+        est = coords.mean(axis=0)
+        for _ in range(64):
+            diffs = coords - est
+            dists = np.sqrt((diffs ** 2).sum(axis=1))
+            dists = np.where(dists < 1e-12, 1e-12, dists)
+            w = 1.0 / dists
+            new_est = (coords * w[:, None]).sum(axis=0) / w.sum()
+            if np.abs(new_est - est).max() < 1e-7:
+                est = new_est
+                break
+            est = new_est
+        center_pt = Point(est[0], est[1])
+        summary = f"Median Center: The geometric median (min sum of distances) is at {est[0]:.2f}, {est[1]:.2f} (UTM)."
     else:
         # Central Feature: point with minimum total distance to all other points
         # Use batched cKDTree queries to avoid O(n²) memory allocation.

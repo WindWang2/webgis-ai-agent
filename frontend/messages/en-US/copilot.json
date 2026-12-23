@@ -16,5 +16,6 @@
   "useChoice": "Use {label}",
   "confirmCandidates": "Confirm ({count})",
   "constraintHint": "Area constraint {hint}",
-  "startSketchBox": "Box select on map"
+  "startSketchBox": "Box select on map",
+  "kindMcdaWeights": "Suitability weighting"
 }

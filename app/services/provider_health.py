@@ -594,6 +594,53 @@ async def tracked_provider_get(
         await ht.record_error(provider, e)
         return {"error": f"{provider.capitalize()} request failed", "error_type": type(e).__name__}
 
+async def tracked_provider_get_text(
+    provider: str,
+    url: str,
+    *,
+    timeout: float = 10.0,
+    ssl_context: Any = None,
+    proxy: str | None = None,
+    tracker: "ProviderHealthTracker | None" = None,
+) -> str | dict:
+    """``tracked_provider_get`` 的 raw-text 变体 —— qa-cases-v2 CSV/DAT 接入。
+
+    同一熔断/限流/UA/代理纪律，仅响应按 text 取回（公开表格端点无 JSON）。
+    返回文本；失败返回 {"error": ...}。
+    """
+    ht = tracker or health_tracker
+    if not await ht.record_attempt(provider):
+        return {"error": f"{provider.capitalize()} 暂时不可用（频率限制或服务故障），请稍后重试"}
+
+    from app.core.network import get_shared_client, get_ssl_context
+    from app.core.config import settings
+    from aiohttp import ClientTimeout
+
+    actual_ssl = ssl_context or get_ssl_context()
+    actual_proxy = proxy if proxy is not None else (settings.HTTPS_PROXY or settings.HTTP_PROXY)
+
+    try:
+        session = await get_shared_client()
+        async with session.get(
+            url,
+            ssl=actual_ssl,
+            proxy=actual_proxy,
+            timeout=ClientTimeout(total=timeout),
+        ) as resp:
+            if resp.status != 200:
+                if resp.status in {400, 422}:
+                    await ht.record_success(provider)
+                else:
+                    await ht.record_error(provider)
+                return {"error": f"{provider.capitalize()} API HTTP {resp.status}"}
+            text = await resp.text(errors="replace")
+            await ht.record_success(provider)
+            return text
+    except Exception as e:
+        await ht.record_error(provider, e)
+        return {"error": f"{provider.capitalize()} request failed", "error_type": type(e).__name__}
+
+
 #: fabric 源健康记账单例（data_fabric.fallback 镜像写入；snapshot 合并输出）
 fabric_health_bridge = FabricHealthBridge()
 

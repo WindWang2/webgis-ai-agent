@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 #: OSRM demo server（公开、免 Key、真实路网）。fake-ip 白名单已含此域名。
 _OSRM_BASE = "https://router.project-osrm.org/route/v1"
+_OSRM_TRIP_BASE = "https://router.project-osrm.org/trip/v1"
 
 def _coerce_point(value: Any, name: str) -> tuple[float, float]:
     """起终点归一化为 (lng, lat)。接受 [lng,lat] / {lng,lat} / {coordinates:[...]}，
@@ -123,6 +124,28 @@ def register_osrm_tools(registry: ToolRegistry) -> None:
             "hint": "OSRM demo server 偶发过载，稍后重试；勿退化为起终点直线。",
         }
 
+    # TSP 闭环配送工具（osrm_trip）同域注册——函数在模块尾部定义，
+    # 调用期解析无碍。
+    register_osrm_trip_tool(registry)
+
+
+class OsrmTripArgs(BaseModel):
+    waypoints: Any = Field(..., description="途经点列表（首个为起始仓库）：[[lng,lat],...]，3~12 个")
+    profile: str = Field(default="driving", description="出行方式：driving（驾车）/foot（步行）/cycling（骑行）")
+
+
+def _coerce_waypoints(value: Any) -> list[tuple[float, float]]:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            raise ValueError("waypoints 无法解析为坐标数组")
+    if not isinstance(value, (list, tuple)) or len(value) < 3:
+        raise ValueError("waypoints 至少需要 3 个点（1 仓库+2 配送点）")
+    if len(value) > 12:
+        raise ValueError("waypoints 最多 12 个点（OSRM demo server 公共约束）")
+    return [_coerce_point(v, f"waypoints[{i}]") for i, v in enumerate(value)]
+
 
 def _shape_result(
     data: Mapping[str, Any], olng: float, olat: float, dlng: float, dlat: float,
@@ -157,3 +180,120 @@ def _shape_result(
         "source": "OSRM (router.project-osrm.org), real road network",
         "cached": cached,
     }
+
+
+def register_osrm_trip_tool(registry: ToolRegistry) -> None:
+    @tool(
+        registry,
+        name="osrm_trip",
+        description=(
+            "TSP 旅行商最优闭环配送（公开 OSRM trip 端点，免 Key、真实路网）。"
+            "输入 1 个起始仓库+若干配送点（首个坐标固定为起点，roundtrip 闭环），"
+            "返回真实路网下的最优访问顺序（visit_order 为原始输入索引的重排）、"
+            "贴合路网的闭环折线 geometry、总里程 distance_m 与预计耗时 duration_s。"
+            "对照基线：同时返回输入顺序（未优化乱序）的里程/耗时——节省百分比"
+            "由工具直接算好（savings_pct），杜绝模型手算错。适用于多点配送路线"
+            "优化、巡检路径规划。不要用于点对点导航（用 osrm_route）。"
+        ),
+        tier=2,
+        domains=["network"],
+        capabilities=["external_route_planning"],
+        args_model=OsrmTripArgs,
+        side_effect="cacheable_read",
+        deterministic=False,
+        network=True,
+        latency_class="medium",
+        memory_class="light",
+        scale_class="small",
+        output_semantic_type="json",
+        result_size_policy="inline_small",
+        tags=("tsp", "旅行商", "配送", "闭环", "路线优化", "osrm", "trip"),
+        failure_modes=("unreachable", "invalid_args", "no_route"),
+    )
+    async def osrm_trip(
+        waypoints: Any,
+        profile: str = "driving",
+        session_id: str = "",
+    ) -> dict:
+        try:
+            pts = _coerce_waypoints(waypoints)
+        except ValueError as exc:
+            return {"status": "error", "code": "invalid_args", "message": str(exc)}
+        prof = (profile or "driving").strip().lower()
+        if prof not in ("foot", "driving", "cycling"):
+            return {"status": "error", "code": "invalid_args", "message": f"profile 不支持 {profile!r}"}
+
+        coord_str = ";".join(f"{lng:.6f},{lat:.6f}" for lng, lat in pts)
+        trip_url = (
+            f"{_OSRM_TRIP_BASE}/{prof}/{coord_str}"
+            f"?roundtrip=true&source=first&overview=full&geometries=geojson"
+        )
+        # 乱序对照：route 端点按原始输入顺序串联（同点集同闭环），
+        # 与 trip 最优序对照即得节省——OSRM route 多点串联即按序路径。
+        route_url = (
+            f"{_OSRM_BASE}/{prof}/{coord_str};{pts[0][0]:.6f},{pts[0][1]:.6f}"
+            f"?overview=false&geometries=geojson&steps=false"
+        )
+
+        last_error = "osrm trip: not attempted"
+        trip_result = None
+        for attempt in range(3):
+            trip_result = await cached_get_json("osrm_trip", trip_url, timeout=30)
+            if isinstance(trip_result, dict) and "error" not in trip_result:
+                break
+            last_error = trip_result.get("error") if isinstance(trip_result, dict) else str(trip_result)
+            trip_result = None
+            if attempt < 2:
+                await asyncio.sleep(1.5 * (attempt + 1))
+        if trip_result is None:
+            return {"status": "error", "code": "unreachable", "message": f"OSRM trip 不可达：{last_error}"}
+
+        trips = trip_result.get("trips") or []
+        if not trips:
+            return {"status": "error", "code": "no_route", "message": "OSRM trip 返回空（点可能不可达）"}
+        trip = trips[0]
+        # waypoint_index = 输入原始索引；trip 的 waypoints 数组按访问顺序排列
+        wps = trip_result.get("waypoints") or []
+        visit_order = [int(w.get("waypoint_index", i)) for i, w in enumerate(wps)]
+        opt_dist = float(trip.get("distance") or 0.0)
+        opt_dur = float(trip.get("duration") or 0.0)
+        geometry = (trip.get("geometry") or {})
+
+        # 乱序对照（尽力而为：对照失败不阻塞主结果，诚实披露）
+        naive_dist = None
+        naive_dur = None
+        route_result = await cached_get_json("osrm", route_url, timeout=30)
+        if isinstance(route_result, dict) and "error" not in route_result:
+            routes = route_result.get("routes") or []
+            if routes:
+                naive_dist = float(routes[0].get("distance") or 0.0)
+                naive_dur = float(routes[0].get("duration") or 0.0)
+
+        savings_pct = None
+        savings_km = None
+        if naive_dist and naive_dist > 0:
+            savings_km = round((naive_dist - opt_dist) / 1000.0, 3)
+            savings_pct = round(100.0 * (naive_dist - opt_dist) / naive_dist, 2)
+
+        return {
+            "status": "ok",
+            "profile": prof,
+            "waypoint_count": len(pts),
+            "visit_order": visit_order,
+            "optimized": {
+                "distance_m": opt_dist,
+                "duration_s": opt_dur,
+                "distance_km": round(opt_dist / 1000.0, 3),
+                "geometry": geometry,
+            },
+            "unoptimized_baseline": {
+                "distance_m": naive_dist,
+                "duration_s": naive_dur,
+                "distance_km": round(naive_dist / 1000.0, 3) if naive_dist else None,
+                "note": "输入顺序闭环对照（overview=false 未取几何）",
+            },
+            "savings_km": savings_km,
+            "savings_pct": savings_pct,
+            "api_url": trip_url,
+            "source": "OSRM demo server (router.project-osrm.org)",
+        }
