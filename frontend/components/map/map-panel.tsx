@@ -1111,10 +1111,12 @@ export function MapPanel({
     const proj = scene && typeof scene === "object" ? scene.projection : undefined
     try {
       if (proj && typeof proj.type === "string" && proj.type !== "mercator") {
-        map.setProjection({
-          type: proj.type as never,
-          ...(Array.isArray(proj.center) ? { center: proj.center } : {}),
-        } as never)
+        // vertical-perspective 的视点 = 相机中心（maplibre 无 projection.center
+        // 原生参数）——center 声明转 jumpTo 相机驱动，视角与投影同事务生效。
+        map.setProjection({ type: proj.type as never } as never)
+        if (Array.isArray(proj.center) && proj.center.length === 2) {
+          map.jumpTo({ center: proj.center as [number, number] })
+        }
       } else {
         map.setProjection(undefined as never)
       }
