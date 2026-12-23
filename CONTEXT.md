@@ -774,7 +774,7 @@ POST=session:write）。v2（ADR-0348）：同步模式保留且默认（POST �
 `GET …/runs/{run_id}/state` 返回变量/第三方包摘要（**无对象本体**；
 `collect_state` opt-in 沙箱内省，缺失包只以运行期 ModuleNotFoundError 为准）。
 Notebook 导入导出（2 MiB / 200 单元帽；code→单元格、markdown/raw→说明块、
-outputs 忽略提示）与整条流另存为工作流（AST 变量引用 → 依赖边 + input_roles 绑定元数据，DAG 校验 + save_workflow 后经 store 桥打开编辑器）均已落地。
+outputs 忽略提示）与整条流另存为工作流（AST 变量引用 → 依赖边；每步独立子进程不传递内存变量——含跨格变量引用时 preview 给 blocking 告警、save typed 422 `WORKFLOW_CROSS_CELL_VARIABLES` 拒绝（R4 F162）；会话属主 org 与目标项目 org 不同 → 409 `FLOW_TENANT_MISMATCH`（F196）；无跨格引用者经 DAG 校验 + save_workflow 落库后由 store 桥打开编辑器）均已落地。
 产物经 `collect_and_register_outputs` 既有链登记（`ref:export/*` 短时下载 +
 `producer_tool="execute_python"` 血缘 + FeatureCollection 会话 ref）。
 前端 `frontend/components/python-workbench/**`（零新依赖：textarea +

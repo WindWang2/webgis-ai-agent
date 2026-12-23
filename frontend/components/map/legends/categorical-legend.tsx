@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import type { CategoricalLegendSpec } from '@/lib/map-kit/types';
+import type { CategoricalLegendSpec, LegendCategoryEntry } from '@/lib/map-kit/types';
 import { resolveBindingSwatch } from '@/lib/cartographic-assets/legend-swatch';
 import { sanitizeSvgForInnerHTML } from '@/lib/mapspec-compiler/sanitize-svg';
 import { useT } from '@/lib/i18n/useT';
@@ -17,6 +17,33 @@ interface Props {
    * 缺席时行保持纯展示（不可交互语义诚实，不假装可点）。
    */
   onFilterKeysChange?: (visibleKeys: (string | number | boolean)[]) => void;
+  /**
+   * R4 评审 F206：父面板当前对该层生效的可见键集 —— 图例的初值与跟随目标。
+   * LegendStack 收折即卸载图例、展开重挂；纯本地 state 会在重挂时回到
+   * 「全可见」，而地图仍按旧键集过滤。undefined = 无过滤（全可见）；
+   * [] = 全部关闭。缺席（undefined）时保持非受控，行为同前。
+   */
+  activeFilterKeys?: (string | number | boolean)[];
+}
+
+/**
+ * 类别键集身份（R4 评审 F207）：字段 + [源值类型, 运行时类型, 键] 的嵌套
+ * 数组 JSON。此前的逗号拼接让 `["a,b","c"]` 与 `["a","b,c"]` 同键 —— 重分类
+ * 后陈旧可见集不被重置。map-panel 的规格身份（失效陈旧过滤）同用此函数。
+ */
+export function categoricalKeyIdentity(
+  field: string,
+  categories: ReadonlyArray<Pick<LegendCategoryEntry, 'key' | 'key_type'>>,
+): string {
+  return JSON.stringify([field, categories.map((c) => [c.key_type ?? null, typeof c.key, c.key])]);
+}
+
+function sameKeySet(a: ReadonlySet<unknown>, b: ReadonlySet<unknown>): boolean {
+  if (a.size !== b.size) return false;
+  for (const key of a) {
+    if (!b.has(key)) return false;
+  }
+  return true;
 }
 
 /** 绑定 → 内联 SVG swatch（doc 由 builtin/缓存取；缺席回退色块）。 */
@@ -52,26 +79,41 @@ function AssetSwatch({
   );
 }
 
-export function CategoricalLegend({ spec, symbolAsset, onFilterKeysChange }: Props) {
+export function CategoricalLegend({ spec, symbolAsset, onFilterKeysChange, activeFilterKeys }: Props) {
   const t = useT();
   const { field, categories } = spec;
   const interactive = typeof onFilterKeysChange === 'function';
+  // 初值 = 父面板过滤态（重挂时据此还原「哪些类别被关掉」）；缺席 = 全可见。
   const [visibleKeys, setVisibleKeys] = React.useState<ReadonlySet<unknown>>(
-    () => new Set(categories.map((c) => c.key)),
+    () => new Set(activeFilterKeys ?? categories.map((c) => c.key)),
   );
+  // 受控跟随只键 prop 身份：categories 逐次渲染换对象时不得把非受控的
+  // 本地点击态冲回全可见（经 ref 读取，不进依赖）。
+  const categoriesRef = React.useRef(categories);
+  categoriesRef.current = categories;
 
   // spec 身份变化（新层/新类别集）→ 重置全可见；与 graduated 的 specKey
   // 重置同纪律（陈旧键集不得过滤新数据）。
-  const specKey = `${field}:${categories.map((c) => String(c.key)).join(',')}`;
+  const specKey = categoricalKeyIdentity(field, categories);
   const prevSpecKeyRef = React.useRef<string | null>(null);
   React.useEffect(() => {
+    const prev = prevSpecKeyRef.current;
+    prevSpecKeyRef.current = specKey;
+    // 首挂载不重置：初值已由 activeFilterKeys（父面板过滤态）决定。
+    if (prev === null || prev === specKey) return;
     setVisibleKeys(new Set(categories.map((c) => c.key)));
-    if (prevSpecKeyRef.current !== null && interactive) {
+    if (interactive) {
       onFilterKeysChange(categories.map((c) => c.key));
     }
-    prevSpecKeyRef.current = specKey;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [specKey]);
+  React.useEffect(() => {
+    // 父面板过滤态变化（点击回传 / 规格重置清过滤）→ 采用；内容相同不重渲染。
+    setVisibleKeys((prev) => {
+      const next = new Set(activeFilterKeys ?? categoriesRef.current.map((c) => c.key));
+      return sameKeySet(prev, next) ? prev : next;
+    });
+  }, [activeFilterKeys]);
 
   const toggle = (key: string | number | boolean) => {
     const next = new Set(visibleKeys);

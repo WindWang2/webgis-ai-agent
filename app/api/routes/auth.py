@@ -59,6 +59,19 @@ router = APIRouter(prefix="/auth", tags=["认证"])
 _USERNAME_RE = re.compile(r"^[A-Za-z0-9_\-\.]{3,40}$")
 _EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
+# ── 登录限速（R4 review F183）───────────────────────────────────────────────
+# 历史：审计 P1（d9d0821ed）把失败台账从 (ip, identifier) 改成纯 IP——同 NAT 下
+# 的攻击者可用受害者的用户名发起失败登录把受害者锁住；#839 改为只记失败、另设
+# attempts 上限。纯 IP 维的副作用是整个出口共用一本台账：同 NAT 内任意匿名者 5 次
+# 失败就能让全办公室 5 分钟登不上。R4 保留纯 IP 维（不重新引入账号定向锁死），
+# 但把失败上限放宽到 100 次/5min，并保留 300 次/5min 的 attempts 上限。
+_LOGIN_WINDOW_SECONDS = 300
+#: 纯 IP 失败上限：拦跨账号 spraying，不再让 5 次失败锁死整个共享出口。
+_LOGIN_FAIL_IP_CEILING = 100
+#: 纯 IP attempts 上限（成功登录也计数）：#839 的防爆破 / DoS 前置闸门（scrypt 是
+# CPU 密集 KDF）。30/5min 在共享出口下 6 次登录/分钟就撞墙；放宽到平均 1 次/秒。
+_LOGIN_ATTEMPT_IP_CEILING = 300
+
 # 注册端点默认关闭 -- 防止任何匿名用户铸造合法 JWT 后访问所有 admin 端点
 # （审计 S28：原本完全开放，加上 require_admin 后所有 admin 端点仍可被注册账号访问，
 # 关闭公开注册是真正切断攻击面的方式）。运维如需自助注册，设置环境变量
@@ -248,21 +261,23 @@ async def login(
     db: AsyncSession = Depends(get_async_db),
 ) -> TokenResponse:
     """用户名或邮箱 + 密码登录，返回 access + refresh token。"""
-    # 限速：每 IP 5 分钟最多 5 次**失败** -- 防 password spraying。
-    # 审计 P1：之前 key 包含 identifier（用户名），攻击者可在同一 NAT 下用
-    # 受害者的用户名发起失败登录，导致受害者被锁。改为纯 IP 限速。
-    # audit #839：此前 is_allowed 在凭证校验前无条件消耗配额且成功不返还 ——
-    # 同一 NAT 出口 5 次成功登录就会锁死第 6 个正常用户（与注释语义相悖）。
-    # 现在：失败才记入 fail 台账（count 只读探测不消耗）；另设宽的 attempts
-    # 上限（30/5min）保留防爆破/DoS 的前置闸门。
+    # 限速：纯 IP 失败台账 + attempts 上限。R4 review F183：失败上限从 5 放宽到
+    # 100，避免同 NAT 内任意匿名者周期性锁死整个出口；不重新引入 (IP, 账号)
+    # 严格维——那会被攻击者用来定向锁死受害者账号（审计 P1 已修过的问题）。
+    # 失败才记入 fail 台账（count 只读探测不消耗）；另设宽的 attempts 上限
+    # 保留防爆破/DoS 的前置闸门。锁定判定发生在用户查询之前，对存在 / 不存在的
+    # 账号一视同仁——不构成用户名枚举侧信道。
     client_ip = _get_client_ip(request)
     limiter = await get_rate_limiter()
-    if await limiter.count(f"auth_login_fail:{client_ip}", 300) >= 5:
+    if (
+        await limiter.count(f"auth_login_fail:{client_ip}", _LOGIN_WINDOW_SECONDS)
+        >= _LOGIN_FAIL_IP_CEILING
+    ):
         raise HTTPException(status_code=429, detail="登录失败次数过多，请 5 分钟后再试")
     if not await limiter.is_allowed(
         f"auth_login_attempt:{client_ip}",
-        max_requests=30,
-        window_seconds=300,
+        max_requests=_LOGIN_ATTEMPT_IP_CEILING,
+        window_seconds=_LOGIN_WINDOW_SECONDS,
     ):
         raise HTTPException(status_code=429, detail="登录尝试过于频繁，请 5 分钟后再试")
 
@@ -276,8 +291,9 @@ async def login(
     stored_hash = user.password_hash if user else _DUMMY_STORED
     valid = await asyncio.to_thread(verify_password, req.password, stored_hash)
     if not user or not valid:
-        # audit #839: 失败记入 fail 台账（窗口 5 分钟，计数 5 次锁出）
-        await limiter.record(f"auth_login_fail:{client_ip}", 300)
+        # audit #839：失败才记入 fail 台账；R4 F183 将纯 IP 上限放宽到 100/5min。
+        # 不按 identifier 建桶，避免攻击者用受害者用户名定向锁号。
+        await limiter.record(f"auth_login_fail:{client_ip}", _LOGIN_WINDOW_SECONDS)
         # ADR-0139 P6：渐进延迟（进程内 best-effort；跨进程硬上界仍由
         # 既有限流承担）。延迟在响应前施加 —— 不泄漏「失败但已延迟」
         # 之外的任何信息，且 dummy-hash 路径同样走完整 scrypt。

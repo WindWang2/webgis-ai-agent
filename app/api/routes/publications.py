@@ -216,22 +216,30 @@ async def publish_publication(
     except PublicationRequestError as exc:
         raise HTTPException(status_code=exc.status_code, detail={"reason": exc.reason, "message": exc.message})
 
+    from app.services.jobs.context import JobOrigin, use_origin
     from app.services.jobs.lifecycle import JobKind
     from app.services.jobs.submit import submit_durable_job
     from app.services.publication.tasks import run_publication_publish
 
     # submit_durable_job 同步做 durable-row DB 写入、状态认领和 broker
     # apply_async；任一环抖动都不能占用 ASGI 事件循环（F-21/#565 纪律）。
-    submit_result = await asyncio.to_thread(
-        submit_durable_job,
-        celery_task=run_publication_publish,
-        task_type=PUBLICATION_TASK_TYPE,
-        display_name=f"{PUBLICATION_DISPLAY_NAME} · {publication.title[:24]}",
-        params={"publication_id": publication.id},
-        kind=JobKind.map_publication,
+    # R4 F173 同类：REST 提交同样绑定 JobOrigin，否则提交者按归属查询
+    # /tasks/jobs/{id}、取消或重试恒 404（creator_id/owner_token 两列皆空）。
+    with use_origin(JobOrigin(
         session_id=publication.session_id,
-        idempotent=True,
-    )
+        owner_id=_creator_id(user),
+        owner_token=owner_token,
+    )):
+        submit_result = await asyncio.to_thread(
+            submit_durable_job,
+            celery_task=run_publication_publish,
+            task_type=PUBLICATION_TASK_TYPE,
+            display_name=f"{PUBLICATION_DISPLAY_NAME} · {publication.title[:24]}",
+            params={"publication_id": publication.id},
+            kind=JobKind.map_publication,
+            session_id=publication.session_id,
+            idempotent=True,
+        )
     return ApiResponse.ok(data={
         "publication": _publication_view(publication),
         "job": submit_result,

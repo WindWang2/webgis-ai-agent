@@ -1105,6 +1105,7 @@ export function PythonWorkbench({
             <div className="mt-1.5">
               <RunOutputsView
                 result={results[cell.id] ?? null}
+                ownerToken={ownerToken}
                 onAddToLayer={addToLayer}
                 onOpenCartography={openCartography}
                 onPublish={onPublishArtifact}
@@ -1221,6 +1222,12 @@ export function PythonWorkbench({
           sessionId={activeSessionId}
           ownerToken={ownerToken}
           onReplayDraft={applyReplayDraft}
+          // R4 评审 F194：「加载更多」的游标页必须沿用 refreshSidebars 的同一过滤。
+          filters={{
+            status: historyStatus || undefined,
+            since: historySince || undefined,
+            until: historyUntil || undefined,
+          }}
         />
       </section>
     </section>

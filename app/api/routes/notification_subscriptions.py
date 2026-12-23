@@ -13,7 +13,10 @@
 - typed ``DeliveryError``：NOT_FOUND 族→404，其余（词表/上限/URL/形状）→422。
 
 安全纪律：视图投影绝不泄 ``secret_digest``；明文密钥仅在创建/轮换的
-响应体出现一次（接收方据此配置签名校验）。
+响应体出现一次（接收方据此配置签名校验）。``target_url`` 一律脱敏后
+出视图（R4 F167：userinfo 与凭证类 query 值对项目读权限成员不可见——
+库中原值不动，投递仍用完整地址）；``last_error`` 读取时再脱敏一次
+（覆盖修复前已落库的存量行）。
 """
 from __future__ import annotations
 
@@ -45,6 +48,7 @@ class NotificationSubscriptionView(BaseModel):
     project_id: str
     workflow_id: Optional[str] = None
     channel: str
+    #: 脱敏后的目标地址（userinfo 剥离、凭证类 query 值打码）。
     target_url: str
     event_types: List[str] = Field(default_factory=list)
     severities: List[str] = Field(default_factory=list)
@@ -53,6 +57,11 @@ class NotificationSubscriptionView(BaseModel):
     handshake_attempted_at: str = ""
     created_at: str = ""
     updated_at: str = ""
+    #: 本次请求若执行了握手且未通过：typed 原因码与已脱敏的说明
+    #: （R4 F168：端点以重定向应答握手 → ``redirect_blocked``，不再是
+    #: 含糊的 failed）。仅创建 / 更新响应携带；清单与单条读取恒为空。
+    handshake_reason: Optional[str] = None
+    handshake_error: str = ""
 
 
 class NotificationSubscriptionCreateResponse(BaseModel):
@@ -128,15 +137,22 @@ class NotificationSubscriptionCreateRequest(BaseModel):
     channel: str = "webhook"
     target_url: str
     workflow_id: Optional[str] = None
-    event_types: List[str] = Field(default_factory=list)
-    severities: List[str] = Field(default_factory=list)
+    # 过滤列表长度上限（R4 F177）= 词表大小：合法的不同取值不会更多，超过
+    # 即重复或词表外项。此前无上限——重复项可让约 87MB 的请求体通过全局限额
+    # 并落库，每次 fanout 全量加载。服务层对不经路由的调用方同值复核。
+    event_types: List[str] = Field(
+        default_factory=list, max_length=ND.MAX_EVENT_TYPES)
+    severities: List[str] = Field(
+        default_factory=list, max_length=ND.MAX_SEVERITIES)
 
 
 class NotificationSubscriptionUpdateRequest(BaseModel):
     target_url: Optional[str] = None
     workflow_id: Optional[str] = None
-    event_types: Optional[List[str]] = None
-    severities: Optional[List[str]] = None
+    event_types: Optional[List[str]] = Field(
+        default=None, max_length=ND.MAX_EVENT_TYPES)
+    severities: Optional[List[str]] = Field(
+        default=None, max_length=ND.MAX_SEVERITIES)
     enabled: Optional[bool] = None
     rotate_secret: bool = False
 
@@ -152,14 +168,17 @@ def _fmt_ts(value: datetime | None) -> str:
 
 def _subscription_view(
     row: WorkflowNotificationSubscription,
+    handshake: Optional[ND.HandshakeInfo] = None,
 ) -> NotificationSubscriptionView:
-    """投影纪律：digest/created_by 不出视图。"""
+    """投影纪律：digest/created_by 不出视图；target_url 脱敏。
+
+    ``handshake`` 为本次请求执行的握手结果（创建 / 更新响应才传）。"""
     return NotificationSubscriptionView(
         id=row.id,
         project_id=row.project_id,
         workflow_id=row.workflow_id,
         channel=row.channel,
-        target_url=row.target_url,
+        target_url=ND.redact_target_url(row.target_url),
         event_types=list(row.event_types or []),
         severities=list(row.severities or []),
         enabled=bool(row.enabled),
@@ -167,6 +186,8 @@ def _subscription_view(
         handshake_attempted_at=_fmt_ts(row.handshake_attempted_at),
         created_at=_fmt_ts(row.created_at),
         updated_at=_fmt_ts(row.updated_at),
+        handshake_reason=(handshake or {}).get("reason"),
+        handshake_error=(handshake or {}).get("error", ""),
     )
 
 
@@ -180,7 +201,8 @@ def _delivery_view(row: WorkflowNotificationDelivery) -> NotificationDeliveryVie
         attempt_count=int(row.attempt_count or 0),
         last_reason_code=row.last_reason_code,
         last_http_status=row.last_http_status,
-        last_error=row.last_error,
+        # 写入侧已脱敏；读取再过一遍覆盖修复前落库的存量行（幂等）。
+        last_error=ND.sanitize_error_text(row.last_error) or None,
         delivered_at=_fmt_ts(row.delivered_at),
         next_attempt_at=_fmt_ts(row.next_attempt_at),
         created_at=_fmt_ts(row.created_at),
@@ -211,18 +233,23 @@ def create_notification_subscription(
     db: Session = Depends(get_db),
     user: Dict[str, object] = Depends(get_current_user),
 ) -> NotificationSubscriptionCreateResponse:
-    """创建订阅（上限+词表+URL 出站校验+握手门控；明文密钥回吐一次）。"""
+    """创建订阅（上限+词表+URL 出站校验+握手门控；明文密钥回吐一次）。
+
+    握手未通过时 ``handshake_reason`` 给 typed 原因码（如端点以重定向
+    应答 → ``redirect_blocked``），订阅落账但保持禁用。"""
     user_id, org_id = _ids(user)
+    handshake: Dict[str, ND.HandshakeInfo] = {}
     try:
         row, plaintext = ND.create_subscription(
             db, project_id=project_id, user_id=user_id, org_id=org_id,
             channel=req.channel, target_url=req.target_url,
             workflow_id=req.workflow_id, event_types=req.event_types,
-            severities=req.severities)
+            severities=req.severities, handshake_result=handshake)
     except Exception as exc:
         _raise_delivery_error(exc)
     return NotificationSubscriptionCreateResponse(
-        subscription=_subscription_view(row), secret=plaintext)
+        subscription=_subscription_view(row, handshake.get("handshake")),
+        secret=plaintext)
 
 
 @router.get("/notification-subscriptions", response_model=NotificationSubscriptionListResponse)
@@ -274,19 +301,24 @@ def update_notification_subscription(
     db: Session = Depends(get_db),
     user: Dict[str, object] = Depends(get_current_user),
 ) -> NotificationSubscriptionMutationResponse:
-    """部分更新（url/密钥变更→强制重握手；握手未过不启用）。"""
+    """部分更新（url/密钥变更→强制重握手；握手未过不启用）。
+
+    与创建同口径：本次握手未通过时以 ``handshake_reason`` 披露 typed 原因。"""
     user_id, org_id = _ids(user)
+    handshake: Dict[str, ND.HandshakeInfo] = {}
     try:
         row, rotated = ND.update_subscription(
             db, project_id=project_id, subscription_id=subscription_id,
             user_id=user_id, org_id=org_id,
             target_url=req.target_url, workflow_id=req.workflow_id,
             event_types=req.event_types, severities=req.severities,
-            enabled=req.enabled, rotate_secret=req.rotate_secret)
+            enabled=req.enabled, rotate_secret=req.rotate_secret,
+            handshake_result=handshake)
     except Exception as exc:
         _raise_delivery_error(exc)
     return NotificationSubscriptionMutationResponse(
-        subscription=_subscription_view(row), secret=rotated)
+        subscription=_subscription_view(row, handshake.get("handshake")),
+        secret=rotated)
 
 
 @router.delete(
