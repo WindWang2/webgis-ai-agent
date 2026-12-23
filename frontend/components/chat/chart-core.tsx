@@ -22,6 +22,7 @@ import {
   RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis,
 } from "recharts"
 
+import { useCallback, useEffect, useRef, useState } from "react"
 import type { ChartData, ChartDataPoint } from "@/lib/types"
 import { useHudStore } from "@/lib/store/useHudStore"
 import { useT } from "@/lib/i18n/useT"
@@ -113,6 +114,12 @@ interface RenderProps {
    * 仅 line 接线（连续里程序列的联动语义）；离散类别图已有 onSelectCategory。
    */
   onHoverPoint?: ((point: ChartDataPoint | null) => void) | null;
+  /**
+   * qa-rep5（Case-25）：平行坐标轴刷选回调 —— 命中行实体名集合上行
+   * （chart→map 批量选择）；全刷选清除时传 null（= 清除选择）。
+   * 仅 parallel_coordinates 接线。
+   */
+  onBrushSelection?: ((names: string[] | null) => void) | null;
 }
 
 /** 多序列 → recharts tidy 行（name 列 + 每序列一列）。 */
@@ -595,6 +602,233 @@ function toCumulative(chart: ChartData): ChartData {
   };
 }
 
+/** qa-rep5（Case-25）：平行坐标行（name + 每轴数值）派生——tidy 透视为行集。 */
+export function deriveParallelRows(chart: ChartData): {
+  axes: string[];
+  rows: Array<{ name: string; values: Record<string, number> }>;
+  domains: Record<string, [number, number]>;
+} {
+  const series = chart.series?.length ? chart.series : [];
+  const axes = series.map((s) => s.name);
+  const byName = new Map<string, Record<string, number>>();
+  for (const ser of series) {
+    for (const pt of ser.data) {
+      if (typeof pt.value !== "number" || !Number.isFinite(pt.value)) continue;
+      const row = byName.get(pt.name) ?? {};
+      row[ser.name] = pt.value;
+      byName.set(pt.name, row);
+    }
+  }
+  // 完整性纪律：缺任一轴值的行不画（折断线会虚构跨轴连续性）。
+  const rows = [...byName.entries()]
+    .filter(([, v]) => axes.every((a) => typeof v[a] === "number"))
+    .map(([name, values]) => ({ name, values }));
+  const domains: Record<string, [number, number]> = {};
+  for (const a of axes) {
+    let lo = Infinity, hi = -Infinity;
+    for (const r of rows) {
+      const v = r.values[a];
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    domains[a] = [lo, hi];
+  }
+  return { axes, rows, domains };
+}
+
+/** qa-rep5（Case-25）：刷选命中计算——行须满足全部活动轴区间（AND 语义）。 */
+export function rowsMatchingBrushes(
+  rows: Array<{ name: string; values: Record<string, number> }>,
+  brushes: Record<string, [number, number]>,
+): string[] {
+  const active = Object.entries(brushes);
+  if (!active.length) return rows.map((r) => r.name);
+  return rows
+    .filter((r) => active.every(([axis, [lo, hi]]) => {
+      const v = r.values[axis];
+      return typeof v === "number" && v >= lo && v <= hi;
+    }))
+    .map((r) => r.name);
+}
+
+/** qa-rep5（Case-25）：平行坐标图（自绘 SVG；recharts 无原生）。
+ *
+ * 交互契约：
+ * - 轴上按下拖拽 = 刷选该轴值域区间（拖动中实时高亮命中行）；
+ * - 松开 = onBrushSelection(命中行名集) 一次性上行（60Hz 不上行）；
+ * - 单击轴（无位移）= 清该轴刷选；全部清除时上行 null（清除选择）；
+ * - map→chart 方向：highlightedCategories 命中行 accent 实色、其余降透明。
+ */
+function RenderParallelCoordinates({ chart, height, highlightedCategories, onBrushSelection }: RenderProps) {
+  const W = 460;
+  const H = typeof height === "number" ? height : 220;
+  const padL = 30, padR = 30, padT = 26, padB = 34;
+  const { axes, rows, domains } = deriveParallelRows(chart);
+  const [brushes, setBrushes] = useState<Record<string, [number, number]>>({});
+  // StrictMode 双跑纪律：setState updater 必须纯 —— 刷选上行副作用读
+  // ref 镜像（render 期同步），不在 updater 内调回调。
+  const brushesRef = useRef<Record<string, [number, number]>>({});
+  brushesRef.current = brushes;
+  const dragRef = useRef<{ axis: string; startY: number; moved: boolean } | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+
+  const innerW = W - padL - padR;
+  const innerH = H - padT - padB;
+  const axisX = useCallback(
+    (i: number) => padL + (axes.length > 1 ? (innerW * i) / (axes.length - 1) : innerW / 2),
+    [axes.length, innerW],
+  );
+  const axisScale = useCallback(
+    (axis: string, v: number) => {
+      const [lo, hi] = domains[axis] ?? [0, 1];
+      const span = hi - lo || 1;
+      return padT + (1 - (v - lo) / span) * innerH;
+    },
+    [domains, innerH],
+  );
+  const invertAxis = useCallback(
+    (axis: string, y: number) => {
+      const [lo, hi] = domains[axis] ?? [0, 1];
+      const span = hi - lo || 1;
+      const t = 1 - (y - padT) / innerH;
+      return lo + Math.max(0, Math.min(1, t)) * span;
+    },
+    [domains, innerH],
+  );
+
+  const matched = rowsMatchingBrushes(rows, brushes);
+  const matchedSet = new Set(matched);
+  const brushActive = Object.keys(brushes).length > 0;
+  const highlightSet = new Set(highlightedCategories ?? []);
+
+  // svg 坐标系是 viewBox 单位 —— 鼠标事件像素需按元素实宽折算。
+  const toViewBoxY = useCallback((clientY: number) => {
+    const el = svgRef.current;
+    if (!el) return clientY;
+    const rect = el.getBoundingClientRect();
+    return ((clientY - rect.top) / Math.max(1, rect.height)) * H;
+  }, [H]);
+
+  useEffect(() => {
+    const onMove = (ev: MouseEvent) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      const y = toViewBoxY(ev.clientY);
+      if (Math.abs(y - drag.startY) > 3) drag.moved = true;
+      const lo = invertAxis(drag.axis, Math.max(drag.startY, y));
+      const hi = invertAxis(drag.axis, Math.min(drag.startY, y));
+      setBrushes((prev) => ({ ...prev, [drag.axis]: [Math.min(lo, hi), Math.max(lo, hi)] }));
+    };
+    const onUp = () => {
+      const drag = dragRef.current;
+      dragRef.current = null;
+      if (!drag) return;
+      if (!drag.moved) {
+        // 单击（无位移）= 清该轴刷选。
+        const next = { ...brushesRef.current };
+        delete next[drag.axis];
+        setBrushes(next);
+        onBrushSelection?.(Object.keys(next).length ? rowsMatchingBrushes(rows, next) : null);
+        return;
+      }
+      onBrushSelection?.(rowsMatchingBrushes(rows, brushesRef.current));
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, [rows, invertAxis, toViewBoxY, onBrushSelection]);
+
+  const fmt = (v: number) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(1)}k` : Math.abs(v) < 10 ? v.toFixed(1) : v.toFixed(0));
+
+  return (
+    <svg
+      ref={svgRef}
+      role="img"
+      aria-label={chart.title ?? "parallel coordinates"}
+      width="100%"
+      viewBox={`0 0 ${W} ${H}`}
+      data-testid="chart-parallel-coordinates"
+    >
+      {/* 计数器（AC 要求：刷选同步更新选中行数） */}
+      <text x={padL} y={14} fontSize={11} fill="var(--text-primary)" data-testid="pcp-counter">
+        {brushActive ? `${matched.length} / ${rows.length}` : `${rows.length}`}
+        {highlightSet.size > 0 ? " ●" : ""}
+      </text>
+      {/* 行折线（先画未命中=底层，命中置顶） */}
+      {[...rows].sort((a, b) => {
+        const ah = matchedSet.has(a.name) || highlightSet.has(a.name) ? 1 : 0;
+        const bh = matchedSet.has(b.name) || highlightSet.has(b.name) ? 1 : 0;
+        return ah - bh;
+      }).map((r) => {
+        const isHl = highlightSet.has(r.name);
+        const isMatch = !brushActive || matchedSet.has(r.name);
+        const pts = axes.map((a, i) => `${axisX(i)},${axisScale(a, r.values[a])}`).join(" ");
+        const stroke = isHl ? "#f59e0b" : isMatch ? "#06b6d4" : "rgba(100,116,139,0.12)";
+        const opacity = isHl ? 0.95 : isMatch ? (brushActive ? 0.75 : 0.35) : 0.08;
+        return (
+          <polyline
+            key={r.name}
+            points={pts}
+            fill="none"
+            stroke={stroke}
+            strokeWidth={isHl ? 2 : 1}
+            strokeOpacity={opacity}
+            data-name={r.name}
+          />
+        );
+      })}
+      {/* 轴 + 刻度 + 刷选矩形 + 拖拽热区 */}
+      {axes.map((a, i) => {
+        const x = axisX(i);
+        const [lo, hi] = domains[a] ?? [0, 1];
+        const brush = brushes[a];
+        return (
+          <g key={a}>
+            <line x1={x} x2={x} y1={padT} y2={padT + innerH} stroke="var(--text-muted)" strokeWidth={1} />
+            {[lo, (lo + hi) / 2, hi].map((v, k) => (
+              <text key={k} x={x + 3} y={axisScale(a, v) + 3} fontSize={8} fill="var(--text-muted)">{fmt(v)}</text>
+            ))}
+            <text x={x} y={H - 18} textAnchor="middle" fontSize={10} fill="var(--text-primary)">{a}</text>
+            <text x={x} y={H - 6} textAnchor="middle" fontSize={8} fill="var(--text-muted)">
+              {chart.series?.[i]?.unit ?? ""}
+            </text>
+            {brush ? (
+              <rect
+                x={x - 5}
+                y={axisScale(a, brush[1])}
+                width={10}
+                height={Math.max(2, axisScale(a, brush[0]) - axisScale(a, brush[1]))}
+                fill="rgba(6,182,212,0.35)"
+                stroke="#06b6d4"
+                strokeWidth={1}
+                data-testid={`pcp-brush-${a}`}
+              />
+            ) : null}
+            {/* 拖拽热区（宽于轴线便于命中） */}
+            <rect
+              x={x - 8}
+              y={padT}
+              width={16}
+              height={innerH}
+              fill="transparent"
+              style={{ cursor: "crosshair" }}
+              data-testid={`pcp-axis-hit-${a}`}
+              onMouseDown={(ev) => {
+                const y = toViewBoxY(ev.clientY);
+                dragRef.current = { axis: a, startY: y, moved: false };
+                ev.preventDefault();
+              }}
+            />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
 const CHART_RENDERERS: Partial<Record<ChartData["type"], React.FC<RenderProps>>> = {
   bar: RenderBarChart,
   horizontal_bar: RenderHorizontalBarChart,
@@ -614,6 +848,7 @@ const CHART_RENDERERS: Partial<Record<ChartData["type"], React.FC<RenderProps>>>
   heat_matrix: RenderHeatMatrix,
   kpi_card: RenderKpiCards,
   ranking_list: RenderRankingList,
+  parallel_coordinates: RenderParallelCoordinates,
 }
 
 /** 图表 kind 是否可渲染（chart_kinds 词表的 native 子集）。 */
@@ -632,6 +867,8 @@ interface ChartCoreProps {
   onSelectCategory?: ((name: string) => void) | null;
   /** qa-openapi-b2（Open-6）：line 图 hover 逐点回调（见 RenderProps 注）。 */
   onHoverPoint?: ((point: ChartDataPoint | null) => void) | null;
+  /** qa-rep5（Case-25）：平行坐标刷选回调（见 RenderProps 注）。 */
+  onBrushSelection?: ((names: string[] | null) => void) | null;
 }
 
 /** 图表可访问名称：类型 + 标题（#2158 —— 柱线图此前对读屏完全匿名）。 */
@@ -657,7 +894,7 @@ function chartFigureSummary(t: ReturnType<typeof useT>, chart: ChartData): strin
 }
 
 /** 共用图表渲染核（无外层卡片/标题 —— 由调用方按自己的 chrome 组合）。 */
-export function ChartCore({ chart, height = 200, highlightedCategories, onSelectCategory, onHoverPoint }: ChartCoreProps) {
+export function ChartCore({ chart, height = 200, highlightedCategories, onSelectCategory, onHoverPoint, onBrushSelection }: ChartCoreProps) {
   const t = useT('chat');
   const Renderer = CHART_RENDERERS[chart.type]
   if (!Renderer) return null
@@ -682,6 +919,7 @@ export function ChartCore({ chart, height = 200, highlightedCategories, onSelect
         highlightedCategories={highlightedCategories}
         onSelectCategory={categorySelect}
         onHoverPoint={chart.type === 'line' ? onHoverPoint : null}
+        onBrushSelection={chart.type === 'parallel_coordinates' ? onBrushSelection : null}
       />
       <figcaption className="sr-only">{chartFigureSummary(t, chart)}</figcaption>
     </figure>
