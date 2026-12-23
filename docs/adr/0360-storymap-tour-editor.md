@@ -80,8 +80,11 @@ ADR-0357 WP5 补齐了读取接口），`/story` 页只有只读播放视图与�
 - `StoryChapter` 增加 model_validator：`image` 非 None 时必须 http(s) 前缀
   ——作者面（`tour_spec._norm_image_url`，ADR-0357 站点校验口径）与保存面
   同门。说明放注释不放 docstring（docstring 会进 OpenAPI schema
-  description，契约面字节漂移）。存量资产读取不经过 model_validate，
-  不受影响；全库检索确认编译路径不产 image、既有测试仅 https 一例。
+  description，契约面字节漂移）。**存量面如实披露**：GET 路由的
+  `response_model=StoryMapSpec` 会对存库 dict 重校验，本波之前旧保存口落库
+  的非 http(s) 配图资产（编译路径不产 image，暴露面≈0）会在读取时 500——
+  读取面显式降级为同一 typed 422（`story_asset_corrupt`），不放宽、不伪造，
+  重新保存即覆盖恢复（有测试）。
 - 无新字段、无 schema 变化、无新端点；`PUBLIC_MUTATING_ALLOWLIST` 零新增。
 
 ### WP7 旅程 j96（mock、@smoke）

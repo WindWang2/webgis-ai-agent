@@ -59,7 +59,7 @@ function renderEditor(spec: StoryMapSpecDto = baseSpec(), overrides: Partial<Par
 
 beforeEach(() => {
   vi.clearAllMocks();
-  useToastStore.getState().clearToasts?.();
+  useToastStore.setState({ toasts: [] });
 });
 
 describe('TourEditor 章节列表', () => {
@@ -295,7 +295,7 @@ describe('TourEditor 保存流', () => {
       expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ schema_version: '1.1' }));
     });
     expect(saveMock.mock.calls[0][0]).toBe('s-test');
-    expect(useToastStore.getState().toasts.at(-1)?.kind ?? 'success').toBe('success');
+    expect(useToastStore.getState().toasts.at(-1)?.type ?? 'success').toBe('success');
   });
 
   it('422 逐字段回显；草稿保留可重试', async () => {

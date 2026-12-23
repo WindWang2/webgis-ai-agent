@@ -185,7 +185,7 @@ describe('validateDraft（后端规格上下限）', () => {
     ['t', 1.5, 't'],
   ] as Array<[string, number, string]>)('%s 越界 %j 报问题', (_label, value, field) => {
     const spec = baseSpec();
-    (spec.camera_keyframes![0] as Record<string, unknown>)[field] = value;
+    (spec.camera_keyframes![0] as unknown as Record<string, unknown>)[field] = value;
     expect(validateDraft(spec).some((i) => i.field === field)).toBe(true);
   });
 
@@ -234,7 +234,7 @@ describe('validateDraft（后端规格上下限）', () => {
 
   it('非法缓动报问题', () => {
     const spec = baseSpec();
-    (spec.camera_keyframes![0] as Record<string, unknown>).easing = 'bounce';
+    (spec.camera_keyframes![0] as unknown as Record<string, unknown>).easing = 'bounce';
     expect(validateDraft(spec).some((i) => i.field === 'easing')).toBe(true);
   });
 });
@@ -275,9 +275,9 @@ describe('compareSpecDraft（保存后回读比对）', () => {
 
   it('回读注入 asset_revision 与空缺默认值不误报', () => {
     const sent = baseSpec();
-    delete (sent.camera_keyframes![1] as Partial<typeof sent.camera_keyframes![1]>).easing;
+    delete sent.camera_keyframes![1].easing;
     const received = JSON.parse(JSON.stringify(sent)) as StoryMapSpecDto;
-    (received as Record<string, unknown>).asset_revision = 7;
+    (received as unknown as Record<string, unknown>).asset_revision = 7;
     received.camera_keyframes![1].easing = 'ease_in_out';
     expect(compareSpecDraft(sent, received)).toBeNull();
   });
@@ -286,11 +286,14 @@ describe('compareSpecDraft（保存后回读比对）', () => {
     const sent = baseSpec();
     delete sent.chapters[0].image;
     delete sent.chapters[0].image_alt;
-    const received = JSON.parse(JSON.stringify(sent)) as StoryMapSpecDto;
+    const received = JSON.parse(JSON.stringify(sent)) as unknown as {
+      chapters: Array<Record<string, unknown>>;
+      camera_keyframes: Array<Record<string, unknown>>;
+    };
     received.chapters[0].image = null;
     received.chapters[0].image_alt = null;
-    received.camera_keyframes = received.camera_keyframes?.map((kf) => ({ ...kf, scene: null }));
-    expect(compareSpecDraft(sent, received)).toBeNull();
+    received.camera_keyframes = received.camera_keyframes.map((kf) => ({ ...kf, scene: null }));
+    expect(compareSpecDraft(sent, received as unknown as StoryMapSpecDto)).toBeNull();
   });
 
   it('章节顺序变化被定位', () => {

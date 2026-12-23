@@ -85,7 +85,7 @@ test.describe('journey-96 导览编辑器冒烟 @smoke', () => {
   test.skip(MODE !== 'mock', 'mock-mode variant');
   test.setTimeout(300_000);
 
-  test('打开编辑器 → 新增一站 → 当前视角设为关键帧 → 上移一章 → 保存 → 刷新回读一致', async ({ page }) => {
+  test('打开编辑器 → 新增一站 → 当前视角设为关键帧 → 上移一章 → 保存 → 刷新回读一致', async ({ page }, testInfo) => {
     const pageErrors: Error[] = [];
     page.on('pageerror', (err) => pageErrors.push(err));
     await seedAuthUser(page);
@@ -133,6 +133,7 @@ test.describe('journey-96 导览编辑器冒烟 @smoke', () => {
     await expect(kfList.locator('li')).toHaveCount(1);
     const zoomValue = await drawer.getByTestId('tour-editor-kf-zoom-0').inputValue();
     expect(zoomValue).not.toBe('');
+    await drawer.screenshot({ path: testInfo.outputPath('j96-editor-keyframes.png') });
 
     // 上移一章：把第二行（万神殿）上移到第一位。
     await drawer.locator('[data-tour-chapter="tour-2"]')
@@ -146,6 +147,7 @@ test.describe('journey-96 导览编辑器冒烟 @smoke', () => {
     // 保存：POST 落账 + GET 回读 → 脏徽标消失。
     await drawer.getByTestId('tour-editor-save').click();
     await expect(story.getByTestId('tour-editor-dirty-badge')).toBeHidden({ timeout: 30_000 });
+    await drawer.screenshot({ path: testInfo.outputPath('j96-editor-after-save.png') });
     expect(state.posts).toBe(1);
     const posted = state.saved as {
       chapters: Array<{ id: string; title: string; duration_hint_s: number }>;
@@ -176,6 +178,9 @@ test.describe('journey-96 导览编辑器冒烟 @smoke', () => {
     await story2.getByTestId('tour-editor-toggle').click();
     await expect(story2.getByTestId('tour-editor-chapter-list').locator('li')).toHaveCount(3);
     await expect(story2.getByTestId('tour-editor-dirty-badge')).toBeHidden();
+    await story2.getByTestId('tour-editor-drawer').screenshot({
+      path: testInfo.outputPath('j96-reload-readback.png'),
+    });
     await story2.close();
 
     expect(pageErrors).toEqual([]);
