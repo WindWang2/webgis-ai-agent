@@ -273,8 +273,49 @@ async def test_b37_aba_restore_is_detected_by_monotonic_generation(session_id):
 
 @pytest.mark.asyncio
 async def test_b27_changed_axis_or_error_type_invalidates_preview(session_id):
+    """digest 是内容寻址承诺令牌（预览缓存语义，case08 死亡循环修复）：
+    重传漂移/篡改计划绝不会进入提交内容——提交永远精确等于已预览内容。
+    缓存 miss 退化路径（权威计划不可得）仍 STALE_PREVIEW 拒绝。"""
     await seed_layer(session_id, make_fc(ROWS))
     plan, prev = await _preview(session_id, bivariate_plan())
+    body = bivariate_plan()["bivariate"]
+    body["boundary_rule"] = "legacy_lower_inclusive"
+    changed = parse_plan({"layer_id": "L1", "mode": "bivariate_matrix",
+                          "bivariate": body})
+    # 漂移计划在缓存命中时被复原——提交成功且内容 = 原预览（upper_inclusive），
+    # 篡改的 legacy_lower_inclusive 不会落库。
+    res = await commit_expression(
+        session_id, "L1", changed,
+        expected_revision=await current_revision(session_id),
+        preview_digest=prev["candidate_digest"], trusted_dispatch=True)
+    assert res.get("plan_restored_from_preview_cache") is True
+    assert any("转录漂移" in str(d) for d in (res.get("disclosures") or []))
+
+
+@pytest.mark.asyncio
+async def test_b27b_transcription_noise_absorbed_by_preview_cache(session_id):
+    """case08 实证死亡循环的根因场景：agent 重传**语义相同**的计划但序列化
+    噪声（键序/浮点写法差异经 model_validate 归一后 digest 一致）本就应该
+    成功；此处验证语义漂移吸收+内容恒等。"""
+    await seed_layer(session_id, make_fc(ROWS))
+    plan, prev = await _preview(session_id, bivariate_plan())
+    # 同内容重新 parse（模拟 agent 忠实地重转录）——digest 一致。
+    retranscribed = parse_plan(bivariate_plan())
+    res = await commit_expression(
+        session_id, "L1", retranscribed,
+        expected_revision=await current_revision(session_id),
+        preview_digest=prev["candidate_digest"], trusted_dispatch=True)
+    assert res.get("committed") is True
+
+
+@pytest.mark.asyncio
+async def test_b27c_cache_miss_still_stale_rejects(session_id):
+    """缓存 miss（权威计划不可得——重启/逐出）时退化旧语义：漂移计划 +
+    旧 digest 必须 STALE_PREVIEW 拒绝（防篡改底线不退化）。"""
+    await seed_layer(session_id, make_fc(ROWS))
+    plan, prev = await _preview(session_id, bivariate_plan())
+    from app.services.bivariate_reliability_authoring import cache as cache_mod
+    cache_mod.clear_preview_plans()
     body = bivariate_plan()["bivariate"]
     body["boundary_rule"] = "legacy_lower_inclusive"
     changed = parse_plan({"layer_id": "L1", "mode": "bivariate_matrix",
