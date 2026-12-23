@@ -25,6 +25,15 @@
 - **新增文件**：上列 7 个（2 源码 + 3 测试 + 1 旅程 + 1 ADR + planning 4 册）。
 - **修改文件**：spec.py（+13 行）、story-view.tsx（接线 ~90 行）、registry.ts（恰 1 行）、story.json ×2（纯新增键）、三处文档、test_adr_numbering.py（+5 行）。
 
+## 字段清单（WP1）
+
+- **可编辑**：章节顺序 / 增删（至少保留一章）；章节标题、正文、时长提示；章节配图 URL（http(s) ≤2048）与替代文本（≤512）；本章可见图层（当前地图图层多选 ≤32）；相机关键帧时刻 t（0–1）、中心、缩放（0–18）、俯仰（0–60）、方位（−180–180）、缓动（linear / ease_in_out）；「当前视角设为关键帧」「跳到这一帧」。
+- **只读**：`linked_widgets` 数据（删章级联仅摘除失效 `chapter_id` 引用，数据保留）、`audio_narrative`（删章时该章词条随章同删）、`metadata` 引擎字段、章节 `arc_role` / `source_stage_ids` / `highlight_refs` / `linked_widget_ids`、关键帧 `scene`；`schema_version` 与未知键经全量 JSON 草稿原样 round-trip；故事简报面板数据面零改动。
+
+## CHANGELOG 条目草稿（不改 CHANGELOG.md）
+
+- PR #2501 p3: StoryMap 导览编辑器——会话属主可视化编辑章节顺序/标题/正文/时长、配图与可见图层、相机关键帧与「当前视角设为关键帧」，既有规格接口保存并回读逐字段比对；匿名回放保持只读（ADR-0360，旅程 j96）。
+
 ## 验证命令与输出摘要（Test Evidence）
 
 - `pytest tests/unit -k storymap --no-cov -q` → **183 passed, 3 skipped**（首遍 182 passed 于 review 清偿前；清偿新增 legacy 降级用例后二遍 183 passed——关键验证两遍均绿）（其中本波新增 25 例：test_storymap_tour_editor_api.py；「贴分布」：422 越界族 9、归属面 4、保存/回读/级联 6、载荷面 4、roundtrip 保真 1、损坏恢复 2）。
