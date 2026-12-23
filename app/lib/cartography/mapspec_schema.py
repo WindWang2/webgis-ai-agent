@@ -111,6 +111,12 @@ SCENARIO_MODES = ("split_view", "swipe_compare")
 #: 3d = 要素垂直挤出（fill-extrusion 高度通道激活），terrain 可选共呈。
 SCENE_MODES: Tuple[str, ...] = ("2d", "2.5d", "3d")
 
+#: 投影类型词表（qa-rep5 Case-23；additive）。maplibre-gl 6.x ``setProjection``
+#: 原生支持面——mercator 是默认（缺失语义），globe/vertical-perspective 为
+#: 极区/全球态势图刚需（墨卡托高纬畸变的合法替代）。词表与前端渲染端
+#: 双端锁定，不开放表达式形态（agent 面只出字面类型名）。
+SCENE_PROJECTION_TYPES: Tuple[str, ...] = ("mercator", "globe", "vertical-perspective")
+
 # ── v1.5 additive：CartoIR 语义层词表（C11）──────────────────────────────
 
 #: 可见性提示词表（v1.5）。生产方 = scale_rules.ScaleTier.visibility_hints
@@ -462,6 +468,20 @@ class SceneAssetSpec(_SpecModel):
     provenance_ref: Optional[StrictStr] = None
 
 
+class SceneProjectionSpec(_SpecModel):
+    """投影声明（qa-rep5 Case-23 additive；presentation 面）。
+
+    maplibre ``setProjection`` 直通参数：``type`` 词表字面（缺失 = mercator
+    既有语义，存量 spec 行为不变）；``center`` 为 vertical-perspective 的
+    视点中心 [lng, lat]（极方位视角用——如 [0, 90] 北极上空）；其余类型
+    center 被渲染端忽略（declared-but-inert 不拒绝）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal[SCENE_PROJECTION_TYPES]  # type: ignore[valid-type]
+    center: Optional[List[Number]] = None
+
+
 class MapSceneConfig(_SpecModel):
     """顶层场景配置（v1.4 additive；缺失 = 既有 2d 语义）。
 
@@ -486,6 +506,8 @@ class MapSceneConfig(_SpecModel):
     #: v1.7 additive（G3D02）：三维场景资产表（有界 MAX_SCENE_ASSETS）。
     assets: Optional[List[SceneAssetSpec]] = Field(
         default=None, max_length=MAX_SCENE_ASSETS)
+    #: qa-rep5 additive（Case-23）：投影声明（缺失 = mercator 既有语义）。
+    projection: Optional[SceneProjectionSpec] = None
 
 
 class MapSpecLabelZoomBand(_SpecModel):

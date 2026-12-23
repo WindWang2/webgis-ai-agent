@@ -94,6 +94,18 @@ export function sceneCameraIdentity(committed: unknown): string {
   return `${mode}:${pitch}:${bearing}:${transition}:${exag}:${terrainSrc}`
 }
 
+/** qa-rep5 Case-23：spec scene.projection 身份派生（type+center 稳定串）。
+ *  缺失 = "mercator"（既有语义；spec 是投影状态的唯一属主）。 */
+export function sceneProjectionIdentity(committed: unknown): string {
+  const scene = (committed as {
+    scene?: { projection?: { type?: string; center?: unknown } }
+  } | null)?.scene
+  const proj = scene && typeof scene === "object" ? scene.projection : undefined
+  if (!proj || typeof proj !== "object" || typeof proj.type !== "string") return "mercator"
+  const center = Array.isArray(proj.center) ? proj.center.join(",") : ""
+  return `${proj.type}:${center}`
+}
+
 /** Identity of spec-driven 3D scene assets（v1.7 G3D02）：mode + 资产
  *  （id/source/visible/placement/lod 的稳定串）。图层开关等 presentation
  *  变更不触发 3D 同步效应（资产挂载是 scene 域事实）。 */
@@ -1082,6 +1094,35 @@ export function MapPanel({
     if (!map || !mapReady) return
     renderer.syncSceneAssets(map, getCommittedMapSpec(), sessionId)
   }, [mapReady, sceneAssetsKey, currentMapStyle, sessionId])
+
+  // qa-rep5 Case-23：spec 驱动投影应用（terrain 同款幂等模式）。scene.projection
+  // 缺失时回落 mercator 默认——spec 是投影态唯一属主，无第二写方，无条件应用安全。
+  const sceneProjectionKey = useSyncExternalStore(
+    subscribeMapSpecLive,
+    () => sceneProjectionIdentity(getCommittedMapSpec()),
+    () => sceneProjectionIdentity(getCommittedMapSpec()),
+  )
+  useEffect(() => {
+    const map = mapRef.current?.getMap()
+    if (!map || !mapReady) return
+    const scene = (getCommittedMapSpec() as {
+      scene?: { projection?: { type?: string; center?: [number, number] } }
+    } | null)?.scene
+    const proj = scene && typeof scene === "object" ? scene.projection : undefined
+    try {
+      if (proj && typeof proj.type === "string" && proj.type !== "mercator") {
+        map.setProjection({
+          type: proj.type as never,
+          ...(Array.isArray(proj.center) ? { center: proj.center } : {}),
+        } as never)
+      } else {
+        map.setProjection(undefined as never)
+      }
+    } catch {
+      // 旧底图样式已声明 projection 或样式未就绪时 setProjection 可抛——
+      // 幂等重放（key 不变则 effect 不重复跑）保证下帧重试路径在场。
+    }
+  }, [mapReady, sceneProjectionKey, currentMapStyle])
 
   // G3D05（ADR-0275）：Agent 场景写入 → is3D 单向桥。此前 set_map_scene
   // 只写 spec，is3D 闸门留在 false，Agent 的 3D 场景从不激活（语义动作
