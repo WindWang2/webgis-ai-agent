@@ -297,7 +297,7 @@ export function collectCartographicRuntimeObservation(
           }
         }
         const queryable = [...sourceTypes.entries()]
-          .filter(([, t]) => t !== 'raster' && t !== 'image')
+          .filter(([, t]) => t !== 'raster' && t !== 'image' && t !== 'vector')
           .map(([sid]) => sid);
         if (!queryable.length) return undefined;
         let total = 0;
