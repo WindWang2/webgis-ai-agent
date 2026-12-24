@@ -204,7 +204,25 @@
       "createdNote": "订阅已创建——握手{state}。",
       "emailNote": "邮件摘要渠道尚未实现——仓库无邮件发送配置与实现，如实登记；当前仅支持 Webhook 出站。",
       "scopeAllTypes": "全部类型",
-      "scopeAllSeverities": "全部严重程度"
+      "scopeAllSeverities": "全部严重程度",
+      "channelLabel": "渠道",
+      "channel_webhook": "Webhook",
+      "channel_dingtalk": "钉钉机器人",
+      "channel_feishu": "飞书机器人",
+      "channel_wecom": "企业微信机器人",
+      "channel_email_digest": "邮件摘要",
+      "signKeyAria": "平台加签密钥（可选）",
+      "signKeyPlaceholder": "SEC…（机器人「加签」安全设置的密钥）",
+      "recipientsAria": "收件人列表",
+      "recipientsPlaceholder": "a@example.com, b@example.com（逗号分隔，≤10 个）",
+      "cadenceLabel": "摘要节奏",
+      "cadence_daily": "每日窗口",
+      "cadence_weekly": "每周窗口",
+      "subjectPrefixAria": "邮件主题前缀（可选）",
+      "channelsNote": "渠道支持：Webhook 通用签名 / 钉钉、飞书、企业微信机器人（官方主机白名单 + 平台加签）/ 邮件摘要（SMTP 未配置时如实拒收）。IM 目标地址限定各平台官方主机。",
+      "emailUrlNote": "邮件摘要渠道无目标 URL——收件人即投递目标。",
+      "maskSignKey": "加签密钥 {key}",
+      "maskRecipients": "收件人 ×{count} · {cadence}"
     },
     "health": {
       "title": "投递健康",
@@ -220,7 +238,8 @@
       "noFailure": "无失败记录",
       "stuck": "滞留投递中 {count} 条",
       "nextRetry": "下次重试",
-      "noRetry": "无排定重试"
+      "noRetry": "无排定重试",
+      "channel": "渠道"
     }
   }
 }

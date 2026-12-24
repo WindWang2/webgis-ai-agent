@@ -535,7 +535,7 @@ def test_sweep_task_body_commits_and_fails_open(db, monkeypatch):
         ND, "sweep_stuck_deliveries",
         lambda s, **k: [row.id])
     result = ND.workflow_notification_delivery_sweep.run()
-    assert result == {"swept": [row.id], "healed": []}
+    assert result == {"swept": [row.id], "healed": [], "healed_retry": []}
     assert calls["commit"] == 1
 
     def _boom(s, **k):
@@ -546,4 +546,4 @@ def test_sweep_task_body_commits_and_fails_open(db, monkeypatch):
         ND, "requeue_unattempted_deliveries",
         lambda s, **k: ["wfnd_x"])
     result = ND.workflow_notification_delivery_sweep.run()
-    assert result == {"swept": [], "healed": ["wfnd_x"]}  # fail-open
+    assert result == {"swept": [], "healed": ["wfnd_x"], "healed_retry": []}  # fail-open

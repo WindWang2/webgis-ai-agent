@@ -51,7 +51,12 @@ from app.models.workflow_notification_outbound import (
     DELIVERY_SUPERSEDED,
     DELIVERY_SUCCESS,
     HANDSHAKE_FAILED,
+    # PENDING/NOT_CONFIGURED 为测试面经模块属性引用的重导出（非本文件直用）
+    # ——noqa 同 DELIVERY_STATUSES 词表透出先例。
+    HANDSHAKE_PENDING,  # noqa: F401 — 测试面透出
+    REASON_CHANNEL_NOT_CONFIGURED,  # noqa: F401 — 测试面透出
     HANDSHAKE_VERIFIED,
+    REASON_CHANNEL_PERMANENT,
     REASON_CONNECTION_ERROR,
     REASON_DISABLED,
     REASON_HTTP_ERROR,
@@ -60,6 +65,7 @@ from app.models.workflow_notification_outbound import (
     REASON_REDIRECT_BLOCKED,
     REASON_RESPONSE_INVALID,
     REASON_ROW_MISSING,
+    REASON_URL_REJECTED,
     REASON_SUPERSEDED,
     REASON_TIMEOUT,
     SEVERITIES,
@@ -625,17 +631,64 @@ def _validate_channel(channel: str) -> None:
         raise DeliveryError(
             "CHANNEL_INVALID",
             f"channel 词表外：{channel}（合法：{', '.join(SUBSCRIPTION_CHANNELS)}）")
+
+
+def validate_channel_subscription(
+    channel: str,
+    target_url: str,
+    channel_config: Optional[dict],
+) -> dict:
+    """渠道化订阅校验（ADR-0361）：词表门 → 适配器目标/配置校验 → 渠道门。
+
+    - IM 渠道（dingtalk/feishu/wecom）：目标 host 必须在平台官方白名单，
+      再叠加既有 egress+SSRF 链（调用方执行——双门串联）；channel_config
+      固定词表（sign_key）；缺加签密钥在握手/发送时如实报错；
+    - email_digest：target_url 必须为空（无 URL 语义）；配置经
+      ``validate_email_config``（recipients/cadence）；SMTP 环境未配置 →
+      ``CHANNEL_NOT_CONFIGURED``（typed 422——已实现但未配置）；
+    - webhook：现状不变（形状门 + 既有出站策略链）。
+
+    返回规范化后的 channel_config（落库形态）。"""
+    _validate_channel(channel)
+    # 延迟导入——适配层反向引用本模块（避免循环 import）。
+    from app.services.workflow_runtime.notification_channels import get_adapter
+    from app.services.workflow_runtime.notification_channels.email_digest import (
+        validate_email_config,
+    )
+
+    adapter = get_adapter(channel)
+    if adapter is None:  # 词表与注册表失同步的防御面
+        raise DeliveryError("CHANNEL_INVALID", f"渠道未注册：{channel}")
+    config = dict(channel_config or {})
     if channel == CHANNEL_EMAIL_DIGEST:
-        # WP4 取舍：仓内无邮件发送基建——渠道登记为未实现，如实拒收。
+        if target_url:
+            raise DeliveryError(
+                "TARGET_URL_INVALID", "email_digest 渠道无目标 URL 语义（target_url 必须为空）")
+        from app.services.workflow_runtime.notification_channels.email_digest import (
+            smtp_config,
+        )
+
+        if not smtp_config().get("configured"):
+            # 渠道门先于配置门：SMTP 环境未配置 = 渠道不可用（typed 422）。
+            raise DeliveryError(
+                "CHANNEL_NOT_CONFIGURED",
+                "email_digest 渠道未配置 SMTP（GIS_SMTP_HOST/PORT/FROM）——ADR-0361 WP5")
+        return validate_email_config(config)
+    if channel != CHANNEL_WEBHOOK:
+        # IM 渠道：平台官方主机白名单（精确 host 匹配，与既有 SSRF/egress
+        # 双门串联——白名单在前）。
+        try:
+            adapter.validate_target(target_url)
+        except ValueError as exc:
+            raise DeliveryError("TARGET_URL_REJECTED", str(exc)) from exc
+    # 渠道配置词表校验覆盖全部非 email 渠道（webhook 的 config_keys=()——
+    # 任何键即拒，杜绝任意键入库）。
+    unknown = sorted(set(config) - set(adapter.config_keys()))
+    if unknown:
         raise DeliveryError(
-            "CHANNEL_NOT_IMPLEMENTED",
-            "email_digest 渠道未实现（仓库无邮件发送配置与实现）——ADR-0356 如实登记")
-
-
-def _cap_count(db: Session, project_id: str) -> int:
-    return db.query(WorkflowNotificationSubscription).filter(
-        WorkflowNotificationSubscription.project_id == project_id,
-    ).count()
+            "CHANNEL_CONFIG_INVALID",
+            f"channel_config 词表外键：{', '.join(unknown)}")
+    return config
 
 
 def _serialize_project_writes(db: Session, project_id: str) -> None:
@@ -689,18 +742,44 @@ def _run_handshake_gate(
     target_url: str,
     secret_digest: str,
     handshake_performer: Optional[HandshakePerformer],
+    *,
+    channel: str = CHANNEL_WEBHOOK,
+    channel_config: Optional[dict] = None,
 ) -> Tuple[str, bool, HandshakeInfo]:
     """握手门控：通过 → (verified, 可启用)；未过 → (failed, 强制禁用)。
     第三项 ``info`` 供调用方向用户如实披露未通过的原因（typed 原因码）。
 
     注入契约统一 ``(target_url, *, secret_digest) -> (ok, info)``——生产
-    默认 ``perform_handshake``，测试注入同形桩。"""
-    performer = handshake_performer or perform_handshake
+    默认按渠道路由（webhook=挑战回显；IM=探针；email=直过），测试注入
+    同形桩。"""
+    if handshake_performer is not None:
+        performer = handshake_performer
+    elif channel == CHANNEL_WEBHOOK:
+        performer = perform_handshake
+    else:
+        from app.services.workflow_runtime.notification_channels import (
+            get_adapter,
+            perform_channel_handshake,
+        )
+
+        adapter = get_adapter(channel)
+
+        def performer(url: str, *, secret_digest: str) -> Tuple[bool, HandshakeInfo]:  # noqa: E306
+            return perform_channel_handshake(
+                adapter, target_url=url, secret_digest=secret_digest,
+                config=dict(channel_config or {}))
+
     ok, info = performer(target_url, secret_digest=secret_digest)
     state, enabled = (
         (HANDSHAKE_VERIFIED, True) if ok else (HANDSHAKE_FAILED, False)
     )
     return state, enabled, info
+
+
+def _cap_count(db: Session, project_id: str) -> int:
+    return db.query(WorkflowNotificationSubscription).filter(
+        WorkflowNotificationSubscription.project_id == project_id,
+    ).count()
 
 
 def create_subscription(
@@ -714,6 +793,7 @@ def create_subscription(
     workflow_id: Optional[str] = None,
     event_types: Optional[List[str]] = None,
     severities: Optional[List[str]] = None,
+    channel_config: Optional[dict] = None,
     secret: Optional[str] = None,
     handshake_performer: Optional[HandshakePerformer] = None,
     url_validator: Optional[Callable[[str], str]] = None,
@@ -721,6 +801,10 @@ def create_subscription(
 ) -> Tuple[WorkflowNotificationSubscription, str]:
     """创建订阅（写守卫 + 上限 + 词表 + URL 出站校验 + 握手门控）。
 
+    渠道化（ADR-0361）：``channel_config`` 为渠道私有配置（email 的
+    recipients/cadence；IM 的 sign_key）。IM 渠道的平台加签密钥需发送侧
+    持明文——``secret`` 参数（或生成密钥）同时落 ``channel_config.sign_key``
+    （视图一律掩码；webhook 渠道仍只存摘要，行为零变化）。
     返回 (row, 明文密钥)——明文仅此一次可得。``handshake_result`` 传入
     字典则回收本次握手结果（``handshake_result["handshake"]``），路由据此
     回显未通过的原因；不传则丢弃（返回形状不变）。"""
@@ -732,13 +816,24 @@ def create_subscription(
         raise DeliveryError(
             "SUBSCRIPTION_LIMIT_EXCEEDED",
             f"每项目订阅上限 {MAX_SUBSCRIPTIONS_PER_PROJECT} 条")
-    validate_url_shape(target_url)
-    validator = url_validator or validate_target_url
-    validator(target_url)
+    normalized_config = validate_channel_subscription(channel, target_url, channel_config)
+    if channel != CHANNEL_EMAIL_DIGEST:
+        validate_url_shape(target_url)
+        validator = url_validator or validate_target_url
+        validator(target_url)
 
     plaintext = secret or generate_secret()
     digest = secret_digest_of(plaintext)
-    state, enabled, info = _run_handshake_gate(target_url, digest, handshake_performer)
+    from app.services.workflow_runtime.notification_channels import (
+        get_adapter as _get_adapter_create)
+
+    if "sign_key" in _get_adapter_create(channel).config_keys():
+        # 平台加签需要明文密钥——以 channel_config 承载（掩码纪律）；wecom
+        # 无加签（config_keys 为空），绝不落无用途明文（P2-2 清偿）。
+        normalized_config.setdefault("sign_key", plaintext)
+    state, enabled, info = _run_handshake_gate(
+        target_url, digest, handshake_performer,
+        channel=channel, channel_config=normalized_config)
     if handshake_result is not None:
         handshake_result["handshake"] = info
     row = WorkflowNotificationSubscription(
@@ -748,6 +843,7 @@ def create_subscription(
         event_types=_dedupe(event_types),
         severities=_dedupe(severities),
         channel=channel,
+        channel_config=normalized_config or None,
         target_url=target_url,
         secret_digest=digest,
         enabled=enabled,
@@ -802,14 +898,16 @@ def update_subscription(
     workflow_id: Optional[str] = None,
     event_types: Optional[List[str]] = None,
     severities: Optional[List[str]] = None,
+    channel_config: Optional[dict] = None,
     enabled: Optional[bool] = None,
     rotate_secret: bool = False,
     handshake_performer: Optional[HandshakePerformer] = None,
     url_validator: Optional[Callable[[str], str]] = None,
     handshake_result: Optional[Dict[str, HandshakeInfo]] = None,
 ) -> Tuple[WorkflowNotificationSubscription, Optional[str]]:
-    """部分更新（写守卫）。url/密钥变更 → 强制重握手；启用请求在
+    """部分更新（写守卫）。url/密钥/渠道配置变更 → 强制重握手；启用请求在
     未 verified 时触发重握手，仍败则保持禁用（spec：握手未通过不启用）。
+    channel 仅创建面可定（append-only 渠道语义——改渠道即删建新订阅）。
     返回 (row, 轮换明文或 None)——rotate_secret 时新明文仅此一次可得，
     不回吐则接收方永远无法校验（轮换即死密钥）。``handshake_result``
     同 ``create_subscription``：传入字典则回收本次握手结果。"""
@@ -821,11 +919,34 @@ def update_subscription(
 
     url_changed = target_url is not None and target_url != row.target_url
     secret_changed = bool(rotate_secret)
+    config_changed = channel_config is not None
     if target_url is not None:
-        validate_url_shape(target_url)
-        validator = url_validator or validate_target_url
-        validator(target_url)
-        row.target_url = target_url
+        if row.channel == CHANNEL_EMAIL_DIGEST:
+            # email 无 URL 语义：显式传空 = no-op；非空 = typed 拒收。
+            if target_url:
+                raise DeliveryError(
+                    "TARGET_URL_INVALID", "email_digest 渠道无目标 URL 语义（target_url 必须为空）")
+            row.target_url = ""
+        else:
+            validate_url_shape(target_url)
+            validator = url_validator or validate_target_url
+            validator(target_url)
+            if row.channel != CHANNEL_WEBHOOK:
+                # P1-1 清偿（独立 review）：创建面白名单不能在更新面失守——
+                # IM 渠道改 URL 同样过平台官方主机白名单（与 SSRF/egress 双门）。
+                from app.services.workflow_runtime.notification_channels import (
+                    get_adapter as _get_adapter)
+
+                try:
+                    _get_adapter(row.channel).validate_target(target_url)
+                except ValueError as exc:
+                    raise DeliveryError("TARGET_URL_REJECTED", str(exc)) from exc
+            row.target_url = target_url
+    if config_changed:
+        # 渠道私有配置更新（email 的 recipients/cadence；IM 的 sign_key）——
+        # 与创建面同一渠道化校验（含 SMTP 配置门）。
+        row.channel_config = validate_channel_subscription(
+            row.channel, row.target_url, channel_config)
     if workflow_id is not None:
         row.workflow_id = workflow_id or None
     if event_types is not None or severities is not None:
@@ -838,15 +959,24 @@ def update_subscription(
     if rotate_secret:
         rotated_plaintext = generate_secret()
         row.secret_digest = secret_digest_of(rotated_plaintext)
+        from app.services.workflow_runtime.notification_channels import (
+            get_adapter as _get_adapter_rot)
+        if "sign_key" in _get_adapter_rot(row.channel).config_keys():
+            # P2-3 清偿（独立 review）：平台加签渠道轮换密钥必须同步
+            # channel_config.sign_key——否则平台侧换钥后 310000/19021。
+            cfg = dict(row.channel_config or {})
+            cfg["sign_key"] = rotated_plaintext
+            row.channel_config = cfg
 
     wants_enable = enabled is True
     needs_handshake = (
-        url_changed or secret_changed
+        url_changed or secret_changed or config_changed
         or (wants_enable and row.handshake_state != HANDSHAKE_VERIFIED)
     )
     if needs_handshake:
         state, can_enable, info = _run_handshake_gate(
-            row.target_url, row.secret_digest, handshake_performer)
+            row.target_url, row.secret_digest, handshake_performer,
+            channel=row.channel, channel_config=row.channel_config)
         row.handshake_state = state
         row.handshake_attempted_at = _utcnow()
         row.enabled = bool(enabled if enabled is not None else row.enabled) and can_enable
@@ -904,10 +1034,9 @@ def _matches(
     subscription: WorkflowNotificationSubscription,
     notification: WorkflowNotification,
 ) -> bool:
-    """订阅×事件匹配矩阵：enabled∧verified∧webhook + 类型/严重/工作流过滤。"""
+    """订阅×事件匹配矩阵：enabled∧verified（渠道不限——ADR-0361 五渠道
+    均可达；渠道仅决定传输面）+ 类型/严重/工作流过滤。"""
     if not subscription.enabled or subscription.handshake_state != HANDSHAKE_VERIFIED:
-        return False
-    if subscription.channel != CHANNEL_WEBHOOK:
         return False
     types = subscription.event_types or []
     if types and notification.type not in types:
@@ -1049,6 +1178,7 @@ def deliver_one(
     *,
     http_post: Optional[Callable[..., Tuple[int, str]]] = None,
     enqueue: Optional[Callable[[str, float], None]] = None,
+    smtp_send: Optional[Callable[..., None]] = None,
 ) -> DeliveryOutcome:
     """单次投递尝试（幂等状态机）：
 
@@ -1135,30 +1265,97 @@ def deliver_one(
     status_code: Optional[int] = None
     reason = REASON_OK
     error_text = ""
-    try:
-        status_code, text = post(
-            sub.target_url, body=body, secret_digest=sub.secret_digest,
-            timeout_s=READ_TIMEOUT_S,
-            extra_headers={
-                "X-WebGIS-Event-Id": note.id,
-                "X-WebGIS-Delivery-Id": row.id,
-            },
+    permanent = False
+    from app.services.workflow_runtime.notification_channels import get_adapter
+
+    adapter = get_adapter(sub.channel)
+    if adapter is None:  # 词表失同步防御——配置类永久失败
+        reason = REASON_CHANNEL_PERMANENT
+        permanent = True
+        error_text = f"channel not registered: {sub.channel}"
+    elif sub.channel == CHANNEL_EMAIL_DIGEST:
+        from app.services.workflow_runtime.notification_channels.email_digest import (
+            deliver_email_digest,
         )
-        if 200 <= status_code < 300:
-            reason = REASON_OK
-        elif 300 <= status_code < 400:
+
+        try:
+            status_code, text = deliver_email_digest(
+                db, sub, note, smtp_send=smtp_send)
+        except DeliveryError as exc:
+            # 渠道配置类 typed 异常（如收件人脏数据）——永久失败。
+            reason = REASON_CHANNEL_PERMANENT
+            permanent = True
+            error_text = str(exc)[:300]
+        except Exception as exc:  # noqa: BLE001 — smtplib 传输族走既有分类（可重试）
+            name = type(exc).__name__
+            reason = (REASON_TIMEOUT if "Timeout" in name
+                      else REASON_CONNECTION_ERROR)
+            error_text = str(exc)[:300]
+    else:
+        # P1-1 消费面兜底（独立 review）：发送前再过一次平台白名单——
+        # 创建/更新/重投/自愈全路径同门（历史行防御）。
+        if sub.channel != CHANNEL_WEBHOOK:
+            try:
+                adapter.validate_target(sub.target_url)
+            except ValueError as exc:
+                reason = REASON_URL_REJECTED
+                permanent = True
+                error_text = str(exc)[:300]
+        if reason == REASON_OK:
+            # P1-2 清偿（独立 review）：构造面异常（配置缺项）与传输面异常
+            # 分开——传输族（含 SSL/代理/分块错等非 Timeout/Connection 命名）
+            # 一律保持既有「可重试 connection_error」语义，绝不变永久。
+            try:
+                url, extra_headers, payload = adapter.build_request(
+                    target_url=sub.target_url, secret_digest=sub.secret_digest,
+                    config=dict(sub.channel_config or {}), body_text=body,
+                    event_id=note.id, delivery_id=row.id)
+            except Exception as exc:  # noqa: BLE001 — 配置类永久失败
+                reason = REASON_CHANNEL_PERMANENT
+                permanent = True
+                error_text = str(exc)[:300]
+            else:
+                try:
+                    status_code, text = post(
+                        url, body=payload, secret_digest=sub.secret_digest,
+                        timeout_s=READ_TIMEOUT_S,
+                        extra_headers={
+                            **(extra_headers or {}),
+                            "X-WebGIS-Event-Id": note.id,
+                            "X-WebGIS-Delivery-Id": row.id,
+                        },
+                    )
+                except Exception as exc:  # noqa: BLE001 — 既有异常族分类
+                    name = type(exc).__name__
+                    reason = (REASON_TIMEOUT if "Timeout" in name
+                              else REASON_CONNECTION_ERROR)
+                    error_text = str(exc)[:300]
+
+    # 渠道化判定（ADR-0361）：2xx 后经适配器 classify——ok / 可重试 /
+    # 永久失败（平台原始码落 last_error）；webhook 判定与既有语义一致。
+    verdict = None
+    if reason == REASON_OK and status_code is not None:
+        if 300 <= status_code < 400:
             # 不跟随重定向（R4 F168）：正文与 Location 一律不落账——
             # 它们可能带令牌，或是经重定向才可达的内网应答。
             reason = REASON_REDIRECT_BLOCKED
             error_text = f"HTTP {status_code} redirect not followed"
         else:
-            reason = REASON_HTTP_ERROR
-            # 远端错误页可能回显完整请求地址（含凭证）——脱敏后再落账。
-            error_text = sanitize_error_text(text)[:300]
-    except Exception as exc:  # noqa: BLE001 — 按异常族分类原因码
-        reason = _reason_from_exception(exc)
-        # requests 异常文本带 ``url: /hook?token=…``——脱敏后再落账。
-        error_text = sanitize_error_text(str(exc))[:300]
+            verdict = adapter.classify(status_code, text)  # type: ignore[union-attr]
+            if verdict.ok:
+                reason = REASON_OK
+            elif verdict.retryable:
+                reason = verdict.reason_code or REASON_HTTP_ERROR
+                error_text = sanitize_error_text(
+                    text or verdict.platform_code)[:300]
+            else:
+                reason = verdict.reason_code
+                permanent = True
+                error_text = sanitize_error_text(
+                    f"platform={verdict.platform_code}: {(text or '')[:250]}")[:300]
+    elif reason == REASON_OK:
+        # status_code 为 None 且无异常——不可达面，防御为可重试 http_error
+        reason = REASON_HTTP_ERROR
 
     if reason == REASON_OK:
         landed = _writeback(db, delivery_id, attempt,
@@ -1172,13 +1369,13 @@ def deliver_one(
         return {"result": "success", "status": status_code,
                 "result_landed": landed}
 
-    if attempt < MAX_ATTEMPTS:
+    if not permanent and attempt < MAX_ATTEMPTS:
         delay = _backoff_delay(attempt)
         landed = _writeback(db, delivery_id, attempt,
                             status=DELIVERY_RETRYING,
                             last_reason_code=reason,
                             last_http_status=status_code,
-                            last_error=error_text or None,
+                            last_error=sanitize_error_text(error_text)[:300] or None,
                             next_attempt_at=datetime.fromtimestamp(
                                 datetime.now(dt_timezone.utc).timestamp() + delay,
                                 dt_timezone.utc).replace(tzinfo=None))
@@ -1203,7 +1400,7 @@ def deliver_one(
                         status=DELIVERY_FAILED,
                         last_reason_code=reason,
                         last_http_status=status_code,
-                        last_error=error_text or None,
+                        last_error=sanitize_error_text(error_text)[:300] or None,
                         next_attempt_at=None)
     db.commit()
     return {"result": "failed", "reason": reason,
@@ -1238,6 +1435,7 @@ def list_deliveries(
 class DeliveryHealth(TypedDict, total=False):
     subscription_id: str
     target_url: str
+    channel: str
     enabled: bool
     handshake_state: str
     window: int
@@ -1297,6 +1495,7 @@ def delivery_health(
         healths.append(DeliveryHealth(
             subscription_id=sub.id,
             target_url=redact_target_url(sub.target_url),
+            channel=sub.channel or "",
             enabled=bool(sub.enabled),
             handshake_state=sub.handshake_state or "",
             window=len(rows),
@@ -1536,6 +1735,7 @@ def workflow_notification_delivery_sweep() -> Dict[str, object]:
 
     swept: List[str] = []
     healed: List[str] = []
+    healed_retry: List[str] = []
     try:
         with SessionLocal() as db:
             try:
@@ -1548,14 +1748,20 @@ def workflow_notification_delivery_sweep() -> Dict[str, object]:
             except Exception:  # noqa: BLE001 — 旁路面 fail-open
                 db.rollback()
                 logger.warning("[wf-notif-sweep] self-heal scan failed", exc_info=True)
+            try:
+                healed_retry = requeue_expired_retry_deliveries(db)
+            except Exception:  # noqa: BLE001 — 旁路面 fail-open
+                db.rollback()
+                logger.warning("[wf-notif-sweep] retry-heal scan failed", exc_info=True)
             db.commit()
     except Exception:  # noqa: BLE001 — 连接级失败同入 fail-open（P2-2 清偿）
         logger.warning("[wf-notif-sweep] session/connect failed", exc_info=True)
-        return {"swept": [], "healed": []}
-    if swept or healed:
+        return {"swept": [], "healed": [], "healed_retry": []}
+    if swept or healed or healed_retry:
         logger.warning(
-            "[wf-notif-sweep] swept=%s healed=%s", swept, healed)
-    return {"swept": swept, "healed": healed}
+            "[wf-notif-sweep] swept=%s healed=%s healed_retry=%s",
+            swept, healed, healed_retry)
+    return {"swept": swept, "healed": healed, "healed_retry": healed_retry}
 
 
 # ── 入队失败自愈（WP3 残余 3，ADR-0359）───────────────────────────────
@@ -1621,5 +1827,79 @@ def requeue_unattempted_deliveries(
         except Exception:  # noqa: BLE001 — 预算已扣（诚实计数），下轮扫描续扣至上限
             logger.warning(
                 "[wf-notif-sweep] self-heal enqueue failed delivery=%s", rid,
+                exc_info=True)
+    return healed
+
+
+def requeue_expired_retry_deliveries(
+    db: Session,
+    *,
+    now: Optional[datetime] = None,
+    enqueue: Optional[Callable[[str, float], None]] = None,
+    wait_s: float = SELF_HEAL_WAIT_S,
+    max_per_row: int = SELF_HEAL_MAX_PER_ROW,
+    limit: int = SELF_HEAL_BATCH,
+) -> List[str]:
+    """重试链行自愈（WP6，ADR-0361——ADR-0359 只覆盖首发无尝试行的续篇）：
+
+    ``retrying`` 行的 ``next_attempt_at`` **已过**（再叠加
+    ``SELF_HEAL_WAIT_S`` 余量窗——真实 countdown 链正常时任务会在
+    next_attempt_at 前后到达，60s 窗 ≥ 首档退避 30s 的 2 倍余量）且
+    self_heal 预算未耗尽 → 重试入队丢失（``_enqueue_celery`` 旁路吞异常 /
+    broker 丢消息的残余）→ 重新入队（countdown 0）交既有任务体再投。
+
+    有界性与预算语义与首发自愈同款：``self_heal_count`` 持久计数，先扣
+    预算（条件 UPDATE，rowcount=1 才入队），入队再失败也计入——杜绝坏
+    broker 下的无限循环；预算耗尽转手动重投（既有兜底不变）。并发安全：
+    status/过期窗/预算都进 WHERE；``next_attempt_at`` 同步推进（防同一行
+    每轮扫描重复烧预算）——清扫器同款「不改写既有结果字段」纪律：
+    last_reason_code/last_error 原样保留。执行期互斥由认领门保证（第二
+    执行者 rowcount=0 → skipped）；但若原重试任务仅被 broker 延迟超过自愈
+    窗且其首执行**失败**（行回 retrying），本自愈任务可再认领再投——同
+    事件存在二次出站窗口（有界：预算 ≤3），如实披露并接受（P2-5 清偿，
+    独立 review）。永不 raise。"""
+    enq = enqueue or _enqueue_celery
+    now_dt = now or _utcnow()
+    from datetime import timedelta
+
+    from sqlalchemy import update as sql_update
+
+    try:
+        cutoff = now_dt - timedelta(seconds=wait_s)
+        stale_ids = [
+            rid for (rid,) in db.query(WorkflowNotificationDelivery.id).filter(
+                WorkflowNotificationDelivery.status == DELIVERY_RETRYING,
+                WorkflowNotificationDelivery.next_attempt_at.isnot(None),
+                WorkflowNotificationDelivery.next_attempt_at < cutoff,
+                WorkflowNotificationDelivery.self_heal_count < max_per_row,
+            ).order_by(
+                WorkflowNotificationDelivery.next_attempt_at.asc(),
+            ).limit(max(1, int(limit))).all()
+        ]
+    except Exception:  # noqa: BLE001 — 自愈失败不炸调用方
+        logger.warning("[wf-notif-sweep] retry-heal scan failed", exc_info=True)
+        return []
+    healed: List[str] = []
+    for rid in stale_ids:
+        budgeted = db.execute(
+            sql_update(WorkflowNotificationDelivery)
+            .where(WorkflowNotificationDelivery.id == rid)
+            .where(WorkflowNotificationDelivery.status == DELIVERY_RETRYING)
+            .where(WorkflowNotificationDelivery.next_attempt_at.isnot(None))
+            .where(WorkflowNotificationDelivery.next_attempt_at < cutoff)
+            .where(WorkflowNotificationDelivery.self_heal_count < max_per_row)
+            .values(
+                self_heal_count=WorkflowNotificationDelivery.self_heal_count + 1,
+                next_attempt_at=now_dt,
+                updated_at=now_dt)
+            .execution_options(synchronize_session="fetch"))
+        if budgeted.rowcount != 1:
+            continue  # 并发清扫副本/迟到真任务认领先行——预算只扣一次
+        healed.append(rid)
+        try:
+            enq(rid, 0)
+        except Exception:  # noqa: BLE001 — 预算已扣（诚实计数），下轮扫描续扣至上限
+            logger.warning(
+                "[wf-notif-sweep] retry-heal enqueue failed delivery=%s", rid,
                 exc_info=True)
     return healed

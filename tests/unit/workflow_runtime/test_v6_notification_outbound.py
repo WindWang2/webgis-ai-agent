@@ -131,10 +131,12 @@ def test_create_rejects_non_absolute_or_non_http_url(db):
         assert ei.value.code == "TARGET_URL_INVALID", bad
 
 
-def test_create_email_digest_channel_rejected_not_implemented(db):
+def test_create_email_digest_channel_without_smtp_rejected_not_configured(db):
+    """ADR-0361 WP5：email_digest 已实现——SMTP 环境未配置时 typed
+    CHANNEL_NOT_CONFIGURED（不再是不实现门；配置门取代）。"""
     with pytest.raises(ND.DeliveryError) as ei:
-        _create(db, channel="email_digest")
-    assert ei.value.code == "CHANNEL_NOT_IMPLEMENTED"
+        _create(db, channel="email_digest", target_url="")
+    assert ei.value.code == "CHANNEL_NOT_CONFIGURED"
 
 
 def test_create_unknown_channel_rejected(db):
@@ -812,24 +814,36 @@ def test_channel_whitespace_rejected(db):
             url_validator=lambda u: u, handshake_performer=_ok_handshake)
 
 
-def test_channel_email_digest_not_implemented_typed(db):
-    """WP4 取舍：email_digest 登记词表但显式未实现——typed 拒收而非静默。"""
-    with pytest.raises(ND.DeliveryError) as excinfo:
+def test_channel_email_digest_needs_empty_target_and_config(db):
+    """ADR-0361 WP5：email_digest 无 URL 语义（带 URL → TARGET_URL_INVALID；
+    缺 recipients/cadence 配置 → CHANNEL_CONFIG_INVALID）。"""
+    with pytest.raises(ND.DeliveryError) as ei:
         ND.create_subscription(
             db, project_id=PROJ, user_id="owner", org_id=ORG_A,
             channel="email_digest", target_url="https://hooks.example.com/x",
             url_validator=lambda u: u, handshake_performer=_ok_handshake)
-    assert excinfo.value.code == "CHANNEL_NOT_IMPLEMENTED"
+    assert ei.value.code == "TARGET_URL_INVALID"
+    with pytest.raises(ND.DeliveryError) as ei2:
+        ND.create_subscription(
+            db, project_id=PROJ, user_id="owner", org_id=ORG_A,
+            channel="email_digest", target_url="",
+            url_validator=lambda u: u, handshake_performer=_ok_handshake)
+    assert ei2.value.code == "CHANNEL_NOT_CONFIGURED"
 
 
-def test_channel_webhook_is_only_deliverable(_clean_egress_env):
-    """投递面 channel 边界：非 webhook 订阅即使强行启用也不进 fanout 匹配
-    （纵深防御——_matches 的 channel 闸）。"""
-    sub = SimpleNamespace(
-        enabled=True, handshake_state=ND.HANDSHAKE_VERIFIED,
-        channel="email_digest", event_types=[], severities=[], workflow_id=None)
+def test_channel_matching_covers_all_enabled_verified(_clean_egress_env):
+    """ADR-0361：_matches 渠道闸移除——enabled∧verified 即可匹配，渠道仅
+    决定传输面（webhook/email/IM 同一匹配矩阵）；未验证仍不匹配。"""
     note = SimpleNamespace(type="budget_threshold_exceeded",
                            payload_json={"workflow_id": "w1"})
+    for channel in ("webhook", "email_digest", "dingtalk", "feishu", "wecom"):
+        sub = SimpleNamespace(
+            enabled=True, handshake_state=ND.HANDSHAKE_VERIFIED,
+            channel=channel, event_types=[], severities=[], workflow_id=None)
+        assert ND._matches(sub, note) is True, channel
+    sub = SimpleNamespace(
+        enabled=True, handshake_state=ND.HANDSHAKE_PENDING,
+        channel="dingtalk", event_types=[], severities=[], workflow_id=None)
     assert ND._matches(sub, note) is False
 
 

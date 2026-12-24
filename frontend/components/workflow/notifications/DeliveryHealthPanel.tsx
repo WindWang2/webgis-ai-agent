@@ -95,6 +95,12 @@ export function DeliveryHealthPanel({ projectId }: { projectId: string }) {
               <li key={h.subscription_id} data-testid={`wf-health-row-${h.subscription_id}`}
                 className="rounded-sm border border-[var(--theme-border)] px-1.5 py-1">
                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                  <span
+                    data-testid={`wf-health-channel-${h.subscription_id}`}
+                    className="rounded-pill border border-[var(--theme-border)] px-1.5 py-0.5 text-[10px] opacity-85"
+                  >
+                    {h.channel || 'webhook'}
+                  </span>
                   <span className="opacity-85 break-all">{h.target_url}</span>
                   <HealthBar
                     rate={h.success_rate ?? null}

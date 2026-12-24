@@ -184,6 +184,7 @@ ignore = ["E402"]
 "tests/unit/spatial_events/test_contracts.py" = ["DTZ001"]
 "tests/unit/spatial_events/test_service.py" = ["DTZ001"]
 "tests/unit/turn_journal/test_clock.py" = ["DTZ001"]
+"tests/unit/workflow_runtime/test_v8_notification_channels.py" = ["DTZ001"]
 
 # #1377 ISSUE-057：mypy 引入 —— 白名单棘轮模式。
 # files= 列出必须保持干净的模块（当前 app/core 24 文件全绿起步），

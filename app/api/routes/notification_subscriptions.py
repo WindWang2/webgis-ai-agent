@@ -30,6 +30,9 @@ from sqlalchemy.orm import Session
 from app.core.auth import actor_ids, get_current_user
 from app.core.database import get_db
 from app.models.workflow_notification_outbound import (
+    CHANNEL_DINGTALK,
+    CHANNEL_EMAIL_DIGEST,
+    CHANNEL_FEISHU,
     WorkflowNotificationDelivery,
     WorkflowNotificationSubscription,
 )
@@ -48,6 +51,9 @@ class NotificationSubscriptionView(BaseModel):
     project_id: str
     workflow_id: Optional[str] = None
     channel: str
+    #: 渠道配置**掩码投影**（ADR-0361 WP7：sign_key 等密钥只回显掩码，
+    #: 任何接口不回显明文；email 收件人非密钥，原样回显供编辑）。
+    channel_config_masked: Optional[Dict[str, object]] = None
     #: 脱敏后的目标地址（userinfo 剥离、凭证类 query 值打码）。
     target_url: str
     event_types: List[str] = Field(default_factory=list)
@@ -116,6 +122,7 @@ class DeliveryHealthView(BaseModel):
     """单订阅投递健康（WP4，ADR-0359 只读投影；无 digest）。"""
     subscription_id: str
     target_url: str
+    channel: str = ""
     enabled: bool
     handshake_state: str
     window: int = 0
@@ -135,7 +142,13 @@ class DeliveryHealthListResponse(BaseModel):
 
 class NotificationSubscriptionCreateRequest(BaseModel):
     channel: str = "webhook"
-    target_url: str
+    #: 渠道私有配置（email：recipients/cadence/subject_prefix；
+    #: IM：sign_key）。掩码纪律见视图投影。
+    channel_config: Optional[Dict[str, object]] = None
+    #: 平台加签密钥（IM 渠道可选——机器人「加签」密钥；webhook 渠道
+    #: 自签密钥；不传则生成）。明文仅此一次回吐。
+    secret: Optional[str] = None
+    target_url: str = ""
     workflow_id: Optional[str] = None
     # 过滤列表长度上限（R4 F177）= 词表大小：合法的不同取值不会更多，超过
     # 即重复或词表外项。此前无上限——重复项可让约 87MB 的请求体通过全局限额
@@ -153,6 +166,7 @@ class NotificationSubscriptionUpdateRequest(BaseModel):
         default=None, max_length=ND.MAX_EVENT_TYPES)
     severities: Optional[List[str]] = Field(
         default=None, max_length=ND.MAX_SEVERITIES)
+    channel_config: Optional[Dict[str, object]] = None
     enabled: Optional[bool] = None
     rotate_secret: bool = False
 
@@ -166,11 +180,31 @@ def _fmt_ts(value: datetime | None) -> str:
         return str(value)
 
 
+def _mask_channel_config(
+    channel: str, config: Optional[dict],
+) -> Optional[Dict[str, object]]:
+    """渠道配置掩码投影（ADR-0361 WP7）：密钥/口令只回显掩码——IM 的
+    sign_key 首尾示形、中段 ****；email 收件人非密钥原样回显。"""
+    if not config:
+        return None
+    if channel == CHANNEL_EMAIL_DIGEST:
+        return {
+            "recipients": list(config.get("recipients") or []),
+            "cadence": config.get("cadence"),
+            "subject_prefix": config.get("subject_prefix") or "",
+        }
+    if channel in (CHANNEL_DINGTALK, CHANNEL_FEISHU):
+        key = str(config.get("sign_key") or "")
+        masked = f"{key[:3]}****{key[-4:]}" if len(key) > 8 else "****"
+        return {"sign_key_masked": masked}
+    return None
+
+
 def _subscription_view(
     row: WorkflowNotificationSubscription,
     handshake: Optional[ND.HandshakeInfo] = None,
 ) -> NotificationSubscriptionView:
-    """投影纪律：digest/created_by 不出视图；target_url 脱敏。
+    """投影纪律：digest/created_by 不出视图；target_url 脱敏；channel_config 密钥只掩码。
 
     ``handshake`` 为本次请求执行的握手结果（创建 / 更新响应才传）。"""
     return NotificationSubscriptionView(
@@ -178,6 +212,7 @@ def _subscription_view(
         project_id=row.project_id,
         workflow_id=row.workflow_id,
         channel=row.channel,
+        channel_config_masked=_mask_channel_config(row.channel, row.channel_config),
         target_url=ND.redact_target_url(row.target_url),
         event_types=list(row.event_types or []),
         severities=list(row.severities or []),
@@ -244,7 +279,8 @@ def create_notification_subscription(
             db, project_id=project_id, user_id=user_id, org_id=org_id,
             channel=req.channel, target_url=req.target_url,
             workflow_id=req.workflow_id, event_types=req.event_types,
-            severities=req.severities, handshake_result=handshake)
+            severities=req.severities, channel_config=req.channel_config,
+            secret=req.secret, handshake_result=handshake)
     except Exception as exc:
         _raise_delivery_error(exc)
     return NotificationSubscriptionCreateResponse(
@@ -312,6 +348,7 @@ def update_notification_subscription(
             user_id=user_id, org_id=org_id,
             target_url=req.target_url, workflow_id=req.workflow_id,
             event_types=req.event_types, severities=req.severities,
+            channel_config=req.channel_config,
             enabled=req.enabled, rotate_secret=req.rotate_secret,
             handshake_result=handshake)
     except Exception as exc:
