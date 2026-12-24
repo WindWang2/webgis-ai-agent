@@ -174,6 +174,8 @@ export interface MockMaplibreMapShape {
   getBearing: Mock<() => number>;
   getPitch: Mock<() => number>;
   getStyle: Mock<() => { sources: Record<string, MockSourceDef>; layers: MockLayerDef[] }>;
+  setProjection: Mock<(projection: unknown) => void>;
+  getProjection: Mock<() => unknown>;
   setStyle: Mock<(style: unknown, options?: Record<string, unknown>) => void>;
   getSource: Mock<(id: string) => MockSourceDef | null>;
   getLayer: Mock<(id: string) => MockLayerDef | null>;
@@ -347,6 +349,8 @@ export function makeMockMaplibreMap(options: MakeMockMaplibreMapOptions = {}): M
       layers.length = 0;
       calls.setStyle.push({ style, options });
     }),
+    setProjection: vi.fn(() => {}),
+    getProjection: vi.fn(() => null),
     getSource: vi.fn((id: string) => sources[id] ?? null),
     getLayer: vi.fn((id: string) => layers.find((l) => l.id === id) ?? null),
     addSource: vi.fn((id: string, def: MockOpenRecord) => {
