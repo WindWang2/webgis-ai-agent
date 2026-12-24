@@ -30,4 +30,4 @@ openpyxl>=3.1.5
 python-calamine>=0.10.0
 
 # 与 requirements.txt / requirements.lock 同步，避免 CI 约束安装冲突。
-pypdf>=7.3.1,<7.4  # WeasyPrint 70 ObjStm 页对象结构化读取（test_report_service_vector_svg）；与 requirements.txt 同窗
+pypdf>=7.4.2,<7.5  # WeasyPrint 70 ObjStm 页对象结构化读取（test_report_service_vector_svg）；与 requirements.txt 同窗
