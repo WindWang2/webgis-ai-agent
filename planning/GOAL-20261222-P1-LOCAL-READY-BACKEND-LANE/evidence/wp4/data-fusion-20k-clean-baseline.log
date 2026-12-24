@@ -1,0 +1,16 @@
+bringing up nodes...
+bringing up nodes...
+
+.                                                                        [100%]LLM_API_KEY is set to placeholder value 'your-api-key-here'. LLM calls will fail. Set LLM_API_KEY in .env for full functionality.
+
+=============================== warnings summary ===============================
+tests/unit/data_fusion_authoring/test_scale.py::test_scale_20k_recall_and_bounded_time
+  /tmp/wt-p1-clean-baseline/app/schemas/session_context_views_schema.py:217: UserWarning: Field name "schema" in "SourcePolicyView" shadows an attribute in parent "BaseModel"
+    class SourcePolicyView(BaseModel):
+
+tests/unit/data_fusion_authoring/test_scale.py::test_scale_20k_recall_and_bounded_time
+  /tmp/wt-p1-clean-baseline/app/schemas/session_context_views_schema.py:251: UserWarning: Field name "schema" in "ContextPreviewResponse" shadows an attribute in parent "BaseModel"
+    class ContextPreviewResponse(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 passed, 2 warnings in 150.96s (0:02:30)

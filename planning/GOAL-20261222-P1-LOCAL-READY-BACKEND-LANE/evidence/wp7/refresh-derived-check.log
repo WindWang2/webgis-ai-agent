@@ -1,0 +1,61 @@
+[PASS] openapi-snapshot(显式闸) (check)
+[PASS] field-contract-snapshot (check)
+[PASS] realtime-contract-snapshot (check)
+[PASS] api-docs (check)
+[PASS] endpoint-scope-matrix (check)
+[PASS] endpoint-scope-matrix (check)
+[PASS] execution-catalog-docs (check)
+[PASS] mypy-allowlist-ratchet (check)
+[FAIL] lockfile-freshness (check)
+        #   typing-inspection
+    typing-inspection==0.4.5
+        # via
+        #   fastapi
+        #   pydantic
+        #   pydantic-settings
+    tzdata==2026.6
+        # via pandas
+    tzlocal==5.4.5
+        # via celery
+    urllib3==2.8.1
+        # via requests
+    uvicorn==0.58.0
+        # via -r requirements.txt
+    uvloop==0.24.0
+        # via uvicorn
+    vine==5.1.0
+        # via
+        #   amqp
+        #   celery
+        #   kombu
+    watchfiles==1.3.0
+        # via uvicorn
+    wcwidth==0.9.6
+        # via prompt-toolkit
+    weasyprint==70.0
+        # via -r requirements.txt
+    webencodings==0.6.1
+        # via
+        #   cssselect2
+        #   tinycss2
+        #   tinyhtml5
+    websockets==17.4
+        # via uvicorn
+    yarl==1.25.1
+        # via aiohttp
+    zopfli==0.4.3
+        # via fonttools
+    文件 requirements.lock 和 /tmp/requirements.lock.fresh 不同
+    Resolved 190 packages in 21ms
+[PASS] docs/quality/QUALITY_MANIFEST.md (--check)
+[PASS] docs/quality/CONTRACT_DRIFT_REPORT.md (--check)
+[PASS] docs/quality/QUALITY_REPORT.md (--check)
+[PASS] docs/quality/certifications/SECURITY_CONTROLS.md (--check)
+[PASS] docs/quality/certifications/CANCELLATION_COVERAGE.md (--check)
+[PASS] docs/quality/certifications/CHAOS_FAULT_REGISTRY.md (--check)
+[PASS] docs/quality/certifications/DETERMINISM.md (--check)
+[PASS] docs/integration/frontend-behavior.json (--check)
+[PASS] generated-artifacts.json (staleness)
+[PASS] RELEASE_READINESS (--check)
+
+refresh_derived_artifacts: 1 项漂移/失败 → ['lockfile-freshness']

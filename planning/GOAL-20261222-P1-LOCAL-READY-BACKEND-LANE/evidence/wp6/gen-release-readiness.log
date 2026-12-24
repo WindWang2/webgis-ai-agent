@@ -1,0 +1,2 @@
+wrote RELEASE_READINESS verdict=NOT-READY
+  - lane backend 状态 fail（需 pass 证据或显式 waiver）

@@ -1,0 +1,4 @@
+debt ratchet FAILED — 债务只减不增：
+  x unannotated_defs: app/services/workflow_runtime/notification_delivery.py 1 > baseline 0 (+1)；定位: L664
+  x unannotated_defs 总量: 1867 > baseline 1866 (+1)
+DEBT_RC=1

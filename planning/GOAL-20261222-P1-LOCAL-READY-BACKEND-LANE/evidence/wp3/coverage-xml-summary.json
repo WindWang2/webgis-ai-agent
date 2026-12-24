@@ -1,0 +1,44 @@
+{
+ "1": {
+  "line_rate": 0.5185,
+  "lines_covered": 211127,
+  "lines_valid": 407167,
+  "coverage_xml_sha256": "72b84a6dff775a8e6eadd4ef153cb2c4ef82084b1f4432e66d6b7cc81abc9fff",
+  "coverage_data_path": "/home/kevin/projects/webgis/wt-20261222-p1/.agent-work/quality-v2/backend-shards/backend-coverage-1/.coverage"
+ },
+ "2": {
+  "line_rate": 0.05901,
+  "lines_covered": 24026,
+  "lines_valid": 407167,
+  "coverage_xml_sha256": "109ff077acc7c0bcda35a364462edaecf666777b8869c7e951286ed170fc2629",
+  "coverage_data_path": "/home/kevin/projects/webgis/wt-20261222-p1/.agent-work/quality-v2/backend-shards/backend-coverage-2/.coverage"
+ },
+ "3": {
+  "line_rate": 0.5343,
+  "lines_covered": 217541,
+  "lines_valid": 407167,
+  "coverage_xml_sha256": "c632b18da0eb8c4f77872f4798db748c9356139fa57c2b2091c12b91b2651d9e",
+  "coverage_data_path": "/home/kevin/projects/webgis/wt-20261222-p1/.agent-work/quality-v2/backend-shards/backend-coverage-3/.coverage"
+ },
+ "4": {
+  "line_rate": 0.5418,
+  "lines_covered": 220593,
+  "lines_valid": 407167,
+  "coverage_xml_sha256": "4b09c20b4158197a3643ad0642b14120cea353ae39e46b7936a10160325da6d9",
+  "coverage_data_path": "/home/kevin/projects/webgis/wt-20261222-p1/.agent-work/quality-v2/backend-shards/backend-coverage-4/.coverage"
+ },
+ "5": {
+  "line_rate": 0.5364,
+  "lines_covered": 218391,
+  "lines_valid": 407167,
+  "coverage_xml_sha256": "fa704f3c4d1d73f27bca602730b06a2c50961cbf2cef89086309cc96db1a2fbd",
+  "coverage_data_path": "/home/kevin/projects/webgis/wt-20261222-p1/.agent-work/quality-v2/backend-shards/backend-coverage-5/.coverage"
+ },
+ "6": {
+  "line_rate": 0.059,
+  "lines_covered": 24026,
+  "lines_valid": 407186,
+  "coverage_xml_sha256": "5218efa02105b8f523aae27682d636655ba99e02e46d1826970ccafe6f07a9ff",
+  "coverage_data_path": "/home/kevin/projects/webgis/wt-20261222-p1/.agent-work/quality-v2/backend-shards/backend-coverage-6/.coverage"
+ }
+}

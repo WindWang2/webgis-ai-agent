@@ -95,8 +95,8 @@ def build_replay_draft(row: PythonExecRun) -> dict[str, object]:
                 row.id, script_path, exc_info=True,
             )
             code_source = "workspace_script_unreadable"
-    refs = row.input_refs if isinstance(row.input_refs, list) else []
-    requirements = (
+    refs: list[object] = row.input_refs if isinstance(row.input_refs, list) else []
+    requirements: list[str] = (
         [str(r) for r in row.env_requirements]
         if isinstance(row.env_requirements, list) else []
     )

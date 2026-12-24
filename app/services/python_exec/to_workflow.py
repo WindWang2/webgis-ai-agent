@@ -25,7 +25,7 @@ import ast
 import builtins
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Optional, Sequence
+from typing import Any, Optional, Sequence, TypedDict
 
 from app.services.workflow_compiler.from_session import compile_fingerprint
 
@@ -95,6 +95,25 @@ class FlowStepView:
             "dependencies": list(self.dependencies),
             "bound_variables": list(self.bound_variables),
         }
+
+
+class _FlowGraphNode(TypedDict):
+    step_id: str
+    label: str
+    bound_variables: list[str]
+    dependencies: list[str]
+
+
+class _FlowGraphEdge(TypedDict):
+    from_step: str
+    to_step: str
+    variables: list[str]
+
+
+class _FlowGraphPreview(TypedDict):
+    nodes: list[_FlowGraphNode]
+    edges: list[_FlowGraphEdge]
+    warnings: list[dict[str, str]]
 
 
 def _assigned_names(code_text: str) -> set[str]:
@@ -264,7 +283,7 @@ async def save_flow_as_workflow(
     step_specs = [WorkflowStepSpec(**step) for step in steps]
     WorkflowEngine.validate_dag(step_specs)
     fingerprint = compile_fingerprint(step_specs)
-    metadata = {
+    metadata: dict[str, object] = {
         "compilation": {
             "source": "python_workbench_flow",
             "draft": True,
@@ -373,7 +392,7 @@ def _save(*, db: Any, project_id: str, create: Any, user_id: Optional[str], org_
     return workflow
 
 
-def preview_flow_graph(cells: Sequence[dict[str, Any]]) -> dict[str, Any]:
+def preview_flow_graph(cells: Sequence[dict[str, object]]) -> _FlowGraphPreview:
     """单元格流 → ``{nodes, edges, warnings}``（ADR-0358 WP5 依赖图数据面）。
 
     与 ``save_flow_as_workflow`` 共用 ``build_steps_from_cells``（另存工作流
@@ -384,7 +403,7 @@ def preview_flow_graph(cells: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """
     steps, _schema, views, _warnings = build_steps_from_cells(cells)
     warnings = _cross_cell_warnings(views)
-    nodes = [
+    nodes: list[_FlowGraphNode] = [
         {
             "step_id": view.step_id,
             "label": f"step {view.step_id.split('_', 1)[-1]}",
@@ -393,7 +412,7 @@ def preview_flow_graph(cells: Sequence[dict[str, Any]]) -> dict[str, Any]:
         }
         for view in views
     ]
-    edges: list[dict[str, Any]] = []
+    edges: list[_FlowGraphEdge] = []
     for step in steps:
         roles: dict[str, str] = step.get("input_roles") or {}
         by_upstream: dict[str, list[str]] = {}
