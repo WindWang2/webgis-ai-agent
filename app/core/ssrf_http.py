@@ -155,6 +155,13 @@ _PUBLIC_DATA_HOSTS_BUILTIN = frozenset({
     "www.submarinecablemap.com",     # TeleGeography 海底光缆公开数据
     "submarinecablemap.com",         # 裸域
     "data.unesco.org",               # UNESCO WHC Opendatasoft API
+    "api.water.usgs.gov",            # USGS NLDI 水文网络链接（流域/上下游溯源，Case-21）
+    "services.swpc.noaa.gov",        # NOAA SWPC 空间天气（极光格网/Kp 指数，Case-23）
+    "api.tidesandcurrents.noaa.gov",  # NOAA CO-OPS 验潮（实测水位/天文潮预报，Case-24）
+    "ec.europa.eu",                  # Eurostat 统计 REST API（Case-25）
+    "gisco-services.ec.europa.eu",   # GISCO NUTS 边界分发（Case-25）
+    "macrostrat.org",                # Macrostrat 地质 API（Case-22）
+    "tiles.macrostrat.org",          # Macrostrat 地质矢量/栅格瓦片（Case-22）
     "api.rainviewer.com",            # RainViewer 雷达瓦片元数据
     "tilecache.rainviewer.com",      # RainViewer 雷达回波瓦片
     "www.rainviewer.com",            # RainViewer 官方 dBZ→颜色表
@@ -163,6 +170,9 @@ _PUBLIC_DATA_HOSTS_BUILTIN = frozenset({
     "overpass-api.de",               # OSM Overpass（主）
     "overpass.kumi.systems",         # OSM Overpass（镜像）
     "overpass.private.coffee",       # OSM Overpass（镜像）
+    "maps.mail.ru",                  # OSM Overpass（全球镜像，mail.ru 托管——
+                                     # qa-rep5 实证 de 主端 IP 级 406 封禁时
+                                     # 唯一存活的全球全量实例）
     "raw.githubusercontent.com",      # 公开数据 / 矢量边界 CDN
     "unpkg.com",                     # 公开数据集 CDN（Natural Earth 等）
     "cdn.jsdelivr.net",              # 公开数据集 CDN

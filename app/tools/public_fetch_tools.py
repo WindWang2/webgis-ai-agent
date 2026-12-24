@@ -68,7 +68,7 @@ _KNOWN_PROVIDER_HOSTS: dict[str, tuple[str, ...]] = {
     "amap": ("restapi.amap.com",),
     "baidu": ("api.map.baidu.com",),
     "tianditu": ("tianditu.gov.cn",),
-    "overpass": ("overpass-api.de", "overpass.kumi.systems", "overpass.private.coffee"),
+    "overpass": ("overpass-api.de", "overpass.kumi.systems", "overpass.private.coffee", "maps.mail.ru"),
     "nominatim": ("nominatim.openstreetmap.org",),
     "gbif": ("api.gbif.org",),
     "osrm": ("router.project-osrm.org",),

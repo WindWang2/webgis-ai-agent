@@ -78,6 +78,8 @@ export interface ChartDataPoint {
 export interface ChartSeries {
   name: string;
   data: ChartDataPoint[];
+  /** qa-rep5（Case-25）：平行坐标轴单位注记（可选；展示用）。 */
+  unit?: string;
 }
 
 /**
@@ -89,7 +91,7 @@ export type ChartKind =
   | 'bar' | 'horizontal_bar' | 'grouped_bar' | 'stacked_bar'
   | 'line' | 'area' | 'scatter' | 'histogram' | 'box_plot'
   | 'pie' | 'donut' | 'radar' | 'rose' | 'timeseries' | 'cumulative'
-  | 'heat_matrix' | 'kpi_card' | 'ranking_list';
+  | 'heat_matrix' | 'kpi_card' | 'ranking_list' | 'parallel_coordinates';
 
 export interface ChartData {
   type: ChartKind;

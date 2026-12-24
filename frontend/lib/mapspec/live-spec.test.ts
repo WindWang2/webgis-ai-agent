@@ -360,3 +360,67 @@ describe('bivariate 独处过滤的 compose 注入（qa-classic-gis Open-13）',
     expect(f2).not.toContain('"literal",[6]');
   });
 });
+
+
+describe('qa-rep5 Case-25: selection filter bake into mounted geometry layers', () => {
+  it('bakes specId-keyed selectionFilters into the mounted fill layer filter', () => {
+    const committed: MapSpec = {
+      version: '1.0',
+      sources: {
+        'L1-src': { type: 'geojson', url: 'ref:geojson-abc' },
+      },
+      layers: [
+        {
+          id: 'L1',
+          source: 'L1-src',
+          type: 'fill',
+          layout: { visibility: 'visible' },
+          paint: { 'fill-color': '#00f', 'fill-opacity': 0.75 },
+        },
+      ],
+    };
+    const selExpr = ['in', ['to-string', ['get', 'NUTS_ID']], ['literal', ['IE06', 'LU00']]];
+    const spec = composeLiveMapSpec(
+      committed,
+      {
+        layers: [hudLayer({ id: 'ref:geojson-abc', _mapspecLayerId: 'L1' } as Partial<Layer>)],
+        processLayers: {},
+        activeFilters: {},
+        selectionFilters: { L1: selExpr } as never,
+        is3D: false,
+      },
+      {},
+    );
+    // 挂载投影层（id=挂载行 id）必须把选择表达式烘焙进 filter——
+    // 修复前：filter 缺席，chart 刷选后地图纹丝不动
+    const mounted = spec.layers.find((l) => l.id === 'ref:geojson-abc');
+    expect(mounted).toBeTruthy();
+    expect(mounted!.filter).toBeTruthy();
+    expect(JSON.stringify(mounted!.filter)).toContain('NUTS_ID');
+    expect(JSON.stringify(mounted!.filter)).toContain('IE06');
+  });
+
+  it('leaves mounted layers filterless when no selection is published', () => {
+    const committed: MapSpec = {
+      version: '1.0',
+      sources: { 'L1-src': { type: 'geojson', url: 'ref:geojson-abc' } },
+      layers: [
+        { id: 'L1', source: 'L1-src', type: 'fill', layout: { visibility: 'visible' } },
+      ],
+    };
+    const spec = composeLiveMapSpec(
+      committed,
+      {
+        layers: [hudLayer({ id: 'ref:geojson-abc', _mapspecLayerId: 'L1' } as Partial<Layer>)],
+        processLayers: {},
+        activeFilters: {},
+        selectionFilters: {} as never,
+        is3D: false,
+      },
+      {},
+    );
+    const mounted = spec.layers.find((l) => l.id === 'ref:geojson-abc');
+    expect(mounted).toBeTruthy();
+    expect((mounted as { filter?: unknown }).filter).toBeFalsy();
+  });
+});

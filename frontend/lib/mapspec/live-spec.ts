@@ -349,11 +349,25 @@ export function composeLiveMapSpec(
     const { label: _label, ...geometryLayer } = layer as MapSpecLayer & { label?: unknown };
     const renderLayerId = usedMountLayerIds.has(mountId) ? `${mountId}__spec_${specId}` : mountId;
     usedMountLayerIds.add(renderLayerId);
+    // qa-rep5 Case-25 实证缺口：chart→map 选择过滤（selectionFilters）此前
+    // 只在 adapter 的 HUD 输入层路径消费 —— 挂载投影层（renderLayerId =
+    // mountId/ref 行 id）与选择键空间（specId/别名行 id）永不正交，刷选
+    // 发布进 selection-store 后地图纹丝不动（PCP 线束过滤、计数 7/258、
+    // 顶栏已选全对，唯地图无响应）。在挂载投影点把 specId/mountId 两键
+    // 空间的表达式直接烘焙进几何层 filter（与既有 filter AND 组合）——
+    // 与 adapter 内 layer.filter 合并同一纪律。
+    const selExpr = (hud.selectionFilters?.[specId]
+      ?? hud.selectionFilters?.[mountId]) as unknown[] | undefined;
+    const existingMountFilter = (geometryLayer as { filter?: unknown[] }).filter;
+    const bakedMountFilter = selExpr
+      ? (existingMountFilter ? ['all', existingMountFilter, selExpr] : selExpr)
+      : existingMountFilter;
     mountedGeometryLayers.push({
       ...geometryLayer,
       id: renderLayerId,
       source: mountId,
       layout: { ...(layer.layout || {}), visibility: 'visible' },
+      ...(bakedMountFilter ? { filter: bakedMountFilter } : {}),
     });
     mountedGeometryRowIds.add(mountId);
     mountedSpecIds.add(specId);

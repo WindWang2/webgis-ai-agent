@@ -148,3 +148,19 @@ def test_qa_v2_public_sources_whitelisted():
     assert sec._public_source_fake_ip_allowed("archive-api.open-meteo.com", "198.18.2.156") is True
     # 通配不误伤非 open-meteo 域
     assert sec._public_source_fake_ip_allowed("evil-open-meteo.com.attacker.example", "198.18.2.156") is False
+
+
+def test_qa_rep5_public_sources_whitelisted():
+    """qa-rep5 五场景数据源回归：case21_r1/r2 实证 api.water.usgs.gov 未登
+    白名单致 NLDI 全链两轮死亡（后端进程早于白名单提交启动的部署序坑）。
+    补登后逐主机正向钉住。"""
+    for host in [
+        "api.water.usgs.gov",
+        "macrostrat.org",
+        "tiles.macrostrat.org",
+        "services.swpc.noaa.gov",
+        "api.tidesandcurrents.noaa.gov",
+        "ec.europa.eu",
+        "gisco-services.ec.europa.eu",
+    ]:
+        assert sec._public_source_fake_ip_allowed(host, "198.18.2.255") is True, host
