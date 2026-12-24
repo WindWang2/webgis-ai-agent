@@ -17,5 +17,8 @@
   "confirmCandidates": "Confirm ({count})",
   "constraintHint": "Area constraint {hint}",
   "startSketchBox": "Box select on map",
-  "kindMcdaWeights": "Suitability weighting"
+  "kindMcdaWeights": "Suitability weighting",
+  "mcdaLoading": "Loading grid data…",
+  "mcdaError": "Grid layer data unavailable",
+  "mcdaNoLayer": "Grid layer not ready"
 }

@@ -14,6 +14,7 @@ import type { WidgetSpec } from '@/lib/copilot/affordance';
 import { useHudStore } from '@/lib/store/useHudStore';
 import { apiFetch } from '@/lib/api/transport';
 import { getSessionIdentity } from '@/lib/store/session-identity';
+import { useT } from '@/lib/i18n/useT';
 
 interface FactorSpec {
   name: string;
@@ -152,6 +153,7 @@ export function McdaWeightsWidget({
   spec: WidgetSpec;
   onReply?: (value: unknown) => void;
 }) {
+  const t = useT('copilot');
   const payload = spec.payload as unknown as McdaPayload;
   const factors = useMemo(() => payload.factors ?? [], [payload.factors]);
   const topN = payload.top_n ?? 3;
@@ -289,10 +291,10 @@ export function McdaWeightsWidget({
           </span>
         </label>
       ))}
-      {fetchState === 'loading' && <div className="text-xs text-muted" data-testid="mcda-loading">网格数据加载中…</div>}
-      {fetchState === 'error' && <div className="text-xs text-muted" data-testid="mcda-error">网格层数据不可用</div>}
+      {fetchState === 'loading' && <div className="text-xs text-muted" data-testid="mcda-loading">{t('mcdaLoading')}</div>}
+      {fetchState === 'error' && <div className="text-xs text-muted" data-testid="mcda-error">{t('mcdaError')}</div>}
       {!targetLayer && fetchState !== 'loading' && (
-        <div className="text-xs text-muted" data-testid="mcda-no-layer">网格层未就绪</div>
+        <div className="text-xs text-muted" data-testid="mcda-no-layer">{t('mcdaNoLayer')}</div>
       )}
     </div>
   );
