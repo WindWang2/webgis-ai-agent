@@ -553,3 +553,141 @@ fallback_signal_live_sample_capture` 在 armed 运行时写入，每次覆盖）
   （`v1.5.1`）**。自 §13 以来无新正式 release tag —— 无新升级对象，
   矩阵 §3 六步义务不新增；若后续发布 v1.10.x 后继或 v1.11+，另出评估
   报告，本波不继续升级。
+
+## 15. 正式升级：`v1.10.0` → `v1.11.0` + 哨兵复跑（2026-12-23，GOAL-20261222-P5 / ADR-0362）
+
+> 本节双职责：①记录 pin 正式升级 v1.10.0 → v1.11.0 的哨兵侧证据与
+> **v1.11.0 发布说明四段逐条甄别**（§14 挂起的「待正式 release notes
+> 甄别」义务在此清偿）；②升级前哨兵复跑 `--from v1.10.0 --to v1.11.0`
+> （报告原文 =
+> `planning/GOAL-20261222-P5-PI-V111-UPGRADE-CONSUMPTION/sentinel-v1.10.0-to-v1.11.0-20261223.md`）。
+> 升级六步执行记录见矩阵 §3（ADR-0362 节）。
+
+### 15.1 上游事实（2026-12-23 实测，报告生成 2026-12-22T19:20:31Z）
+
+- `v1.11.0` = `968e93846beaa5c881d32ed95dd8b7be072e323f`（`Release
+  v1.11.0`，lightweight tag；GitHub API：`prerelease=false`/`draft=false`、
+  published 2026-12-21T22:24:09Z；npmmirror `pi-coding-agent@1.11.0`
+  发布 2026-12-21T22:22:18Z 佐证）；v1.10.0 → v1.11.0 领先 **3329
+  commits** / 7844 files；
+- 协议四文档（json/rpc/rpc-commands/rpc-extension-ui）**逐字节零 diff**
+  （11106/9459/21688/6174 bytes 两侧一致）；`modes/rpc` 零变更；
+  `constrained-sampling.ts`（实际路径 `packages/ai/src/api/`）零 diff；
+- `coding-agent` 元数据 `1.10.0` → `1.11.0`；`engines.node >=22.19.0`
+  不变；`typescript 7.0.2` → `7.1.1-rc`（构建输入漂移，隔离构建实测
+  PASS）；
+- **上游取数口径（D4）**：本机网络路径下 `earendil-works/pi` 的 git
+  端点返回陈旧镜像（main 停在 2026-12-01、无 v1.11.0 tag、"not our
+  ref"），`badlogic/pi-mono` git 端点为真身（tag/commit 与 release
+  页、GitHub API、npm 元数据三方一致）——vendor 对象 fetch 按显式 URL
+  走真身，不改 `.gitmodules`。
+
+### 15.2 隔离验证实测
+
+| 步骤 | v1.10.0 → v1.11.0 |
+|---|---|
+| 1. 隔离构建 | PASS（rc=0，bundle=ready，12.55s；缓存键 `843110b7616ae3bb` 播种 = pi-ai@1.11.0 tarball 提取数据） |
+| 2. pi_doctor | vendor=WARN（隔离 checkout 与主仓 pin 不一致的预期口径）+ build/extension/surface/rpc/env/continuation 全 PASS（mode=native，18.01s） |
+| 3. 契约测试 | 23 passed / 136.52s |
+| 4. PI_JOURNEY_E2E | 未在哨兵默认路径执行（升级车道实测 1 passed / 28.78s） |
+| 5. C 项逐条复核 | 四文档 0-byte diff=true；`coding_agent_core_ext` 33 文件（含 `agent-session.ts` +41/−8、`agent-session-runtime.ts` +17/−4、`extensions/types.ts` +15/−1、`session-manager.ts` +18/−7、`package.json` +9/−9）→ 下表逐条甄别清偿 |
+| 6. 发布守卫 | `v1.11.0` 已具正式 tag（API 实测无 prerelease/draft）→ 进入升级 PR |
+
+### 15.3 v1.11.0 发布说明四段逐条甄别（宿主影响标注）
+
+**New Features（6 条）**
+
+| 条目 | 宿主影响 |
+|---|---|
+| 决策/图像模型进 models.json（type/classifierModelOverrides/imageModelOverrides） | 消费评估 §4.17 H56 → 不消费（触发条件在案）；宿主注入 chat 条目零回归 |
+| 新模型 Claude Opus 5.6 / Sonnet 5.6 / Gemini Helium | 模型数据存在性核对（WP5）在架；宿主模型目录投影不自动暴露 |
+| Radius 默认模型 + 计费 footer | Radius provider，宿主不消费 |
+| `@` 文件补全插纯路径 | TUI 编辑器，宿主 headless 不触及 |
+| 长转录/长输入渲染性能 | TUI 渲染，不触及 |
+| Markdown 文件链接可点 + `markdown.showLinkUrls` | TUI，不触及 |
+
+**Added（9 条）**
+
+| 条目 | 宿主影响 |
+|---|---|
+| `markdown.showLinkUrls` 设置 | TUI，no-consumer |
+| `ModelRuntime.dispose()`（#11692） | C38 记账，vendor 内部生命周期，no-consumer（§4.17 H58） |
+| 决策/图像模型 models.json 条目（#12140） | 同 New Features 第 1 条（C39 记账） |
+| `imageModelOverrides`/`classifierModelOverrides`（#11223） | 同上 |
+| `ToolDefinition.directCallError(name, loadout)` | **消费**（C37，WP4 落地，§4.17 H57） |
+| Claude Opus 5.6 / Sonnet 5.6（anthropic，effort low–max） | 模型数据核对在架 |
+| Clef 2 决策模型（Workers AI） | 决策模型目录，宿主无消费 |
+| Radius 浏览器登录粘贴 redirect URL | Radius，no-consumer |
+| Radius footer `(sub)`/`(payg)` | Radius，no-consumer |
+
+**Changed（9 条）**
+
+| 条目 | 宿主影响 |
+|---|---|
+| `@` 补全插纯路径（#12758） | TUI，不触及 |
+| powershell `POWERSHELL_TELEMETRY_OPTOUT` | Windows 工具，不触及 |
+| 扩展/资源路径 Unicode 空格不再替换 + `normalizeUnicodeSpaces` 移除 | C40 记账：宿主代码零命中，不触及 |
+| `read` 工具图片结果带文件名 | vendor 内置工具（宿主 `--no-builtin-tools` 不加载），不触及 |
+| codemode 生效时直呼仅脚本可达工具的明确报错文本 | vendor 行为改进（C37 关联），宿主 codemode defaultActive:false |
+| codemode 工具描述补「无 Node/browser API」 | 同上，记录 |
+| Google AI Ultra 默认 Gemini Helium | 订阅计划默认，不触及 |
+| Radius 默认按账号推荐模型 | no-consumer |
+| OAuth 登录页跟随亮暗色 | TUI/UI，不触及 |
+
+**Fixed（与本仓相关者全录；其余为 TUI/平台项，逐条归入「不触及」）**
+
+| 条目 | 宿主影响 |
+|---|---|
+| 文件工具保留前导 `@` + Unicode 空格（#12758，as-written + readCandidates） | C40：宿主不加载内置文件工具，不触及 |
+| `models.json` 覆盖项 `headers` 最后生效 | H61：宿主零 `headers` 使用，不触及 |
+| Claude Opus/Sonnet 5.6 非 JSON Schema 关键字 schema 非严格发送 + 重试；`schema_enforcement_failed` 可重试 | C41/H60：与 constrained-sampling.ts 零耦合，宿主 strict 治理零改动 |
+| llama.cpp API 路由（`Provider.chatApis/classifierApis/imageApis`）+ 决策模型 provider 实现缺失报错 | C39 关联：宿主不用 llama.cpp，记录 |
+| OAuth 退出丢登录（#11692）/ provider auth 刷新过期 token | vendor 内部 auth 生命周期，不触及 |
+| Gemini 无版本号 ID 的 compat 修复 / `gemini-flash-latest` 档位与价格 | 模型数据侧，记录（WP5 核对口径） |
+| 思考档位选择器去 token 预算 | TUI，不触及 |
+| 长转录 CPU / 编辑器光标与 undo / 全屏复制与滚动 / Mermaid lexer / Markdown 链接 / 主题缓存 / footer 会话名 / 自动补全 stale item（#12758）/ 模型搜索排序 / ssh BatchMode / compaction 提示 | TUI 渲染与 UX，全部不触及 |
+
+### 15.4 四栏裁决与六步义务（矩阵 §3/§4 口径）
+
+- **已消费协议**：零 diff —— v1.10.0 消费面在 v1.11.0 全部保持；
+- **新能力**：`directCallError` 正式发布 → **消费**（C37，§4.17 H57）；
+  其余全部 no-consumer（触发条件逐项在案，§4.17 H56/H58–H61）；
+- **破坏性变化**：无协议面破坏；`typescript 7.1.1-rc` 构建输入漂移实测
+  PASS；
+- **项目策略**：**升 pin（`23b38e60d` → `968e93846`）、floor 不动
+  （`v1.5.1`）**；升级提交 `cdb1a5d12`，消费提交 `e3ba06890`。
+
+## 16. 哨兵复跑：`v1.10.0` → `main`（2026-12-23，GOAL-20261222-P5 / ADR-0362）
+
+> 工具：`python scripts/pi_upstream_sentinel.py --from v1.10.0 --to main`
+> （隔离克隆，串行；报告原文 =
+> `planning/GOAL-20261222-P5-PI-V111-UPGRADE-CONSUMPTION/sentinel-v1.10.0-to-main-20261223.md`）。
+> 本节数据以远端主干 `origin/main`（D4 真身 URL 取数）为准。
+
+### 16.1 上游事实（报告生成 2026-12-22T19:23:49Z）
+
+- `origin/main` = `9df9d5dfa92bc2dfec393969a0f74efcf26d4213`
+  （`v1.11.0-52-g9df9d5dfa9`，**无正式 release tag —— 未发布 rev，
+  禁止升 pin**）；v1.10.0 → main 领先 **3381 commits** / 7921 files；
+- 协议四文档**逐字节零 diff**；`modes/rpc` 零变更；
+- `coding-agent` 元数据 `1.11.0`；`engines.node` 不变；`typescript
+  7.1.1-rc` 延续（构建输入漂移）。
+
+### 16.2 隔离验证实测
+
+| 步骤 | v1.10.0 → main |
+|---|---|
+| 1. 隔离构建 | PASS（rc=0，bundle=ready，13.18s；缓存键 `843110b7616ae3bb` 播种） |
+| 2. pi_doctor | vendor=WARN（预期口径）+ 其余六域全 PASS（mode=native，18.30s） |
+| 3. 契约测试 | PASS（与 §15 同代际 23 passed 口径） |
+| 4. PI_JOURNEY_E2E | 未在哨兵默认路径执行（升级车道已实测） |
+| 5. C 项逐条复核 | 四文档 0-byte diff=true；`coding_agent_core_ext` 34 文件（相对 v1.11.0 再 +1）—— 全部属未发布 rev 候选，挂下一波 release-notes 甄别 |
+| 6. 发布守卫 | main 无正式 tag → 禁止升 pin |
+
+### 16.3 四栏裁决与六步义务（矩阵 §3/§4 口径）
+
+- **已消费协议**：零 diff —— 消费面在当前 main 全部保持；
+- **新能力**：无已确认必接（v1.11.0 之后 main 的增量全部属未发布候选）；
+- **破坏性变化**：无协议面破坏；
+- **项目策略**：**不升到 main（pin = `968e93846` / v1.11.0）、floor 不动
+  （`v1.5.1`）**；若后续发布 v1.11.x 后继或 v1.12+，另出评估报告。

@@ -1,0 +1,6 @@
+[no_domain_first_turn] tier2   used=     0/18432 headroom= 18432 packed=0 evicted=0
+[no_domain_first_turn] dynamic used= 31722/32768 headroom=  1046 dropped=6
+[network_turn] tier2   used= 16910/18432 headroom=  1522 packed=15 evicted=11
+[network_turn] dynamic used= 31408/32768 headroom=  1360 dropped=8
+[multi_domain_turn] tier2   used= 23538/24576 headroom=  1038 packed=23 evicted=224
+[multi_domain_turn] dynamic used= 31365/32768 headroom=  1403 dropped=12
