@@ -263,7 +263,13 @@ function RenderLineChart({ chart, height, onHoverPoint }: RenderProps) {
   // 类别高亮/选择不适用于连续序列图（见 ChartCore 注释）。
   // #807: 自订阅主题 —— 同上。
   const theme = useHudStore((s) => s.theme);
-  const hoverHandlers = onHoverPoint
+  // 多序列（series 载荷）走 tidySeries 透视 —— 实测 vs 预报等双曲线
+  // 场景（qa-rep5 Case-24 潮水双曲线实证缺口）；data-only 载荷保持
+  // 原单序列行为不变。
+  const multi = (chart.series?.length ?? 0) > 0;
+  const series = multi ? chart.series! : [];
+  const rows = (multi ? tidySeries({ ...chart, series }) : chart.data) as Record<string, unknown>[];
+  const hoverHandlers = onHoverPoint && !multi
     ? {
         onMouseMove: (state: unknown) => onHoverPoint(extractHoveredPoint(chart, state)),
         onMouseLeave: () => onHoverPoint(null),
@@ -271,12 +277,24 @@ function RenderLineChart({ chart, height, onHoverPoint }: RenderProps) {
     : {};
   return (
     <ResponsiveContainer width="100%" height={height}>
-      <LineChart data={chart.data} margin={{ top: 5, right: 20, bottom: 5, left: 0 }} {...hoverHandlers}>
+      <LineChart data={rows} margin={{ top: 5, right: 20, bottom: 5, left: 0 }} {...hoverHandlers}>
         <CartesianGrid strokeDasharray="3 3" stroke="rgba(6,182,212,0.15)" />
         <XAxis dataKey="name" tick={tickStyle(theme)} />
         <YAxis tick={tickStyle(theme)} label={chart.y_label ? { value: chart.y_label, angle: -90, position: "insideLeft", ...tickStyle(theme) } : undefined} />
         <Tooltip {...tooltipStyle(theme)} />
-        <Line type="monotone" dataKey="value" stroke="#06b6d4" strokeWidth={2} dot={{ fill: "#06b6d4", r: 3 }} />
+        {multi ? <Legend wrapperStyle={{ fontSize: "13px" }} /> : null}
+        {multi
+          ? series.map((s, i) => (
+              <Line
+                key={s.name}
+                type="monotone"
+                dataKey={s.name}
+                stroke={COLORS[i % COLORS.length]}
+                strokeWidth={2}
+                dot={false}
+              />
+            ))
+          : <Line type="monotone" dataKey="value" stroke="#06b6d4" strokeWidth={2} dot={{ fill: "#06b6d4", r: 3 }} />}
       </LineChart>
     </ResponsiveContainer>
   )
