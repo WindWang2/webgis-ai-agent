@@ -488,7 +488,7 @@ _SEED_DESCRIPTORS: List[MapComponentDescriptor] = [
             "bar", "horizontal_bar", "grouped_bar", "stacked_bar",
             "line", "area", "scatter", "histogram", "box_plot",
             "pie", "donut", "radar", "rose", "timeseries", "cumulative",
-            "heat_matrix", "kpi_card", "ranking_list",
+            "heat_matrix", "kpi_card", "ranking_list", "parallel_coordinates",
         ],
         default_position="top-left", allowed_positions=["top-left", "top-right", "bottom-left", "bottom-right", "none"],
         # v2：多图表产品（各一 chart：各区数量/类别构成/排名）—— 每实例

@@ -643,6 +643,7 @@ _CHART_KIND_TEMPLATES = [
     ("histogram", 107), ("box_plot", 108), ("pie", 109), ("donut", 110),
     ("radar", 111), ("rose", 112), ("timeseries", 113), ("cumulative", 114),
     ("heat_matrix", 115), ("kpi_card", 116), ("ranking_list", 117),
+    ("parallel_coordinates", 118),
 ]
 for _kind, _pri in _CHART_KIND_TEMPLATES:
     SEED_COMPONENT_TEMPLATES.append(ComponentTemplate(
