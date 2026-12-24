@@ -352,14 +352,19 @@ def test_handshake_fails_on_transport_exception():
 def test_handshake_request_carries_signature_headers():
     """生产 http_post_signed 的签名头格式（mock session 层验证）。"""
     captured = {}
+    class FakeRaw:
+        connection = None
+        def stream(self, amt, decode_content=True):
+            yield b'{"x":1}'
     class FakeResp:
         status_code = 200
-        def iter_content(self, chunk_size=4096):
-            yield b'{"x":1}'
+        headers = {}
+        raw = FakeRaw()
         def close(self):
             pass
     class FakeSession:
-        def post(self, url, data=None, headers=None, timeout=None, stream=None):
+        def post(self, url, data=None, headers=None, timeout=None, stream=None,
+                 allow_redirects=None):
             captured['headers'] = headers
             captured['timeout'] = timeout
             return FakeResp()
@@ -367,7 +372,7 @@ def test_handshake_request_carries_signature_headers():
             pass
     import app.services.data_fabric.security as sec
     orig = sec.make_safe_session
-    sec.make_safe_session = lambda allow_private=False: FakeSession()
+    sec.make_safe_session = lambda allow_private=False, **kwargs: FakeSession()
     try:
         status, _text = ND.http_post_signed(
             "https://hooks.example.io/wh", body='{"x":1}',

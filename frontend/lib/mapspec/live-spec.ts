@@ -1,5 +1,6 @@
 import type { MapSpec, MapSpecLayer, MapSpecLayerPaint } from '@/lib/mapspec-compiler/types';
 import { hudStateToMapSpec, type HudToSpecInput } from '@/lib/mapspec-runtime/adapter';
+import { thematicField } from '@/lib/mapspec-runtime/thematic-paint';
 import { labelOverlayLayers } from '@/lib/mapspec/label-overlay';
 
 export type PendingPresentation = Record<string, { visible?: boolean; opacity?: number }>;
@@ -199,6 +200,38 @@ export function hasUsableHudRefPayload(layer: HudToSpecInput['layers'][number]):
 }
 
 /** Live reconcile input: committed MapSpec + pending overlay. HUD is not Desired. */
+/**
+ * qa-classic-gis（Open-13）：committed spec 层的专题过滤烘焙。
+ * HUD-origin 层在 hudStateToMapSpec 内烘焙（adapter buildLayerFilter），
+ * committed 层绕开该通道——图例点击过滤（graduated 区间/categorical·
+ * bivariate 键集）对 spec 提交层此前永不生效（r3 实证：矩阵独处态视觉
+ * 正确但地图零过滤）。与 adapter 同一表达式构造语义；与既有 filter AND。
+ */
+export function bakeThematicFilterIntoLayer(
+  layer: MapSpecLayer,
+  filterField: string | null,
+  ranges: number[][] | undefined,
+  categoryKeys: (string | number | boolean)[] | undefined,
+): MapSpecLayer {
+  if (!filterField) return layer;
+  if (!ranges?.length && !categoryKeys) return layer;
+  const parts: unknown[] = [];
+  if (ranges?.length) {
+    const rangeFilters = ranges.map((range) => [
+      'all', ['>=', ['get', filterField], range[0]], ['<', ['get', filterField], range[1]],
+    ]);
+    parts.push(['any', ...rangeFilters]);
+  }
+  if (categoryKeys) {
+    parts.push(['in', ['get', filterField], ['literal', categoryKeys]]);
+  }
+  if (!parts.length) return layer;
+  const incoming = parts.length === 1 ? parts[0] : ['all', ...parts];
+  const existing = (layer as unknown as { filter?: unknown }).filter;
+  const merged = existing ? ['all', existing, incoming] : incoming;
+  return { ...layer, filter: merged } as MapSpecLayer;
+}
+
 export function composeLiveMapSpec(
   committed: MapSpec | null | undefined,
   hud: HudToSpecInput,
@@ -217,6 +250,7 @@ export function composeLiveMapSpec(
     && composeMemo.pending === pending
     && composeMemo.removed === removed
     && composeMemo.hudFilters === hud.activeFilters
+    && composeMemo.hudCategoryFilters === hud.activeCategoryFilters
     && composeMemo.hudSelectionFilters === hud.selectionFilters
     && composeMemo.hud3D === hud.is3D
     && composeMemo.result != null
@@ -232,6 +266,7 @@ export function composeLiveMapSpec(
     composeMemo.pending = pending;
     composeMemo.removed = removed;
     composeMemo.hudFilters = hud.activeFilters;
+    composeMemo.hudCategoryFilters = hud.activeCategoryFilters;
     // V4 review 修复：null-committed 分支漏存 selectionFilters —— A→B→A
     // 翻转可命中带 stale selection 的 memo（选择过滤恰是 V4 高频翻转面）。
     composeMemo.hudSelectionFilters = hud.selectionFilters;
@@ -239,17 +274,6 @@ export function composeLiveMapSpec(
     return hudSpec;
   }
 
-  const committedLayers = (committed.layers || [])
-    .filter((layer) => !isPendingRemoved(layer, removed))
-    .map((layer) => applyPending(
-      { ...layer, layout: { ...layer.layout }, paint: { ...layer.paint } },
-      pending,
-    ));
-
-  // Agent 挂载路径下 spec 镜像层会被 pending 停靠，实际数据由绑定的 ref
-  // 行承载。此前只保留镜像层（含全部样式/多尺度窗口）并额外追加 HUD 默认
-  // 点层：可见的是默认原始点，point_cluster 簇层却随镜像一起隐藏。
-  // 将镜像层的权威表达投影到可见挂载行，且不再追加其默认 HUD 克隆。
   const mountRowBySpecId = new Map<string, string>();
   const mountRowByRef = new Map<string, string>();
   for (const row of hud.layers || []) {
@@ -261,6 +285,36 @@ export function composeLiveMapSpec(
       mountRowBySpecId.set(row._mapspecLayerId, String(row.id));
     }
   }
+  const mountRowBySpecIdLookup = mountRowBySpecId;
+
+  const committedLayers = (committed.layers || [])
+    .filter((layer) => !isPendingRemoved(layer, removed))
+    .map((layer) => applyPending(
+      { ...layer, layout: { ...layer.layout }, paint: { ...layer.paint } },
+      pending,
+    ))
+    // Open-13：committed 层的图例点击过滤烘焙——键集/区间按 spec 层 id
+    // 或其挂载行 id 寻址（hud 行 _mapspecLayerId 绑定时过滤键落在行 id
+    // 上的双通道兼容）。
+    .map((layer) => {
+      const specId = String(layer.id || '');
+      const legend = (layer as unknown as { legend_spec?: unknown }).legend_spec;
+      const field = thematicField(legend as never);
+      if (!field) return layer;
+      const rowId = mountRowBySpecIdLookup.get(specId);
+      const keys = hud.activeCategoryFilters?.[specId]
+        ?? (rowId ? hud.activeCategoryFilters?.[rowId] : undefined);
+      const ranges = hud.activeFilters?.[specId]
+        ?? (rowId ? hud.activeFilters?.[rowId] : undefined);
+      if (!keys && !ranges?.length) return layer;
+      return bakeThematicFilterIntoLayer(layer, field, ranges, keys);
+    });
+
+  // Agent 挂载路径下 spec 镜像层会被 pending 停靠，实际数据由绑定的 ref
+  // 行承载。此前只保留镜像层（含全部样式/多尺度窗口）并额外追加 HUD 默认
+  // 点层：可见的是默认原始点，point_cluster 簇层却随镜像一起隐藏。
+  // 将镜像层的权威表达投影到可见挂载行，且不再追加其默认 HUD 克隆。
+
   const placeholderMirrors = placeholderMirrorRowIds(hud);
   const mountedGeometryLayers: MapSpecLayer[] = [];
   const mountedGeometryRowIds = new Set<string>();
@@ -295,11 +349,25 @@ export function composeLiveMapSpec(
     const { label: _label, ...geometryLayer } = layer as MapSpecLayer & { label?: unknown };
     const renderLayerId = usedMountLayerIds.has(mountId) ? `${mountId}__spec_${specId}` : mountId;
     usedMountLayerIds.add(renderLayerId);
+    // qa-rep5 Case-25 实证缺口：chart→map 选择过滤（selectionFilters）此前
+    // 只在 adapter 的 HUD 输入层路径消费 —— 挂载投影层（renderLayerId =
+    // mountId/ref 行 id）与选择键空间（specId/别名行 id）永不正交，刷选
+    // 发布进 selection-store 后地图纹丝不动（PCP 线束过滤、计数 7/258、
+    // 顶栏已选全对，唯地图无响应）。在挂载投影点把 specId/mountId 两键
+    // 空间的表达式直接烘焙进几何层 filter（与既有 filter AND 组合）——
+    // 与 adapter 内 layer.filter 合并同一纪律。
+    const selExpr = (hud.selectionFilters?.[specId]
+      ?? hud.selectionFilters?.[mountId]) as unknown[] | undefined;
+    const existingMountFilter = (geometryLayer as { filter?: unknown[] }).filter;
+    const bakedMountFilter = selExpr
+      ? (existingMountFilter ? ['all', existingMountFilter, selExpr] : selExpr)
+      : existingMountFilter;
     mountedGeometryLayers.push({
       ...geometryLayer,
       id: renderLayerId,
       source: mountId,
       layout: { ...(layer.layout || {}), visibility: 'visible' },
+      ...(bakedMountFilter ? { filter: bakedMountFilter } : {}),
     });
     mountedGeometryRowIds.add(mountId);
     mountedSpecIds.add(specId);
@@ -353,6 +421,7 @@ export function composeLiveMapSpec(
   composeMemo.pending = pending;
   composeMemo.removed = removed;
   composeMemo.hudFilters = hud.activeFilters;
+  composeMemo.hudCategoryFilters = hud.activeCategoryFilters;
   composeMemo.hudSelectionFilters = hud.selectionFilters;
   composeMemo.hud3D = hud.is3D;
   return result;
@@ -365,11 +434,12 @@ const composeMemo: {
   pending: PendingPresentation | undefined;
   removed: string[] | undefined;
   hudFilters: unknown;
+  hudCategoryFilters: unknown;
   hudSelectionFilters: unknown;
   hud3D: unknown;
   result: MapSpec | null;
 } = {
   committed: undefined, hudLayers: undefined, hudProcess: undefined,
   pending: undefined, removed: undefined, hudFilters: undefined,
-  hudSelectionFilters: undefined, hud3D: undefined, result: null,
+  hudCategoryFilters: undefined, hudSelectionFilters: undefined, hud3D: undefined, result: null,
 };

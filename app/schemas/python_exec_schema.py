@@ -439,7 +439,7 @@ class PythonRunReplayDraftResponse(BaseModel):
         description=(
             "workspace_script | workspace_script_drifted | "
             "workspace_script_missing | workspace_script_too_large | "
-            "workspace_script_unreadable | inline_unretained"
+            "workspace_script_hardlink | workspace_script_unreadable | inline_unretained"
         ),
     )
     script_path: Optional[str] = Field(default=None, max_length=300)

@@ -11,9 +11,14 @@ cancel-in-progress 只对 pull_request 为真——master push 与 schedule 运�
 最早」保留一条，不会被全部取消）。
 
 三条过期规则（--rules 可选子集，缺省全开）：
-  R1 运行所属 PR 分支的最新 PR 已合并或关闭（head_branch 非默认分支时反查
-     ``gh pr list --head <branch> --state all``，取编号最大的一条；无 PR 的
-     分支无法判定，保守保留）。
+  R1 运行所属 PR 已合并或关闭。head_branch 非默认分支时反查
+     ``gh pr list --head <branch> --state all``（该过滤只按分支名，fork 上同名
+     分支的 PR 一并返回）并做**归属判定**（select_run_pr，R4 review F169）：
+     ① PR 的 headRefOid 与运行 head_sha 精确对号（fork / 上游一视同仁）；
+     ② 否则只认头在本仓库的同名分支 PR——fork PR 永不匹配上游分支运行（修复前
+       取编号最大的一条，fork 同名 PR 关闭后上游分支的在途运行会被 --apply 误取消）；
+     ③ pull_request 运行与同名 fork PR 并存且 SHA 对不上 → 归属不明，保守保留。
+     无 PR 的分支无法判定，同样保守保留。
   R2 默认分支（master）上的运行提交不是当前 origin/<default> 头部。push 与
      schedule/workflow_dispatch 都可能落在被取代的提交上——schedule 运行的
      head_branch 恒为默认分支、只能按 SHA 判新度（12-16 分诊实测即按此口径
@@ -74,7 +79,7 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 # 活动状态全集（REST 枚举里 completed 之外的全部；requested 极少见，一并纳入）
 ACTIVE_STATUSES = frozenset({"queued", "pending", "waiting", "in_progress", "requested"})
@@ -137,6 +142,19 @@ class Run:
 
 
 @dataclass(frozen=True)
+class PullRequestRef:
+    """``gh pr list --json`` 一行中 R1 归属判定所需的字段。"""
+
+    number: int
+    state: str
+    #: PR 当前头提交（headRefOid）；缺失为空串 = 未知（永不参与精确对号）。
+    head_sha: str = ""
+    #: 头是否在本仓库（gh 的 isCrossRepository 取反；缺失时按头仓库 owner 与
+    #: 本仓库 owner 比较）。None = 未知：无法证明头在本仓库 → 不匹配上游运行。
+    same_repo: bool | None = None
+
+
+@dataclass(frozen=True)
 class Verdict:
     """单条运行的三规则判定结果。stale=False 时 reason 与 rule 为空。"""
 
@@ -188,12 +206,40 @@ def parse_active_runs(
     return sorted(runs, key=lambda r: (not r.created_at, r.created_at, r.run_id))
 
 
+def select_run_pr(run: Run, prs: Sequence[PullRequestRef]) -> PullRequestRef | None:
+    """运行 → 其所属 PR（R1 反查的归属判定，R4 review F169）；判不出 → None（保守保留）。
+
+    ``gh pr list --head <branch>`` 只按分支名过滤，fork 上同名分支的 PR 会一并
+    返回——修复前「取编号最大的一条」会让 fork 同名 PR 的关闭把上游分支的在途
+    运行判成过期。判定次序：
+
+    1. 精确对号：PR 的 headRefOid == run.head_sha，双方都是完整 40 位哈希才比
+       （空串 / 短哈希的「相等」不是证据）；pull_request 运行 fork / 上游一视同仁，
+       push 运行只认本仓库 PR（同一提交也可能被 fork PR 引用）；
+    2. 否则只认头在本仓库（``same_repo is True``）的同名分支 PR，取编号最大的
+       一条——push 运行必然属于本仓库分支，fork PR 永不匹配上游分支运行；
+    3. pull_request 运行若与同名 fork PR / 归属未知的 PR 并存且 SHA 对不上：
+       归属不明，宁可不取消。
+    """
+    exact = [
+        pr for pr in prs
+        if FULL_SHA_RE.match(pr.head_sha) and pr.head_sha == run.head_sha
+        and (run.event != "push" or pr.same_repo is True)
+    ]
+    if exact:
+        return max(exact, key=lambda pr: pr.number)
+    own = [pr for pr in prs if pr.same_repo is True]
+    if run.event == "push" or all(pr.same_repo is True for pr in prs):
+        return max(own, key=lambda pr: pr.number) if own else None
+    return None
+
+
 def triage(
     runs: list[Run],
     *,
     default_branch: str,
     tip_sha: str,
-    latest_pr: Callable[[str], tuple[int, str] | None],
+    latest_pr: Callable[[Run], tuple[int, str] | None],
     rules: frozenset[str] = DEFAULT_RULES,
     protected_run_ids: frozenset[int] = frozenset(),
     r3_events: frozenset[str] | None = None,
@@ -203,6 +249,8 @@ def triage(
     rules：启用的规则子集（--rules）。protected_run_ids：含进行中作业的运行
     id 集合（IO 层实测后传入）——R2/R3 命中这些运行时改为保留并告警（在途
     部署保护）；若同一运行同时满足 R1，则 R1 优先（R1 无守卫）。
+    latest_pr：运行 → 其所属 PR 的 (编号, state)，判不出 → None（归属判定见
+    select_run_pr：按运行而非仅按分支名反查，fork 同名 PR 不匹配上游运行）。
     r3_events：R3 去重的事件域白名单（None = 全部事件，缺省行为不变；
     --r3-events push 为无人值守车道限定）。「保留最早、取消最新」只对 push
     事件的同提交重复运行无条件正确（最早那条验证同一提交并完成 deploy）；
@@ -235,10 +283,10 @@ def triage(
         if r3_eligible and first is None:
             earliest[key] = run
         # R1 的 PR 反查只在启用 R1 且非默认分支时发生（省 API 调用）；
-        # lru_cache 使同一分支的重复反查免费。
+        # gh_branch_pull_requests 的 lru_cache 使同一分支的重复反查免费。
         pr: tuple[int, str] | None = None
         if "R1" in rules and run.head_branch != default_branch:
-            pr = latest_pr(run.head_branch)
+            pr = latest_pr(run)
         r1_applies = pr is not None and pr[1] in DEAD_PR_STATES
 
         if first is not None and "R3" in rules:
@@ -467,17 +515,74 @@ def gh_list_active_runs(repo: str) -> list[Run]:
     return parse_active_runs(rows, warn=lambda msg: print(f"[ci-queue-triage] 告警：{msg}"))
 
 
+def _parse_pull_request(row: Any, base_owner: str) -> PullRequestRef | None:
+    """``gh pr list --json`` 一行 → PullRequestRef；缺编号 / 非映射的行跳过。
+
+    fork 判别优先用 gh 的 ``isCrossRepository``；字段缺失（旧版 gh）时退回
+    「头仓库 owner == 本仓库 owner」；两者皆无 → same_repo=None（未知：不匹配
+    上游运行，fail-safe = 保留）。
+    """
+    if not isinstance(row, dict):
+        return None
+    raw_number = row.get("number")
+    if isinstance(raw_number, bool):
+        return None
+    if isinstance(raw_number, int):
+        number = raw_number
+    elif isinstance(raw_number, str) and raw_number.strip().isdigit():
+        number = int(raw_number)
+    else:
+        return None
+    cross = row.get("isCrossRepository")
+    owner = row.get("headRepositoryOwner")
+    owner_login = ""
+    if isinstance(owner, dict):
+        login = owner.get("login")
+        owner_login = login.strip().casefold() if isinstance(login, str) else ""
+    elif isinstance(owner, str):
+        owner_login = owner.strip().casefold()
+    same_repo: bool | None
+    if isinstance(cross, bool):
+        same_repo = not cross
+    elif owner_login:
+        same_repo = owner_login == base_owner.strip().casefold()
+    else:
+        same_repo = None
+    head_sha = row.get("headRefOid")
+    return PullRequestRef(
+        number=number,
+        state=str(row.get("state") or ""),
+        head_sha=head_sha.strip() if isinstance(head_sha, str) else "",
+        same_repo=same_repo,
+    )
+
+
 @lru_cache(maxsize=None)
-def gh_latest_pr(repo: str, branch: str) -> tuple[int, str] | None:
-    """分支 → 最新 PR（编号最大）。同分支多运行只反查一次。"""
+def gh_branch_pull_requests(repo: str, branch: str) -> tuple[PullRequestRef, ...]:
+    """分支名 → 该名下的全部 PR（含 fork；gh 的 ``--head`` 只按分支名过滤）。
+
+    同分支多运行只反查一次。调用形态保持
+    ``gh pr list --repo R --head B --state all --limit 50 --json …``，仅增补
+    归属判定所需字段（headRefOid / isCrossRepository / headRepositoryOwner）。
+    """
+    base_owner = repo.split("/", 1)[0]
     rows = _gh_json(
         ["pr", "list", "--repo", repo, "--head", branch, "--state", "all",
-         "--limit", "50", "--json", "number,state"]
+         "--limit", "50", "--json", "number,state,headRefOid,isCrossRepository,headRepositoryOwner"]
     )
-    if not rows:
+    if not isinstance(rows, list):
+        raise TriageError(f"gh pr list 输出不是行数组: gh pr list --repo {repo} --head {branch}")
+    return tuple(
+        ref for ref in (_parse_pull_request(row, base_owner) for row in rows) if ref is not None
+    )
+
+
+def gh_latest_pr(repo: str, run: Run) -> tuple[int, str] | None:
+    """运行所属 PR 的 (编号, state)；判不出 → None（保守保留）。"""
+    selected = select_run_pr(run, gh_branch_pull_requests(repo, run.head_branch))
+    if selected is None:
         return None
-    latest = max(rows, key=lambda row: row["number"])
-    return int(latest["number"]), str(latest["state"])
+    return selected.number, selected.state
 
 
 def gh_cancel_run(repo: str, run_id: int) -> None:
@@ -654,8 +759,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ci-queue-triage] 失败：{exc}", file=sys.stderr)
         return 1
 
-    def _latest_pr(branch: str) -> tuple[int, str] | None:
-        return gh_latest_pr(repo, branch)
+    def _latest_pr(run: Run) -> tuple[int, str] | None:
+        return gh_latest_pr(repo, run)
 
     try:
         verdicts = triage(runs, default_branch=args.default_branch, tip_sha=tip_sha,

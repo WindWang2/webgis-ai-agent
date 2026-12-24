@@ -185,6 +185,18 @@ class StoryChapter(_StoryModel):
             self.duration_hint_s = estimate_duration(self.narrative)
         return self
 
+    # ADR-0360：配图口径与作者面（tour_spec._norm_image_url）同门 —— 保存面
+    # 也仅接受 http(s)（浏览器直取公开图源；其余 scheme 一律 422）。说明放
+    # 注释不放 docstring —— docstring 会进 OpenAPI schema description（契约
+    # 面字节漂移）。存量资产读取不经过本模型校验，不受影响。
+    @model_validator(mode="after")
+    def _image_http_scheme(self) -> "StoryChapter":
+        if self.image is not None and not self.image.lower().startswith(
+            ("http://", "https://")
+        ):
+            raise ValueError("chapter image must be an http(s) URL")
+        return self
+
 
 class LinkedWidget(_StoryModel):
     """章节联动图表/表格/KPI（data 为 recharts 兼容形状，原样透传前端）。"""

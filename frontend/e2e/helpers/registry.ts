@@ -380,6 +380,7 @@ export const JOURNEYS: JourneyEntry[] = [
   { id: 'j93', file: 'journeys/j93-notification-delivery-health.journey.ts', title: '投递健康与按工作流匹配：订阅握手通过→预算事件按工作流匹配投递→健康区成功率→失败后重试时间与原因码（mock 档；ADR-0359）', smoke: true, modes: ['mock'], owner: 'p5-notification-delivery-hardening-20261220' },
   { id: 'j94', file: 'journeys/j94-storymap-tour.journey.ts', title: 'P3 收口三段冒烟：导览站点逐站切换→章节配图→规格可读回；剖面悬停→地图光标→统计行；分类图例点击过滤（mock 档；ADR-0357）', smoke: true, modes: ['mock'], owner: 'p3-public-api-batch2-closeout-20261220' },
   { id: 'j95', file: 'journeys/j95-python-compare-replay-restore.journey.ts', title: 'Python 工作台 v4：两次运行→对比视图显示脚本指纹与产物差异→回放为草稿（不自动执行）→刷新页面后未保存草稿仍在（mock 档；ADR-0358）', smoke: true, modes: ['mock'], owner: 'p4-python-workbench-v4-20261220' },
+  { id: 'j96', file: 'journeys/j96-storymap-tour-editor.journey.ts', title: '导览编辑器冒烟：打开编辑器→新增一站→当前视角设为关键帧→上移一章→保存→刷新回读一致（mock 档；ADR-0360）', smoke: true, modes: ['mock'], owner: 'p3-storymap-tour-editor-20261222' },
 ];
 
 export const smokeJourneys = (): JourneyEntry[] => JOURNEYS.filter((j) => j.smoke);

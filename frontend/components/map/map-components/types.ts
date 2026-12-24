@@ -4,6 +4,11 @@ import type { PendingPresentation } from '@/lib/mapspec/live-spec';
 
 export interface RendererContext {
   spec: MapSpec | null;
+  /** qa-classic-gis（Open-13）：chrome 双变量矩阵点击独处上行通道。
+   *  spec 图例在场时浮动图例栈让位（设计既定），交互只能长在 chrome
+   *  矩阵本体。缺席 = 纯静态呈现（导出/无交互宿主语义诚实）。
+   *  classIndex 行主序（class = ib*n+ia）；null = 复位全量。 */
+  onBivariateSolo?: (specLayerId: string, classIndex: number | null) => void;
   zoom: number;
   centerLat: number;
   bearing: number;

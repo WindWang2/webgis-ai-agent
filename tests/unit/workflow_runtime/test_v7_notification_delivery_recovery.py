@@ -165,7 +165,7 @@ def test_sweep_zero_coverage_when_writeback_landed_first(db):
     sub = _sub(db)
     note = _note(db)
     row = _delivery(db, sub, note, **_stale())
-    assert ND._writeback(db, row.id, status=DELIVERY_SUCCESS,
+    assert ND._writeback(db, row.id, row.attempt_count, status=DELIVERY_SUCCESS,
                          last_reason_code="ok", next_attempt_at=None)
     taken = ND.sweep_stuck_deliveries(db, now=_NOW)
     assert taken == []
@@ -181,7 +181,7 @@ def test_sweep_transition_blocks_late_writeback(db):
     note = _note(db)
     row = _delivery(db, sub, note, **_stale())
     assert ND.sweep_stuck_deliveries(db, now=_NOW) == [row.id]
-    landed = ND._writeback(db, row.id, status=DELIVERY_FAILED,
+    landed = ND._writeback(db, row.id, row.attempt_count, status=DELIVERY_FAILED,
                            last_reason_code="http_error")
     assert landed is False
     db.refresh(row)

@@ -56,7 +56,10 @@ export function resolveCategoryFilterState(
 ): Record<string, (string | number | boolean)[]> {
   const spec = layers.find((l) => l.id === layerId)?.legend_spec;
   const categories = spec && spec.type === "categorical" ? spec.categories : null;
-  const expected = Array.isArray(categories) ? categories.length : null;
+  // qa-classic-gis（Open-13）：bivariate 独处复位上行的全量键集 = n² 类别
+  // 索引 —— 与 categorical 同一"全量=无过滤"清除语义（不留冗余表达式）。
+  const bivariateCount = spec && spec.type === "bivariate" ? (spec.n ?? 0) ** 2 : null;
+  const expected = Array.isArray(categories) ? categories.length : bivariateCount;
   const isFullVisible = expected !== null && visibleKeys.length === expected;
   if (isFullVisible) {
     if (!prev[layerId]) return prev;
@@ -89,6 +92,18 @@ export function sceneCameraIdentity(committed: unknown): string {
   const exag = terrain && typeof terrain.exaggeration === "number" ? terrain.exaggeration : ""
   const terrainSrc = terrain && typeof terrain.source === "string" ? terrain.source : ""
   return `${mode}:${pitch}:${bearing}:${transition}:${exag}:${terrainSrc}`
+}
+
+/** qa-rep5 Case-23：spec scene.projection 身份派生（type+center 稳定串）。
+ *  缺失 = "mercator"（既有语义；spec 是投影状态的唯一属主）。 */
+export function sceneProjectionIdentity(committed: unknown): string {
+  const scene = (committed as {
+    scene?: { projection?: { type?: string; center?: unknown } }
+  } | null)?.scene
+  const proj = scene && typeof scene === "object" ? scene.projection : undefined
+  if (!proj || typeof proj !== "object" || typeof proj.type !== "string") return "mercator"
+  const center = Array.isArray(proj.center) ? proj.center.join(",") : ""
+  return `${proj.type}:${center}`
 }
 
 /** Identity of spec-driven 3D scene assets（v1.7 G3D02）：mode + 资产
@@ -145,6 +160,7 @@ import { FeatureLayerEditor } from "./feature-layer-editor"
 import { SpatialSketchTool } from "@/components/copilot/spatial-sketch-tool"
 import { WidgetHost } from "@/components/copilot/generative-widgets/widget-host"
 import { LegendStack } from "./legend-stack"
+import { categoricalKeyIdentity } from "./legends/categorical-legend"
 import { MapDecorations } from "./map-decorations"
 import { CHROME_RENDERABLE_TYPES, specHasDecorationComponent } from '@/lib/map-components/chrome-types'
 import { MapToolbarHUD, type MeasureMode } from "./map-toolbar-hud"
@@ -637,13 +653,15 @@ export function MapPanel({
   useEffect(() => {
     const nextKeys: Record<string, string> = {}
     for (const l of layers) {
-      const ls: any = l.legend_spec
+      const ls = l.legend_spec
       // qa-openapi-b2：categorical 的类别键集并入身份 —— 同字段重分类
       // （键集变化）必须失效陈旧可见键过滤，否则新数据被旧键集错杀。
-      const catKeys = ls?.type === 'categorical'
-        ? (ls.categories ?? []).map((c: { key: unknown }) => String(c.key)).join(',')
-        : ''
-      nextKeys[l.id] = ls ? `${l._mapspecFingerprint ?? ''}:${ls.breaks?.join(',') ?? ''}:${ls.field ?? ''}:${catKeys}` : ''
+      // R4 评审 F207：键集身份用带类型的 JSON（逗号拼接让 ["a,b","c"] 与
+      // ["a","b,c"] 同键）；外层同样改为 JSON 数组，各段含 ":"/"," 时不再歧义。
+      const catKeys = ls?.type === 'categorical' ? categoricalKeyIdentity(ls.field, ls.categories) : ''
+      const breaks = ls && 'breaks' in ls && Array.isArray(ls.breaks) ? ls.breaks.join(',') : ''
+      const field = ls && 'field' in ls && typeof ls.field === 'string' ? ls.field : ''
+      nextKeys[l.id] = ls ? JSON.stringify([l._mapspecFingerprint ?? '', breaks, field, catKeys]) : ''
     }
     const prevKeys = prevSpecKeysRef.current
     let changed = false
@@ -1076,6 +1094,37 @@ export function MapPanel({
     if (!map || !mapReady) return
     renderer.syncSceneAssets(map, getCommittedMapSpec(), sessionId)
   }, [mapReady, sceneAssetsKey, currentMapStyle, sessionId])
+
+  // qa-rep5 Case-23：spec 驱动投影应用（terrain 同款幂等模式）。scene.projection
+  // 缺失时回落 mercator 默认——spec 是投影态唯一属主，无第二写方，无条件应用安全。
+  const sceneProjectionKey = useSyncExternalStore(
+    subscribeMapSpecLive,
+    () => sceneProjectionIdentity(getCommittedMapSpec()),
+    () => sceneProjectionIdentity(getCommittedMapSpec()),
+  )
+  useEffect(() => {
+    const map = mapRef.current?.getMap()
+    if (!map || !mapReady) return
+    const scene = (getCommittedMapSpec() as {
+      scene?: { projection?: { type?: string; center?: [number, number] } }
+    } | null)?.scene
+    const proj = scene && typeof scene === "object" ? scene.projection : undefined
+    try {
+      if (proj && typeof proj.type === "string" && proj.type !== "mercator") {
+        // vertical-perspective 的视点 = 相机中心（maplibre 无 projection.center
+        // 原生参数）——center 声明转 jumpTo 相机驱动，视角与投影同事务生效。
+        map.setProjection({ type: proj.type as never } as never)
+        if (Array.isArray(proj.center) && proj.center.length === 2) {
+          map.jumpTo({ center: proj.center as [number, number] })
+        }
+      } else {
+        map.setProjection(undefined as never)
+      }
+    } catch {
+      // 旧底图样式已声明 projection 或样式未就绪时 setProjection 可抛——
+      // 幂等重放（key 不变则 effect 不重复跑）保证下帧重试路径在场。
+    }
+  }, [mapReady, sceneProjectionKey, currentMapStyle])
 
   // G3D05（ADR-0275）：Agent 场景写入 → is3D 单向桥。此前 set_map_scene
   // 只写 spec，is3D 闸门留在 false，Agent 的 3D 场景从不激活（语义动作
@@ -2084,6 +2133,20 @@ export function MapPanel({
     return handlers
   }, [layers, handleCategoryFilterChange])
 
+  // qa-classic-gis（Open-13 AC4）：chrome 双变量矩阵点击独处 —— spec 层
+  // id → hud 层（_mapspecLayerId 绑定）→ 类别索引键集上行，与浮动图例
+  // 同一过滤通道（keys = 行主序 class 索引；null = 全量复位）。
+  const handleBivariateSolo = useCallback((specLayerId: string, classIndex: number | null) => {
+    const all = useHudStore.getState().layers
+    const hud = all.find((l) => l._mapspecLayerId === specLayerId) ?? all.find((l) => l.id === specLayerId)
+    if (!hud) return
+    const n = (hud.legend_spec as { n?: number } | undefined)?.n ?? 3
+    const keys = classIndex === null
+      ? Array.from({ length: n * n }, (_, i) => i)
+      : [classIndex]
+    handleCategoryFilterChange(hud.id, keys)
+  }, [handleCategoryFilterChange])
+
   const decorProps = useMemo(() => ({
     zoom: decorState.zoom,
     centerLat: decorState.centerLat,
@@ -2378,6 +2441,8 @@ export function MapPanel({
             legendSpec: l.legend_spec!,
             onFilterChange: legendFilterHandlers[l.id],
             onFilterKeysChange: legendKeysHandlers[l.id],
+            // R4 评审 F206：把当前过滤态交给图例（收折重挂后仍显示被关掉的类别）。
+            activeFilterKeys: activeCategoryFilters[l.id],
             flashing: focusLayerId === l.id,
             symbolAsset: (l as { symbol_asset?: Record<string, unknown> })
               .symbol_asset ?? null,
@@ -2408,6 +2473,7 @@ export function MapPanel({
           bearing={decorProps.bearing}
           bounds={decorProps.bounds}
           spec={committedSpec}
+          onBivariateSolo={handleBivariateSolo}
         />
       )}
 

@@ -27057,6 +27057,7 @@
       "items": {
        "type": "string"
       },
+      "maxItems": 4,
       "title": "Event Types",
       "type": "array"
      },
@@ -27064,6 +27065,7 @@
       "items": {
        "type": "string"
       },
+      "maxItems": 3,
       "title": "Severities",
       "type": "array"
      },
@@ -27201,6 +27203,7 @@
         "items": {
          "type": "string"
         },
+        "maxItems": 4,
         "type": "array"
        },
        {
@@ -27220,6 +27223,7 @@
         "items": {
          "type": "string"
         },
+        "maxItems": 3,
         "type": "array"
        },
        {
@@ -27280,6 +27284,22 @@
       "default": "",
       "title": "Handshake Attempted At",
       "type": "string"
+     },
+     "handshake_error": {
+      "default": "",
+      "title": "Handshake Error",
+      "type": "string"
+     },
+     "handshake_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Handshake Reason"
      },
      "handshake_state": {
       "title": "Handshake State",
@@ -34026,7 +34046,7 @@
       "type": "boolean"
      },
      "code_source": {
-      "description": "workspace_script | workspace_script_drifted | workspace_script_missing | workspace_script_too_large | workspace_script_unreadable | inline_unretained",
+      "description": "workspace_script | workspace_script_drifted | workspace_script_missing | workspace_script_too_large | workspace_script_hardlink | workspace_script_unreadable | inline_unretained",
       "maxLength": 48,
       "title": "Code Source",
       "type": "string"
@@ -104211,7 +104231,7 @@
     ]
    },
    "post": {
-    "description": "创建订阅（上限+词表+URL 出站校验+握手门控；明文密钥回吐一次）。",
+    "description": "创建订阅（上限+词表+URL 出站校验+握手门控；明文密钥回吐一次）。\n\n握手未通过时 ``handshake_reason`` 给 typed 原因码（如端点以重定向\n应答 → ``redirect_blocked``），订阅落账但保持禁用。",
     "operationId": "create_notification_subscription_api_v1_projects__project_id__notification_subscriptions_post",
     "parameters": [
      {
@@ -104382,7 +104402,7 @@
     ]
    },
    "put": {
-    "description": "部分更新（url/密钥变更→强制重握手；握手未过不启用）。",
+    "description": "部分更新（url/密钥变更→强制重握手；握手未过不启用）。\n\n与创建同口径：本次握手未通过时以 ``handshake_reason`` 披露 typed 原因。",
     "operationId": "update_notification_subscription_api_v1_projects__project_id__notification_subscriptions__subscription_id__put",
     "parameters": [
      {
@@ -113288,7 +113308,7 @@
   },
   "/api/v1/sessions/{session_id}/python/runs": {
    "get": {
-    "description": "会话级运行历史（新→旧；200 条帽 + truncated 标记；WP6）。\n\nADR-0348 WP6：``status``（逗号分隔闭词表子集）与 ``since``/``until``\n（created_at 边界）过滤。",
+    "description": "会话级运行历史（新→旧；200 条帽 + truncated 标记；WP6）。\n\nADR-0348 WP6：``status``（逗号分隔闭词表子集）与 ``since``/``until``\n（created_at 边界）过滤。``until_id``（可选，R4 F194）与 ``until`` 组成\n严格开区间 keyset 游标：只取 ``created_at < until`` 或\n``created_at == until 且 id < until_id`` 的行 —— 同一时刻超过一页的行\n也不会重复或漏行；``until_id`` 缺席时保持既有闭区间 ``until`` 行为。",
     "operationId": "list_python_runs_api_v1_sessions__session_id__python_runs_get",
     "parameters": [
      {
@@ -113361,6 +113381,23 @@
         }
        ],
        "title": "Until"
+      }
+     },
+     {
+      "in": "query",
+      "name": "until_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 64,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Until Id"
       }
      },
      {
@@ -114119,7 +114156,7 @@
   },
   "/api/v1/sessions/{session_id}/python/workflow": {
    "post": {
-    "description": "整条单元格流另存为工作流（ADR-0348 WP5）。\n\n按单元格顺序生成步骤（execute_python / capability\npython_code_execution）；单元格间变量引用 → input_bindings + 依赖边\n（from_session 参数模板化口径）；DAG 校验 + 落 workflows 表。",
+    "description": "整条单元格流另存为工作流（ADR-0348 WP5）。\n\n单元格内代码原样落 ``args_template``；跨单元格变量引用不在运行期传递\n（各步骤独立子进程执行）—— 含跨格变量依赖的流以 422\n``WORKFLOW_CROSS_CELL_VARIABLES`` typed 拒绝（F162）；会话属主组织与\n目标项目组织不一致以 409 ``FLOW_TENANT_MISMATCH`` 拒绝（F196）。",
     "operationId": "save_python_flow_workflow_api_v1_sessions__session_id__python_workflow_post",
     "parameters": [
      {

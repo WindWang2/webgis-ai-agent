@@ -20,6 +20,8 @@ import type { RendererContext } from './types';
  *     _profile_to_chart 同口径），y = 高程，单位 options.unit ?? 'm'；
  *   - `options.profileRef`（ref:profile-*）→ chart-artifact 工件通道
  *     （与 ref:chart-* 同一 GET /chart-artifacts/{ref} 拉取 + 模块缓存）；
+ *     只接受剖面族折线载荷（非 ref:profile-* 不发请求；chart.type !== 'line'
+ *     不可用 —— R4 评审 F208）；
  *     拉取失败/载荷不可用 → 「剖面数据不可用（ref 未绑定）」诚实占位，
  *     绝不虚构剖面；
  * - 标题「高程剖面」+ options.verticalDatum 在场时追加（基准：EGM96）；
@@ -126,6 +128,21 @@ type ProfileState =
   | { status: 'unavailable' }                   // ref 拉取失败 / 载荷不可用
   | { status: 'ready'; chart: ChartData };      // 可渲染
 
+/** 剖面族工件引用前缀（服务端 dispatch 缝按 prefix=profile 铸造 ref:profile-*）。 */
+const PROFILE_REF_PREFIX = 'ref:profile-';
+
+/**
+ * 载荷资格判定（R4 评审 F208）：面板只渲染剖面族折线。服务端对 profileRef
+ * 只校验 `ref:` 前缀，`ref:chart-*` 也能进来 —— 修复前只看 data.length，
+ * 饼图被当作剖面渲染并算出「最高海拔 / 累计爬升」。非折线或不足 2 点 → null。
+ */
+function asProfileChart(chart: ChartData | null | undefined): ChartData | null {
+  if (!chart || chart.type !== 'line' || !Array.isArray(chart.data) || chart.data.length < 2) {
+    return null;
+  }
+  return chart;
+}
+
 function ElevationProfilePanelView({ component, ctx }: { component: MapSpecComponent; ctx?: RendererContext }) {
   const patched = usePlacementPatchedComponent(component);
   const variant = resolveVariant(patched, 'default') === 'compact' ? 'compact' : 'default';
@@ -140,9 +157,12 @@ function ElevationProfilePanelView({ component, ctx }: { component: MapSpecCompo
   const verticalDatum = typeof options['verticalDatum'] === 'string' && options['verticalDatum']
     ? (options['verticalDatum'] as string)
     : undefined;
-  const profileRef = typeof options['profileRef'] === 'string' && options['profileRef'].trim()
+  const profileRefRaw = typeof options['profileRef'] === 'string' && options['profileRef'].trim()
     ? (options['profileRef'] as string)
     : '';
+  // R4 评审 F208：非剖面族引用不进工件通道（不发请求），直接落 unavailable。
+  const profileRef = profileRefRaw.startsWith(PROFILE_REF_PREFIX) ? profileRefRaw : '';
+  const profileRefRejected = profileRefRaw !== '' && profileRef === '';
   const title = profileTitle(verticalDatum);
   // D4（qa-openapi-b2）：拉取/重试/cursor 代次订阅收敛至 useChartArtifactData
   // —— 恢复流 cursor 迟到时 generation 推进驱动重试（修复前永驻 unavailable）。
@@ -172,7 +192,7 @@ function ElevationProfilePanelView({ component, ctx }: { component: MapSpecCompo
   }, []);
 
   // 数据通道解析：points 优先（ABI 契约 points/profileRef 二选一）；
-  // ref 载荷不足 2 点 = 不可用（诚实降级，不拿单点画"剖面"）。
+  // ref 载荷不足 2 点 / 非折线 = 不可用（诚实降级，不拿单点或饼图画"剖面"）。
   let state: ProfileState;
   if (points.length >= 2) {
     state = {
@@ -189,18 +209,20 @@ function ElevationProfilePanelView({ component, ctx }: { component: MapSpecCompo
         y_label: `${COPY.yLabelPrefix}${unit}${COPY.yLabelSuffix}`,
       },
     };
+  } else if (profileRefRejected) {
+    state = { status: 'unavailable' };
   } else if (profileRef) {
     if (fetched !== undefined) {
-      state = fetched && Array.isArray(fetched.data) && fetched.data.length >= 2
-        ? { status: 'ready', chart: fetched }
-        : { status: 'unavailable' };
+      const chart = asProfileChart(fetched);
+      state = chart ? { status: 'ready', chart } : { status: 'unavailable' };
     } else {
       const cached = getCachedChartArtifact(profileRef);
-      state = cached === undefined
-        ? { status: 'loading' }
-        : cached && Array.isArray(cached.data) && cached.data.length >= 2
-          ? { status: 'ready', chart: cached }
-          : { status: 'unavailable' };
+      if (cached === undefined) {
+        state = { status: 'loading' };
+      } else {
+        const chart = asProfileChart(cached);
+        state = chart ? { status: 'ready', chart } : { status: 'unavailable' };
+      }
     }
   } else {
     state = { status: 'insufficient' };

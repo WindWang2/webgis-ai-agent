@@ -186,13 +186,24 @@ describe('FrameProductGrid', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('产品绑定 + 关闭 → 入口 chip；打开 → 三瓦片 + 活动画幅 live 视窗', async () => {
+  it('产品绑定 → 自动开启（agent 可达性）；手动关闭 → chip 且不重开', async () => {
     commitMapSpecDocument(threeFrameSpec() as never, 3);
     const h = harness();
     renderGrid(h);
+    // QA case09 灭门案修复：绑定期自动开启一次 —— 不再依赖芯片点击
+    //（agent 会话无点击通路）。手动关闭后 chip 出现且不再自动重开。
+    await waitFor(
+      () => expect(screen.getAllByTestId('frame-grid-tile')).toHaveLength(3),
+    );
+    act(() => closeFrameGrid());
     const chip = screen.getByTestId('frame-grid-open-chip');
     expect(chip).toBeTruthy();
     expect(chip.textContent).toContain('3');
+    // 规格 revision 推进（模拟后续 mutation）不触发重开。
+    commitMapSpecDocument(threeFrameSpec() as never, 4);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByTestId('frame-grid-tile')).toBeNull();
+    expect(screen.getByTestId('frame-grid-open-chip')).toBeTruthy();
 
     act(() => openFrameGrid('fp-t-2020'));
     await waitFor(

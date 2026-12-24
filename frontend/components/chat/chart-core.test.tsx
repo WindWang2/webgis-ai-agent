@@ -7,6 +7,8 @@ import { render, screen } from '@testing-library/react';
 import React from 'react';
 
 let sawBarData: unknown = null;
+let sawLineData: unknown = null;
+const sawLineKeys: unknown[] = [];
 vi.mock('recharts', async () => {
   const React = await import('react');
   const passthrough = ({ children }: { children?: React.ReactNode }) =>
@@ -17,7 +19,10 @@ vi.mock('recharts', async () => {
       sawBarData = data;
       return React.createElement('div', { 'data-testid': 'core-bar-chart' });
     },
-    LineChart: passthrough,
+    LineChart: ({ data, children }: { data?: unknown; children?: React.ReactNode }) => {
+      sawLineData = data;
+      return React.createElement('div', { 'data-testid': 'core-line-chart' }, children);
+    },
     PieChart: passthrough,
     ScatterChart: passthrough,
     CartesianGrid: passthrough,
@@ -26,7 +31,10 @@ vi.mock('recharts', async () => {
     Tooltip: passthrough,
     Legend: passthrough,
     Bar: passthrough,
-    Line: passthrough,
+    Line: ({ dataKey }: { dataKey?: string }) => {
+      sawLineKeys.push(dataKey);
+      return React.createElement('div', null);
+    },
     Pie: passthrough,
     Cell: passthrough,
     AreaChart: passthrough,
@@ -82,5 +90,35 @@ describe('ChartCore', () => {
     // Second render should hit cache, no additional getComputedStyle calls
     expect(callsAfterSecond).toBe(callsAfterFirst);
     spy.mockRestore();
+  });
+
+  it('line 图多序列（series）→ tidySeries 透视 rows + 每序列一条 Line（qa-rep5 潮水双曲线缺口）', () => {
+    sawLineKeys.length = 0;
+    render(
+      <ChartCore
+        chart={{
+          type: 'line',
+          title: '潮位',
+          data: [],
+          series: [
+            { name: '实测', data: [{ name: '00:00', value: 1.7 }, { name: '01:00', value: 1.5 }] },
+            { name: '预报', data: [{ name: '00:00', value: 1.6 }, { name: '01:00', value: 1.4 }] },
+          ],
+        }} />,
+    );
+    expect(screen.getByTestId('core-line-chart')).toBeTruthy();
+    // 透视行：name 列 + 两序列各一列
+    expect(sawLineData).toEqual([
+      { name: '00:00', '实测': 1.7, '预报': 1.6 },
+      { name: '01:00', '实测': 1.5, '预报': 1.4 },
+    ]);
+    expect(sawLineKeys).toEqual(['实测', '预报']);
+  });
+
+  it('line 图 data-only 载荷保持单序列原行为（回归护栏）', () => {
+    sawLineKeys.length = 0;
+    render(<ChartCore chart={{ type: 'line', title: 't', data: [{ name: 'a', value: 1 }] }} />);
+    expect(sawLineData).toEqual([{ name: 'a', value: 1 }]);
+    expect(sawLineKeys).toEqual(['value']);
   });
 });

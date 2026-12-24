@@ -1,0 +1,18 @@
+bringing up nodes...
+bringing up nodes...
+
+..............................                                           [100%]LLM_API_KEY is set to placeholder value 'your-api-key-here'. LLM calls will fail. Set LLM_API_KEY in .env for full functionality.
+
+=============================== warnings summary ===============================
+tests/data/test_project_data_refresh_review_fixes.py::test_r1_p1_1_truncation_is_flagged_and_never_fakes_exact_counts
+tests/unit/project_exchange/test_r1_fixes.py::TestP0PathContainment::test_manifest_payload_path_traversal_rejected[/etc/passwd]
+  /home/kevin/projects/webgis/wt-20261222-p1/app/schemas/session_context_views_schema.py:217: UserWarning: Field name "schema" in "SourcePolicyView" shadows an attribute in parent "BaseModel"
+    class SourcePolicyView(BaseModel):
+
+tests/data/test_project_data_refresh_review_fixes.py::test_r1_p1_1_truncation_is_flagged_and_never_fakes_exact_counts
+tests/unit/project_exchange/test_r1_fixes.py::TestP0PathContainment::test_manifest_payload_path_traversal_rejected[/etc/passwd]
+  /home/kevin/projects/webgis/wt-20261222-p1/app/schemas/session_context_views_schema.py:251: UserWarning: Field name "schema" in "ContextPreviewResponse" shadows an attribute in parent "BaseModel"
+    class ContextPreviewResponse(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+30 passed, 4 warnings in 7.64s

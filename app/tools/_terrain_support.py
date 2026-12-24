@@ -2,6 +2,7 @@
 
 import logging
 import math
+from pathlib import Path
 from typing import Any, List, Optional, Sequence, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -10,6 +11,7 @@ if TYPE_CHECKING:
 
 import numpy as np
 
+from app.core.runtime_context import current_runtime_context
 from app.utils.path import validate_data_path
 
 from app.lib.geo_analysis.raster_guard import (
@@ -35,6 +37,38 @@ _DERIVATIVE_ALGORITHMS = {
     "plan_curvature": "terrain.curvature",
     "profile_curvature": "terrain.curvature",
 }
+
+_RASTER_SCOPE_HINT = (
+    "The DEM path is outside the calling session/project's raster scope. "
+    "Use a DEM uploaded to the current session or project (the path returned "
+    "by list_uploaded_data / this session's own tools), or upload the DEM again."
+)
+
+
+class TerrainRasterScopeError(ValueError):
+    """raster_path 落在调用方 raster 归属根之外（F175）。
+
+    与 ``RasterResourceExceededError`` 同款类型化面：``error_code`` +
+    ``to_dict()``；同时是 ValueError —— 经 registry.dispatch 走
+    VALIDATION_ERROR 信封（与 validate_data_path 的既有错误通道一致）。
+    """
+
+    error_code = "RASTER_PATH_OUTSIDE_OWNER_SCOPE"
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+        self.correction_hint = _RASTER_SCOPE_HINT
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "success": False,
+            "error": "TerrainRasterScopeError",
+            "error_type": type(self).__name__,
+            "code": self.error_code,
+            "message": self.message,
+            "correction_hint": self.correction_hint,
+        }
 
 
 def _backend_diagnostic(
@@ -90,15 +124,27 @@ def _terrain_evidence(
     return payload
 
 
-def _check_full_read_budget(src: "DatasetReader") -> None:
+def _check_full_read_budget(
+    src: "DatasetReader",
+    read_width: Optional[int] = None,
+    read_height: Optional[int] = None,
+) -> None:
     """Wave 6（audit 05 §2 整读隐患 #1）：整波段 read + float64 提升会把
     工作集翻倍 —— check_grid 只计像元数（float32 口径，最多放进 ~1 GiB
     名义 / ~2 GiB 实际），这里在**读取发生之前**记账：px × (8 + 源
     itemsize) 字节 = float64 目标 + 源缓冲瞬态（round-1 review MINOR：
     此前只记 8 字节目标，16-bit DEM 的源缓冲被漏记 —— 实际工作集是
     px×8 + px×itemsize）。超限抛类型化错误。全局算法（D8/视域/BFS）仍是
-    有意的整读面 —— 本护栏只拒绝超出预算者，不改变算法语义。"""
-    pixels = int(src.width) * int(src.height)
+    有意的整读面 —— 本护栏只拒绝超出预算者，不改变算法语义。
+
+    read_width / read_height：**实际读取面**的宽高（窗口读取传窗口宽高；
+    缺省 = 整幅）。F159：窗口路径同样经此记账 —— 预算以实际读取的像元数
+    为准，差几个像元的近全幅窗口与整读同款拒绝。
+    """
+    src_width, src_height = int(src.width), int(src.height)
+    width = src_width if read_width is None else int(read_width)
+    height = src_height if read_height is None else int(read_height)
+    pixels = width * height
     try:
         itemsize = int(np.dtype(src.dtypes[0]).itemsize)
     except (IndexError, TypeError, ValueError):
@@ -114,18 +160,33 @@ def _check_full_read_budget(src: "DatasetReader") -> None:
         float(src.bounds.top),
     )
     suggested = RasterResourceGuard.suggest_safe_resolutions(bounds)
+    if width == src_width and height == src_height:
+        # 整读措辞逐字保持（既有日志/错误文本契约）。
+        head = (
+            f"Terrain tools read the whole band and cast to float64 "
+            f"({src_width}x{src_height} = {pixels:,} px"
+        )
+        advice = "Downsample or clip the DEM first"
+    else:
+        head = (
+            f"Terrain tools would read a {width}x{height} window of the "
+            f"{src_width}x{src_height} raster and cast to float64 "
+            f"({pixels:,} px"
+        )
+        advice = (
+            "Narrow the requested extent (vertices/AOI) so the read window "
+            "fits the budget, or downsample or clip the DEM first"
+        )
     msg = (
-        f"Terrain tools read the whole band and cast to float64 "
-        f"({src.width}x{src.height} = {pixels:,} px → ~{estimated / (1024**3):.2f} GiB "
+        f"{head} → ~{estimated / (1024**3):.2f} GiB "
         f"working set, budget {cap / (1024**3):.1f} GiB). "
-        f"Downsample or clip the DEM first (suggested target_resolution "
-        f"values: {suggested})."
+        f"{advice} (suggested target_resolution values: {suggested})."
     )
     logger.warning("[terrain] full-read budget exceeded: %s", msg)
     raise RasterResourceExceededError(
         message=msg,
-        requested_width=int(src.width),
-        requested_height=int(src.height),
+        requested_width=width,
+        requested_height=height,
         total_pixels=pixels,
         estimated_bytes=estimated,
         suggested_resolutions=suggested,
@@ -165,6 +226,54 @@ def _windowed_read(
     return w
 
 
+def _enforce_raster_owner_scope(resolved_path: str) -> str:
+    """F175：本地 raster_path 在全局 containment 之外还必须落在调用方的 raster
+    归属根内（F94 同类：全局 DATA_DIR containment 让已知路径的他人上传可被分析）。
+
+    归属作用域取自 RuntimeContext —— registry.dispatch 以**可信** session_id
+    绑定并随 asyncio.to_thread 穿透到同步工具线程；地形工具不收 session_id
+    参数，LLM 无法伪造。根集合复用 ``scoped_raster_roots``（会话工作区 +
+    所有权账本 UploadRecord 解析出的上传目录；project 在场时并入项目数据集
+    的上传目录），与 geocompute / temporal / modelops 等 10 处调用方同一权威。
+
+    未绑定任何作用域的调用方（直调工具函数的脚本/测试）保持既有的全局
+    containment：没有可信身份可据以收窄，不臆造旁路。作用域解析失败（非法
+    scope / 账本不可用）= 无法证明所有权 → fail closed。
+    """
+    ctx = current_runtime_context()
+    session_id = getattr(ctx, "session_id", None) or None
+    project_id = getattr(ctx, "project_id", None) or None
+    if session_id is None and project_id is None:
+        return resolved_path
+
+    from app.services.scoped_raster_paths import (
+        resolve_scoped_raster_path,
+        scoped_raster_roots,
+    )
+
+    try:
+        roots: List[Path] = []
+        if session_id:
+            roots.extend(scoped_raster_roots(session_id=session_id))
+        if project_id:
+            roots.extend(scoped_raster_roots(project_id=project_id))
+        if not roots:
+            raise ValueError("owner scope resolves to no raster roots")
+        return resolve_scoped_raster_path(resolved_path, roots=roots)
+    except ValueError as exc:
+        # DataFabricSecurityError / 根为空 —— 归属无法证明即拒绝。
+        logger.warning(
+            "[terrain] raster_path outside owner scope (session=%s project=%s): %s",
+            "yes" if session_id else "no",
+            "yes" if project_id else "no",
+            exc,
+        )
+        raise TerrainRasterScopeError(
+            "非法栅格路径: DEM 路径不在当前会话/项目的栅格归属范围内"
+            "（仅可读取本会话或本项目上传/生成的 DEM）"
+        ) from exc
+
+
 def _read_terrain_window(
     raster_path: str,
     nodata_override: Optional[float],
@@ -188,17 +297,25 @@ def _read_terrain_window(
     from app.lib.geo_raster.reader import RasterReaderError
 
     is_remote = isinstance(raster_path, str) and raster_path.lower().startswith(("http://", "https://"))
-    path = raster_path if is_remote else validate_data_path(raster_path)
+    if is_remote:
+        path = raster_path
+    else:
+        # 全局 containment（realpath + DATA_DIR/tmp 根）→ 会话/项目归属根。
+        path = _enforce_raster_owner_scope(validate_data_path(raster_path))
 
     try:
         with rasterio_env():
             with (open_raster(path) if is_remote else rasterio.open(path)) as src:
                 win = _windowed_read(src, xy_bbox) if xy_bbox is not None else None
-                if win is None:
-                    RasterResourceGuard.check_grid(
-                        src.width, src.height, num_bands=src.count
-                    )
-                    _check_full_read_budget(src)
+                # F159：预算以**实际读取面**为准。此前两道闸都在 `win is None`
+                # 分支内 —— 窗口路径完全不设防，差 2-3 px 的近全幅窗口可绕过
+                # 整读预算（10000×10000 float32 DEM 的近全幅窗口分配约 800 MB）。
+                # check_grid 与整读预算都按实际读取的宽高记账：近全幅窗口与
+                # 整读同款拒绝，合法小窗口照常工作。
+                read_w = int(src.width) if win is None else math.ceil(win.width)
+                read_h = int(src.height) if win is None else math.ceil(win.height)
+                RasterResourceGuard.check_grid(read_w, read_h, num_bands=src.count)
+                _check_full_read_budget(src, read_w, read_h)
                 arr = (
                     src.read(1).astype("float64")
                     if win is None

@@ -1,0 +1,22 @@
+{
+ "shard": 6,
+ "forward_source": "WP3 junit-shard-6.xml (exit=1)",
+ "reverse_exit": 1,
+ "modules": 515,
+ "cases_forward": 6195,
+ "cases_reverse": 6190,
+ "failed_forward": [
+  "tests.unit.data_fusion_authoring.test_scale::test_scale_20k_recall_and_bounded_time",
+  "tests.unit.project_exchange.test_r1_fixes.TestP0PathContainment::test_dataset_payload_hash_enforced"
+ ],
+ "failed_reverse": [
+  "tests.unit.project_exchange.test_r1_fixes.TestP0PathContainment::test_dataset_payload_hash_enforced"
+ ],
+ "only_in_forward": [
+  "tests.unit.data_fusion_authoring.test_scale::test_scale_20k_recall_and_bounded_time"
+ ],
+ "only_in_reverse": [],
+ "compare_rc": 2,
+ "raw_log": "/tmp/p1-wp5/shard-6/shard6-reverse.log",
+ "raw_junit": "/tmp/p1-wp5/shard-6/shard6-reverse.xml"
+}

@@ -9,6 +9,7 @@ chart 协议的行为面：variant 目录权威（coerce_variant）、组件工�
 from __future__ import annotations
 from app.services.gis_harness.failure_observation import observe_optional_failure
 
+import json
 import math
 
 from typing import Any, Dict, List, Optional
@@ -44,6 +45,15 @@ from app.contracts.cartography_components import (  # noqa: F401
     _valid_bbox4,
     _valid_lnglat,
 )
+
+
+class ComponentPayloadError(ValueError):
+    """组件 options 载荷校验失败（``mutate_component`` 的类型化拒绝）。
+
+    调用方（webgis_component_update）据此映射为模块既有的校验错误信封；
+    引擎事务路径（mutation_handlers → mutate_component）按异常回滚、不持久化。
+    """
+
 
 def valid_variants_for_type(component_type: str) -> tuple:
     """从 descriptor registry 读取类型合法 variant 集（目录缺失 → 空集=不限）。"""
@@ -552,6 +562,51 @@ def elevation_profile_component(
         options=options,
     )
 
+def param_slider_component(
+    param_key: str = "",
+    label: str = "",
+    unit: str = "",
+    tool: str = "",
+    target_layer_id: str = "",
+    min_value: float = 0.0,
+    max_value: float = 100.0,
+    step: float = 1.0,
+    value: float = 50.0,
+    base_args: Optional[Dict[str, Any]] = None,
+    component_id: str = "param-slider",
+    variant: str = "default",
+    position: str = "bottom-right",
+) -> CartographyComponent:
+    """参数滑块组件（qa-cases-v2）：compute 型交互重算控件。
+
+    拖动经 /api/v1/analysis/rerun 白名单工具重算，user-mutation 写回
+    targetLayerId 图层数据源。数值边界 fail-closed（有限+min<max+
+    value 在界内），空 tool/targetLayerId 允许（占位种子形态，挂载
+    同事务内被真实 options 覆盖）。
+    """
+    for name, v in (("min", min_value), ("max", max_value), ("step", step), ("value", value)):
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(float(v)):
+            raise ValueError(f"{name} 必须为有限数值")
+    if float(min_value) >= float(max_value):
+        raise ValueError("min 必须小于 max")
+    if float(step) <= 0:
+        raise ValueError("step 必须为正")
+    if not (float(min_value) <= float(value) <= float(max_value)):
+        raise ValueError("value 必须在 [min, max] 界内")
+    options: Dict[str, Any] = {
+        "paramKey": param_key[:64], "label": label[:64], "unit": unit[:16],
+        "tool": tool[:96], "targetLayerId": target_layer_id[:96],
+        "min": float(min_value), "max": float(max_value),
+        "step": float(step), "value": float(value),
+        "baseArgsJson": json.dumps(base_args or {}, ensure_ascii=False)[:4096],
+    }
+    return CartographyComponent(
+        id=component_id, type="param_slider", position=position,
+        priority=43, variant=coerce_variant("param_slider", variant),
+        options=options,
+    )
+
+
 def build_default_components(
     *,
     primary_cartography: str,
@@ -732,6 +787,16 @@ def mutate_component(
                 merged_opts[k] = {**merged_opts[k], **v}
             else:
                 merged_opts[k] = v
+        if mutated.type == "elevation_profile" and (
+            "points" in options or "profileRef" in options
+        ):
+            # R4 F195：数据绑定键被突变时，对**合并后**的 options 跑与工厂同一
+            # 校验 —— 此前更新路径不校验，负里程 / 越界 lon-lat 可持久化并
+            # 驱动地图光标。纯样式/位置突变（不含这两个键）不受影响，模板
+            # 形态（尚未绑定 points/profileRef）的组件照常可突变。
+            err = validate_elevation_profile_payload(merged_opts)
+            if err:
+                raise ComponentPayloadError(f"elevation_profile options 不合法: {err}")
         changes["options"] = {"from": mutated.options, "to": merged_opts}
         mutated.options = merged_opts
 
@@ -946,6 +1011,11 @@ _FACTORY_BY_TYPE = {
     "scene_disclosure": lambda component_id: scene_disclosure_component(
         component_id=component_id,
     ),
+    # qa-cases-v2：compute 型参数滑块（占位种子；mount 同事务内真实
+    # options 覆盖——与 elevation_profile 工厂同纪律）。
+    "param_slider": lambda component_id: param_slider_component(
+        component_id=component_id,
+    ),
 }
 
 __all__ = [
@@ -964,6 +1034,7 @@ __all__ = [
     "validate_stats_payload",
     "validate_table_binding",
     "validate_annotation_payload",
+    "param_slider_component",
     "validate_inset_payload",
     "north_arrow_component",
     "scale_bar_component",
@@ -981,6 +1052,7 @@ __all__ = [
     "map_border_component",
     "annotation_component",
     "inset_map_component",
+    "ComponentPayloadError",
     "MAX_ANNOTATION_ITEMS",
     "MAX_INSET_BOUNDARY_POINTS",
 ]

@@ -16,5 +16,9 @@
   "useChoice": "用{label}",
   "confirmCandidates": "确认选择（{count}）",
   "constraintHint": "面积约束 {hint}",
-  "startSketchBox": "在地图上框选"
+  "startSketchBox": "在地图上框选",
+  "kindMcdaWeights": "选址权重推演",
+  "mcdaLoading": "网格数据加载中…",
+  "mcdaError": "网格层数据不可用",
+  "mcdaNoLayer": "网格层未就绪"
 }

@@ -71,7 +71,8 @@ def _triage(mod, runs, *, tip: str = TIP, pr_map: dict[str, tuple[int, str]] | N
         runs,
         default_branch="master",
         tip_sha=tip,
-        latest_pr=lambda branch: pr_map.get(branch),
+        # 反查按运行（而非仅分支名）进行（F169）；夹具仍按分支名映射
+        latest_pr=lambda run: pr_map.get(run.head_branch),
     )
 
 
@@ -691,7 +692,7 @@ def _triage_rules(mod, runs, *, rules, protected=frozenset(),
                   r3_events: frozenset[str] | None = None):
     return mod.triage(
         runs, default_branch="master", tip_sha=TIP,
-        latest_pr=lambda branch: (pr_map or {}).get(branch),
+        latest_pr=lambda run: (pr_map or {}).get(run.head_branch),
         rules=frozenset(rules), protected_run_ids=frozenset(protected),
         r3_events=r3_events,
     )

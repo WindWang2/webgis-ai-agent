@@ -350,6 +350,12 @@ def _build_palette_rotation(layer: Dict[str, object]) -> Optional[Dict[str, obje
     legend_spec = layer.get("legend_spec")
     if not isinstance(legend_spec, dict):
         return None
+    # qa-classic-gis Open-13：位结构性色阵（bivariate/reliability 双通道）
+    # 的色值承载矩阵位置语义——低对比是混色阵的设计天性（平滑过渡），
+    # 轮换成定性 palette 即语义全毁（r3 实证 Set1 覆写事故）。诚实拒改：
+    # 此类层的可分辨性应走描边/注记/交互通道而非毁色阵。
+    if legend_spec.get("type") in ("bivariate", "reliability_dual_channel"):
+        return None
     ramp_key = _legend_colors(legend_spec)
     if ramp_key is None:
         return None

@@ -132,12 +132,32 @@ class NetworkAccessibilityService:
         orig_coords = [(d.geometry["coordinates"][0], d.geometry["coordinates"][1]) for d in demand_points]
         dest_coords = [(f.geometry["coordinates"][0], f.geometry["coordinates"][1]) for f in facilities]
 
+        # R4 F197：把 cutoff_minutes 传成 OD 引擎的 cutoff_s —— 此前每个起点都
+        # 遍历整个可达图。只在**不改变任何下游结果**的前提下转发：
+        # - 2sfca / e2sfca：每个消费者判据都是 `t <= cutoff_minutes`，cutoff 之外
+        #   的配对本来就按 inf 处理 → 剪枝后的结果逐位一致；
+        # - 15min_circle：per_zone 的 min_travel_time_min 对“未服务但可达”的
+        #   需求点披露真实最近时间（> cutoff）—— 需要 cutoff 之外的值，不剪枝；
+        # - cutoff_s 的单位是**当前激活阻抗**：仅当阻抗是 travel_time_s 时才是秒。
+        cutoff_s: Optional[float] = None
+        if (
+            method_norm in ("2sfca", "e2sfca")
+            and math.isfinite(cutoff_minutes)
+            and cutoff_minutes > 0
+            and (profile is None or profile.impedance_field == "travel_time_s")
+        ):
+            # ODPair.travel_time_s 四舍五入到 0.01 s：留一个舍入单元的余量，保证
+            # “round(t, 2) / 60 <= cutoff_minutes” 的配对都落在搜索范围内 ——
+            # 被剪枝的配对恰好就是消费者本来不会采用的那部分。
+            cutoff_s = cutoff_minutes * 60.0 + 0.01
+
         od_pairs = self.od_service.network_od_matrix(
             origins=orig_coords,
             destinations=dest_coords,
             graph=graph,
             network_dataset=network_dataset,
             profile=profile,
+            cutoff_s=cutoff_s,
         )
 
         # Map travel times by (demand_idx, facility_idx)

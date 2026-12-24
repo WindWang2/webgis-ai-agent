@@ -1,0 +1,22 @@
+[PASS] openapi-snapshot(显式闸) (check)
+[PASS] field-contract-snapshot (refresh)
+[PASS] field-contract-snapshot (post-refresh check)
+[PASS] realtime-contract-snapshot (refresh)
+[PASS] realtime-contract-snapshot (post-refresh check)
+[PASS] api-docs (refresh)
+[PASS] api-docs (post-refresh check)
+[PASS] endpoint-scope-matrix (refresh)
+[PASS] endpoint-scope-matrix (post-refresh check)
+[PASS] endpoint-scope-matrix (post-refresh check)
+[PASS] execution-catalog-docs (refresh)
+[PASS] execution-catalog-docs (post-refresh check)
+[PASS] science-catalog(ALGORITHM_CATALOG) (refresh)
+[PASS] mypy-allowlist-ratchet (check)
+[PASS] lockfile-freshness (refresh)
+[PASS] lockfile-freshness (post-refresh check)
+账本全部 fresh：跳过 DECLARED 生成物（避免本机运行时态落盘）。
+[PASS] generated-artifacts.json (--update)
+[PASS] generated-artifacts.json (staleness 复核)
+[PASS] RELEASE_READINESS (--check)
+
+refresh_derived_artifacts: 全部派生文件 fresh ✓

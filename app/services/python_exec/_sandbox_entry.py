@@ -115,6 +115,12 @@ def _interpreter_read_roots() -> list[str]:
     return roots
 
 
+#: F01 止血：建链审计事件一律拒绝。硬链接 / 符号链接能把工作区外的文件以
+#: 「工作区内路径」的身份带进来（路径围栏对链接不可见），宿主随后会把它当作
+#: 本会话文件读取、导出。本钩子拦不住 ctypes 直调系统调用等不见审计事件的
+#: 链接方式 —— 那一层由宿主侧 st_nlink 复核（workspace.is_multi_link_file）兜底。
+_DENIED_LINK_EVENTS = frozenset({"os.link", "os.symlink"})
+
 _WRITE_MODE_MARKERS = ("w", "a", "x", "+")
 _WRITE_FLAG_MASK = (
     os.O_WRONLY
@@ -177,6 +183,11 @@ def _install_sandbox_audit_hook(
             if not allow_network:
                 raise PermissionError("sandbox denied network connect")
             return
+        if event in _DENIED_LINK_EVENTS:
+            # os.rename / os.replace 是合法用法（原子写、改名），不在拒绝之列。
+            raise PermissionError(
+                "sandbox denied hard link" if event == "os.link" else "sandbox denied symlink"
+            )
         if event != "open" or not args:
             return
         raw_path = args[0]
@@ -433,9 +444,15 @@ def _extract_result(
         fallback_path = workspace_root / "_outputs" / "result.json"
         if fallback_path.is_file():
             try:
-                if fallback_path.stat().st_size <= max(max_result_json_bytes * 4, 1024 * 1024):
-                    raw_result = json.loads(fallback_path.read_text(encoding="utf-8"))
-                    has_result = True
+                with fallback_path.open("r", encoding="utf-8") as result_handle:
+                    result_stat = os.fstat(result_handle.fileno())
+                    # F01 止血：硬链接的 result.json 内容属于工作区外的另一个文件名
+                    # —— 显式读取错误标记，绝不作为结果带回。
+                    if result_stat.st_nlink > 1:
+                        return {"_result_read_error": "result.json is a hard link; content refused"}, False
+                    if result_stat.st_size <= max(max_result_json_bytes * 4, 1024 * 1024):
+                        raw_result = json.loads(result_handle.read())
+                        has_result = True
             except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 return {"_result_read_error": str(exc)}, False
 
@@ -511,7 +528,13 @@ def main(argv: list[str]) -> int:
             target_path = Path(os.path.realpath(str(spec["target_path"])))
             if not target_path.is_relative_to(workspace_root):
                 raise PermissionError(f"Target script escapes workspace: {script_label}")
-            source = target_path.read_text(encoding="utf-8")
+            with target_path.open("r", encoding="utf-8") as script_handle:
+                # F01 止血：硬链接脚本的内容属于工作区外的另一个文件名 —— 对已打开
+                # 的描述符复核链接数，> 1 即不读不执行（fstat 而非路径 stat：检查
+                # 与打开之间路径可被换链）。
+                if os.fstat(script_handle.fileno()).st_nlink > 1:
+                    raise PermissionError(f"Target script is a hard link: {script_label}")
+                source = script_handle.read()
             display_filename = str(target_path)
 
         module_globals = {

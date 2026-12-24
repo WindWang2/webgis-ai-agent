@@ -5,7 +5,9 @@
   草稿读工作区文件带入全文；读取带字节帽（超帽诚实缺席，不冒充原文）；
   读取后按原始字节重算 sha256 与行上 ``code_sha256`` 比对 —— 工作区脚本
   已漂移时以 ``code_source="workspace_script_drifted"`` 如实披露
-  （与执行面指纹复核同口径，回放面不冒充「原脚本」）；
+  （与执行面指纹复核同口径，回放面不冒充「原脚本」）；脚本文件是硬链接
+  （内容属于工作区外的另一个文件名，F01 止血）→ ``code_available=false`` +
+  ``code_source="workspace_script_hardlink"``，绝不带回原文；
 - **inline 运行**：原文从未落库（隐私口径，``python_exec_run.py``）——
   草稿 ``code_available=false`` + ``code_source="inline_unretained"``，
   不伪造代码；
@@ -17,7 +19,10 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from app.models.python_exec_run import PythonExecRun
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +32,7 @@ _INLINE_LABEL = "<inline>"
 _MAX_DRAFT_CODE_BYTES = 256 * 1024
 
 
-def _workspace_script_path(row) -> Optional[str]:
+def _workspace_script_path(row: PythonExecRun) -> Optional[str]:
     """行 → 工作区脚本相对路径（inline 返回 None）。
 
     ``script_label`` 存 save_as 或 script_path（≤300 截断）或
@@ -40,7 +45,7 @@ def _workspace_script_path(row) -> Optional[str]:
     return label
 
 
-def build_replay_draft(row) -> dict[str, object]:
+def build_replay_draft(row: PythonExecRun) -> dict[str, object]:
     """运行行 → 回放草稿投影（只读；调用方负责会话归属守卫）。"""
     script_path = _workspace_script_path(row)
     code: Optional[str] = None
@@ -49,16 +54,30 @@ def build_replay_draft(row) -> dict[str, object]:
         code_source = "inline_unretained"
     else:
         try:
-            from app.services.python_exec.workspace import ensure_workspace, resolve_workspace_path
+            from app.services.python_exec.workspace import (
+                ensure_workspace,
+                is_multi_link_file,
+                read_single_link_bytes,
+                resolve_workspace_path,
+            )
 
             script_file = resolve_workspace_path(
                 ensure_workspace(str(row.session_id)), script_path, allow_internal=False)
-            if script_file.is_file():
-                if script_file.stat().st_size > _MAX_DRAFT_CODE_BYTES:
-                    # 超帽：诚实缺席（不截断冒充原文）。
-                    code_source = "workspace_script_too_large"
+            if not script_file.is_file():
+                code_source = "workspace_script_missing"
+            elif is_multi_link_file(script_file):
+                # F01 止血：硬链接脚本的内容属于工作区外的另一个文件名 —— 诚实
+                # 缺席，绝不带回原文。
+                code_source = "workspace_script_hardlink"
+            elif script_file.stat().st_size > _MAX_DRAFT_CODE_BYTES:
+                # 超帽：诚实缺席（不截断冒充原文）。
+                code_source = "workspace_script_too_large"
+            else:
+                raw = read_single_link_bytes(script_file)
+                if raw is None:
+                    # lstat 与 open 之间被换成硬链接 —— 打开后的 fstat 复核命中。
+                    code_source = "workspace_script_hardlink"
                 else:
-                    raw = script_file.read_bytes()
                     code = raw.decode("utf-8", errors="replace")
                     code_available = True
                     # 指纹漂移披露（review P2-3）：与执行面复核同口径 —— 行上
@@ -70,16 +89,14 @@ def build_replay_draft(row) -> dict[str, object]:
                         if not recorded_sha or fresh_sha == recorded_sha
                         else "workspace_script_drifted"
                     )
-            else:
-                code_source = "workspace_script_missing"
         except Exception:  # noqa: BLE001 — 草稿是增值面，读取失败诚实缺席不 500
             logger.warning(
                 "[python_exec_replay] workspace script unreadable run=%s path=%s",
                 row.id, script_path, exc_info=True,
             )
             code_source = "workspace_script_unreadable"
-    refs = row.input_refs if isinstance(row.input_refs, list) else []
-    requirements = (
+    refs: list[object] = row.input_refs if isinstance(row.input_refs, list) else []
+    requirements: list[str] = (
         [str(r) for r in row.env_requirements]
         if isinstance(row.env_requirements, list) else []
     )

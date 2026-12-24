@@ -209,16 +209,73 @@ def validate_chart_payload(chart: Any) -> "str | None":
     return None
 
 
+def _parse_axes_fields(axes_fields: Any) -> list:
+    """axes_fields 宽容解析：逗号分隔字符串 / JSON 数组字符串 / 已解析列表。"""
+    if isinstance(axes_fields, list):
+        return [str(a).strip() for a in axes_fields if str(a).strip()]
+    if not isinstance(axes_fields, str) or not axes_fields.strip():
+        return []
+    raw = axes_fields.strip()
+    if raw.startswith("["):
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                return [str(a).strip() for a in parsed if str(a).strip()]
+        except (json.JSONDecodeError, TypeError):
+            pass
+    return [a.strip() for a in raw.split(",") if a.strip()]
+
+
+def _pivot_features_to_axis_series(
+    features: list, axes: list, name_field: str,
+) -> "tuple[list | None, str]":
+    """要素/记录数组 → 平行坐标系列（每轴一 series，点 {name: 要素名, value}）。
+
+    qa-rep5 Case-25 实证缺口：agent 持有融合 GeoJSON 后，平行坐标要求
+    series-per-axis 形状 —— 手工内联拼数百行 × 多轴的 series 在工具参数里
+    不可行（token 预算与转录错误双重压力），服务端透视是唯一现实通道。
+    缺失/非数值的轴值按点跳过（不零填充 —— 缺失不是 0）。
+    """
+    series_acc: dict = {ax: [] for ax in axes}
+    for i, feature in enumerate(features):
+        props = feature.get("properties") if isinstance(feature.get("properties"), dict) else feature
+        if not isinstance(props, dict):
+            props = {}
+        name: Any = None
+        for field in (name_field, "name", "NAME", "NUTS_ID", "id"):
+            if field and props.get(field) is not None:
+                name = props.get(field)
+                break
+        name = str(name) if name is not None else f"要素{i + 1}"
+        for ax in axes:
+            value = _as_number(props.get(ax))
+            if value is None:
+                continue
+            if not (float("-inf") < value < float("inf")):
+                continue
+            series_acc[ax].append({"name": name, "value": value})
+    series = [{"name": ax, "data": pts} for ax, pts in series_acc.items()]
+    empty_axes = [s["name"] for s in series if not s["data"]]
+    if empty_axes:
+        return None, (
+            f"轴字段 {', '.join(empty_axes)} 在全部要素中均无可用数值 —— "
+            f"请核对字段名（注意大小写）"
+        )
+    return series, ""
+
+
 def generate_chart(chart_type: str = "", title: str = "", data: ChartDataArg = "",
                    x_label: str = "", y_label: str = "",
                    x_field: str = "", y_field: str = "", name_field: str = "",
-                   type: str = "") -> dict:
+                   type: str = "", axes_fields: Any = "") -> dict:
     """生成图表配置数据，供前端渲染（同步核心——chat 图表路径不变）。
 
     data 三种形态：[{name,value}] / [{name,x,y}] JSON 数组字符串；已解析的
     列表/FeatureCollection（registry 会在调用前把 ref: 引用解引用成存储的
     GeoJSON 本体）；GeoJSON 要素列表。GeoJSON 形态必须配合 x_field/y_field
     做字段映射。type 是 chart_type 的别名（LLM 常见命名）。
+    parallel_coordinates 专用：配 axes_fields（逗号分隔或数组）把要素的多个
+    数值字段服务端透视为 series-per-axis，无需手工内联大体积 series。
     """
     effective_type = (chart_type or type or "").strip().lower()
     # V4：别名归一（hbar→horizontal_bar 等），planned kind 诚实引导回退
@@ -270,6 +327,42 @@ def generate_chart(chart_type: str = "", title: str = "", data: ChartDataArg = "
     sampled_from = 0
     if isinstance(parsed_data, dict) and isinstance(parsed_data.get("features"), list):
         parsed_data = parsed_data["features"]
+
+    # parallel_coordinates 专用透视：axes_fields 把要素多数值字段转为
+    # series-per-axis（data 置空 —— 行数据全在 series，校验路径已支持）。
+    # 要素几何对轴值无意义，agent 应传 properties-only 记录数组/ref（轻量）。
+    axes = _parse_axes_fields(axes_fields)
+    if axes and effective_type == "parallel_coordinates":
+        if not (isinstance(parsed_data, list) and parsed_data and isinstance(parsed_data[0], dict)):
+            return {"error": "parallel_coordinates + axes_fields 需要 GeoJSON 要素/记录数组输入"
+                             "（建议传 execute_python 产出的 properties-only 记录 ref）"}
+        n_features = len(parsed_data)
+        if n_features > MAX_DATA_POINTS:
+            sampled_from = n_features
+            parsed_data = parsed_data[:MAX_DATA_POINTS]
+        series, pivot_error = _pivot_features_to_axis_series(parsed_data, axes, name_field)
+        if pivot_error:
+            return {"error": f"平行坐标轴透视失败: {pivot_error}"}
+        chart = {
+            "type": effective_type,
+            "title": safe_title,
+            "data": [],
+            "series": series,
+        }
+        if safe_x_label:
+            chart["x_label"] = safe_x_label
+        if safe_y_label:
+            chart["y_label"] = safe_y_label
+        if name_field.strip():
+            # 轴点 name 即要素键 —— chart→map 联动协议的映射字段（刷选行名
+            # 须与图层 selectionField 值同源才能互认）。
+            chart["selectionField"] = name_field.strip()
+        out = {"chart": chart}
+        if sampled_from:
+            out["sampled_from"] = sampled_from
+            out["sampled_to"] = MAX_DATA_POINTS
+        return out
+
     if (
         isinstance(parsed_data, list)
         and parsed_data
@@ -335,7 +428,7 @@ async def generate_chart_tool(
     chart_type: str = "", title: str = "", data: ChartDataArg = "",
     x_label: str = "", y_label: str = "",
     x_field: str = "", y_field: str = "", name_field: str = "",
-    type: str = "",
+    type: str = "", axes_fields: Any = "",
     session_id: str = "", attach_to_map: bool = False,
     position: str = "", variant: str = "default",
     layer_id: str = "",
@@ -363,7 +456,7 @@ async def generate_chart_tool(
         chart_type=chart_type, title=title, data=data,
         x_label=x_label, y_label=y_label,
         x_field=x_field, y_field=y_field, name_field=name_field,
-        type=type,
+        type=type, axes_fields=axes_fields,
     )
     if "error" in out:
         return out
@@ -543,6 +636,7 @@ def register_chart_tools(registry: ToolRegistry):
             "x_field": "GeoJSON 输入时的类目/名称字段（bar/line/pie 的类目，scatter 的 x 值字段）",
             "y_field": "GeoJSON 输入时的数值字段（bar/line/pie 的取值，scatter 的 y 值字段）",
             "name_field": "GeoJSON 输入时的名称字段（可选，缺省用 x_field）",
+            "axes_fields": "parallel_coordinates 专用：逗号分隔/数组的数值字段名列表（如 \"gdp_pps,unemployment,edu_high,pop_density\"）。服务端把要素这些字段透视为 series-per-axis —— 无需手工内联大体积 series；data 传 properties-only 记录数组/ref，name_field 指定行名键（须与图层 selectionField 同源才能刷选联动）",
             "session_id": "当前会话 ID（attach_to_map 时必填）",
             "attach_to_map": "true 时图表同时作为地图浮动 chart_panel 组件写入 MapSpec（『在地图上显示统计图』场景；组件突变，不重查数据）；GeoJSON 字段映射路径会自动携带 selectionField/layerId —— 图表类别点击即过滤地图图层",
             "position": "地图面板位置（可选）：top-left/top-right/bottom-left/bottom-right 等槽位",

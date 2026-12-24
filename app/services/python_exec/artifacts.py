@@ -6,6 +6,7 @@ import base64
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -22,10 +23,13 @@ from app.services.python_exec.models import (
 from app.services.python_exec.workspace import (
     WorkspaceError,
     _is_reparse_or_external_link,
+    read_single_link_bytes,
     resolve_workspace_path,
 )
 from app.services.session_data import session_data_manager
 from app.services.session_data_protocol import is_unavailable_ref
+
+logger = logging.getLogger(__name__)
 
 _MAX_PREVIEW_IMAGE_B64_CHARS = 2 * 1024 * 1024
 _MAX_GEOJSON_REF_BYTES = 5 * 1024 * 1024
@@ -147,7 +151,15 @@ async def collect_and_register_outputs(
             continue
         if not await asyncio.to_thread(file_path.is_file):
             continue
-        data_bytes = await asyncio.to_thread(file_path.read_bytes)
+        data_bytes = await asyncio.to_thread(read_single_link_bytes, file_path)
+        if data_bytes is None:
+            # F01 止血：快照之后才被换成硬链接的文件（绕过沙箱 os.link 拒绝的
+            # 链接方式）—— 不导出、不登记。
+            logger.warning(
+                "[python_exec_artifacts] skipped hard-linked output session=%s path=%s",
+                session_id[:16], rel_path,
+            )
+            continue
         if len(data_bytes) > limits.max_single_output_bytes:
             continue
 

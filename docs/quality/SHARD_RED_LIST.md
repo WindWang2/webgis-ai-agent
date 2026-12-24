@@ -1,3 +1,76 @@
+# SHARD RED LIST — 2026-12-23 P1 重写（基线 `5b4e8b45b` + 本波 diff；本地六分片实测）
+
+> **取数**：`python scripts/quality_runner.py backend --backend-sharded`，Python 3.12.15 venv；六片串行，片内 `pytest -n 2 --dist loadfile --cov=app --cov-report=xml --junitxml=<每片> --timeout=180 --timeout-method=thread -m "not perf and not cartography and not real_services"`；单片帽 90 分钟。每片 `record`，六片全绿才 `combine --fail-under 75`。原始工件：`.agent-work/quality-v2/`；归档：`planning/GOAL-20261222-P1-LOCAL-READY-BACKEND-LANE/evidence/wp3/`。
+>
+> **归属方法**：失败集按 JUnit 逐案提取；每个失败项在当前头定向复跑 3 次，并用纯净 `5b4e8b45b` worktree 对照。**最终失败并集 6 项，均有归属；本分支可修项已清偿，P2/P4 占用面只标注不改。**
+
+## 一、六分片总账（WP3 唯一一次六片全量）
+
+| 分片 | Passed | Failed | Errors | Skipped | 用时 | 单片覆盖率 | 结果 / 归属 |
+|---|---:|---:|---:|---:|---:|---:|---|
+| 1 | 6050 | 0 | 0 | 54 | 31:24 | 51.85% | exit=0；54 skip 为 cube_window 的 zarr 条件跳过 |
+| 2 | 6099 | 0 | 9 | 40 | 86:03 | 5.90% | exit=1；ingest 100k 规模测试令 9 个 xdist worker 崩溃；P2 占用面 |
+| 3 | 6767 | 0 | 0 | 24 | 34:35 | 53.43% | exit=0 |
+| 4 | 8153 | 1 | 0 | 25 | 39:38 | 54.18% | exit=1；debt_ratchet；本分支部分已清偿，P4 notification_delivery 1 项留红 |
+| 5 | 5980 | 2 | 0 | 33 | 35:26 | 53.64% | exit=1；coordinator standby 与 feature_edit 性能曲线各 1 例 |
+| 6 | 6150 | 1 | 9 | 35 | 83:03 | 5.90% | exit=1；project_exchange 路径包含 1 例 + data_fusion 20k 规模测试令 9 个 worker 崩溃 |
+| **合计** | **39199** | **4** | **18** | **211** | **5:10:13** | — | **6 片均完成；失败并集 6 项** |
+
+## 二、失败归因与处置
+
+| # | 分片 | 失败项 | 类别 | 归属 / 处置 |
+|---|---|---|---|---|
+| 1 | 2 | `test_g03_ingest_bounded::TestIngestBoundedTiers::test_tier_100k_scaling_bounded` ×9 worker crash | 环境相关 | P2 `tests/perf/**`；当前头 3 次隔离通过（~79s），clean baseline 通过；反向全片通过（exit=0），仅前向全片负载下崩溃；只标注不改 |
+| 2 | 4 | `test_debt_ratchet::TestCheckGate::test_checked_in_baseline_passes` | 产品回归（debt） | runner 静默 except 与未占用 python_exec 7 注解/3 精确类型/2 断言已修（反向全片实证本分支残余=0）；仅 P4 `notification_delivery.py:664` per-file +1 留红 |
+| 3 | 5 | `test_geocompute_v6_scheduler::TestDurableScheduling::test_standby_coordinator_never_double_executes` | 偶发（flaky） | 当前头 3 次隔离通过，clean baseline 通过，反向全片 `0 failed` 通过；负载敏感偶发，不改断言/阈值 |
+| 4 | 5 | `test_shared_edit_quality::TestPerfCurve::test_index_and_preview_scaling[100-60.0]` | 偶发（flaky） | 当前头 3 次隔离通过，clean baseline 通过，反向全片 `0 failed` 通过；性能曲线负载敏感，不改阈值 |
+| 5 | 6 | `test_r1_fixes::TestP0PathContainment::test_dataset_payload_hash_enforced` | 顺序相关（**本分支已修**） | 根因：同分片 `tests/data/test_project_data_refresh_review_fixes.py` 的 `db` fixture 遗留 `Project(name="r1")` 到共享 worker SQLite（当前头与 clean baseline 最小对均复现）。已补 fixture teardown；最小对 ×3 与两文件正/反序各 30 passed |
+| 6 | 6 | `test_scale::test_scale_20k_recall_and_bounded_time` ×9 worker crash | 环境相关 | 当前头 3 次隔离通过（~150s），clean baseline 通过；反向全片该例通过未崩溃，仅前向全片负载下崩溃 |
+
+## 三、Worker 崩溃结论
+
+- 两组崩溃均发生在高负载全片 `-n2 + coverage` 场景，同一用例令多个 xdist worker 连续崩溃；隔离单例在当前头与纯净基线均稳定通过。
+- 现场未见 Python 断言失败，JUnit 以 `worker 'gwN' crashed while running ...` 记录；按 environment-related（资源/负载）归因，不宣称已定位 native 根因。
+- 未通过跳过测试、调低超时或放宽覆盖率门换取通过。
+
+## 四、Debt Ratchet（本分支清偿 + P4 外部残余）
+
+| 规则 | WP3 现场 | 当前头 | 结论 |
+|---|---|---|---|
+| runner `except_silent` | +1 | 0 | `ProcessLookupError` 改为显式 `timed_out=True`，已清偿 |
+| `assertless_tests` | 59>57 | 57 | lease-renewer 两例补显式断言，定向文件通过 |
+| `unannotated_defs` | 1874>1866 | 1867>1866 | replay 2 + run_compare 5 已补；仅 P4 notification_delivery 1 项禁触留红 |
+| `dict_str_any` | 9477>9474 | 9474 | to_workflow 3 个宽泛类型改精确 TypedDict，已清偿 |
+| python_exec 定向回归 | — | 52 passed | replay/run_compare/to_workflow/lease-renewer 全绿 |
+
+P4 最小修法：`def _writeback(db: Session, delivery_id: str, **values: object) -> bool:`。本 PR 不修改该占用文件，也不上调债务基线。
+
+## 五、顺序独立性（WP5）
+
+对 WP3 失败的 4 个分片（2、4、5、6）做正反向对照：正向复用 WP3 落盘 JUnit（遵守「后端全量只跑 WP3 这一遍」），反向用 `check_shard_order_independence.py` 的官方 `PYTEST_CALIBER` 跑反转清单并用其 `compare` 裁决。完整计数差值审计见 `planning/GOAL-20261222-P1-LOCAL-READY-BACKEND-LANE/BASELINE.md` §五与 `evidence/wp5/`。
+
+| 分片 | 反向结果 | 官方 `compare` 返回码 | 结论 |
+|---|---|---|---|
+| 2 | `6103 passed / 39 skipped / 0 failed`（exit=0） | 2（testcase 元素数 6148 vs 6142：正向含 8 条 crash 重试重复记录、2 例因模块崩溃中止未出记录） | 失败集差异为 `test_tier_100k`（反向通过）→ 非顺序稳定，环境相关 |
+| 4 | `8153 passed / 1 failed / 25 skipped`（exit=1） | **0**（`ORDER-INDEPENDENCE OK`） | 正反失败集一致（debt_ratchet）；反向仅剩 P4 `notification_delivery.py` 1 项，本分支残余为 0 |
+| 5 | `5993 passed / 28 skipped / 5 xfailed / 0 failed`（exit=0） | 2（testcase 数 6015 vs 6026：反向多出的 11 例全为本分支 WP3 后新增单测且全过） | 正向 2 个失败反向双双通过 → 负载敏感偶发（flaky） |
+| 6 | `6154 passed / 1 failed / 35 skipped`（exit=1） | 2（testcase 数 6195 vs 6190：正向 8 条 crash 重试重复记录、反向多跑崩溃模块剩余 3 例且全过） | `data_fusion` 20k 反向通过（环境相关）；`project_exchange` 正反向同红 → 定位 `proj-r1` fixture 泄漏，已修复 |
+
+- 官方 `compare` 对 testcase 元素总数不一致会 fail-closed 返回 2（防截断报告误判）；分片 2/5/6 如实保留 `rc=2`，不冒充脚本 `OK`，计数差值已逐条审计闭合。
+- 分片 2 反向两次早期尝试（39% 用户中断、30% 外部 `SIGTERM` exit `-15`）无 JUnit，不计入证据；第 3 次完整跑完 `exit=0`。
+- **顺序污染清偿**：`tests/data/test_project_data_refresh_review_fixes.py::db` fixture 补 teardown（rollback → 先删 `ProjectDataset` 后删 `Project` → commit）；最小对当前头/clean baseline 修前均 1 failed、修后 ×3 全过，两文件正反全量各 30 passed；独立只读复核 No P0/P1。
+
+## 六、纪律与证据
+
+- 后端全量仅 WP3 一遍；WP4 只做单例/单文件定向复跑，WP5 只做失败分片反向顺序对照。
+- 并行度 ≤2；不构建前端；不使用 CI；不读取 CI 结果；不合并 PR。
+- 证据：`planning/GOAL-20261222-P1-LOCAL-READY-BACKEND-LANE/evidence/wp3`（六片 JUnit `.xml.gz`、manifest、state、coverage 计数/sha256 摘要与 runner-report）、`evidence/wp4`（定向复跑与基线对照日志）、`evidence/wp5`（正反序失败集对照摘要 JSON）。
+- 禁触面零改动：`.github/workflows/**`、`scripts/ci-local.sh`、`requirements*.txt/lock`、`frontend/package.json`、`pnpm-lock.yaml`、P2–P5 占用文件。
+
+---
+
+## 历史存档：2026-12-19 版（原文保留；其数字不进入上方结论）
+
 # SHARD RED LIST — 2026-12-19 波次重写（基线 `d8cd41025` + 本波 diff；2026-12-20 最终六分片实测）
 
 > **取数**：按 CI 分片清单执行 `python scripts/backend_test_shards.py --shard N` + `pytest -n 2 --dist loadfile --no-cov --timeout=180 --timeout-method=thread -m "not perf and not cartography and not real_services" -q -rfE`，`PYTHONFAULTHANDLER=1`，单分片 60 分钟帽。分片 1 连续两遍；2–6 各一遍。原始日志/junitxml：`/tmp/p2-20261219/final-shards/`；worker 崩溃诊断：`/tmp/p2-20261219/diag-shard1/`。

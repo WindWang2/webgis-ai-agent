@@ -122,3 +122,45 @@ def test_env_extension_dual_condition_both_sides_pinned(monkeypatch):
     monkeypatch.setenv("DATA_FABRIC_PUBLIC_HOSTS", "metadata.google.internal")
     with pytest.raises(DataFabricSecurityError):
         sec.DataFabricSecurity.validate_url("https://metadata.google.internal/x")
+
+def test_qa_v2_public_sources_whitelisted():
+    """qa-cases-v2 20 场景数据源回归：case02_r2 实证 api.waterdata.usgs.gov
+    解析到 fake-ip 198.18.2.255 被误杀（SSRF 防线 vs 透明代理环境冲突），
+    同批 adsb.lol/airplanes.live/allorigins 全灭——通用取数缝在 fake-ip
+    环境整体失效。白名单补全后全部豁免；真私网/IMDS/环回不受影响。"""
+    for host in [
+        "api.waterdata.usgs.gov",
+        "waterdata.usgs.gov",
+        "waterservices.usgs.gov",
+        "volcanoes.usgs.gov",
+        "api.adsb.lol",
+        "api.airplanes.live",
+        "api.opensky-network.org",
+        "api.census.gov",
+        "tigerweb.geo.census.gov",
+        "api.censusreporter.org",
+        "www.submarinecablemap.com",
+        "data.unesco.org",
+    ]:
+        assert sec._public_source_fake_ip_allowed(host, "198.18.2.255") is True, host
+    # open-meteo 通配覆盖 marine/archive 等子域（case03/05/09 数据源）
+    assert sec._public_source_fake_ip_allowed("marine-api.open-meteo.com", "198.18.2.156") is True
+    assert sec._public_source_fake_ip_allowed("archive-api.open-meteo.com", "198.18.2.156") is True
+    # 通配不误伤非 open-meteo 域
+    assert sec._public_source_fake_ip_allowed("evil-open-meteo.com.attacker.example", "198.18.2.156") is False
+
+
+def test_qa_rep5_public_sources_whitelisted():
+    """qa-rep5 五场景数据源回归：case21_r1/r2 实证 api.water.usgs.gov 未登
+    白名单致 NLDI 全链两轮死亡（后端进程早于白名单提交启动的部署序坑）。
+    补登后逐主机正向钉住。"""
+    for host in [
+        "api.water.usgs.gov",
+        "macrostrat.org",
+        "tiles.macrostrat.org",
+        "services.swpc.noaa.gov",
+        "api.tidesandcurrents.noaa.gov",
+        "ec.europa.eu",
+        "gisco-services.ec.europa.eu",
+    ]:
+        assert sec._public_source_fake_ip_allowed(host, "198.18.2.255") is True, host

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 import logging
 from typing import Literal, Optional
 
@@ -18,6 +19,7 @@ from app.services.python_exec import (
     session_workspace_lock,
     write_text_file,
 )
+from app.services.python_exec import run_lock
 from app.tools.registry import ToolExecutionPolicy, ToolRegistry, tool
 from app.tools.strict_schema_types import OptStrListArg
 from app.tools.upload_tools import _resolve_session_id
@@ -26,6 +28,9 @@ logger = logging.getLogger(__name__)
 
 _MAX_ERROR_PREVIEW_CHARS = 500
 _MAX_CORRECTION_HINT_CHARS = 400
+
+#: 持锁期间的锁行审计投影（``python_exec_session_locks.run_id``，≤36）。
+_TOOL_RUN_ID_EXECUTE = "tool:execute_python"
 
 
 def _clip_tail(text: str, limit: int) -> str:
@@ -52,6 +57,10 @@ def _last_nonempty_line(text: str, limit: int = 240) -> str:
 def _classify_error_type(code: str, timed_out: bool) -> str:
     if timed_out or code == "PYTHON_TIMEOUT":
         return "timeout"
+    if code in {"PYTHON_RUN_LOCK_BUSY", "PYTHON_RUN_LOCK_LOST"}:
+        return "busy"
+    if code == "PYTHON_RUN_LOCK_UNAVAILABLE":
+        return "unavailable"
     if code in {
         "VALIDATION_ERROR",
         "INPUT_REF_NOT_FOUND",
@@ -171,6 +180,27 @@ def _format_success_summary(outcome: PythonExecOutcome) -> str:
     return "；".join(parts) + "。"
 
 
+def _run_lock_error_payload(
+    *, code: str, message: str, correction_hint: str, summary: str, script: str
+) -> dict[str, object]:
+    """会话运行锁未能取得 / 锁存储失联：未执行的空输出错误面（与运行失败同一形状）。"""
+    return _build_exec_error_payload(
+        code=code,
+        message=message,
+        error_type=_classify_error_type(code, timed_out=False),
+        correction_hint=correction_hint,
+        summary=summary,
+        exit_code=-1,
+        timed_out=False,
+        duration_ms=0,
+        script=script,
+        stdout="",
+        stderr="",
+        stdout_truncated=False,
+        stderr_truncated=False,
+    )
+
+
 def _workspace_error_payload(
     *,
     action: str,
@@ -179,7 +209,14 @@ def _workspace_error_payload(
     message: str,
     correction_hint: str,
 ) -> dict[str, object]:
-    error_type = "not_found" if code == "NOT_FOUND" else "validation_error"
+    if code == "NOT_FOUND":
+        error_type = "not_found"
+    elif code in {"PYTHON_RUN_LOCK_BUSY", "PYTHON_RUN_LOCK_LOST"}:
+        error_type = "busy"
+    elif code == "PYTHON_RUN_LOCK_UNAVAILABLE":
+        error_type = "unavailable"
+    else:
+        error_type = "validation_error"
     return {
         "success": False,
         "ok": False,
@@ -299,17 +336,58 @@ def register_python_tools(registry: ToolRegistry) -> None:
                 stderr_truncated=False,
             )
 
-        outcome = await run_python_in_session(
-            resolved_session,
-            code=code,
-            script_path=script_path,
-            save_as=save_as,
-            args=args,
-            input_refs=input_refs,
-            timeout_s=timeout_s,
-            attach_preview_image=attach_preview_image,
-            register_geojson_ref=register_geojson_ref,
-        )
+        # F176：参与与工作台运行 API 同一把跨实例会话运行锁（进程内锁仍在
+        # ``run_python_in_session`` 内）。另一实例持锁 → typed busy，不执行。
+        script_label = script_path or save_as or "<inline>"
+        lock_cancel = asyncio.Event()
+        try:
+            async with run_lock.hold_session_run_lock(
+                resolved_session,
+                run_id=_TOOL_RUN_ID_EXECUTE,
+                cancel_event=lock_cancel,
+            ) as held_lock:
+                outcome = await run_python_in_session(
+                    resolved_session,
+                    code=code,
+                    script_path=script_path,
+                    save_as=save_as,
+                    args=args,
+                    input_refs=input_refs,
+                    timeout_s=timeout_s,
+                    attach_preview_image=attach_preview_image,
+                    register_geojson_ref=register_geojson_ref,
+                    cancel_event=lock_cancel,
+                )
+        except run_lock.SessionRunLockBusy as exc:
+            return _run_lock_error_payload(
+                code=exc.code,
+                message=str(exc),
+                correction_hint=(
+                    "同一会话正在另一实例（或本实例的 Python 工作台）运行 Python；"
+                    "稍候重试本调用，不要并发改写同一会话的工作区。"
+                ),
+                summary="Python 未执行（code=PYTHON_RUN_LOCK_BUSY）：会话运行锁被另一实例持有。",
+                script=script_label,
+            )
+        except run_lock.SessionRunLockUnavailable as exc:
+            return _run_lock_error_payload(
+                code=exc.code,
+                message=str(exc),
+                correction_hint="会话运行锁存储暂不可用；稍候重试本调用。",
+                summary="Python 未执行（code=PYTHON_RUN_LOCK_UNAVAILABLE）：会话运行锁存储不可用。",
+                script=script_label,
+            )
+        if held_lock.lock_lost and not outcome.ok:
+            # ADR-0354 WP3：锁丢失的中断以 typed 原因码披露（与 runs 层同口径，
+            # 不冒充普通取消；输出面不变）。
+            outcome = replace(
+                outcome,
+                error_code="PYTHON_RUN_LOCK_LOST",
+                error_message=(
+                    "Session run lock was lost to another instance; the run was interrupted."
+                ),
+                correction_hint="同一会话在另一实例上开始了新的运行；请重新提交本运行。",
+            )
 
         if not outcome.ok:
             return _outcome_to_error_payload(outcome)
@@ -402,82 +480,115 @@ def register_python_tools(registry: ToolRegistry) -> None:
                 correction_hint="Ensure the session context is bound before calling python_workspace.",
             )
 
-        async with session_workspace_lock(resolved_session):
-            try:
-                workspace_root = await asyncio.to_thread(ensure_workspace, resolved_session)
-            except WorkspaceError as exc:
-                return _workspace_error_payload(
-                    action=action,
-                    path=path,
-                    code=exc.code,
-                    message=exc.message,
-                    correction_hint="Verify session binding and workspace state.",
-                )
+        # F176：参与与工作台运行 API 同一把跨实例会话运行锁（进程内锁仍在下方；
+        # 锁序恒为 跨实例锁 → session_workspace_lock）。另一实例持锁 → typed busy。
+        try:
+            async with run_lock.hold_session_run_lock(
+                resolved_session, run_id=f"tool:workspace:{action}"[:36]
+            ):
+                async with session_workspace_lock(resolved_session):
+                    try:
+                        workspace_root = await asyncio.to_thread(ensure_workspace, resolved_session)
+                    except WorkspaceError as exc:
+                        return _workspace_error_payload(
+                            action=action,
+                            path=path,
+                            code=exc.code,
+                            message=exc.message,
+                            correction_hint="Verify session binding and workspace state.",
+                        )
 
-            res: WorkspaceActionResult
-            if action == "list":
-                res = await asyncio.to_thread(list_files, workspace_root, path)
-            elif action == "read":
-                if path is None or not path.strip():
-                    return _workspace_error_payload(
-                        action=action,
-                        path=path,
-                        code="VALIDATION_ERROR",
-                        message="'path' is required when action='read'.",
-                        correction_hint="Provide a workspace-relative file path to read.",
-                    )
-                read_cap = 16384 if max_bytes is None else max(256, min(int(max_bytes), 65536))
-                res = await asyncio.to_thread(read_text_file, workspace_root, path, read_cap)
-            elif action == "write":
-                if path is None or not path.strip():
-                    return _workspace_error_payload(
-                        action=action,
-                        path=path,
-                        code="VALIDATION_ERROR",
-                        message="'path' is required when action='write'.",
-                        correction_hint="Provide a workspace-relative file path outside _inputs/.",
-                    )
-                if content is None:
-                    return _workspace_error_payload(
-                        action=action,
-                        path=path,
-                        code="VALIDATION_ERROR",
-                        message="'content' is required when action='write'.",
-                        correction_hint="Provide UTF-8 string content to write.",
-                    )
-                res = await asyncio.to_thread(
-                    write_text_file,
-                    workspace_root,
-                    path,
-                    content,
-                    PythonExecLimits(),
-                )
-            elif action == "delete":
-                if path is None or not path.strip():
-                    return _workspace_error_payload(
-                        action=action,
-                        path=path,
-                        code="VALIDATION_ERROR",
-                        message="'path' is required when action='delete'.",
-                        correction_hint="Provide a workspace-relative file path to delete.",
-                    )
-                res = await asyncio.to_thread(delete_file, workspace_root, path)
-            else:
-                return _workspace_error_payload(
-                    action=str(action),
-                    path=path,
-                    code="VALIDATION_ERROR",
-                    message=f"Unsupported workspace action: {action}",
-                    correction_hint="Use one of: list, read, write, delete.",
-                )
+                    res: WorkspaceActionResult
+                    if action == "list":
+                        res = await asyncio.to_thread(list_files, workspace_root, path)
+                    elif action == "read":
+                        if path is None or not path.strip():
+                            return _workspace_error_payload(
+                                action=action,
+                                path=path,
+                                code="VALIDATION_ERROR",
+                                message="'path' is required when action='read'.",
+                                correction_hint="Provide a workspace-relative file path to read.",
+                            )
+                        read_cap = 16384 if max_bytes is None else max(256, min(int(max_bytes), 65536))
+                        res = await asyncio.to_thread(read_text_file, workspace_root, path, read_cap)
+                    elif action == "write":
+                        if path is None or not path.strip():
+                            return _workspace_error_payload(
+                                action=action,
+                                path=path,
+                                code="VALIDATION_ERROR",
+                                message="'path' is required when action='write'.",
+                                correction_hint="Provide a workspace-relative file path outside _inputs/.",
+                            )
+                        if content is None:
+                            return _workspace_error_payload(
+                                action=action,
+                                path=path,
+                                code="VALIDATION_ERROR",
+                                message="'content' is required when action='write'.",
+                                correction_hint="Provide UTF-8 string content to write.",
+                            )
+                        res = await asyncio.to_thread(
+                            write_text_file,
+                            workspace_root,
+                            path,
+                            content,
+                            PythonExecLimits(),
+                        )
+                    elif action == "delete":
+                        if path is None or not path.strip():
+                            return _workspace_error_payload(
+                                action=action,
+                                path=path,
+                                code="VALIDATION_ERROR",
+                                message="'path' is required when action='delete'.",
+                                correction_hint="Provide a workspace-relative file path to delete.",
+                            )
+                        res = await asyncio.to_thread(delete_file, workspace_root, path)
+                    else:
+                        return _workspace_error_payload(
+                            action=str(action),
+                            path=path,
+                            code="VALIDATION_ERROR",
+                            message=f"Unsupported workspace action: {action}",
+                            correction_hint="Use one of: list, read, write, delete.",
+                        )
+        except run_lock.SessionRunLockBusy as exc:
+            return _workspace_error_payload(
+                action=action,
+                path=path,
+                code=exc.code,
+                message=str(exc),
+                correction_hint=(
+                    "同一会话正在另一实例（或本实例的 Python 工作台）运行 Python；"
+                    "稍候重试本操作，不要并发改写同一会话的工作区。"
+                ),
+            )
+        except run_lock.SessionRunLockUnavailable as exc:
+            return _workspace_error_payload(
+                action=action,
+                path=path,
+                code=exc.code,
+                message=str(exc),
+                correction_hint="会话运行锁存储暂不可用；稍候重试本操作。",
+            )
 
         if not res.ok:
             code = res.error_code or "WORKSPACE_ERROR"
-            hint = (
-                "Use python_workspace(action='list') to inspect existing files."
-                if code == "NOT_FOUND"
-                else "Ensure path is workspace-relative and does not target _inputs/ or escape workspace."
-            )
+            if code == "NOT_FOUND":
+                hint = "Use python_workspace(action='list') to inspect existing files."
+            elif code == "HARDLINK_NOT_ALLOWED":
+                hint = (
+                    "Hard-linked files are not readable (their content belongs to a file "
+                    "outside this workspace); delete the file with "
+                    "python_workspace(action='delete') and write it again."
+                )
+            else:
+                hint = (
+                    "Ensure path is workspace-relative and does not target _inputs/ "
+                    "or escape workspace."
+                )
             return _workspace_error_payload(
                 action=res.action,
                 path=res.path,

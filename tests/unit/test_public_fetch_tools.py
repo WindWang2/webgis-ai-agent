@@ -170,3 +170,55 @@ def test_fetch_external_json_side_effect_is_cacheable_read():
     if hasattr(se, "value"):
         se = se.value
     assert se == "cacheable_read", f"side_effect={se!r} 应为 cacheable_read"
+
+
+
+# ─── qa-classic-gis Open-11: Overpass 镜像容灾 ──────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_fetch_external_json_overpass_mirror_fallback_qa11(monkeypatch):
+    """Overpass 主实例 502/限流时，fetch_external_json 对已知 overpass 宿主
+    必须轮换镜像再试——否则 agent 直取裸 URL 的恢复路径全军覆没（r2 实证：
+    4 次 fetch 重试风暴吃掉 300s 回合预算，样式收尾被 budget kill）。"""
+    from app.tools import public_fetch_tools
+
+    calls = []
+
+    async def fake_cached_get(bucket, url, **kwargs):
+        calls.append(url)
+        if "overpass-api.de" in url:
+            return {"error": "Overpass-api.de API HTTP 502"}
+        return {"elements": [{"type": "node", "id": 1}]}
+
+    monkeypatch.setattr(public_fetch_tools, "cached_get_json", fake_cached_get)
+
+    registry = ToolRegistry()
+    register_public_fetch_tools(registry)
+    result = await registry.dispatch("fetch_external_json", {
+        "url": "https://overpass-api.de/api/interpreter?data=node(1);out;",
+    }, session_id="qa-test-session")
+    assert result.get("success") is not False, f"镜像轮换后应成功: {str(result)[:200]}"
+    assert any("overpass-api.de" in c for c in calls), "先打主实例"
+    assert any("overpass-api.de" not in c for c in calls), "主实例失败后必须试镜像"
+
+
+@pytest.mark.asyncio
+async def test_fetch_external_json_non_overpass_no_mirror_qa11(monkeypatch):
+    """非 overpass 宿主不得触发镜像轮换——单发即决。"""
+    from app.tools import public_fetch_tools
+
+    calls = []
+
+    async def fake_cached_get(bucket, url, **kwargs):
+        calls.append(url)
+        return {"error": "HTTP 500"}
+
+    monkeypatch.setattr(public_fetch_tools, "cached_get_json", fake_cached_get)
+    registry = ToolRegistry()
+    register_public_fetch_tools(registry)
+    result = await registry.dispatch("fetch_external_json", {
+        "url": "https://api.worldbank.org/v2/country/all/indicator/x?format=json",
+    }, session_id="qa-test-session")
+    assert result.get("success") is False
+    assert len(calls) == 1, f"非 overpass 宿主不得轮换: {calls}"

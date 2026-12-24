@@ -1,0 +1,9 @@
+  shard 1/6: reused exit=0 (1884.6s)
+  shard 2/6: reused exit=1 (5163.9s)
+  shard 3/6: exit=0 (2075.4s, 516 modules, outcome=success)
+  shard 4/6: exit=1 (2378.8s, 516 modules, outcome=failed)
+  shard 5/6: exit=1 (2126.9s, 515 modules, outcome=failed)
+  shard 6/6: exit=1 (4983.3s, 515 modules, outcome=failed)
+[FAIL] backend (1884.6s+)
+report: /home/kevin/projects/webgis/wt-20261222-p1/.agent-work/quality-v2/runner-report.md
+WP3_RESUME_RC=1
