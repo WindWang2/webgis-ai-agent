@@ -12,6 +12,9 @@
   代码执行；
 - 检查结果为结构化清单（缺失 / 版本不符），由 ``runs`` 层以
   ``PYTHON_ENV_UNSATISFIED`` 拒绝运行后续代码单元格。
+
+环境 marker 对 ``sandbox_marker_environment()`` —— 一份**显式描述沙箱解释器**
+的环境 —— 求值，而不是隐式取服务进程的默认环境（F189）。
 """
 from __future__ import annotations
 
@@ -83,13 +86,40 @@ def _requirement_text(line: str) -> str:
     return _INLINE_COMMENT_RE.sub("", line).strip()
 
 
+def sandbox_marker_environment() -> dict[str, str]:
+    """environment marker 的求值环境 —— 显式描述沙箱解释器（F189）。
+
+    此前 ``marker.evaluate()`` 不传环境，marker 变量隐式取**服务进程**的默认
+    环境。沙箱由 ``runner`` 以 ``sys.executable -I -B -X utf8`` 启动：同一
+    二进制、同一平台，marker 可见的解释器事实（版本 / 平台 / 实现）与服务
+    进程逐项相同（``tests/unit/python_exec/test_r4_tool_run_lock_env.py`` 以
+    真实沙箱命令行核对等价）；``-I`` 只改变 ``sys.path`` 与 ``PYTHON*`` 环境
+    变量的处理，不改变这些事实。这里按沙箱口径显式给出环境：
+
+    - ``extra`` 恒为空串：沙箱不带 extra 上下文（pip 语义 = 未请求任何
+      extra），``extra == "x"`` 的声明对本运行不适用；
+    - 其余变量取同一解释器的默认值。求值路径不得 spawn 子进程（只读检查
+      契约）；若将来沙箱改用别的解释器，这里必须改为取自真实沙箱解释器的值。
+
+    残余（如实）：``-I`` 不加载 user site，服务进程的 ``importlib.metadata``
+    却看得到 —— 只装在 user site 的发行版能通过 ``check_requirements``，而在
+    沙箱里 ``ModuleNotFoundError``（与 marker 求值无关，另行处理）。
+    """
+    from packaging.markers import default_environment
+
+    environment = dict(default_environment())
+    environment["extra"] = ""
+    return environment
+
+
 def parse_requirement_line(line: str) -> Optional[ParsedRequirement]:
     """解析一条声明行（空行 / 纯注释返回 None；非法抛 EnvDeclarationError）。
 
     用 ``packaging.requirements.Requirement``（与 pip 同一解析器，无求值
-    语义）：只取 name + specifier，忽略 extras；环境 marker 按当前解释器
-    默认环境求值，不适用 → 整行视为无约束（诚实降级，不误判 missing）；
-    URL 直链（``pkg @ https://…``）无法只读核实 → typed 拒绝。
+    语义）：只取 name + specifier，忽略 extras；环境 marker 对沙箱解释器的
+    显式环境（``sandbox_marker_environment``）求值，不适用 → 整行视为无约束
+    （诚实降级，不误判 missing）；URL 直链（``pkg @ https://…``）无法只读
+    核实 → typed 拒绝。
     """
     text = _requirement_text(line)
     if not text or text.startswith("#"):
@@ -106,8 +136,8 @@ def parse_requirement_line(line: str) -> Optional[ParsedRequirement]:
             "direct URL references cannot be verified read-only; declare an "
             "index-installed distribution instead",
         )
-    if req.marker is not None and not req.marker.evaluate():
-        return None  # marker 在当前解释器上不适用 —— 该声明对本运行无约束
+    if req.marker is not None and not req.marker.evaluate(sandbox_marker_environment()):
+        return None  # marker 在沙箱解释器上不适用 —— 该声明对本运行无约束
     return ParsedRequirement(name=req.name, specifier=str(req.specifier))
 
 

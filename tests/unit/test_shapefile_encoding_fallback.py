@@ -14,11 +14,15 @@ from unittest import mock
 import pytest
 
 from app.services import data_parser
+from app.services.data_import import budgets
 from app.services.data_parser import (
     ParseError,
     _read_shapefile,
     _shapefile_has_cpg,
 )
+
+# R4 F164：读取带 max_features 式上限（矢量预算 + 1 探测行），与 encoding 决策无关。
+_READ_ROWS = budgets.COMMIT_ROW_LIMIT + 1
 
 
 def _touch_shp(tmp_path, name: str = "layer.shp"):
@@ -40,7 +44,7 @@ def test_cpg_sidecar_present_uses_gdal_default_no_fallback_meta(tmp_path):
         _, meta = _read_shapefile(shp)
 
     assert _shapefile_has_cpg(shp) is True
-    assert calls == [{"engine": "pyogrio"}], "有 .cpg 时不得再传 encoding"
+    assert calls == [{"engine": "pyogrio", "rows": _READ_ROWS}], "有 .cpg 时不得再传 encoding"
     assert meta == {}, "有 .cpg 时不需要额外披露"
 
 
@@ -55,7 +59,7 @@ def test_no_cpg_uses_first_working_encoding_and_discloses(tmp_path):
     with mock.patch.object(data_parser.gpd, "read_file", side_effect=fake_read_file):
         _, meta = _read_shapefile(shp)
 
-    assert calls == [{"engine": "pyogrio", "encoding": "gb18030"}]
+    assert calls == [{"engine": "pyogrio", "encoding": "gb18030", "rows": _READ_ROWS}]
     assert meta == {"encoding": "gb18030", "encoding_fallback": True}
 
 

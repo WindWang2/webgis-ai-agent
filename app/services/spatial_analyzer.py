@@ -243,7 +243,28 @@ class SpatialAnalyzer:
                 result["centroid"] = [float(ctr.x), float(ctr.y)]
             except Exception:
                 pass
-        return GeoAnalysisResult(True, result, f"Total features: {len(feat_list)}")
+        # qa-classic-gis Open-11: the summary string is the ONLY channel that
+        # survives slim_tool_result() intact — the data payload is stripped
+        # before reaching the LLM. Area/length/bbox must therefore ride inside
+        # the summary text itself, or the agent can never quote real coverage
+        # figures (observed live: coverage % silently impossible in Open-11 r1).
+        parts = [f"Total features: {len(feat_list)}"]
+        if result.get("total_area_m2"):
+            area_m2 = result["total_area_m2"]
+            if area_m2 >= 1_000_000:
+                parts.append(f"total area: {area_m2 / 1e6:.3f} km²")
+            else:
+                parts.append(f"total area: {area_m2:,.1f} m²")
+        if result.get("total_length_m"):
+            length_m = result["total_length_m"]
+            if length_m >= 1000:
+                parts.append(f"total length: {length_m / 1000:.2f} km")
+            else:
+                parts.append(f"total length: {length_m:,.1f} m")
+        if result.get("bbox"):
+            b = result["bbox"]
+            parts.append(f"bbox: [{b[0]:.4f}, {b[1]:.4f}, {b[2]:.4f}, {b[3]:.4f}]")
+        return GeoAnalysisResult(True, result, "; ".join(parts))
 
     @classmethod
     @spatial_operator(name="cluster")
@@ -333,6 +354,47 @@ class SpatialAnalyzer:
         callback: Optional[Callable] = None,
     ) -> GeoAnalysisResult:
         return _kde_contours(features, levels=levels, bandwidth=bandwidth, mode=mode, unit=unit)
+
+    @classmethod
+    @spatial_operator(name="MCDA suitability overlay", normalize_geojson=False)
+    def suitability_overlay(
+        cls,
+        bounds: Any,
+        cell_size: float,
+        factors: Any,
+        exclusions: Any = None,
+        weights: Any = None,
+        top_n: int = 3,
+    ) -> GeoAnalysisResult:
+        from app.lib.geo_analysis.suitability import suitability_overlay as _impl
+        return _impl(
+            bounds=tuple(float(v) for v in bounds),
+            cell_size=float(cell_size),
+            factors=factors,
+            exclusions=exclusions,
+            weights=weights,
+            top_n=int(top_n),
+        )
+
+    @classmethod
+    @spatial_operator(name="IDW contour")
+    def idw_contours(
+        cls,
+        features: Any,
+        value_field: str,
+        levels: Any = 8,
+        mode: str = "both",
+        power: float = 2.0,
+        grid_size: int = 100,
+        clip: str = "convex_hull",
+        unit: str = "",
+        callback: Optional[Callable] = None,
+    ) -> GeoAnalysisResult:
+        from app.lib.geo_analysis.interpolation import idw_contours as _idw_contours_impl
+        return _idw_contours_impl(
+            features, value_field, levels=levels, mode=mode, power=power,
+            grid_size=grid_size, clip=clip, unit=unit,
+        )
 
     @classmethod
     @spatial_operator(name="Voronoi tessellation")

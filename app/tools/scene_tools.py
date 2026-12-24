@@ -152,17 +152,24 @@ def register_scene_tools(registry: ToolRegistry):
           capabilities=["thematic_cartography"],
           tier=2, domains=["mapspec"],
           description=(
-              "设置地图场景（2d/2.5d/3d + 地形参数 + 相机建议档）。"
+              "设置地图场景（2d/2.5d/3d + 地形参数 + 相机建议档 + 投影）。"
               "presentation 面事务写入：不改变数据图层/统计分级/图例（同一"
               "产品在 2D↔3D 间切换不重跑分析）。terrain.source 必须是 spec "
               "内已存在的 raster-dem 源 id；scene=None 清除场景回到平面。"
               "建议先用 plan_map_scene 得到 suggested_scene 再传入。"
+              "投影（additive）：projection{type,center?}——type 词表 "
+              "mercator(默认)/globe/vertical-perspective；极区与全球态势图"
+              "（极光椭圆/极地航线/环极现象）应使用 vertical-perspective "
+              "+ center [lng,lat] 视点中心（如北极 [0,90]、南极 [0,-90]），"
+              "避免墨卡托高纬畸变；globe 为全球球面视角。"
           ),
           param_descriptions={
               "session_id": "会话 ID",
               "scene": "场景配置对象：mode 必填（2d/2.5d/3d）；"
                        "terrain{source,exaggeration,vertical_unit,elevation_ref}；"
-                       "camera{pitch,bearing,transition_ms}；省略/None = 清除场景",
+                       "camera{pitch,bearing,transition_ms}；"
+                       "projection{type:mercator|globe|vertical-perspective,center?:[lng,lat]}；"
+                       "省略/None = 清除场景",
           },
           side_effect="state_mutation",
           deterministic=True,

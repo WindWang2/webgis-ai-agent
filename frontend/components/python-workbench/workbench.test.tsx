@@ -17,7 +17,7 @@ import {
   saveInflightRuns,
   saveWorkbenchCache,
 } from './workbench-cache';
-import { clearAllWorkbenchDrafts } from './draft-store';
+import { clearAllWorkbenchDrafts, rememberRunCode } from './draft-store';
 import { parseEnvRequirements, parseInputRefs } from './cell';
 import { RunStatusChip } from './run-status';
 import { buildWorkflowStepDraft } from './run-history';
@@ -384,6 +384,8 @@ describe('PythonWorkbench 工作区与历史（WP6）', () => {
   });
 
   it('「另存为工作流步骤」生成 WorkflowStepSpec 形状草稿', async () => {
+    // R4 评审 F193：inline 运行的原文只在本机运行代码记忆里（服务端不落库）
+    rememberRunCode(SID, 'run-9', 'print(42)');
     renderWorkbench();
     await waitFor(() => expect(screen.getAllByTestId('pyexec-history-row')).toHaveLength(1));
     fireEvent.click(screen.getByTestId('pyexec-save-as-step'));
@@ -391,6 +393,7 @@ describe('PythonWorkbench 工作区与历史（WP6）', () => {
     expect(draftEl).toHaveTextContent('"tool_name": "execute_python"');
     expect(draftEl).toHaveTextContent('"capability": "python_code_execution"');
     expect(draftEl).toHaveTextContent('"input_refs"');
+    expect(draftEl).toHaveTextContent('"code": "print(42)"');
   });
 });
 

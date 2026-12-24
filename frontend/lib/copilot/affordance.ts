@@ -31,13 +31,15 @@ export type WidgetKind =
   | 'histogram_slider'
   | 'swipe_compare'
   | 'candidate_picker'
-  | 'sketch_box';
+  | 'sketch_box'
+  | 'mcda_weights';
 
 export const WIDGET_KINDS: readonly WidgetKind[] = [
   'histogram_slider',
   'swipe_compare',
   'candidate_picker',
   'sketch_box',
+  'mcda_weights',
 ];
 
 /* ─── 信封 / 动作 ─── */

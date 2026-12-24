@@ -34,7 +34,19 @@ from sqlalchemy.engine import Engine
 #: ADR-0346（12-16 P4）：0119→0122。0120（年鉴，已合）/0122 本波均为
 #: 加性表；0122 另含 atlas_approvals 加列（approval_mode/required_approvals）
 #: —— create_all 不给既有表补列，存量 SQLite 必须走迁移到达 fresh 形态。
-_MANAGED_WATERMARK = "0122_ramp_editor_approval_countersign"
+#:
+#: R4 review F160（12-23）：0122→0128。0123/0126/0127 给 python_exec_runs 加
+#: 11 列（mode/state/result_data/result_images/lease_until；staged_inputs/
+#: created_files/modified_files；env_lock/env_requirements/replay_of_run_id），
+#: 0123 另把 ck_python_exec_run_status 词表放宽（新增 queued；batch 重建、两
+#: 方言等价）；0124/0126 为加性新表（通知订阅/投递、python_exec_session_locks），
+#: 0128 给 workflow_notification_deliveries 加 self_heal_count。全部幂等加性、
+#: 无静默切换面、无数据回填——水位停在 0122 时 fresh SQLite 的 create_all 见
+#: python_exec_runs 已存在即跳过，比模型少 11 列（no such column:
+#: python_exec_runs.mode，工作台运行 API 全部失败），契约测试把水位钉在 0122
+#: 故测试套件仍绿。回归钉子见 tests/unit/test_r4_platform_fixes.py（fresh 库
+#: 按启动序列建出后，库内每张表的列覆盖 ORM 模型）。
+_MANAGED_WATERMARK = "0128_notification_delivery_self_heal"
 
 
 def upgrade_sqlite_schema(engine: Engine) -> None:

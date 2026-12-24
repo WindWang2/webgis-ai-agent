@@ -146,4 +146,14 @@ async def get_session_story_spec(
             "error": "story_asset_corrupt",
             "message": "已保存的 StoryMap 资产损坏；重新编译并保存可覆盖恢复。",
         })
+    # ADR-0360：image http(s) 口径在模型层收紧后，本波之前经旧版保存口落库的
+    # 非 http(s) 配图资产会在 response_model 重校验阶段炸成 500——读取面显式
+    # 降级为同一 typed 422（story_asset_corrupt），不放宽、不伪造，重新保存即覆盖恢复。
+    try:
+        StoryMapSpec.model_validate(spec)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail={
+            "error": "story_asset_corrupt",
+            "message": "已保存的 StoryMap 资产不再满足当前规格校验口径；重新保存可覆盖恢复。",
+        }) from exc
     return spec

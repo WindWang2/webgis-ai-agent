@@ -130,7 +130,13 @@ test.describe('journey-24 G44 业务字段合同与结构化录入', () => {
       const res1 = await stream1;
       lastBody = await res1.text();
       sid = lastBody.match(/"session_id"\s*:\s*"([^"]+)"/)?.[1] ?? '';
-      if (!sid) await page.waitForTimeout(5_000);
+      if (!sid) {
+        // 有界重试退避（原 5s 盲等）：busy 期间发送按钮被停止按钮替换，
+        // 等 UI 转闲（发送按钮回可见）再重发——重发本身即对 503 in-flight
+        // 守卫的探测，仍受 3 次上限与末尾断言披露约束。30s 与 sendChat
+        // 点击的 actionability 隐式上界对齐（review P3-2）。
+        await expect(page.locator('button[aria-label="发送消息"]')).toBeVisible({ timeout: 30_000 });
+      }
     }
     expect(sid, `chat stream produced no session id; last body: ${lastBody.slice(0, 400)}`).toBeTruthy();
     expect(lastBody).toContain('task_complete');

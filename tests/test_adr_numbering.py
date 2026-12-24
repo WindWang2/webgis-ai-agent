@@ -84,6 +84,9 @@ GLOSSARY_SECTION_ADRS = {
     # 标题正则（`\(ADR-\d{4}\)` ASCII 单号），不在捕获集内 —— 属正则边界
     # 而非漂移，不在本表进位。
     "Ramp Editor & Approval Countersign": "0346",
+    # 0346 行后进位（ADR-0360）：StoryMap 导览编辑器（本波新增 section，
+    # 标题已按 docs/adr/0360 核验：属主专用章节/关键帧可视化编辑 + 保存回读）。
+    "StoryMap Tour Editor": "0360",
     # P5 新增 section（ADR-0352：cursor 分页不变量/截断披露/公开数据源
     # 健康/部分元数据）；标题已按 docs/adr/0352 核验。
     "Data access pagination & source health": "0352",

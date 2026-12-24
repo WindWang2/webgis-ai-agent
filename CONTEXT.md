@@ -774,7 +774,7 @@ POST=session:write）。v2（ADR-0348）：同步模式保留且默认（POST �
 `GET …/runs/{run_id}/state` 返回变量/第三方包摘要（**无对象本体**；
 `collect_state` opt-in 沙箱内省，缺失包只以运行期 ModuleNotFoundError 为准）。
 Notebook 导入导出（2 MiB / 200 单元帽；code→单元格、markdown/raw→说明块、
-outputs 忽略提示）与整条流另存为工作流（AST 变量引用 → 依赖边 + input_roles 绑定元数据，DAG 校验 + save_workflow 后经 store 桥打开编辑器）均已落地。
+outputs 忽略提示）与整条流另存为工作流（AST 变量引用 → 依赖边；每步独立子进程不传递内存变量——含跨格变量引用时 preview 给 blocking 告警、save typed 422 `WORKFLOW_CROSS_CELL_VARIABLES` 拒绝（R4 F162）；会话属主 org 与目标项目 org 不同 → 409 `FLOW_TENANT_MISMATCH`（F196）；无跨格引用者经 DAG 校验 + save_workflow 落库后由 store 桥打开编辑器）均已落地。
 产物经 `collect_and_register_outputs` 既有链登记（`ref:export/*` 短时下载 +
 `producer_tool="execute_python"` 血缘 + FeatureCollection 会话 ref）。
 前端 `frontend/components/python-workbench/**`（零新依赖：textarea +
@@ -879,6 +879,40 @@ approve/publish/reject 会签分支）+ `atlas_jobs_v5.py` 3 端点（countersig
 迁移 0122 = 4 新表 + atlas_approvals 加列（可空 = 存量不变），
 `_MANAGED_WATERMARK` 0119→0122。旅程 j80/j81。
 边界：不做协作实时编辑 / 服务端 headless MapLibre 预览 / 跨组织评审。
+
+## StoryMap tour editor (ADR-0360)
+
+导览创作闭环补全：`/story` 页新增**属主专用**的可视化导览编辑抽屉
+（`frontend/components/story/tour-editor.tsx` + 纯函数草稿模型
+`frontend/app/story/tour-draft.ts`，ADR-0357 遗留的「交互式编辑器留作
+后续」在本波兑现）。可编辑：章节顺序/增删（按钮 + `Alt+↑/↓`，至少保留
+一章）、标题/正文/时长提示、配图（http(s) ≤2048 + 预览）与替代文本
+（≤512）、可见图层（`map.getStyle().layers` 多选 ≤32）、相机关键帧
+（t 0–1 / zoom 0–18 / pitch 0–60 / bearing ±180 / 缓动；「当前视角设为
+关键帧」读真实地图实例写入选中帧，无帧新建 t=0 落点帧；「跳到这一帧」
+经既有 `fly_to` 命令通道预览）。只读：linked_widgets 数据（删章级联只
+摘除失效 chapter_id 引用，数据保留）、audio_narrative（删章时该章解说词条
+随章同删——章节是解说唯一锚点）、metadata、arc_role、keyframe.scene；全量 JSON 草稿使未知键（extra=allow）无损 round-trip。
+保存走**既有** POST /storymap/sessions/{id}/spec（覆盖式、revision 单调
++1，零新增 mutating 端点）：前端先行校验（后端同上下限）→ POST → GET
+回读**逐字段比对**（规范化剥 asset_revision/null、两侧同补契约默认），
+不一致按保存失败处理；422 解析 pydantic 错误文本逐字段回显（兼容 legacy
+detail 与统一信封 message），草稿保留可重试。撤销/重做为有界快照栈
+（帽 50 ≥ 20 步）+ 脏标记 + beforeunload + 关抽屉丢弃确认；换章前未提交
+文本折叠落栈；撤销跨结构操作的幽灵选中回退第一章。入口仅属主可见
+（owner 令牌，或登录态且当前凭证成功读取到已保存资产——GET 与 POST 同挂
+归属守卫，读取成功即属主实证，compile 兜底不产生证据）；匿名回放只读、
+播放器行为零变化。后端唯一改动 = 收紧：`StoryChapter.image` 补 http(s)
+model_validator（与作者面 `tour_spec._norm_image_url` 同门）；GET 面对存量
+非法载荷（旧保存口落库的非 http(s) 配图）显式降级 typed 422
+`story_asset_corrupt`（否则 response_model 重校验 500），不放宽、重新保存
+即覆盖恢复；说明放注释防 OpenAPI description 契约面字节漂移。测试：后端 25 例
+（回读一致/revision 单调/删章级联/越界 422 族/跨用户 404 族/深度与字节
+预算/损坏恢复/未知键保真）+ 前端 vitest 69 例（草稿模型 41 + 编辑器
+交互 24 + 入口门卫 4；含 review 清偿回归：换章折叠/关闭确认/幽灵选中/
+compile 无实证无入口/audio 级联/码点估算）。旅程 j96（mock @smoke）：开编辑器 → 新增一站 →
+当前视角设为关键帧 → 上移一章 → 保存 → 刷新回读一致；registry 恰 +1 行；
+j4/j94 原样通过。
 
 ## Public API batch-2 closeout (ADR-0357)
 

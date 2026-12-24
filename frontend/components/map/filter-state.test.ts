@@ -65,3 +65,30 @@ describe('resolveCategoryFilterState — qa-openapi-b2 类别图例过滤对账'
     expect(next.L1).toEqual([]);
   });
 });
+
+describe('resolveCategoryFilterState — qa-classic-gis（Open-13）bivariate 全量语义', () => {
+  const bivLayer = (id: string): Layer => ({
+    id, name: id, type: 'vector', visible: true, opacity: 1,
+    legend_spec: {
+      type: 'bivariate', matrix: 'BiPurpleOrange', n: 3,
+      colors: Array.from({ length: 9 }, (_, i) => `#00000${i}`),
+      label_a: 'gdp', label_b: 'life',
+      breaks_a: [0, 1, 2, 3], breaks_b: [0, 1, 2, 3],
+      class_field: '__biv_class', field: '__biv_class',
+    } as Layer['legend_spec'],
+  });
+  const layers = [bivLayer('L1')];
+
+  it('n² 全量类别键可见 → 过滤条目清除（复位语义）', async () => {
+    const { resolveCategoryFilterState } = await import('./map-panel');
+    const prev = { L1: [8] as (string | number | boolean)[] };
+    const next = resolveCategoryFilterState(prev, 'L1', [0, 1, 2, 3, 4, 5, 6, 7, 8], layers);
+    expect(next.L1).toBeUndefined();
+  });
+
+  it('独处单键 → 键集原样保留（数值键不字符串化扭曲）', async () => {
+    const { resolveCategoryFilterState } = await import('./map-panel');
+    const next = resolveCategoryFilterState({}, 'L1', [8], layers);
+    expect(next.L1).toEqual([8]);
+  });
+});

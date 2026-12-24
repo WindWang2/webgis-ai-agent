@@ -10,6 +10,16 @@
   重启复用，如 QA 会话的 ``.qa_artifacts/api_cache``）；未设置则不触碰磁盘。
 
 通用性：与具体 provider / 用例无关，任何返回 JSON（对象或数组）的接口都可复用。
+
+有界性（R4 review F161/F180/F201）：
+
+- 进程内缓存有条目数帽（``MAX_ENTRIES``）与近似字节帽（``MAX_BYTES``），超出按
+  LRU 淘汰；过期条目在下次写入时清除；``ttl_s <= 0`` 不读不写缓存——``provider``
+  与 URL 都可经通用取数缝由 LLM 给定，修复前每换一个 ``provider`` 串就是一个
+  永不淘汰的新缓存键；
+- 落盘文件名只取缓存键的 sha256 摘要（``provider`` 原样进路径可逃出缓存目录、
+  Windows 下可成为 UNC 路径）；
+- 调用方不传 ``max_bytes`` 时施加 ``DEFAULT_MAX_BYTES``（16 MiB）传输层字节帽。
 """
 from __future__ import annotations
 
@@ -18,12 +28,15 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 import time
+from collections import OrderedDict
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, MutableMapping, Optional, Tuple, Union
+from typing import Any, Dict, MutableMapping, Optional, Union
 
-from app.services.provider_health import tracked_provider_get
+from app.services.provider_health import RESPONSE_CAP_POLICY, tracked_provider_get
 
 logger = logging.getLogger(__name__)
 
@@ -32,8 +45,18 @@ DEFAULT_TTL_S = 3600
 
 JsonDoc = Union[MutableMapping[str, Any], list]
 
-#: 进程内缓存：key → (fetched_at, data)。
-_MEM: Dict[str, Tuple[float, JsonDoc]] = {}
+# ── 进程内缓存上限（R4 review F161）────────────────────────────────────────
+# provider / URL 都是 LLM 可控参数（fetch_external_json），修复前 _MEM 无容量上限、
+# 无淘汰、过期条目也常驻——轮换 provider 串即可把 API 进程内存单调推高至 OOM。
+# 条目数帽挡「海量小响应」，近似字节帽挡「少量大响应」（单条上限 16 MiB × 无界
+# 条数）；任一超出即按 LRU 淘汰最久未用的条目。
+MAX_ENTRIES = 128
+MAX_BYTES = 32 * 1024 * 1024
+
+#: 调用方未显式给 ``max_bytes`` 时的缺省传输层字节帽（R4 review F201）：与通用
+#: 取数缝 ``fetch_external_json`` 的 ``MAX_PAYLOAD_BYTES`` 同值（16 MiB）。此前帽
+#: 是 opt-in，worldbank/weather/osrm/gbif 等 8 处消费方整包无界读入。
+DEFAULT_MAX_BYTES = 16 * 1024 * 1024
 
 # ── 命中/未命中统计（ADR-0352 WP5：公开数据源面板的缓存统计披露）──────────
 # 读写都走事件循环线程（cached_get_json 的内存面不跨线程），锁只保护
@@ -42,15 +65,65 @@ _STATS_LOCK = threading.Lock()
 _STATS = {"hits": 0, "misses": 0}
 
 
+@dataclass(slots=True)
+class _Entry:
+    """一条进程内缓存：取数时刻、寿命上界、载荷与近似常驻字节。"""
+
+    fetched_at: float
+    #: = fetched_at + **写入时**的 ttl_s：条目寿命由写入方声明，读取方的 ttl_s
+    #: 只会在其上更严（修复后 30s 实时遥测不会被后续 3600s 的读取当成新鲜数据）。
+    expires_at: float
+    data: JsonDoc
+    approx_bytes: int
+
+
+#: 进程内缓存：key → 条目。OrderedDict 尾端 = 最近使用（LRU 淘汰从首端起）。
+_MEM: OrderedDict[str, _Entry] = OrderedDict()
+
+
 def cache_dir() -> Optional[Path]:
     """``PUBLIC_API_CACHE_DIR`` 指向的落盘目录（未设置/为空 → None，不落盘）。"""
     raw = (os.getenv("PUBLIC_API_CACHE_DIR") or "").strip()
     return Path(raw) if raw else None
 
 
+_KEY_UNSAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
 def cache_key(provider: str, url: str) -> str:
-    """稳定的缓存键（provider + URL 的 sha256 前 24 位）。"""
-    return f"{provider}_{hashlib.sha256(url.encode()).hexdigest()[:24]}"
+    """稳定的缓存键（provider + URL 的 sha256 前 24 位）。
+
+    provider 只保留 ``[A-Za-z0-9._-]`` 并截断到 64 字符（F161：provider 可由 LLM
+    给定，键不得携带任意字节 / 超长串）；良构 provider 的键与历史逐字节一致。
+    """
+    safe = _KEY_UNSAFE_RE.sub("_", str(provider))[:64]
+    return f"{safe}_{hashlib.sha256(url.encode()).hexdigest()[:24]}"
+
+
+def _flat_cache_file_name(name: str) -> str:
+    """落盘文件名守卫（R4 review F180）：文件名必须自成一个路径段。
+
+    显式查分隔符 / 盘符 / NUL，再以 ``Path(name).name == name`` 兜底（两口径取
+    交集语义：POSIX 上反斜杠不是分隔符，也照样拒绝）。触碰文件系统前调用。
+    """
+    if (
+        not name
+        or name in {".", ".."}
+        or any(ch in name for ch in ("/", "\\", ":", "\x00"))
+        or Path(name).name != name
+    ):
+        raise ValueError(f"unsafe public api cache file name: {name!r}")
+    return name
+
+
+def _disk_file_name(key: str) -> str:
+    """缓存键 → 落盘文件名：只取决于键的 sha256 摘要（F180）。
+
+    键里含 provider 与 URL 片段——此前原样拼进路径：provider=``../../x`` 可逃出
+    缓存目录写 ``.json``；Windows 下 ``\\\\host\\share`` / ``//host/share`` 开头
+    则成为绝对 UNC 路径（``exists()`` 即触发 SMB 认证）。进程内键语义不变。
+    """
+    return _flat_cache_file_name(f"{hashlib.sha256(key.encode('utf-8')).hexdigest()}.json")
 
 
 def _is_error_doc(data: Any) -> bool:
@@ -61,7 +134,7 @@ def _read_disk(key: str, ttl_s: float) -> Optional[JsonDoc]:
     d = cache_dir()
     if d is None:
         return None
-    path = d / f"{key}.json"
+    path = d / _disk_file_name(key)
     try:
         if not path.exists() or (time.time() - path.stat().st_mtime) >= ttl_s:
             return None
@@ -79,12 +152,118 @@ def _write_disk(key: str, url: str, data: JsonDoc) -> None:
     if d is None:
         return
     try:
+        name = _disk_file_name(key)
         d.mkdir(parents=True, exist_ok=True)
-        (d / f"{key}.json").write_text(
+        (d / name).write_text(
             json.dumps({"url": url, "fetched_at": time.time(), "data": data}, ensure_ascii=False)
         )
     except Exception:  # noqa: BLE001 — 缓存写失败不影响返回（回源结果照常交付）
         logger.debug("public api cache write failed for %s", key, exc_info=True)
+
+
+def _approx_json_bytes(data: Any) -> int:
+    """已解析 JSON 的进程内常驻字节估算（偏保守：宁可高估，绝不低估）。
+
+    逐节点累加对象头与内容长度：str 49 + len（非 ASCII 按 4 字节/字符的最宽
+    形态计）、int 28、float 24、dict 64 + 40×条目（键引用 + 表槽；键字符串由
+    json 解析器 memo 共享，不逐键重复计）、list 56 + 8×长度，其余类型按 64 计，
+    最后整体加 10% 余量。显式栈迭代——json.loads 产出的嵌套可深至递归上限，
+    不递归。在 ``asyncio.to_thread`` 中调用，不占事件循环。
+    """
+    total = 0
+    stack = [data]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, str):
+            total += 49 + len(node) * (1 if node.isascii() else 4)
+        elif isinstance(node, dict):
+            total += 64 + 40 * len(node)
+            stack.extend(node.values())
+        elif isinstance(node, (list, tuple)):
+            total += 56 + 8 * len(node)
+            stack.extend(node)
+        elif isinstance(node, bool) or node is None:
+            continue  # 单例，无独立占用
+        elif isinstance(node, int):
+            total += 28
+        elif isinstance(node, float):
+            total += 24
+        else:
+            total += 64
+    return total + total // 10
+
+
+def _mem_get(key: str, now: float) -> Optional[_Entry]:
+    """未过期条目（并标记为最近使用）；已过寿命上界的条目顺手删除。"""
+    entry = _MEM.get(key)
+    if entry is None:
+        return None
+    if now >= entry.expires_at:
+        del _MEM[key]
+        return None
+    _MEM.move_to_end(key)
+    return entry
+
+
+def _evict_expired(now: float) -> None:
+    for key in [k for k, entry in _MEM.items() if now >= entry.expires_at]:
+        del _MEM[key]
+
+
+def _evict_overflow(keep: str) -> None:
+    """条目数 / 近似字节任一超帽 → 从最久未用端淘汰（刚写入的 keep 除外）。"""
+    while len(_MEM) > 1 and (
+        len(_MEM) > MAX_ENTRIES
+        or sum(entry.approx_bytes for entry in _MEM.values()) > MAX_BYTES
+    ):
+        oldest = next(iter(_MEM))
+        if oldest == keep:
+            break
+        del _MEM[oldest]
+
+
+async def _mem_put(key: str, data: JsonDoc, ttl_s: float, now: float) -> None:
+    """写入进程内缓存（LRU 尾端）。单条超出字节预算或条目数帽 < 1 时不缓存。"""
+    if MAX_ENTRIES < 1:
+        return
+    approx = await asyncio.to_thread(_approx_json_bytes, data)
+    if approx > MAX_BYTES:
+        return  # 结果照常交付，只是不驻留
+    _evict_expired(now)
+    _MEM[key] = _Entry(fetched_at=now, expires_at=now + ttl_s, data=data, approx_bytes=approx)
+    _MEM.move_to_end(key)
+    _evict_overflow(keep=key)
+
+
+async def _fetch_through(
+    provider: str,
+    url: str,
+    params: Optional[dict],
+    *,
+    timeout: float,
+    method: str,
+    data: Optional[dict],
+    json_content_type: Optional[str],
+    max_bytes: Optional[int],
+    redirect_gate: Optional[Any],
+) -> Any:
+    """回源：边界参数只在启用时经 kwargs 传递（缺省 None = 既有语义；同时兼容
+    以既有签名替换 ``tracked_provider_get`` 的测试替身）。"""
+    boundary: dict = {}
+    if max_bytes is not None:
+        boundary["max_bytes"] = max_bytes
+    if redirect_gate is not None:
+        boundary["redirect_gate"] = redirect_gate
+    # F201：调用方未显式给帽 → 本层的缺省帽经 ContextVar 施加（不改
+    # tracked_provider_get 的签名）；调用结束即复位，绝不泄漏到后续请求。
+    token = RESPONSE_CAP_POLICY.set(max_bytes if max_bytes is not None else DEFAULT_MAX_BYTES)
+    try:
+        return await tracked_provider_get(
+            provider, url, params or {}, method=method, data=data, timeout=timeout,
+            json_content_type=json_content_type, **boundary,
+        )
+    finally:
+        RESPONSE_CAP_POLICY.reset(token)
 
 
 async def cached_get_json(
@@ -104,41 +283,43 @@ async def cached_get_json(
 
     返回解析后的 JSON（对象或数组）；接口失败返回 ``{"error": ...}``（不缓存）。
     ``json_content_type=None`` 接受以 text/plain 等类型返回 JSON 的端点。
-    命中（内存或磁盘）/未命中各计入统计（``cache_stats`` 投露给健康面板）。
+    命中（内存或磁盘）/未命中各计入统计（``cache_stats`` 披露给健康面板）。
 
-    取数边界（ADR-0357）：``max_bytes``（传输层字节帽）与 ``redirect_gate``
-    （重定向逐跳门：给定绝对 URL 返回 None=放行 / 错误消息=拒绝，拒绝即
-    不跟随）为 opt-in——仅通用公开取数缝 ``fetch_external_json`` 启用，
-    其余消费方缺省 None 与既有行为逐字节一致。
+    取数边界（ADR-0357；R4 review F201 起缺省有帽）：``max_bytes``（传输层字节帽）
+    缺省 ``None`` 时由本层施加 ``DEFAULT_MAX_BYTES``（16 MiB），显式传值以其为
+    准；``redirect_gate``（重定向逐跳门：给定绝对 URL 返回 None=放行 / 错误消息=
+    拒绝，拒绝即不跟随）仍为 opt-in——仅通用公开取数缝 ``fetch_external_json`` 启用。
+    ``ttl_s <= 0``：不读也不写缓存（内存与磁盘），每次回源。
     """
+    async def fetch() -> Any:
+        # 惰性创建：命中缓存时绝不留下未 await 的协程对象
+        return await _fetch_through(
+            provider, url, params, timeout=timeout, method=method, data=data,
+            json_content_type=json_content_type, max_bytes=max_bytes, redirect_gate=redirect_gate,
+        )
+
     key = cache_key(provider, url)
     now = time.time()
-    hit = _MEM.get(key)
-    if hit is not None and now - hit[0] < ttl_s:
+    if ttl_s <= 0:
+        with _STATS_LOCK:
+            _STATS["misses"] += 1
+        return await fetch()
+    hit = _mem_get(key, now)
+    if hit is not None and now - hit.fetched_at < ttl_s:
         with _STATS_LOCK:
             _STATS["hits"] += 1
-        return hit[1]
+        return hit.data
     disk = await asyncio.to_thread(_read_disk, key, ttl_s)
     if disk is not None:
-        _MEM[key] = (now, disk)
+        await _mem_put(key, disk, ttl_s, now)
         with _STATS_LOCK:
             _STATS["hits"] += 1
         return disk
     with _STATS_LOCK:
         _STATS["misses"] += 1
-    # 边界参数只在启用时传递（缺省 None = 既有语义；同时兼容以既有签名
-    # 替换 tracked_provider_get 的测试替身）。
-    boundary: dict = {}
-    if max_bytes is not None:
-        boundary["max_bytes"] = max_bytes
-    if redirect_gate is not None:
-        boundary["redirect_gate"] = redirect_gate
-    result = await tracked_provider_get(
-        provider, url, params or {}, method=method, data=data, timeout=timeout,
-        json_content_type=json_content_type, **boundary,
-    )
+    result = await fetch()
     if isinstance(result, (dict, list)) and not _is_error_doc(result):
-        _MEM[key] = (time.time(), result)
+        await _mem_put(key, result, ttl_s, time.time())
         _write_disk(key, url, result)
         return result
     if isinstance(result, dict):
@@ -151,8 +332,9 @@ def cache_stats() -> Dict[str, Any]:
 
     - ``hits`` / ``misses``：进程启动以来内存或磁盘命中、回源未命中次数；
     - ``hit_rate``：hits/(hits+misses)；尚无请求时为 ``None``（=未知，绝不 0 冒充）；
-    - ``entries``：进程内缓存条目数（含已过期未逐出者 —— 如实反映内存占用；
-      落盘缓存目录不在此投影内，跨进程盘点成本不对称，诚实声明进程内范围）；
+    - ``entries``：进程内缓存条目数（上限 ``MAX_ENTRIES``；已过期条目在下次写入
+      时淘汰 —— 如实反映内存占用；落盘缓存目录不在此投影内，跨进程盘点成本
+      不对称，诚实声明进程内范围）；
     - ``oldest_entry_age_s``：最旧条目的年龄（秒）；无条目 → ``None``。
     """
     now = time.time()
@@ -162,7 +344,7 @@ def cache_stats() -> Dict[str, Any]:
     entries = len(_MEM)
     oldest: Optional[float] = None
     if entries:
-        oldest = max(0.0, now - min(fetched_at for fetched_at, _ in _MEM.values()))
+        oldest = max(0.0, now - min(entry.fetched_at for entry in _MEM.values()))
     return {
         "hits": hits,
         "misses": misses,
@@ -170,6 +352,45 @@ def cache_stats() -> Dict[str, Any]:
         "entries": entries,
         "oldest_entry_age_s": oldest,
     }
+
+
+def cached_bytes() -> int:
+    """进程内缓存的近似常驻字节合计（``MAX_BYTES`` 预算的当前占用）。"""
+    return sum(entry.approx_bytes for entry in _MEM.values())
+async def cached_get_text(
+    provider: str,
+    url: str,
+    *,
+    ttl_s: float = DEFAULT_TTL_S,
+    timeout: float = 30.0,
+) -> str | dict:
+    """``cached_get_json`` 的 raw-text 变体 —— qa-cases-v2（CSV/DAT 表格接入层）。
+
+    与 JSON 版共享：熔断/限流（tracked 同通道）+ 进程内 TTL + 磁盘缓存
+    （文本载荷以 {"_text": ...} 封套复用同一落盘格式——键派生/读取链不变）。
+    返回文本字符串；失败返回 {"error": ...}（不缓存）。
+    """
+    key = cache_key(provider, url)
+    now = time.time()
+    if ttl_s > 0:
+        hit = _mem_get(key, now)
+        if hit is not None and now - hit.fetched_at < ttl_s and isinstance(hit.data, dict) and "_text" in hit.data:
+            return hit.data["_text"]
+        disk = await asyncio.to_thread(_read_disk, key, ttl_s)
+        if isinstance(disk, dict) and "_text" in disk:
+            await _mem_put(key, disk, ttl_s, now)
+            return disk["_text"]
+
+    from app.services.provider_health import tracked_provider_get_text
+
+    result = await tracked_provider_get_text(provider, url, timeout=timeout)
+    if isinstance(result, str):
+        if ttl_s > 0:
+            envelope = {"_text": result}
+            await _mem_put(key, envelope, ttl_s, time.time())
+            _write_disk(key, url, envelope)
+        return result
+    return result
 
 
 def clear_memory_cache() -> None:

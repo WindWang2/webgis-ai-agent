@@ -185,8 +185,10 @@ export interface PythonRunReplayDraft {
   session_id: string;
   code?: string | null;
   code_available: boolean;
-  code_source: 'workspace_script' | 'workspace_script_missing'
-    | 'workspace_script_unreadable' | 'inline_unretained';
+  code_source: 'workspace_script' | 'workspace_script_drifted'
+    | 'workspace_script_missing' | 'workspace_script_too_large'
+    | 'workspace_script_hardlink' | 'workspace_script_unreadable'
+    | 'inline_unretained';
   script_path?: string | null;
   input_refs: string[];
   env_requirements: string[];
@@ -366,6 +368,8 @@ export async function listPythonRuns(
     status?: string;
     since?: string;
     until?: string;
+    /** 与 until 组成 (created_at, id) 严格开区间 keyset 游标（R4 F194）。 */
+    until_id?: string;
   } = {},
 ): Promise<PythonRunHistoryResponse> {
   const params = new URLSearchParams();
@@ -373,6 +377,7 @@ export async function listPythonRuns(
   if (options.status) params.set('status', options.status);
   if (options.since) params.set('since', options.since);
   if (options.until) params.set('until', options.until);
+  if (options.until_id) params.set('until_id', options.until_id);
   const qs = params.toString();
   return apiFetch<PythonRunHistoryResponse>(
     `/api/v1/sessions/${encodeURIComponent(sessionId)}/python/runs${qs ? `?${qs}` : ''}`,
@@ -506,7 +511,7 @@ export async function exportPythonNotebook(
   );
 }
 
-/** 整条单元格流另存为工作流（WP5：变量引用 → 输入绑定 + 依赖边）。 */
+/** 整条单元格流另存为工作流（WP5；跨格内存变量依赖会被后端 typed 拒绝——R4 F162）。 */
 export async function savePythonFlowWorkflow(
   sessionId: string,
   req: { project_id: string; name?: string; cells: PythonNotebookCell[] },

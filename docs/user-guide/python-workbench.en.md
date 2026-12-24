@@ -123,14 +123,17 @@ Select an active project in the project panel, then choose **Save flow as
 workflow**:
 
 - cells become `execute_python` steps in order (note blocks do not execute);
-- variable references across cells become workflow input bindings and
-  dependency edges (e.g. cell 2 reads `df` from cell 1 →
-  `dependencies = ["step_1"]`, with variable-binding metadata in
-  `input_roles.df = "step_1.output"` (never expanded into unknown tool args));
-- the workflow editor opens automatically so you can inspect steps and edges.
-  Note: edges express variable-reference semantics; variable bindings are editor
-  metadata only. The existing Python tool does not inject variables across
-  steps. Share data through workspace files or session refs when needed.
+- **in-memory variables are NOT shared across saved workflow steps**: each step
+  runs in a fresh Python subprocess, so a variable from step 1 (e.g. `df`) is not
+  injected into step 2. Flows with cross-cell variable references are therefore
+  **refused** (HTTP 422 `WORKFLOW_CROSS_CELL_VARIABLES`, listing the affected
+  steps/variables). The **Dependency graph** preview still shows static
+  variable-reference edges, labelled as references with a blocking notice;
+- flows without cross-cell variable references save normally and open the workflow
+  editor. Saving into a project of a different organization from the session
+  owner's organization is refused (HTTP 409 `FLOW_TENANT_MISMATCH`). Share data
+  by writing intermediate results to workspace files / session refs and reading
+  them explicitly downstream, or make each cell self-contained.
 
 ## Privacy and boundaries
 
@@ -262,9 +265,11 @@ otherwise an empty code cell with an honest hint. Nothing is fabricated.
 ## Cell dependency graph (v4)
 
 The **Dependency graph** toolbar action previews the current cell flow:
-nodes are the steps "save as workflow" would generate and edges are the
-variable dependencies (same AST derivation; dynamic globals/eval remain out
-of static reach). Read-only; nodes are keyboard-focusable
+nodes are the steps "save as workflow" would generate and edges are static
+variable references (same AST derivation; dynamic globals/eval remain out
+of static reach). Cross-cell references show a blocking notice because those
+variables are not passed between saved steps (saving such a flow is refused
+with 422 `WORKFLOW_CROSS_CELL_VARIABLES`). Read-only; nodes are keyboard-focusable
 (↑↓/Home/End) with aria labels.
 
 ## Full-page-refresh recovery (v4)

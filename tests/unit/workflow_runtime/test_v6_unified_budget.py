@@ -47,7 +47,9 @@ def db():
     s.add(SessionSourcePolicyRow(session_id=SESSION, project_id=PROJ))
     s.add(ChatTurnRuntime(session_id=SESSION, turn_id="t1", cost_total=15_000_000,
                           cost_source="provider", status="applied"))
-    s.add(ChatUsageRecord(session_id=SESSION, turn_id="t1", call_seq=1,
+    # 带外行（``oob:`` 命名空间，无 turn 面）—— review F171：挂在 turn t1 上的
+    # 逐笔明细是 t1 汇总的组成部分，只计一次（不得再与汇总相加）。
+    s.add(ChatUsageRecord(session_id=SESSION, turn_id="oob:title_gen:t1", call_seq=0,
                           kind="assistant", cost_total=1_000_000))
     s.commit()
     yield s

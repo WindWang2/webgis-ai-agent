@@ -143,7 +143,11 @@ def _get_export_owner(filename: str) -> Optional[str]:
 # currently serves SVGs as application/octet-stream + attachment, but any
 # future code change that flips the disposition would activate stored XSS.
 # We sanitize at the gate (upload) so the on-disk file is always safe.
+# F163：SVG 另有结构预算（节点数 / 深度 / CSS）与专属字节帽 —— 读入上限随其
+# 字节帽（SEC-F6 同理：超帽请求不整包缓冲），结构预检在 sanitize_svg 内执行。
+from app.services.export_image_security import MAX_SVG_BYTES as _MAX_SVG_BYTES
 from app.services.export_image_security import sanitize_svg as _sanitize_svg
+from app.services.export_image_security import svg_size_limit_error
 
 
 async def _record_lineage(
@@ -259,14 +263,18 @@ async def upload_map_export(
         accepted_diagnostics, rejected_diagnostics = normalize_render_diagnostics(payload)
 
     try:
-        content = await file.read(MAX_EXPORT_SIZE + 1)
-        if len(content) > MAX_EXPORT_SIZE:
+        read_cap = _MAX_SVG_BYTES if ext == ".svg" else MAX_EXPORT_SIZE
+        content = await file.read(read_cap + 1)
+        if len(content) > read_cap:
+            if ext == ".svg":
+                raise svg_size_limit_error(len(content), read_cap)
             raise HTTPException(status_code=413, detail="文件过大，上限 50MB")
 
         # /review P1-5: SVGs can carry <script>/event-handlers/javascript: hrefs.
         # Parse with defusedxml (XXE-safe), strip dangerous elements/attrs.
         # PERF #427: defusedxml DOM 解析最多 50MB —— 在 worker 线程执行，
         # 避免阻塞事件循环上所有并发 SSE 流（#386 同类遗留）。
+        # F163：建 DOM 前先过流式结构预检（同为 worker 线程），超限 typed 413。
         if ext == ".svg":
             content = await asyncio.to_thread(_sanitize_svg, content)
         elif ext == ".pdf":

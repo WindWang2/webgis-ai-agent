@@ -1558,10 +1558,12 @@ export class MapSpecRuntime {
     ) {
       def.filter = ["!", ["has", "point_count"]];
     }
-    // Data Plane: 矢量瓦片源要求 source-layer 字段（编码器固定用 "data"）。
+    // Data Plane: 矢量瓦片源要求 source-layer 字段（服务端编码器固定用
+    // "data"；外部声明式瓦片源——如 Macrostrat units/lines——经 layer.sourceLayer
+    // 直通，与 compiler.ts 同一合同）。
     const src = this.map.getSource(layer.source);
     if (src && (src as any).type === "vector") {
-      def["source-layer"] = "data";
+      def["source-layer"] = layer.sourceLayer ?? "data";
     }
     // Some layer types carry maxzoom (native heatmap). MapSpecLayer doesn't
     // model that today; if needed, extend the type. For now omit.
@@ -2165,7 +2167,7 @@ export class MapSpecRuntime {
       if (offsetExpr) def.layout["text-offset"] = offsetExpr;
     }
     const src = this.map.getSource(layer.source);
-    if (src && (src as any).type === "vector") def["source-layer"] = "data";
+    if (src && (src as any).type === "vector") def["source-layer"] = layer.sourceLayer ?? "data";
     try {
       if (this.map.getLayer(labelId)) this.removeLayerSafe(labelId);
       // 面层标注挂「一要素一锚点」的点源（label-anchor.ts）：面源直出时
@@ -2317,7 +2319,7 @@ export class MapSpecRuntime {
         : pinnedFilter,
     };
     const src = this.map.getSource(layer.source);
-    if (src && (src as any).type === "vector") def["source-layer"] = "data";
+    if (src && (src as any).type === "vector") def["source-layer"] = layer.sourceLayer ?? "data";
     try {
       if (this.map.getLayer(pinnedId)) this.removeLayerSafe(pinnedId);
       // 插在 auto label 子层之下（beforeId=labelId；不存在则置顶 null）。

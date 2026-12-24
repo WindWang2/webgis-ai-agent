@@ -475,3 +475,18 @@ def nearest_neighbor_features(source_points: dict | str, target_points: dict | s
         )
     except Exception as e:
         return GeoAnalysisResult(False, None, f"Nearest neighbor analysis failed: {str(e)}")
+
+
+def degree_centrality(routes) -> dict:
+    """无向度中心性 —— qa-cases-v2（Case-18 航空枢纽）。
+
+    routes: 可迭代 (a, b) 节点对。每条边对两端各计 1 度（无向契约——
+    航线双向可达）。自环计 1（避免虚高）。返回 {node: degree}。
+    """
+    deg: dict = {}
+    for pair in routes:
+        a, b = pair
+        deg[a] = deg.get(a, 0) + 1
+        if b != a:
+            deg[b] = deg.get(b, 0) + 1
+    return deg

@@ -16,7 +16,7 @@ import {
   setMapSpecRevision,
 } from '@/lib/mapspec/session-cursor';
 import { useToastStore } from '@/components/ui/toast';
-import { tagUserDisplayed, untagUserPinned } from '@/lib/chat/turn-focus';
+import { currentTurn, tagUserDisplayed, untagUserPinned } from '@/lib/chat/turn-focus';
 import { journalOnly, presentationCommand, reorderCommand } from '@/lib/workbench/undo';
 import { devOnly } from '@/lib/utils/logger';
 // ADR-0227 Interaction IR V1：用户 mutation 意图 + 结局入事件总线（事件在
@@ -170,7 +170,10 @@ export async function refreshMapSpecAfterExternalMutation(
   // 不得以其层集镜像/修剪 HUD —— stale spec 会剪掉新 mutation 刚添加的
   // 镜像行 / 复活已删层（面板漂移直到下一 spec 事件自愈）。
   if (accepted) {
-    syncSpecLayersToStore(mapspec as never, sessionId);
+    // live 刷新路径同样按当轮提交标记（与 use-sse-stream 的 SSE 路径同纪律）——
+    // 否则经此路径落图的镜像行/绑定行永远"第 0 轮"，同轮停驻瀑布全灭
+    // （final20 open01_polish 单层场景同态死锁）。
+    syncSpecLayersToStore(mapspec as never, sessionId, { committedTurn: currentTurn() });
   }
 }
 

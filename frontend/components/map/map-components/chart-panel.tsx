@@ -250,6 +250,35 @@ function ChartPanelView({ component, ctx }: { component: MapSpecComponent; ctx?:
         }
       : null;
 
+  // qa-rep5（Case-25）：平行坐标刷选批量上行 —— 命中行名集经同一
+  // publishSelection 通道（categories 数组语义本就支持多值）；null = 清除。
+  const handleBrushSelection =
+    boundLayerId && state.status === 'ready'
+      ? (names: string[] | null) => {
+          if (!names || names.length === 0) {
+            publishSelection('clear_selection', { source: 'chart', layer_id: boundLayerId });
+            emitChartSelectionChanged({
+              layerId: boundLayerId,
+              field: selectionField || undefined,
+              action: 'clear',
+            });
+            return;
+          }
+          publishSelection('select', {
+            source: 'chart',
+            layer_id: boundLayerId,
+            selected_categories: names,
+            filter_field: selectionField || undefined,
+            artifact_ref: chartRef || undefined,
+          });
+          emitChartSelectionChanged({
+            layerId: boundLayerId,
+            field: selectionField || undefined,
+            categories: names.slice(0, 20),
+          });
+        }
+      : null;
+
   const title = typeof options['title'] === 'string' && options['title'].trim()
     ? (options['title'] as string)
     : state.status === 'ready'
@@ -355,6 +384,7 @@ function ChartPanelView({ component, ctx }: { component: MapSpecComponent; ctx?:
             height={contentHeight(variant, panelHeight)}
             highlightedCategories={highlightedCategories}
             onSelectCategory={handleSelectCategory}
+            onBrushSelection={handleBrushSelection}
           />
           {/* SW-08：键盘可达的类别选择 —— recharts SVG 无键盘路径，原生
               select 提供 Tab/方向键/Enter 全等价入口；与点击同链

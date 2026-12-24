@@ -509,7 +509,7 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 
 - 全局前缀：`/api/v1`（V8 前特性统一挂 v1；v2 见 ADR-0138）。
 - 全局限流：每客户端 IP **240 次 / 60 秒**（`app/main.py` `RateLimitMiddleware(max_requests=240, window_seconds=60)`，`/docs`、`/redoc`、`/openapi.json` 豁免），超限 429。
-- 登录失败：每 IP 5 次 / 5 分钟；注册：每 IP 5 次 / 小时；refresh：每用户 30 次 / 5 分钟；WebSocket 连接：每 IP 5 次 / 60 秒。
+- 登录失败：每 IP 100 次失败或 300 次尝试 / 5 分钟（R4 F183）；注册：每 IP 5 次 / 小时；refresh：每用户 30 次 / 5 分钟；WebSocket 连接：每 IP 5 次 / 60 秒。
 - 错误信封：统一 `{code, success, message, data}`（含 `category`/`retryable` 分类附加字段）；过渡期回退见 ADR-0138（`LEGACY_DETAIL_ENVELOPE` / 请求头 `X-Error-Envelope: detail`）。
 
 ### Ops

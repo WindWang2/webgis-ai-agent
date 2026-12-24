@@ -455,15 +455,26 @@ def _handle_tool_execution_end(event: dict, session_id: str, cache_lookup: Optio
             "error": error_msg,
             "error_class": error_class_for_tool_failure(None),
         }))
+    # qa-classic-gis Open-15 r3：降级路径不得豁免 widget 提取义务——pi 桥
+    # dispatch 缓存相干性缺口下（cache miss 常态化），回声结果里的
+    # ui_actions.mount_widget 是部件到达前端的唯一通道。提取先于 slim
+    # （slim 只读改写，但语义上部件属于用户不属于 LLM 载荷）。
+    events: list[str] = []
     try:
         from app.services.tool_dispatch_service import slim_event_result
         slim = slim_event_result(result)
     except Exception:
         slim = result
-    return sse_event("step_result", _base_step_payload(event, session_id, {
+    events.append(sse_event("step_result", _base_step_payload(event, session_id, {
         "tool": tool_name,
         "result": slim,
-    }))
+    })))
+    _append_widget_events(events, result, session_id)
+    # vendor pi 回声形状 result={content, details}——ui_actions 嵌在 details
+    # （宿主 PiToolResponse.details 原样回传）。顶层提取空手时深入一层。
+    if isinstance(result, dict) and isinstance(result.get("details"), dict):
+        _append_widget_events(events, result["details"], session_id)
+    return "".join(events)
 
 
 def _handle_agent_end(event: dict, session_id: str, cache_lookup: Optional[Callable], *, turn_stats: Optional[Callable[[], dict]] = None) -> Optional[str]:

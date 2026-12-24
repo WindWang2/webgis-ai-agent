@@ -190,14 +190,15 @@ async def test_save_flow_builds_workflow_specs_and_fingerprint(monkeypatch):
         name="real path",
         cells=[
             {"kind": "code", "code": "df = load()\n"},
-            {"kind": "code", "code": "out = df.head()\n"},
+            {"kind": "code", "code": "other = load_other()\n"},
         ],
     )
     create = captured["create"]
     assert all(isinstance(step, WorkflowStepSpec) for step in create.graph_spec.steps)
-    assert create.graph_spec.steps[1].dependencies == ["step_1"]
+    # 跨格内存变量流已改为 typed 拒绝（R4 F162），正向编排路径用无跨格引用的单元格。
+    assert create.graph_spec.steps[1].dependencies == []
     assert create.graph_spec.steps[1].input_bindings == {}
-    assert create.graph_spec.steps[1].input_roles == {"df": "step_1.output"}
+    assert create.graph_spec.steps[1].input_roles == {}
     assert result["workflow_id"] == "wf-real-path"
     assert len(result["fingerprint"]) == 64
 

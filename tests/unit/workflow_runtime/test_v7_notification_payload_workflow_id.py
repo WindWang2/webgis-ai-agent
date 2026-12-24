@@ -186,7 +186,19 @@ def _workflow_sub(db, *, domain="workflow", source="wf-tpl", lineage=None):
     return row
 
 
+def _visible_workflow_template(db):
+    """把 WF 置为同项目可见的已发布模板（F41 发射门的合法上游）。"""
+    from app.services.workflow_runtime.templates import WORKFLOW_TEMPLATE_SENTINEL
+
+    row = db.get(Workflow, WF)
+    row.created_from_session = WORKFLOW_TEMPLATE_SENTINEL
+    row.template_status = "published"
+    row.template_visibility = "project"
+    db.commit()
+
+
 def test_template_payload_keyset_pinned_workflow_domain(db):
+    _visible_workflow_template(db)
     _workflow_sub(db, domain="workflow", source=WF)
     fired = fire_version_available(
         db, domain="workflow", source_template_id=WF,
@@ -198,6 +210,7 @@ def test_template_payload_keyset_pinned_workflow_domain(db):
 
 def test_template_payload_workflow_id_is_source_for_workflow_domain(db):
     """workflow 域模板行即 Workflow 行——事件归属工作流 = source_template_id。"""
+    _visible_workflow_template(db)
     _workflow_sub(db, domain="workflow", source=WF)
     fire_version_available(
         db, domain="workflow", source_template_id=WF,
@@ -208,6 +221,14 @@ def test_template_payload_workflow_id_is_source_for_workflow_domain(db):
 
 
 def test_template_payload_typed_reason_for_non_workflow_domain(db):
+    from app.models.atlas_template import AtlasTemplate
+
+    db.add(AtlasTemplate(
+        id="atlas-tpl-1", name="图集模板", policy={}, lineage_id="atlas-lin-1",
+        version=2, is_latest=True, status="published", visibility="project",
+        project_id=PROJ, org_id=ORG_A,
+    ))
+    db.commit()
     _workflow_sub(db, domain="atlas", source="atlas-tpl-1", lineage="atlas-lin-1")
     fire_version_available(
         db, domain="atlas", source_template_id="atlas-tpl-1",

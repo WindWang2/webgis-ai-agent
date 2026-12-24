@@ -4,9 +4,11 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 import hashlib
+import logging
 import os
 from pathlib import Path
 import re
+import stat
 import threading
 from typing import Optional
 import weakref
@@ -17,6 +19,8 @@ from app.services.python_exec.models import (
     WorkspaceActionResult,
     WorkspaceFileEntry,
 )
+
+logger = logging.getLogger(__name__)
 
 _INTERNAL_TOP_DIRS = frozenset({"_inputs", "__pycache__"})
 _DRIVE_OR_UNC_RE = re.compile(r"^(?:[A-Za-z]:|\\\\|//)")
@@ -89,6 +93,38 @@ def _is_reparse_or_external_link(path: Path, root_real: Path) -> bool:
         return not resolved.is_relative_to(root_real)
     except OSError:
         return True
+
+
+def is_multi_link_file(path: Path) -> bool:
+    """True if ``path`` is a regular file whose inode has more than one directory entry.
+
+    硬链接的路径仍在工作区内（路径围栏看不见），内容却属于工作区外的另一个
+    文件名 —— 宿主凡代会话读取工作区文件的地方都以它判为不可信（F01 止血；
+    根因是沙箱不是安全边界，需 OS 级隔离）。目录不按链接数判定；``lstat``
+    失败不算硬链接 —— 真正读取内容的地方另有打开后的 ``fstat`` 复核兜底。
+    """
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISREG(st.st_mode) and int(st.st_nlink) > 1
+
+
+def read_single_link_bytes(path: Path, limit: Optional[int] = None) -> Optional[bytes]:
+    """Read ``path`` only if the opened file has exactly one directory entry.
+
+    先打开再对**已打开的描述符** ``fstat`` 复核链接数：只凭路径 ``lstat`` 时，
+    检查与打开之间路径可被换成硬链接（TOCTOU）—— 读到的是换链后的 inode，
+    只有 ``fstat`` 能发现。返回 None = 拒绝读取（硬链接 / 非普通文件），绝不
+    返回内容；打开本身的 OSError 原样上抛（与 ``Path.read_bytes`` 同行为）。
+    """
+    with path.open("rb") as handle:
+        st = os.fstat(handle.fileno())
+        if not stat.S_ISREG(st.st_mode) or int(st.st_nlink) > 1:
+            return None
+        if limit is None:
+            return handle.read()
+        return handle.read(limit)
 
 
 def ensure_workspace(session_id: str) -> Path:
@@ -208,6 +244,15 @@ def workspace_snapshot(
             fpath = dir_path / fname
             if _is_reparse_or_external_link(fpath, root_real):
                 continue
+            # F01 止血：硬链接文件不进快照 —— 既不成为产物候选，也不进 created/modified 投影。
+            if is_multi_link_file(fpath):
+                # 沙箱已拒绝 os.link：工作区里出现硬链接 = 绕过（如 ctypes 直调）或
+                # 修复前残留 —— 留告警便于排查，不静默。
+                logger.warning(
+                    "[python_exec_workspace] hard-linked file excluded from snapshot path=%s",
+                    fpath.relative_to(root_real).as_posix(),
+                )
+                continue
             try:
                 st = fpath.stat()
             except OSError:
@@ -275,7 +320,9 @@ def list_files(
     root_real = Path(os.path.realpath(workspace_root))
     if subdir is not None and subdir.strip() not in ("", "."):
         try:
-            scan_root = resolve_workspace_path(root_real, subdir, allow_internal=True)
+            # F188：``_inputs/`` 是内部暂存目录 —— 用户 / LLM 可见的列表不枚举它
+            # （暂存链路不经 list_files，不受影响）。
+            scan_root = resolve_workspace_path(root_real, subdir, allow_internal=False)
         except WorkspaceError as exc:
             return WorkspaceActionResult(
                 ok=False,
@@ -301,9 +348,12 @@ def list_files(
     total_bytes = 0
     for current_dir, dirnames, filenames in os.walk(scan_root, followlinks=False):
         dir_path = Path(current_dir)
+        # 根列表不下钻 ``_inputs/``（同 workspace_snapshot 口径）。
         dirnames[:] = sorted(
             d for d in dirnames
-            if d != "__pycache__" and not _is_reparse_or_external_link(dir_path / d, root_real)
+            if d != "__pycache__"
+            and not (dir_path == root_real and d == "_inputs")
+            and not _is_reparse_or_external_link(dir_path / d, root_real)
         )
         for fname in sorted(filenames):
             if _is_ignored_artifact_name(fname):
@@ -333,6 +383,19 @@ def list_files(
         files=entries,
         bytes=total_bytes,
         summary=f"Listed {len(entries)} file(s) ({total_bytes} bytes).",
+    )
+
+
+def _hardlink_not_allowed(rel_path: str) -> WorkspaceActionResult:
+    """Typed refusal for a hard-linked workspace file (never returns content)."""
+    msg = f"File is a hard link and cannot be read: {rel_path}"
+    return WorkspaceActionResult(
+        ok=False,
+        action="read",
+        path=rel_path,
+        error_code="HARDLINK_NOT_ALLOWED",
+        error_message=msg,
+        summary=msg,
     )
 
 
@@ -366,9 +429,14 @@ def read_text_file(
             summary=msg,
         )
 
+    # F01 止血：硬链接的路径在工作区内，内容却属于工作区外的另一个文件名。
+    if is_multi_link_file(target):
+        return _hardlink_not_allowed(rel_path)
     raw_size = int(target.stat().st_size)
-    with target.open("rb") as handle:
-        chunk = handle.read(capped_bytes + 1)
+    chunk = read_single_link_bytes(target, limit=capped_bytes + 1)
+    if chunk is None:
+        # lstat 与 open 之间被换成硬链接 —— 打开后的 fstat 复核命中。
+        return _hardlink_not_allowed(rel_path)
     truncated = len(chunk) > capped_bytes
     if truncated:
         chunk = chunk[:capped_bytes]
@@ -448,7 +516,36 @@ def write_text_file(
         )
 
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(encoded)
+    # F01 止血：不能先截断再检查——write_bytes 会把工作区外同一 inode 的文件
+    # 一并清空。先以不截断方式打开，复核已打开描述符的链接数后再 ftruncate。
+    # O_NOFOLLOW 在支持的平台上拒绝检查后被换成符号链接的最终路径分量。
+    fd = os.open(
+        target,
+        os.O_WRONLY | os.O_CREAT | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
+    try:
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode) or int(opened.st_nlink) > 1:
+            os.close(fd)
+            fd = -1
+            msg = f"File is a hard link and cannot be written: {rel_path}"
+            return WorkspaceActionResult(
+                ok=False,
+                action="write",
+                path=rel_path,
+                error_code="HARDLINK_NOT_ALLOWED",
+                error_message=msg,
+                summary=msg,
+            )
+        os.ftruncate(fd, 0)
+        with os.fdopen(fd, "wb") as handle:
+            fd = -1  # fdopen 接管描述符；异常出口不重复关闭。
+            handle.write(encoded)
+    finally:
+        if fd >= 0:
+            os.close(fd)
     rel_posix = target.relative_to(Path(os.path.realpath(workspace_root))).as_posix()
     return WorkspaceActionResult(
         ok=True,
