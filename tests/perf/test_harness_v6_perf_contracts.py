@@ -360,7 +360,10 @@ class _CountingEmbed:
 @pytest.mark.perf
 def test_pcl6_large_registry_semantic_index_builds_once():
     """真实全量 registry：一次批量建索引（embed 调用 ==1），二次 query 零重建。"""
-    from app.services.chat.tool_semantic_retrieval import ToolSemanticIndex
+    from app.services.chat.tool_semantic_retrieval import (
+        _MAX_INDEXED_TOOLS,
+        ToolSemanticIndex,
+    )
     from app.tools import init_tools
     from app.tools.registry import ToolRegistry
 
@@ -370,20 +373,24 @@ def test_pcl6_large_registry_semantic_index_builds_once():
     assert len(names) >= 200, f"大 registry 基数（实测 {len(names)}）"
     visible = [n for n in names if registry.descriptor(n).model_visible]
     assert len(visible) >= 200
+    # registry 已长过 512 硬顶（qa 批次扩容后实测 699 可见）：_MAX_INDEXED_TOOLS
+    # 截断是产品文档化的防膨胀设计（tool_semantic_retrieval 模块头），索引 =
+    # 可见投影的前 512 个。断言按「min(可见数, 顶)」口径，不再假设全量投影。
+    expected_indexed = min(len(visible), _MAX_INDEXED_TOOLS)
 
     embed = _CountingEmbed()
     index = ToolSemanticIndex(embed_fn=embed)
     index.build_if_stale(registry)
     assert embed.calls == 1, f"建索引恰一次批量 embed（实测 {embed.calls}）"
-    assert embed.texts == len(visible), "批量文本数 == 模型可见工具数"
-    assert len(index._names) <= 512, "索引工具数硬顶 512"
-    assert set(index._names) == set(visible), "索引恰为模型可见投影（不多不少）"
+    assert embed.texts == expected_indexed, "批量文本数 == 截断后的索引工具数"
+    assert len(index._names) == expected_indexed <= _MAX_INDEXED_TOOLS, "索引工具数硬顶 512"
+    assert set(index._names) == set(visible[:expected_indexed]), "索引恰为截断后的模型可见投影"
     key = index._key
     assert key, "建成后指纹键非空"
 
     first = index.query(registry, "perf query", 10000)
     assert embed.calls == 2, "首次 query 只多一次 query 向量编码"
-    assert {h.name for h in first} == set(visible), "常量编码器下全可见工具命中"
+    assert {h.name for h in first} == set(index._names), "常量编码器下索引内工具全命中"
     second = index.query(registry, "perf query", 10000)
     assert embed.calls == 3, "二次 query 零重建（只多 query 向量编码）"
     assert index._key == key, "registry 未变指纹键稳定"

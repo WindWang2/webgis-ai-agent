@@ -188,17 +188,33 @@ E2E_MODE=real REQUIRE_BROWSER=1 pnpm exec playwright test --project=journeys
 - real 车道本地未跑（如开发机无 docker）时，PR 必须如实披露 `not_run`
   并给出上述替代证据链，不得以 mock 通过冒充 real 通过。
 
-### 当前已知未运行项与边界（2026-12-18 口径）
+### 当前已知未运行项与边界（2026-12-22 口径）
 
 - **real**：本机/执行机无 docker 时是 `not_run`，证据链为 `docker info`
   失败、workflow `journey-real-gate` 输出 `available=false`、作业摘要写明
   「Journeys real — not_run」与原因；workflow 不需要为无 docker 机器改动。
+  12-22 本地全档实测机同样无 docker（`docker info` = command not found），
+  real 档按 `not_run` 披露；j24 的 real 浏览器全链腿同口径。
 - **j86**：注册为 `smoke: false` 的按需定向视觉冒烟，不属于 PR 冒烟快门；
   它不出现在 smoke 计数里不是跳过缺陷。
 - **full**：主套件与 j61 隔离单跑是两段互补命令；本地验收固定单 worker，
   CI 主套件为控制时长可用 `--workers=2`，但 retries=0 与失败判定口径不变。
+  12-22 起 registry 为 74 条（73 条 j 前缀 + real-only g48；`@smoke` 47 条）。
 - **跨功能锚点**：j87/j88/j89 是 mock 档 `@smoke` 全链路旅程，分别覆盖
-  对话到发布、代码到制图、调度到通知；它们不替代 real 车道结论。
+  对话到发布、代码到制图、调度到通知；j92/j93（通知订阅/投递健康）、
+  j94（StoryMap 导览）、j95（Python 比对回放恢复，#2500 加固）同为
+  mock 档 `@smoke`；它们不替代 real 车道结论。
+- **固定 sleep 棘轮（12-22 收口）**：`frontend/e2e` 的
+  `page.waitForTimeout` 清零（j24 重试退避改 UI 转闲信号、j61 静息窗改
+  sceneSyncs 收敛轮询、j70 双击保护窗改用 ConfirmAction 的
+  `data-confirm-guard-passed` DOM 信号）；`no-fixed-sleep-budget.json`
+  基线降至 0/0，新增固定 sleep 即红；单元测试真实固定延时（非零 ms
+  setTimeout、非假定时器文件）由 `unit-fixed-delay-budget.json` 棘轮锁定
+  （2026-12-22 基线 83 处 / 41 文件，只减不增）。
+- **负载敏感口径（12-22 波实测补充）**：全量 vitest / 冒烟档在多波并行
+  高负载窗口存在「零共享模块 UI 交互测试」单点失败形态（12-20 P5 波
+  三次全量各挂 1 个、隔离运行两环境全过）；判定按「干净窗口决定性读数
+  + 隔离复跑」两态取证，本波全部读数附 loadavg 窗口标注。
 
 ## 原则
 

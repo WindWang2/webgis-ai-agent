@@ -108,7 +108,10 @@ def test_vector_window_scan_prune_and_ratio(prquet):
     props = win["properties"]
     assert props["row_groups_total"] == 3
     assert props["row_groups_read"] == 1  # 结构：剪枝真实发生（1/3）
-    assert len(win["features"]) == 400
+    # 窗口语义是点级精确（45393a075 修复组内越窗泄漏：整组回吐改为按
+    # geometry intersects 窗口过滤）。cluster a 的 400 点 x=y=i*1e-4，
+    # 双坐标 ≤0.01 的 i∈[0,100] 恰 101 点；剪枝证据与墙钟比带不受影响。
+    assert len(win["features"]) == 101
     assert len(full["features"]) == 1200
     ratio = t_window / max(t_full, 1e-9)
     assert 0.02 <= ratio <= 10.0, f"window/full ratio {ratio:.3f} out of band"
