@@ -103,6 +103,9 @@ export const COMPONENT_LAYOUT_META: Record<string, ComponentLayoutMeta> = {
   // defaultPosition / DEFAULT_COMPONENT_ANCHOR 同表 —— E-9 单一默认值源）。
   scene_disclosure: { defaultSlot: 'bottom-right', priority: 5, stackStepPx: 34 },
   elevation_profile: { defaultSlot: 'bottom-left', priority: 4, stackStepPx: 40 },
+  // qa-rep5：param_slider 风暴潮滑块（catalog defaultPosition=bottom-right，
+  // 与 resolve-components DEFAULT_COMPONENT_ANCHOR 同表 —— E-9 单一默认值源）。
+  param_slider: { defaultSlot: 'bottom-right', priority: 6, stackStepPx: 40 },
   // P6：全画布/叠加型 —— 无槽（求解器排除，catalog defaultPosition='none'）
   map_border: { defaultSlot: 'none', priority: 70 },
   graticule: { defaultSlot: 'none', priority: 60 },
