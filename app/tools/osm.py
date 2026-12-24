@@ -209,6 +209,11 @@ def _overpass_to_geojson(data: str | dict) -> dict:
 _OVERPASS_MIRRORS = (
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
+    # qa-rep5 Case-24 实证：de 主节点会对高频 IP 做 406 软封、kumi 间歇
+    # 死机、private.coffee 容量 504 —— 三端可同时全灭。mail.ru 全球镜像
+    # （曼哈顿建筑查询实测 200/52KB）与 private.coffee 补足故障覆盖面。
+    "https://overpass.private.coffee/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 )
 
 

@@ -56,6 +56,7 @@ def test_builtin_whitelist_pinned_exactly():
         "eonet.gsfc.nasa.gov",
         "gisco-services.ec.europa.eu",
         "macrostrat.org",
+        "maps.mail.ru",
         "nominatim.openstreetmap.org",
         "opensky-network.org",
         "overpass-api.de",

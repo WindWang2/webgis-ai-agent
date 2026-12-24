@@ -170,6 +170,9 @@ _PUBLIC_DATA_HOSTS_BUILTIN = frozenset({
     "overpass-api.de",               # OSM Overpass（主）
     "overpass.kumi.systems",         # OSM Overpass（镜像）
     "overpass.private.coffee",       # OSM Overpass（镜像）
+    "maps.mail.ru",                  # OSM Overpass（全球镜像，mail.ru 托管——
+                                     # qa-rep5 实证 de 主端 IP 级 406 封禁时
+                                     # 唯一存活的全球全量实例）
     "raw.githubusercontent.com",      # 公开数据 / 矢量边界 CDN
     "unpkg.com",                     # 公开数据集 CDN（Natural Earth 等）
     "cdn.jsdelivr.net",              # 公开数据集 CDN
