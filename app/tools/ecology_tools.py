@@ -150,6 +150,16 @@ def register_ecology_tools(registry: ToolRegistry):
         raster_path = str(params["raster_path"])
         nodata = float(params["nodata"])
         path = validate_data_path(raster_path)
+        # F222：与 zonal_stats / 地形工具同口径，绑定会话/项目时本地栅格必须
+        # 落在调用方 raster 归属根内（跨会话读他人栅格 fail closed）。
+        from app.services.spatial_analyzer import enforce_scoped_raster_path
+
+        try:
+            path = enforce_scoped_raster_path(path)
+        except ValueError as exc:
+            raise ValueError(
+                f"raster_path '{raster_path}' 不在当前会话/项目的栅格归属范围内: {exc}"
+            ) from exc
         import rasterio
         from rasterio.errors import RasterioIOError
 

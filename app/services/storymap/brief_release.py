@@ -36,7 +36,7 @@ from app.lib.storymap.brief_preflight import PreflightReport, run_preflight
 from app.lib.storymap.brief_spec import MapBriefSpec
 from app.models.db_model import Conversation
 from app.models.map_brief import MapBriefRelease
-from app.services.storymap.brief_store import brief_row, load_brief
+from app.services.storymap.brief_store import load_brief
 
 
 class PreflightBlocked(Exception):
@@ -61,21 +61,27 @@ def _sha256_bytes(data: bytes) -> str:
 async def _session_projection(conv, *, owner_token: str = ""):
     """复用编译器的会话输入装载（台账/载荷/trace/MapSpec 指纹）。"""
     from app.services.storymap.brief_compiler import (
+        _canonical_sha256,
         _load_session_inputs,
     )
 
-    records, payloads, _trace, mapspec_fp, _msgs = await _load_session_inputs(
+    records, payloads, _trace, _mapspec_fp, _msgs = await _load_session_inputs(
         conv, owner_token=owner_token)
+    # Review F245: read the MapSpec snapshot ONCE and derive the fingerprint
+    # from that exact dict — the fingerprint must never come from a different
+    # read than the one used for static rendering/pins.
     mapspec: Optional[Dict[str, Any]] = None
-    if mapspec_fp:
-        from app.services.mapspec.store import mapspec_store_instance
+    mapspec_fp = ""
+    from app.services.mapspec.store import mapspec_store_instance
 
-        try:
-            stored = await mapspec_store_instance.get_mapspec(str(conv.id))
-            if isinstance(stored, dict):
-                mapspec = stored
-        except Exception:  # noqa: BLE001
-            mapspec = None
+    try:
+        stored = await mapspec_store_instance.get_mapspec(str(conv.id))
+        if isinstance(stored, dict):
+            mapspec = stored
+            mapspec_fp = _canonical_sha256(stored)
+    except Exception:  # noqa: BLE001
+        mapspec = None
+        mapspec_fp = ""
     return records, payloads, mapspec_fp, mapspec
 
 
@@ -194,8 +200,32 @@ async def freeze_brief_release(
     owner_token: str = "",
 ) -> Dict[str, Any]:
     """冻结发布（幂等）。返回 manifest + release 元信息。"""
-    row = await brief_row(db, conv)
-    spec = await load_brief(db, conv)
+    from app.models.map_brief import MapBrief
+    from app.services.storymap.brief_store import (
+        BriefCorrupt,
+        BriefNotFound,
+        RevisionConflict,
+    )
+
+    # Review F245: read the brief row + spec as ONE snapshot (row lock where
+    # supported; SQLite ignores FOR UPDATE) so frozen_revision and spec_sha
+    # always describe the same content. Never re-query the spec separately.
+    row = await db.scalar(
+        select(MapBrief)
+        .where(MapBrief.conversation_id == conv.id)
+        .with_for_update()
+    )
+    if row is None:
+        raise BriefNotFound("no brief for this session")
+    frozen_revision = int(row.revision)
+    try:
+        payload = json.loads(row.spec)
+    except json.JSONDecodeError as exc:
+        raise BriefCorrupt("stored brief payload is corrupt") from exc
+    try:
+        spec = MapBriefSpec.model_validate(payload)
+    except Exception as exc:  # noqa: BLE001 — 损坏载荷显式失败
+        raise BriefCorrupt(f"stored brief invalid: {exc}") from exc
     records, payloads, mapspec_fp, mapspec = await _session_projection(
         conv, owner_token=owner_token)
     widget_data = _widget_data_map(spec, payloads)
@@ -232,8 +262,17 @@ async def freeze_brief_release(
              for ref, rec in sorted(records.items())},
             ensure_ascii=False, sort_keys=True).encode("utf-8"))
     content_sha = _sha256_bytes(
-        f"{row.id}|{row.revision}|{spec_sha}|{ledger_sha}|{draft}".encode())
+        f"{row.id}|{frozen_revision}|{spec_sha}|{ledger_sha}|{draft}".encode())
 
+    async def _assert_revision_unchanged() -> None:
+        current = await db.scalar(
+            select(MapBrief.revision).where(MapBrief.id == row.id))
+        if current is not None and int(current) != frozen_revision:
+            raise RevisionConflict(
+                f"brief revision changed during release freeze: "
+                f"frozen {frozen_revision}, current {int(current)}")
+
+    await _assert_revision_unchanged()
     existing = await db.scalar(select(MapBriefRelease).where(
         MapBriefRelease.content_sha256 == content_sha))
     if existing is not None:
@@ -261,14 +300,13 @@ async def freeze_brief_release(
 
     manifest = build_release_manifest(
         release_id="pending", release_no=0, brief_id=row.id,
-        frozen_revision=row.revision, draft=draft, bundle=bundle,
+        frozen_revision=frozen_revision, draft=draft, bundle=bundle,
         html_sha256=html_sha, html_bytes=len(html_bytes),
         csv_sha256=csv_sha, csv_bytes=len(csv_bytes), spec_sha256=spec_sha)
     manifest["content_sha256"] = content_sha
     manifest_text = json.dumps(manifest, ensure_ascii=False)
     brief_id = row.id
     conv_id = conv.id
-    frozen_revision = row.revision
 
     # 并发 freeze 竞争（同 content 幂等键或 (brief_id, release_no) 唯一键）：
     # flush 撞 IntegrityError 后回滚帧 —— 同 content 返回既有 release；
@@ -290,6 +328,9 @@ async def freeze_brief_release(
             async with db.begin_nested():
                 db.add(candidate)
                 await db.flush()
+            # Final CAS guard: if an editor advanced the brief while we were
+            # rendering/writing blobs, do not publish a stale revision.
+            await _assert_revision_unchanged()
             release = candidate
             break
         except IntegrityError as exc:

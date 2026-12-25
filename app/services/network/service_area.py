@@ -284,18 +284,26 @@ class NetworkServiceAreaService:
                     edge_data = graph_view[u][v]
                     line = self._edge_linestring(graph_view, u, v, edge_data)
                     v_idx = first_idx.get(v)
+                    w = weight_func(u, v, edge_data)
                     for bi in range(u_idx, n_breaks):
-                        if v_idx is not None and v_idx <= bi:
-                            # v 在本 break 可达 → 全边属于 bi 及之后所有 break
+                        remaining = cutoffs[bi] - cost_u
+                        if remaining <= 0:
+                            continue
+                        # F236：即使 v 可经更短路径到达，u->v 本身仍要满足
+                        # cost_u + w <= cutoff 才能整条计入；否则只是绕行长边。
+                        if w <= 0:
+                            if v_idx is not None and v_idx <= bi:
+                                for bj in range(bi, n_breaks):
+                                    edge_counts[bj] += 1
+                                    line_geoms_per_break[bj].append(line)
+                                break
+                            continue
+                        if cost_u + w <= cutoffs[bi]:
                             for bj in range(bi, n_breaks):
                                 edge_counts[bj] += 1
                                 line_geoms_per_break[bj].append(line)
                             break
                         # 部分截断（#618-20）：远端点超出该 break 的预算
-                        w = weight_func(u, v, edge_data)
-                        remaining = cutoffs[bi] - cost_u
-                        if remaining <= 0 or w <= 0:
-                            continue
                         frac = min(1.0, remaining / w)
                         if frac <= 0:
                             continue

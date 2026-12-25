@@ -42,6 +42,16 @@ export const MAX_FRAMES = 50;
 /** 拼板画布单边安全上限（Safari 硬限 16384px；Chrome 面积限同量级）。 */
 export const GRID_MAX_DIM_PX = 16384;
 
+/**
+ * F274：多帧抓帧的像素比上限。每帧快照是 live canvas 的独立副本（高 DPI
+ * 下 backing store 已按 dpr 放大），50 帧 × 高 DPI 会把内存放大到数 GB。
+ * 超限诚实失败（可读错误），由调用方提示降低 dpi / 减少帧数。
+ */
+export const MAX_FRAME_PIXEL_RATIO = 4;
+
+/** F274：多帧快照总内存预算（frames × width × height × 4 字节）。 */
+export const MAX_FRAME_TOTAL_BYTES = 512 * 1024 * 1024;
+
 // grid 拼板常量（逻辑像素；帧 canvas 已含 dpi 增益）
 export const GRID_MARGIN = 12;
 export const GRID_GAP = 12;
@@ -102,6 +112,28 @@ export async function composeFrames(
       code: 'atlas_page_limit_truncated',
       detail: `${frames.length}→${MAX_FRAMES}`,
     });
+  }
+
+  // F274：DPI 上限 + 总像素预算（先于任何画布分配/渲染）。高 DPI × 多帧
+  // 每帧独立快照（w×h×4），50 帧可放大到数 GB —— 超限诚实失败而非 OOM。
+  const pixelRatio = typeof map.getPixelRatio === 'function'
+    ? Number(map.getPixelRatio())
+    : 1;
+  if (Number.isFinite(pixelRatio) && pixelRatio > MAX_FRAME_PIXEL_RATIO) {
+    throw new Error(
+      `多帧导出像素比 ${pixelRatio.toFixed(2)}x 超出上限 ${MAX_FRAME_PIXEL_RATIO}x`
+      + `（${workload.length} 帧）—— 请降低导出 dpi 或减少帧数`,
+    );
+  }
+  const probeCanvas = map.getCanvas();
+  const frameBytes = probeCanvas.width * probeCanvas.height * 4;
+  const totalFrameBytes = frameBytes * workload.length;
+  if (totalFrameBytes > MAX_FRAME_TOTAL_BYTES) {
+    throw new Error(
+      `多帧导出需要 ${workload.length} 帧 × ${probeCanvas.width}×${probeCanvas.height}px`
+      + `（${Math.ceil(totalFrameBytes / (1024 * 1024))}MiB）超出预算 `
+      + `${MAX_FRAME_TOTAL_BYTES / (1024 * 1024)}MiB —— 请减少帧数或降低导出 dpi`,
+    );
   }
 
   // 相机一次性保存（extent 帧设置的是绝对 bounds，帧间不互相污染）

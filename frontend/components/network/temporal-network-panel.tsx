@@ -185,6 +185,12 @@ export default function TemporalNetworkPanel({
 
   const exportRouteGeojson = useCallback(() => {
     if (!route?.geometry?.preview_coordinates) return;
+    // F232：导出以响应 time_semantics 为准（用户可能在结果返回后改表单日期，
+    // 不能用当前表单值冒充已算结果的语义）。
+    const semantics = route.time_semantics;
+    const exportedServiceDate = semantics?.service_date ?? serviceDate;
+    const exportedDepartureS = semantics?.departure_clock ?? route.departure_s;
+    const exportedArrivalS = semantics?.arrival_clock ?? route.arrival_s;
     const fc = {
       type: 'FeatureCollection',
       features: [
@@ -192,12 +198,12 @@ export default function TemporalNetworkPanel({
           type: 'Feature',
           properties: {
             export: 'network_temporal_route',
-            service_date: serviceDate,
-            timezone: route.time_semantics?.timezone ?? '',
-            departure_clock_s: route.departure_s,
-            arrival_clock_s: route.arrival_s,
-            departure_clock: formatClockSeconds(route.departure_s),
-            arrival_clock: formatClockSeconds(route.arrival_s),
+            service_date: exportedServiceDate,
+            timezone: semantics?.timezone ?? '',
+            departure_clock_s: exportedDepartureS,
+            arrival_clock_s: exportedArrivalS,
+            departure_clock: formatClockSeconds(exportedDepartureS),
+            arrival_clock: formatClockSeconds(exportedArrivalS),
             total_time_s: route.total_time_s,
             total_walk_s: route.total_walk_s,
             total_transit_s: route.total_transit_s,
@@ -218,10 +224,12 @@ export default function TemporalNetworkPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `temporal_route_${serviceDate}_${departureHm.replace(':', '')}.geojson`;
+    const depClock = Number.isFinite(exportedDepartureS) ? Math.max(0, Math.round(exportedDepartureS)) : 0;
+    const departureStamp = `${String(Math.floor(depClock / 3600)).padStart(2, '0')}${String(Math.floor((depClock % 3600) / 60)).padStart(2, '0')}`;
+    a.download = `temporal_route_${exportedServiceDate}_${departureStamp}.geojson`;
     a.click();
     URL.revokeObjectURL(url);
-  }, [route, serviceDate, departureHm]);
+  }, [route, serviceDate]);
 
   return (
     <section

@@ -440,20 +440,36 @@ def register_public_fetch_tools(registry: ToolRegistry) -> None:
         if not has_header and not column_names:
             return {"success": False, "code": "invalid_args", "message": "无表头文件必须提供 column_names"}
 
-        host = cleaned.split("/", 3)[2] if "://" in cleaned else ""
-        bucket = (provider or "").strip() or host
+        host = (urlparse(cleaned).hostname or "").lower()
+        bucket, provider_warnings = resolve_provider_bucket(provider, host)
         try:
             ttl = max(0, min(int(ttl_s), 86400))
         except (TypeError, ValueError):
             ttl = 3600
 
-        text = await cached_get_text(bucket, cleaned, ttl_s=ttl, timeout=45.0)
+        # 与 fetch_external_json 同一取数边界（F211）：传输层 16 MiB 字节帽 +
+        # 重定向逐跳过门——文本路径不再整包 resp.text() 后校验；provider 桶
+        # 经 resolve_provider_bucket 归一（任意字符串不再铸造新桶，F161）。
+        def redirect_gate(target: str) -> Optional[str]:
+            return validate_fetch_url(target)[1]
+        text = await cached_get_text(
+            bucket, cleaned, ttl_s=ttl, timeout=45.0,
+            max_bytes=MAX_PAYLOAD_BYTES, redirect_gate=redirect_gate,
+        )
         if isinstance(text, dict):
+            err_type = str(text.get("error_type") or "")
+            code = {
+                "PayloadTooLarge": "payload_too_large",
+                "RedirectBlocked": "redirect_blocked",
+                "RedirectLoop": "redirect_loop",
+            }.get(err_type, "upstream_error")
             return {
                 "success": False,
-                "code": "upstream_error",
+                "code": code,
                 "message": f"公开表格取回失败：{text.get('error')}",
                 "url": cleaned,
+                **({"redirect_target": text["redirect_target"]}
+                   if "redirect_target" in text else {}),
             }
         payload = text.encode("utf-8", errors="replace")
         if len(payload) > MAX_PAYLOAD_BYTES:
@@ -502,6 +518,7 @@ def register_public_fetch_tools(registry: ToolRegistry) -> None:
             "provider": bucket,
             "url": cleaned,
             "ttl_s": ttl,
+            "warnings": provider_warnings,
             "usage_hint": (
                 "在 execute_python 中以 pandas.read_csv(open('<workspace>/{}')) 读取"
                 "（无表头文件传 names=column_names 与 header=None）；变换后写 .geojson"

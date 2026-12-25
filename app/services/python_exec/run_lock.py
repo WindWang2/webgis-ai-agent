@@ -27,6 +27,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+import hashlib
 import logging
 import threading
 import time
@@ -53,6 +54,10 @@ RUN_LOCK_WAIT_MAX_S = 600.0
 TOOL_RUN_LOCK_WAIT_MAX_S = 5.0
 #: Agent 工具取锁时锁存储瞬时失联的退避基数（× 连续失败次数；在等待预算内重试）。
 TOOL_RUN_LOCK_DB_RETRY_BACKOFF_S = 0.5
+#: F252：跨实例异步排队容量准入锁（独立 key 命名空间，短租约）。
+QUEUE_ADMISSION_LEASE_S = 15.0
+QUEUE_ADMISSION_WAIT_MAX_S = 5.0
+_QUEUE_ADMISSION_KEY_PREFIX = "__pyexec_queue_admission__:"
 
 SessionFactory = Callable[[], AsyncSession]
 
@@ -233,6 +238,72 @@ def _async_session_factory() -> Optional[SessionFactory]:
     return database.AsyncSessionLocal
 
 
+def _factory_absent_is_fatal() -> bool:
+    """多实例部署（production/staging）中异步会话工厂缺席必须 fail-closed（F252）。"""
+    try:
+        from app.core.config import settings
+
+        return bool(settings.is_deployed_environment())
+    except Exception:  # noqa: BLE001 — 配置不可读时按多实例部署保守处理
+        return True
+
+
+def queue_admission_key(session_id: str) -> str:
+    """异步排队准入锁的独立 key（哈希防超长/碰撞，不与运行锁共享 key）。"""
+    digest = hashlib.sha256(str(session_id).encode("utf-8")).hexdigest()[:32]
+    return f"{_QUEUE_ADMISSION_KEY_PREFIX}{digest}"
+
+
+@asynccontextmanager
+async def hold_queue_admission_lock(
+    db: AsyncSession,
+    session_id: str,
+    *,
+    owner: Optional[str] = None,
+    lease_s: float = QUEUE_ADMISSION_LEASE_S,
+    wait_max_s: float = QUEUE_ADMISSION_WAIT_MAX_S,
+) -> AsyncIterator[None]:
+    """跨实例异步排队容量准入临界区（F252）。
+
+    容量检查（DB queued 行数）+ 建行 + 入队必须在同一跨实例互斥区内完成，
+    否则两个 API 实例可同时通过 ``MAX_QUEUE_PER_SESSION`` 检查。复用
+    ``python_exec_session_locks`` 租约表，但使用独立 key 命名空间，不与
+    运行锁（同会话串行）互相阻塞。
+    """
+    key = queue_admission_key(session_id)
+    holder = owner or instance_owner()
+    deadline = time.monotonic() + wait_max_s
+    while True:
+        acquired = await acquire_session_run_lock(
+            db, key, run_id="queue-admission", owner=holder, lease_s=lease_s
+        )
+        if acquired:
+            break
+        if time.monotonic() >= deadline:
+            raise SessionRunLockBusy(session_id, wait_max_s)
+        await asyncio.sleep(RUN_LOCK_POLL_INTERVAL_S)
+    failed = False
+    try:
+        yield
+    except BaseException:
+        failed = True
+        raise
+    finally:
+        try:
+            # 仅在调用方异常退出时回滚（PostgreSQL 上失败语句会留下 aborted 事务）；
+            # 正常退出不回滚 —— 即便 refresh() 打开了只读事务，rollback 也会
+            # expire 调用方已加载的 ORM 行，随后访问 row.created_at 会触发
+            # MissingGreenlet。
+            if failed and db.in_transaction():
+                await db.rollback()
+            await release_session_run_lock(db, key, owner=holder)
+        except Exception:  # 释放失败由租约过期兜底（不掩盖调用方原始异常）
+            logger.warning(
+                "[python_exec_run_lock] queue admission lock release failed session=%s",
+                session_id[:16], exc_info=True,
+            )
+
+
 @asynccontextmanager
 async def hold_session_run_lock(
     session_id: str,
@@ -259,6 +330,11 @@ async def hold_session_run_lock(
     async with _tool_queue_lock(session_id):
         factory = session_factory or _async_session_factory()
         if factory is None:
+            if _factory_absent_is_fatal():
+                # F252：多实例部署（production/staging，含 Celery worker）中
+                # 工厂缺席时不能退化为仅进程内锁 —— 跨实例并发会破坏会话
+                # 串行/工作区隔离；fail-closed 让工具以 typed 不可用拒绝执行。
+                raise SessionRunLockUnavailable(session_id)
             logger.warning(
                 "[python_exec_run_lock] async session factory unavailable — tool runs "
                 "without the cross-instance session lock (in-process lock only) session=%s",

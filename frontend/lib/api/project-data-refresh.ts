@@ -201,7 +201,9 @@ export interface ProposalSummary {
 }
 
 function invalidate(projectId: string) {
-  invalidateCache(`${base(projectId)}/`);
+  // invalidateCache 自身按 `${prefix}/` 匹配子路径 —— 传入尾斜杠会拼出
+  // `data-refresh//` 导致既有 GET 缓存永不失效。
+  invalidateCache(base(projectId));
 }
 
 export function checkProjectSourceUpdates(

@@ -604,6 +604,12 @@ def build_supply_plan(
                       if best.spatial_ratio is not None else None),
             "temporal": best.temporal_verdict})
 
+    # 记录预算替代方案追加前的实质缺口/确认门（accept_exceed 只满足预算门，
+    # 不得顺带满足 COVER_NONE 等非预算替代方案确认）。
+    non_budget_alternative_roles = {
+        s.role for s in steps if s.alternatives
+    }
+
     # ── 预算 ──
     total_bytes = 0
     bytes_known = True
@@ -629,16 +635,6 @@ def build_supply_plan(
 
     budget_acknowledged = any(
         _choice_kind(c) == "accept_exceed" for c in choices.values())
-    needs_confirmation = (
-        budget_status in ("exceeded", "unknown") and not budget_acknowledged
-    ) or any(
-        bool(s.alternatives) and not s.user_choice
-        for s in steps
-    ) or any(
-        s.role in switch_requires_confirmation
-        and _choice_kind(s.user_choice) != "confirm_switch"
-        for s in steps
-    )
 
     fp_blob = json.dumps({
         "requirement_id": requirement.requirement_id,
@@ -688,12 +684,38 @@ def build_supply_plan(
                     s.alternatives.append(
                         {"kind": "keep_gap",
                          "note": "不获取该角色数据，保留缺口（进入披露）"})
-        plan.state = ("ready" if budget_acknowledged
-                      else "requires_confirmation")
-    elif needs_confirmation:
-        plan.state = "requires_confirmation"
-    else:
-        plan.state = "ready"
+
+    # 按门类型分别判定确认（accept_exceed 仅满足预算门）：
+    budget_gate_roles = [
+        s for s in steps
+        if s.action == PLAN_ACTION_ACQUIRE
+        and budget_status in ("exceeded", "unknown")
+    ]
+    budget_gate_pending = bool(budget_gate_roles) and not budget_acknowledged
+
+    def _alternative_choice_satisfied(step: SupplyStep) -> bool:
+        if not step.user_choice:
+            return False
+        kind = _choice_kind(step.user_choice)
+        if step.role in switch_requires_confirmation:
+            return kind == "confirm_switch"
+        if step.role in non_budget_alternative_roles:
+            return kind != "accept_exceed"
+        return True
+
+    alternatives_pending = any(
+        bool(s.alternatives) and not _alternative_choice_satisfied(s)
+        for s in steps
+    )
+    switch_pending = any(
+        s.role in switch_requires_confirmation
+        and _choice_kind(s.user_choice) != "confirm_switch"
+        for s in steps
+    )
+    needs_confirmation = (
+        budget_gate_pending or alternatives_pending or switch_pending
+    )
+    plan.state = "requires_confirmation" if needs_confirmation else "ready"
     return plan
 
 

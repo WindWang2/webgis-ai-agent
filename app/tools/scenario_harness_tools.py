@@ -112,7 +112,10 @@ class ScenarioRevertArgs(BaseModel):
 
 
 class ScenarioLockArgs(BaseModel):
-    kind: str = Field(description="layer_field | component_field | analysis_param。")
+    kind: str = Field(
+        default="",
+        description="layer_field | component_field | analysis_param（释放时可为空）。",
+    )
     target_id: str = Field(
         default="",
         max_length=120,
@@ -127,6 +130,11 @@ class ScenarioLockArgs(BaseModel):
         default="", max_length=200, description="锁定时观察值摘要（漂移可见性）。"
     )
     reason: str = Field(default="", max_length=160, description="用户原因。")
+    release_lock_id: str = Field(
+        default="",
+        max_length=80,
+        description="可选：释放本 Agent 创建的 origin=agent 建议锁（不能释放用户锁）。",
+    )
 
 
 def _intents_from_dicts(raw: List[dict]) -> list:
@@ -554,18 +562,28 @@ def register_scenario_harness_tools(registry: ToolRegistry):
         field_paths: Optional[List[str]] = None,
         observed_value: str = "",
         reason: str = "",
+        release_lock_id: str = "",
         session_id: Optional[str] = None,
     ) -> dict:
         if not session_id:
             return {"error": "Missing session_id context"}
-        if kind not in ("layer_field", "component_field", "analysis_param"):
-            return _err("invalid_args", f"kind {kind!r} 非法")
-        if not field_paths:
-            return _err("invalid_args", "field_paths 必填")
         try:
-            from app.services.scenario_harness.locks import set_lock
+            from app.services.scenario_harness.locks import (
+                release_lock,
+                set_lock,
+            )
             from app.services.scenario_harness.store import RegistryError
 
+            if release_lock_id:
+                released = await release_lock(
+                    session_id, release_lock_id,
+                    reason=reason, origin="agent",
+                )
+                return {"ok": True, "released": released.model_dump(mode="json")}
+            if kind not in ("layer_field", "component_field", "analysis_param"):
+                return _err("invalid_args", f"kind {kind!r} 非法")
+            if not field_paths:
+                return _err("invalid_args", "field_paths 必填")
             lock = await set_lock(
                 session_id,
                 kind=kind,
@@ -573,6 +591,7 @@ def register_scenario_harness_tools(registry: ToolRegistry):
                 field_paths=field_paths,
                 observed_value=observed_value,
                 reason=reason,
+                origin="agent",
             )
             return {"ok": True, "lock": lock.model_dump(mode="json")}
         except RegistryError as exc:

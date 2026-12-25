@@ -481,18 +481,25 @@ class WorkerProcess:
             DiagnosticCode.WORKER_CALL_TIMEOUT,
         )
         # M-5：宿主侧结果尺寸强制（恶意/被击穿 worker 的自报上限不可信）。
-        if max_output_bytes is not None and value is not None:
+        # F241：调用方未显式传预算时回落到进程句柄的 manifest 输出上限，
+        # 不让任何 call 路径无界返回。
+        effective_max = (
+            max_output_bytes
+            if max_output_bytes is not None
+            else self._max_output_bytes
+        )
+        if effective_max is not None and value is not None:
             import json as _json
 
             try:
                 size = len(_json.dumps(value, ensure_ascii=False, default=str).encode())
             except (TypeError, ValueError):
                 size = -1
-            if size > max_output_bytes:
+            if size > effective_max:
                 raise _diagnostic(
                     DiagnosticCode.OUTPUT_LIMIT_EXCEEDED.value,
                     f"worker result serialized to {size} bytes, exceeding "
-                    f"max_output_bytes={max_output_bytes}",
+                    f"max_output_bytes={effective_max}",
                     self._extension_id,
                 )
         return value

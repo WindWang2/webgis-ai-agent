@@ -540,13 +540,16 @@ class WorkflowRuntimeService:
           FORCE 证据）；
         - 同时清除节点取消旗标（旗标在则重排会被波界立即取消）；
         - 终态实例复活（running 化，与 run_instance 重驱同规则）；
-        - CANCELLED 节点**不可**单点复活（absorbing 不变量；恢复语义走
-          clone_run —— 全新实例不携带取消事实）。
+        - CANCELLED/SUPERSEDED 节点与实例均**不可**复活（absorbing 不变量；
+          恢复语义走 clone_run —— 全新实例不携带取消/取代事实）。
         """
         inst = await asyncio.to_thread(
             self.store.get_instance, instance_id, owner_scope)
         if inst is None:
             raise WorkflowRuntimeError("INSTANCE_NOT_FOUND", instance_id)
+        if inst.get("cancel_requested") or inst["status"] in (
+                C.InstanceStatus.CANCELLED, C.InstanceStatus.SUPERSEDED):
+            raise InstanceBusy(instance_id, "cancelled or superseded; clone to retry")
         dag = await self._instance_dag(inst)
         known = {str(n.get("node_id", "")) for n in (dag.get("nodes") or [])}
         if node_id not in known:
@@ -566,8 +569,10 @@ class WorkflowRuntimeService:
         if not force and policy.attempts_exhausted(attempts):
             raise WorkflowRuntimeError(
                 "RETRY_EXHAUSTED", f"attempts={attempts}")
-        # 终态实例复活（CAS；竞争失败 = 他写手先行 → busy）
-        if inst["status"] in C.INSTANCE_TERMINAL_STATUSES:
+        # 终态实例复活（CAS；竞争失败 = 他写手先行 → busy）。
+        # CANCELLED/SUPERSEDED 已在入口吸收拒绝；仅 FAILED 需要显式复位
+        # RUNNING（SUCCEEDED 由 run_instance 自己负责增量重驱复位）。
+        if inst["status"] == C.InstanceStatus.FAILED:
             reset = await asyncio.to_thread(
                 self.store.update_instance, instance_id,
                 owner_scope=owner_scope,

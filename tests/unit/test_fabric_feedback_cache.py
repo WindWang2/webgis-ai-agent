@@ -279,6 +279,26 @@ def test_cache_key_distinguishes_dict_where():
     assert k_a != k_str
 
 
+def test_cache_key_distinguishes_estimated_rows():
+    """F262：规划提示 estimated_rows 影响 join 顺序/树形状，必须进键。"""
+    from types import SimpleNamespace
+
+    def _key_for(estimated_rows):
+        src = SimpleNamespace(source_id="s1", dataset_id="d1",
+                              estimated_rows=estimated_rows,
+                              where=None, fields=None, srs=None)
+        req = canonical_request_payload(
+            sources=[src], joins=[], bbox=None, limit=10,
+            order_strategy="cost", derive_projection=True,
+        )
+        return result_cache_key(
+            scope_key="org:_|owner:alice|proj:_",
+            fingerprints={"s1": "fp1"}, engine="v6", request=req,
+        )
+
+    assert _key_for(100) != _key_for(1_000_000)
+
+
 def test_cache_oversize_rows_never_stored():
     """R2-M3 回归：超大载荷直接不缓存（单条超界不驻留）。"""
     cache = FederatedResultCache(max_entries=8, max_bytes=1000, ttl_s=60.0)

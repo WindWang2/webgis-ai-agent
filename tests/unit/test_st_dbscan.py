@@ -4,7 +4,10 @@ Unit tests for ST-DBSCAN (Spatio-Temporal DBSCAN) operator.
 from datetime import datetime, timezone, timedelta
 
 import pytest
-from app.lib.geo_analysis.statistics import st_dbscan_narrated
+from app.lib.geo_analysis.statistics import (
+    _sparse_st_dbscan_labels,
+    st_dbscan_narrated,
+)
 from app.services.spatial_analyzer import SpatialAnalyzer
 
 
@@ -150,3 +153,20 @@ def test_st_dbscan_param_guards():
         res = st_dbscan_narrated(gj, **params)
         assert res.success is False, kwargs
         assert res.error_type == "ValueError", kwargs
+
+
+def test_sparse_st_dbscan_missing_edges_are_not_zero_distance():
+    """F270: absent sparse entries mean non-neighbors, not distance 0."""
+    from scipy import sparse
+
+    n = 1501
+    empty = sparse.csr_matrix((n, n), dtype=float)
+    labels = _sparse_st_dbscan_labels(empty, min_samples=2)
+    assert (labels == -1).all()
+
+    edges = sparse.csr_matrix(
+        ([0.5, 0.5, 0.5, 0.5], ([0, 1, 1, 2], [1, 0, 2, 1])),
+        shape=(3, 3),
+    )
+    labels = _sparse_st_dbscan_labels(edges, min_samples=2)
+    assert labels[0] == labels[1] == labels[2] >= 0

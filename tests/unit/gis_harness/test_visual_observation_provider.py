@@ -243,7 +243,7 @@ def test_budget_exhaustion_reason_distinct_from_timeout(monkeypatch):
 
 
 def test_hung_engine_reclaims_vlm_slot(monkeypatch):
-    """P3：协程挂起吞掉 finally 时，看门狗必须归还槽（否则预算永久归零）。"""
+    """F269：挂起 worker 未退出前槽位保持占用，退出后归还（不得提前放行并发）。"""
     import threading
 
     release = threading.Event()
@@ -267,8 +267,13 @@ def test_hung_engine_reclaims_vlm_slot(monkeypatch):
         second = vp.evaluate_observation(_obs())
         assert first.reason == "provider_timeout"
         assert second.reason == "provider_timeout"
-        # 两次挂起后仍必须能取得槽（旧实现两次后预算恒为 0）。
-        assert slots.acquire(blocking=False) is True
+        # 两个挂起 worker 仍持有槽位：超时不能提前归还并发许可。
+        assert slots.acquire(blocking=False) is False
+        release.set()
+        # worker 真正退出后槽位必须归还。
+        assert slots.acquire(timeout=2) is True
+        slots.release()
+        assert slots.acquire(timeout=2) is True
         slots.release()
     finally:
         release.set()

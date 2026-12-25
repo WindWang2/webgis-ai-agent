@@ -222,3 +222,72 @@ def test_generated_dependency_metadata_does_not_pollute_runtime_tool_args():
         specs[1], {"step_1": {"output": {"rows": 1}}}, {},
     )
     assert resolved == {"code": "out = df.head()"}
+
+
+def test_repeated_import_and_function_param_shadow_are_not_cross_cell():
+    """F227 误拒修复：重复 import 与函数参数遮蔽上游同名变量不算跨格依赖。"""
+    steps, _schema, views, _warnings = build_steps_from_cells([
+        {"kind": "code", "code": "import os\n"},
+        {"kind": "code", "code": "import os\nprint(os.getcwd())\n"},
+    ])
+    assert steps[1]["dependencies"] == []
+    assert views[1].bound_variables == []
+
+    steps2, _schema2, views2, _warnings2 = build_steps_from_cells([
+        {"kind": "code", "code": "x = 1\n"},
+        {"kind": "code", "code": "def f(x):\n    return x\n"},
+    ])
+    assert steps2[1]["dependencies"] == []
+    assert views2[1].bound_variables == []
+
+
+def test_walrus_match_and_except_as_bindings_are_detected_cross_cell():
+    """F227 漏拒修复：walrus / MatchAs / except as 绑定被上游识别 → 跨格引用检出。"""
+    walrus = build_steps_from_cells([
+        {"kind": "code", "code": "if (flag := True):\n    pass\n"},
+        {"kind": "code", "code": "print(flag)\n"},
+    ])
+    assert walrus[0][1]["dependencies"] == ["step_1"]
+    assert walrus[2][1].bound_variables == ["flag"]
+
+    matched = build_steps_from_cells([
+        {"kind": "code", "code": "match {'a': 1}:\n    case {'a': value}:\n        pass\n"},
+        {"kind": "code", "code": "print(value)\n"},
+    ])
+    assert matched[0][1]["dependencies"] == ["step_1"]
+    assert matched[2][1].bound_variables == ["value"]
+
+    caught = build_steps_from_cells([
+        {"kind": "code", "code": "try:\n    pass\nexcept ValueError as err:\n    pass\n"},
+        {"kind": "code", "code": "print(err)\n"},
+    ])
+    assert caught[0][1]["dependencies"] == ["step_1"]
+    assert caught[2][1].bound_variables == ["err"]
+
+
+def test_self_reassignment_still_references_upstream_variable():
+    """F227：``df = df.dropna()`` 先读后写，仍应检出对上游 df 的依赖。"""
+    steps, _schema, views, _warnings = build_steps_from_cells([
+        {"kind": "code", "code": "df = load()\n"},
+        {"kind": "code", "code": "df = df.dropna()\n"},
+    ])
+    assert steps[1]["dependencies"] == ["step_1"]
+    assert views[1].bound_variables == ["df"]
+
+
+def test_comprehension_target_is_local_but_iterable_is_free():
+    """F227：推导式循环变量为局部绑定，不误报；最外层可迭代对象仍算自由引用。"""
+    steps, _schema, views, _warnings = build_steps_from_cells([
+        {"kind": "code", "code": "rows = load()\n"},
+        {"kind": "code", "code": "out = [row.upper() for row in rows]\n"},
+    ])
+    assert steps[1]["dependencies"] == ["step_1"]
+    assert views[1].bound_variables == ["rows"]
+
+    # 循环变量与上游同名但仅用于推导式内部 → 不是跨格依赖。
+    steps2, _schema2, views2, _warnings2 = build_steps_from_cells([
+        {"kind": "code", "code": "row = 1\n"},
+        {"kind": "code", "code": "out = [row.upper() for row in ['a']]\n"},
+    ])
+    assert steps2[1]["dependencies"] == []
+    assert views2[1].bound_variables == []

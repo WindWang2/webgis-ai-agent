@@ -10,7 +10,7 @@
  * 不新增 mutating 端点；成功后 GET 回读逐字段比对（compareSpecDraft）。
  * 撤销/重做为有界快照栈（≥20 步，帽 50）；脏标记 + beforeunload 提示。
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Camera, Crosshair, ImageOff, Layers, ListOrdered, Redo2, Trash2, Undo2, X } from 'lucide-react';
 import { useT } from '@/lib/i18n/useT';
 import { useToastStore } from '@/components/ui/toast';
@@ -148,6 +148,8 @@ export function TourEditor(props: TourEditorProps): React.ReactElement {
   const [saving, setSaving] = useState(false);
   const [serverIssues, setServerIssues] = useState<DraftIssue[]>([]);
   const [layerIds, setLayerIds] = useState<string[]>(() => getMapLayerIds());
+  /** F232：保存代次守卫 —— 保存在飞期间的最新生效草稿（回读落地前比对）。 */
+  const latestEffectiveJsonRef = useRef('');
 
   /** 生效草稿 = 历史栈草稿 + 未提交文本编辑（单一事实源，避免闭包陈旧）。 */
   const effective = useMemo(() => {
@@ -171,6 +173,7 @@ export function TourEditor(props: TourEditorProps): React.ReactElement {
   }, [draft, edits, selectedId]);
 
   const dirty = JSON.stringify(effective) !== savedSnapshot;
+  latestEffectiveJsonRef.current = JSON.stringify(effective);
   const selectedChapter = chapterOf(effective, selectedId);
   const keyframes = useMemo(
     () => (selectedId ? chapterKeyframes(effective, selectedId) : []),
@@ -324,6 +327,7 @@ export function TourEditor(props: TourEditorProps): React.ReactElement {
   const handleSave = useCallback(async (): Promise<void> => {
     if (saving) return;
     const base = effective; // 未提交文本一并折叠进保存载荷
+    const baseJson = JSON.stringify(base);
     const issuesNow = validateDraft(base);
     if (issuesNow.length > 0) {
       setServerIssues([]);
@@ -345,7 +349,12 @@ export function TourEditor(props: TourEditorProps): React.ReactElement {
         return; // 回读不一致按保存失败处理：草稿保留
       }
       const synced = JSON.stringify(payload);
-      setHistory((h) => ({ ...h, present: synced, future: [] }));
+      // F232：保存代次守卫 —— 保存期间用户继续编辑时，回读/保存基线绝不覆盖
+      // 新草稿（否则编辑被静默回滚）；仅推进已提交基线，脏标记保持。
+      const editedDuringSave = latestEffectiveJsonRef.current !== baseJson;
+      if (!editedDuringSave) {
+        setHistory((h) => ({ ...h, present: synced, future: [] }));
+      }
       setSavedSnapshot(synced);
       useToastStore.getState().addToast(t('editorSavedToast'), 'success');
       onSaved(readBack);

@@ -14,7 +14,10 @@ from typing import Any, Dict, List
 
 from .contracts import MAX_MANIFEST_CHARS, SCHEMA_VERSION, TemporalMediaError
 from .freeze import sha256_bytes
-from .store import new_artifact_name, owner_key, publish_bytes
+from .store import (
+    commit_staged_exports, discard_staged_exports, new_artifact_name,
+    owner_key, stage_export_bytes,
+)
 
 
 def build_manifest(plan: Dict[str, Any], encoded: List[Dict[str, Any]],
@@ -165,10 +168,14 @@ def package_evidence(manifest: Dict[str, Any], frames_dir: Path,
     return data
 
 
-def publish_manifest(plan: Dict[str, Any], principal: str, job_id: str,
-                     manifest: Dict[str, Any], media: Dict[str, Any],
-                     evidence_zip: bytes) -> Dict[str, Any]:
-    """核验通过后才调用：原子写 + .owner + 签名 URL（不暴露路径/命令）。"""
+def stage_manifest_exports(plan: Dict[str, Any], principal: str, job_id: str,
+                           manifest: Dict[str, Any], media: Dict[str, Any],
+                           evidence_zip: bytes) -> tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """核验通过后调用：只写隐藏 staging 文件，不注册 owner/下载。
+
+    返回 ``(artifacts, staged)``。调用方必须先在领域状态机完成终态 CAS，
+    成功后才 ``commit_staged_exports``；取消/失败时 ``discard_staged_exports``。
+    """
     animation = new_artifact_name(job_id, "animation", media["extension"])
     evidence = new_artifact_name(job_id, "frames", ".zip")
     manifest_name = new_artifact_name(job_id, "manifest", ".json")
@@ -185,27 +192,48 @@ def publish_manifest(plan: Dict[str, Any], principal: str, job_id: str,
         raise TemporalMediaError("CONTAINER_CHANGED_BEFORE_PUBLISH",
                                  "media checksum changed before publish; refused",
                                  status_code=409)
-    return {
+    staged = [
+        stage_export_bytes(animation, animation_bytes,
+                           media["extension"], principal),
+        stage_export_bytes(evidence, evidence_zip, ".zip", principal),
+        stage_export_bytes(manifest_name, manifest_bytes, ".json", principal),
+    ]
+    artifacts = {
         "animation": {
             "filename": animation, "bytes": len(animation_bytes),
             "media_type": media["media_type"],
             "checksum": media["checksum"],
-            "url": publish_bytes(animation, animation_bytes,
-                                 media["extension"], principal),
+            "url": staged[0]["url"],
         },
         "evidence": {
             "filename": evidence, "bytes": len(evidence_zip),
             "media_type": "application/zip",
             "checksum": "sha256:" + sha256_bytes(evidence_zip),
-            "url": publish_bytes(evidence, evidence_zip, ".zip", principal),
+            "url": staged[1]["url"],
         },
         "manifest": {
             "filename": manifest_name, "bytes": len(manifest_bytes),
             "media_type": "application/json",
             "checksum": "sha256:" + sha256_bytes(manifest_bytes),
-            "url": publish_bytes(manifest_name, manifest_bytes, ".json", principal),
+            "url": staged[2]["url"],
         },
     }
+    return artifacts, staged
 
 
-__all__ = ["build_manifest", "package_evidence", "publish_manifest"]
+def publish_manifest(plan: Dict[str, Any], principal: str, job_id: str,
+                     manifest: Dict[str, Any], media: Dict[str, Any],
+                     evidence_zip: bytes) -> Dict[str, Any]:
+    """核验通过后才调用：staging → 立即提交（兼容直接调用方）。"""
+    artifacts, staged = stage_manifest_exports(
+        plan, principal, job_id, manifest, media, evidence_zip)
+    try:
+        commit_staged_exports(staged)
+    except BaseException:
+        discard_staged_exports(staged)
+        raise
+    return artifacts
+
+
+__all__ = ["build_manifest", "package_evidence", "stage_manifest_exports",
+           "publish_manifest"]

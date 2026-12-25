@@ -8,7 +8,13 @@
 
 import { API_BASE } from './config';
 import { apiFetch } from './transport';
-import { getAccessToken } from '../auth/tokenStore';
+import {
+  clearAuth,
+  getAccessToken,
+  getRefreshToken,
+  isAccessTokenExpired,
+  refreshAuthToken,
+} from '../auth/tokenStore';
 import { invalidateCache } from './get-fast-path';
 
 const LABEL = 'DataImport API error';
@@ -136,7 +142,13 @@ export interface PreviewRow {
   plan_hash?: string;
 }
 
-/** 创建导入批次（多文件 + 进度）。sessionId 来自已验证会话。 */
+/**
+ * 创建导入批次（多文件 + 进度）。sessionId 来自已验证会话。
+ *
+ * F232：XHR 必须接入与 transport 同款的 401 单飞刷新/重试（refreshAuthToken
+ * 内部 single-flight）—— 否则登录态过期时上传直接 401，而其余 API 自动续期。
+ * 401 表示请求在鉴权门即被拒绝、未处理上传，重放同一 FormData 安全。
+ */
 export function createImportBatch(
   files: File[],
   sessionId: string,
@@ -156,62 +168,82 @@ export function createImportBatch(
   const timeoutMs = opts?.timeoutMs ?? 5 * 60_000;
   const externalSignal = opts?.signal;
 
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${API_BASE}/api/v1/data-import/batches`);
-    xhr.setRequestHeader('X-Request-ID', requestId);
-    const accessToken = getAccessToken();
-    if (accessToken) {
-      xhr.setRequestHeader('Authorization', `Bearer ${accessToken}`);
-    }
-    if (opts?.ownerToken) {
-      xhr.setRequestHeader('X-Session-Token', opts.ownerToken);
-    }
-    xhr.timeout = timeoutMs;
-
-    const onAbort = () => xhr.abort();
-    const cleanup = () => externalSignal?.removeEventListener('abort', onAbort);
-    xhr.onabort = () => {
-      cleanup();
-      reject(new DOMException('The operation was aborted.', 'AbortError'));
-    };
-    if (externalSignal) {
-      if (externalSignal.aborted) {
+  const sendOnce = (accessToken: string | null): Promise<{ status: number; responseText: string }> =>
+    new Promise((resolve, reject) => {
+      if (externalSignal?.aborted) {
         reject(new DOMException('The operation was aborted.', 'AbortError'));
         return;
       }
-      externalSignal.addEventListener('abort', onAbort, { once: true });
+      const xhr = new XMLHttpRequest();
+      let settled = false;
+      const cleanup = () => externalSignal?.removeEventListener('abort', onAbort);
+      const settle = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        fn();
+      };
+      const onAbort = () => {
+        try { xhr.abort(); } catch { /* 已结束 */ }
+        settle(() => reject(new DOMException('The operation was aborted.', 'AbortError')));
+      };
+      xhr.open('POST', `${API_BASE}/api/v1/data-import/batches`);
+      xhr.setRequestHeader('X-Request-ID', requestId);
+      if (accessToken) {
+        xhr.setRequestHeader('Authorization', `Bearer ${accessToken}`);
+      }
+      if (opts?.ownerToken) {
+        xhr.setRequestHeader('X-Session-Token', opts.ownerToken);
+      }
+      xhr.timeout = timeoutMs;
+      xhr.onabort = () => settle(() => reject(new DOMException('The operation was aborted.', 'AbortError')));
+      if (externalSignal) {
+        externalSignal.addEventListener('abort', onAbort, { once: true });
+      }
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onProgress) {
+          onProgress(Math.round((e.loaded / e.total) * 100));
+        }
+      };
+      xhr.onload = () => settle(() => resolve({ status: xhr.status, responseText: xhr.responseText }));
+      xhr.onerror = () => settle(() => reject(new Error('网络错误')));
+      xhr.ontimeout = () => settle(() => reject(new Error(`上传超时 (${timeoutMs}ms)`)));
+      xhr.send(formData);
+    });
+
+  return (async () => {
+    const startedWith = getAccessToken();
+    let outcome = await sendOnce(startedWith);
+    if (outcome.status === 401) {
+      // 与 transport.recoverFrom401 同口径：有 refresh token → 单飞刷新；
+      // 无 refresh 且 access token 已过期 → 本地登出（F-06）。
+      let refreshed = false;
+      if (getRefreshToken() !== null) {
+        refreshed = await refreshAuthToken();
+      } else if (isAccessTokenExpired(startedWith)) {
+        clearAuth();
+      }
+      if (refreshed) {
+        outcome = await sendOnce(getAccessToken());
+      }
     }
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable && onProgress) {
-        onProgress(Math.round((e.loaded / e.total) * 100));
+    if (outcome.status >= 200 && outcome.status < 300) {
+      let parsed: ImportBatch;
+      try {
+        parsed = JSON.parse(outcome.responseText) as ImportBatch;
+      } catch {
+        throw new Error('解析响应失败');
       }
-    };
-    xhr.onload = () => {
-      cleanup();
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          resolve(JSON.parse(xhr.responseText));
-          invalidateCache('/api/v1/data-import/batches');
-        } catch {
-          reject(new Error('解析响应失败'));
-        }
-      } else {
-        try {
-          const err = JSON.parse(xhr.responseText);
-          reject(new Error(err.detail || `创建导入批次失败: ${xhr.status}`));
-        } catch {
-          reject(new Error(`创建导入批次失败: ${xhr.status}`));
-        }
-      }
-    };
-    xhr.onerror = () => {
-      cleanup();
-      reject(new Error('网络错误'));
-    };
-    xhr.ontimeout = () => { cleanup(); reject(new Error(`上传超时 (${timeoutMs}ms)`)); };
-    xhr.send(formData);
-  });
+      invalidateCache('/api/v1/data-import/batches');
+      return parsed;
+    }
+    let detail: string | undefined;
+    try {
+      const err = JSON.parse(outcome.responseText) as { detail?: unknown };
+      if (typeof err?.detail === 'string') detail = err.detail;
+    } catch { /* 非 JSON 错误体 */ }
+    throw new Error(detail || `创建导入批次失败: ${outcome.status}`);
+  })();
 }
 
 export async function listImportBatches(

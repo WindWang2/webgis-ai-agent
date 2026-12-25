@@ -15,13 +15,16 @@ CAS：计划修订以 ``(plan_id, revision)`` 比对后整文件原子替换；�
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 import json
 import os
 import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
+
+from app.lib.runtime.file_lock import exclusive_file_lock
 
 from app.services.raster_sampling.contracts import (
     ExecutionReceipt,
@@ -34,12 +37,27 @@ _PLANS_FILE = "plans.jsonl"
 _RECEIPTS_FILE = "receipts.jsonl"
 _BY_KEY_DIR = "by_key"
 
-# #2221：读-改-写 mutator 的全部临界区（load→mutate→atomic_write）共用
-# 一把进程内锁。asyncio.to_thread 把调用分发到默认线程池，同一事件循环上
-# 并发的 save_plan_cas / append_receipt 会在线程池里真并行 —— 无锁时 CAS
-# 的「读修订→比对→写回」整体竞态，5 并发全成功、append 互相覆盖。锁把
-# CAS 比对+写回变成原子段（锁内不 await，无线程内重入风险）。
+#: 进程内线程锁：串行化同一进程里的读-改-写 mutator（asyncio.to_thread 把
+#: 调用分发到默认线程池，同一事件循环上的并发 save_plan_cas / append_receipt
+#: 会在线程池里真并行）。
+#: 跨进程（多 uvicorn worker）另由每个会话目录下的 ``.store.lock`` sidecar +
+#: ``exclusive_file_lock``（POSIX flock / Windows msvcrt）串行化；仅靠进程内
+#: 锁时两个 worker 会同时读到同一修订并各自写回，CAS 5 并发可全胜、收据互相
+#: 覆盖。锁序固定为 线程锁 → 文件锁，锁内不 await，无重入风险。
 _STORE_LOCK = threading.Lock()
+
+
+@contextmanager
+def _domain_lock(root: Path) -> Iterator[None]:
+    """Serialize read-modify-write CAS/receipt transactions across processes."""
+    root.mkdir(parents=True, exist_ok=True)
+    with _STORE_LOCK:
+        fd = os.open(root / ".store.lock", os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            with exclusive_file_lock(fd):
+                yield
+        finally:
+            os.close(fd)
 
 
 def _domain_root(session_id: str) -> Path:
@@ -102,8 +120,9 @@ async def save_plan(plan: SamplingPlan) -> bool:
 
 
 def _save_plan_sync(plan: SamplingPlan) -> None:
-    with _STORE_LOCK:
-        path = _domain_root(plan.session_id) / _PLANS_FILE
+    root = _domain_root(plan.session_id)
+    with _domain_lock(root):
+        path = root / _PLANS_FILE
         records = [r for r in _load_jsonl(path) if r.get("plan_id") != plan.plan_id]
         records.append(plan.model_dump())
         _atomic_write_jsonl(path, records[-_MAX_RECORDS:])
@@ -117,8 +136,9 @@ async def save_plan_cas(
 
 
 def _save_plan_cas_sync(plan: SamplingPlan, expected_revision: int) -> SamplingPlan:
-    with _STORE_LOCK:
-        path = _domain_root(plan.session_id) / _PLANS_FILE
+    root = _domain_root(plan.session_id)
+    with _domain_lock(root):
+        path = root / _PLANS_FILE
         records = _load_jsonl(path)
         current = next((r for r in records if r.get("plan_id") == plan.plan_id), None)
         if current is None:
@@ -178,8 +198,9 @@ async def delete_plan(session_id: str, plan_id: str) -> bool:
 
 
 def _delete_plan_sync(session_id: str, plan_id: str) -> bool:
-    with _STORE_LOCK:
-        path = _domain_root(session_id) / _PLANS_FILE
+    root = _domain_root(session_id)
+    with _domain_lock(root):
+        path = root / _PLANS_FILE
         records = _load_jsonl(path)
         kept = [r for r in records if r.get("plan_id") != plan_id]
         if len(kept) == len(records):
@@ -202,8 +223,8 @@ async def append_receipt(receipt: ExecutionReceipt, *, published: bool) -> bool:
 
 
 def _append_receipt_sync(receipt: ExecutionReceipt, published: bool) -> bool:
-    with _STORE_LOCK:
-        root = _domain_root(receipt.session_id)
+    root = _domain_root(receipt.session_id)
+    with _domain_lock(root):
         ring_path = root / _RECEIPTS_FILE
         records = [r for r in _load_jsonl(ring_path)
                    if r.get("execution_id") != receipt.execution_id]

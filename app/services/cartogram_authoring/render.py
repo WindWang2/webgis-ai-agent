@@ -18,11 +18,22 @@ import html
 import math
 import os
 import shutil
+import struct
 import subprocess
 import tempfile
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.services.cartogram_authoring.errors import AuthoringError
+
+#: Review F256: bounded rasterization — concurrent exports queue behind a small
+#: process-wide semaphore, and both requested and emitted pixels/bytes are
+#: capped before/after rsvg-convert (600dpi 190mm ≈ 4488² ≈ 20.1M px).
+MAX_PNG_RENDER_CONCURRENCY = 2
+MAX_PNG_PIXELS = 24_000_000
+MAX_PNG_BYTES = 64 * 1024 * 1024
+_PNG_RENDER_SEMAPHORE = threading.BoundedSemaphore(MAX_PNG_RENDER_CONCURRENCY)
+_PNG_SEMAPHORE_WAIT_S = 30.0
 
 FILL = "#c2410c"
 FILL_OPACITY = 0.78
@@ -171,8 +182,18 @@ def svg_pixel_size(layout: Dict[str, Any], dpi: int) -> Tuple[int, int]:
     return px, px
 
 
+def _png_dimensions(payload: bytes) -> Optional[Tuple[int, int]]:
+    """Read (width, height) from a PNG IHDR without decoding pixels."""
+    if len(payload) < 24 or payload[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    if payload[12:16] != b"IHDR":
+        return None
+    width, height = struct.unpack(">II", payload[16:24])
+    return int(width), int(height)
+
+
 def render_png(layout: Dict[str, Any], *, dpi: int = 96) -> bytes:
-    """SVG → PNG（rsvg-convert，单进程）。"""
+    """SVG → PNG（rsvg-convert，单进程；Review F256 有界并发/字节/像素帽）。"""
     svg = render_svg(layout)
     binary = shutil.which("rsvg-convert")
     if binary is None:
@@ -182,29 +203,70 @@ def render_png(layout: Dict[str, Any], *, dpi: int = 96) -> bytes:
             status_code=503,
             correction_hint="安装 librsvg2-bin，或改用 SVG 导出。")
     w, h = svg_pixel_size(layout, dpi)
-    with tempfile.TemporaryDirectory(prefix="g47png-") as tmp:
-        src = os.path.join(tmp, "layout.svg")
-        dst = os.path.join(tmp, "layout.png")
-        with open(src, "w", encoding="utf-8") as fh:
-            fh.write(svg)
-        try:
-            proc = subprocess.run(
-                [binary, "--dpi-x", str(dpi), "--dpi-y", str(dpi),
-                 "-w", str(w), "-h", str(h), "-o", dst, src],
-                capture_output=True, text=True, timeout=120, check=False)
-        except (subprocess.TimeoutExpired, OSError) as exc:
-            # 超时/进程不可执行也必须走 typed 错误，而不是逃逸成无类型的 500。
-            raise AuthoringError(
-                "EXPORT_FAILED",
-                f"PNG 栅格化失败：{type(exc).__name__}",
-                status_code=500) from exc
-        if proc.returncode != 0 or not os.path.exists(dst):
-            raise AuthoringError(
-                "EXPORT_FAILED",
-                f"PNG 栅格化失败（rsvg-convert rc={proc.returncode}）",
-                status_code=500, details={"stderr": (proc.stderr or "")[:300]})
-        with open(dst, "rb") as fh:
-            return fh.read()
+    if w <= 0 or h <= 0 or w * h > MAX_PNG_PIXELS:
+        raise AuthoringError(
+            "BUDGET_EXCEEDED",
+            f"PNG 像素预算超限：{w}x{h}（上限 {MAX_PNG_PIXELS} 像素）",
+            status_code=413,
+            correction_hint="降低 dpi 后重试。")
+    acquired = _PNG_RENDER_SEMAPHORE.acquire(timeout=_PNG_SEMAPHORE_WAIT_S)
+    if not acquired:
+        raise AuthoringError(
+            "EXPORT_UNAVAILABLE",
+            "PNG 栅格化并发已满，请稍后重试",
+            status_code=503,
+            correction_hint="稍后重试或改用 SVG/PDF 导出。")
+    try:
+        with tempfile.TemporaryDirectory(prefix="g47png-") as tmp:
+            src = os.path.join(tmp, "layout.svg")
+            dst = os.path.join(tmp, "layout.png")
+            with open(src, "w", encoding="utf-8") as fh:
+                fh.write(svg)
+            try:
+                proc = subprocess.run(
+                    [binary, "--dpi-x", str(dpi), "--dpi-y", str(dpi),
+                     "-w", str(w), "-h", str(h), "-o", dst, src],
+                    capture_output=True, text=True, timeout=120, check=False)
+            except (subprocess.TimeoutExpired, OSError) as exc:
+                # 超时/进程不可执行也必须走 typed 错误，而不是逃逸成无类型的 500。
+                raise AuthoringError(
+                    "EXPORT_FAILED",
+                    f"PNG 栅格化失败：{type(exc).__name__}",
+                    status_code=500) from exc
+            if proc.returncode != 0 or not os.path.exists(dst):
+                raise AuthoringError(
+                    "EXPORT_FAILED",
+                    f"PNG 栅格化失败（rsvg-convert rc={proc.returncode}）",
+                    status_code=500, details={"stderr": (proc.stderr or "")[:300]})
+            size = os.path.getsize(dst)
+            if size > MAX_PNG_BYTES:
+                raise AuthoringError(
+                    "BUDGET_EXCEEDED",
+                    f"PNG 输出字节超限：{size} > {MAX_PNG_BYTES}",
+                    status_code=413,
+                    correction_hint="降低 dpi 后重试。")
+            with open(dst, "rb") as fh:
+                payload = fh.read(MAX_PNG_BYTES + 1)
+            if len(payload) > MAX_PNG_BYTES:
+                raise AuthoringError(
+                    "BUDGET_EXCEEDED",
+                    f"PNG 输出字节超限：> {MAX_PNG_BYTES}",
+                    status_code=413,
+                    correction_hint="降低 dpi 后重试。")
+            dims = _png_dimensions(payload)
+            if dims is None:
+                raise AuthoringError(
+                    "EXPORT_FAILED", "PNG 输出不是有效 PNG（缺 IHDR）",
+                    status_code=500)
+            if dims[0] * dims[1] > MAX_PNG_PIXELS or dims[0] > w or dims[1] > h:
+                raise AuthoringError(
+                    "BUDGET_EXCEEDED",
+                    f"PNG 输出像素超限：{dims[0]}x{dims[1]}（请求 {w}x{h}）",
+                    status_code=413,
+                    correction_hint="降低 dpi 后重试。")
+            return payload
+    finally:
+        _PNG_RENDER_SEMAPHORE.release()
 
 
 def _pdf_html(svg: str, layout: Dict[str, Any]) -> str:

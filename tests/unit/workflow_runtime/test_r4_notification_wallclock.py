@@ -73,15 +73,19 @@ def test_f166_stuck_response_headers_hit_hard_wall_clock(monkeypatch):
         finished.wait(timeout=2.0)
 
 
-def test_f166_timeout_does_not_return_slot_before_worker_exits(monkeypatch):
-    """槽位被卡住的 worker 占着时，新请求快速超时失败，绝不超发线程。"""
+def test_f226_timeout_returns_slot_so_new_request_can_proceed(monkeypatch):
+    """R5 F226(a)：超时后槽位归还，不再被卡住的 worker 永久占用；
+    同时 worker 退出时的幂等归还不会重复释放许可。"""
     monkeypatch.setattr(ND, "_INFLIGHT_HTTP_SLOTS", threading.BoundedSemaphore(1))
     gate, entered, finished = threading.Event(), threading.Event(), threading.Event()
     started_workers: list[int] = []
 
     class _Session:
+        calls = 0
+
         def post(self, *args, **kwargs):
-            if not gate.is_set():
+            type(self).calls += 1
+            if type(self).calls == 1:
                 started_workers.append(1)
                 entered.set()
                 try:
@@ -107,25 +111,19 @@ def test_f166_timeout_does_not_return_slot_before_worker_exits(monkeypatch):
         )
     assert len(started_workers) == 1
 
-    # 第一个 worker 仍卡着 → 第二个请求抢不到槽位，直接 Timeout 而不是并发执行
-    with pytest.raises(requests.exceptions.Timeout):
-        ND.http_post_signed(
-            "https://hooks.example.io/b", body="{}", secret_digest="ab" * 32,
-            timeout_s=5.0, wall_clock_s=0.3,
-        )
-    assert len(started_workers) == 1
+    # 第一个 worker 仍卡着（gate 未放行），但超时已归还槽位 → 新请求立即成功
+    status, _ = ND.http_post_signed(
+        "https://hooks.example.io/b", body="{}", secret_digest="ab" * 32,
+        timeout_s=5.0, wall_clock_s=0.5,
+    )
+    assert status == 204
 
-    gate.set()  # 放行第一个 worker 退出 → 归还许可
+    gate.set()  # 放行第一个 worker；其退出时不得二次归还许可
     assert finished.wait(timeout=2.0)
-    deadline = time.monotonic() + 2.0
-    while True:
-        try:
-            status, _ = ND.http_post_signed(
-                "https://hooks.example.io/c", body="{}", secret_digest="ab" * 32,
-                timeout_s=5.0, wall_clock_s=0.5,
-            )
-            break
-        except requests.exceptions.Timeout:
-            assert time.monotonic() < deadline, "slot was not released after worker exit"
-            time.sleep(0.02)
+    time.sleep(0.05)
+    # 槽位仍可用（未因双归还把 BoundedSemaphore 撑破/计数错乱）
+    status, _ = ND.http_post_signed(
+        "https://hooks.example.io/c", body="{}", secret_digest="ab" * 32,
+        timeout_s=5.0, wall_clock_s=0.5,
+    )
     assert status == 204

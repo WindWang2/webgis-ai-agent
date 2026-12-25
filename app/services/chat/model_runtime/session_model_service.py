@@ -239,8 +239,12 @@ async def budget_admission(
     from app.services.chat.model_runtime.session_model_prefs import (
         effective_session_token_cap,
     )
+    from app.services.chat.model_runtime.usage_ledger import (
+        OUT_OF_BAND_TOKENS_WINDOW,
+    )
 
-    budget_oob_window = 500
+    # F267：与 session_usage_summary 的合流窗口同一常量，展示与准入同口径。
+    budget_oob_window = OUT_OF_BAND_TOKENS_WINDOW
     cap = await effective_session_token_cap(db, session_id)
     cumulative = (
         await db.execute(

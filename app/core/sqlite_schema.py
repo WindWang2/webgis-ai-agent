@@ -46,7 +46,12 @@ from sqlalchemy.engine import Engine
 #: python_exec_runs.mode，工作台运行 API 全部失败），契约测试把水位钉在 0122
 #: 故测试套件仍绿。回归钉子见 tests/unit/test_r4_platform_fixes.py（fresh 库
 #: 按启动序列建出后，库内每张表的列覆盖 ORM 模型）。
-_MANAGED_WATERMARK = "0128_notification_delivery_self_heal"
+#:
+#: R5 review F210（12-25）：0128→0129。0129 给
+#: workflow_notification_subscriptions 加 channel_config 列并放宽渠道 CHECK；
+#: 水位停在 0128 时 fresh SQLite 的 create_all 见订阅表已存在即跳过，缺
+#: channel_config（no such column: workflow_notification_subscriptions.channel_config）。
+_MANAGED_WATERMARK = "0129_notification_channel_config"
 
 
 def upgrade_sqlite_schema(engine: Engine) -> None:

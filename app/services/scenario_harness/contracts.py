@@ -219,6 +219,8 @@ class ScenarioLock(BaseModel):
     created_at: str = ""
     turn_id: str = ""
     session_id: str = ""
+    #: 锁来源：user = 真实用户显式锁定（仅用户可释放）；agent = 可回收建议锁。
+    origin: str = "user"
     released_at: str = ""  # 非空 = 已释放（保留审计）
     released_reason: str = Field(default="", max_length=MAX_REASON)
 

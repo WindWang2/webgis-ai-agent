@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { onAuthIdentityLeft } from '@/lib/auth/tokenStore';
 
 export interface ChatMessage {
   id: string;
@@ -38,3 +39,12 @@ export const useChatStore = create<ChatStoreState>((set) => ({
   setStreamingToken: (token) => set({ streamingToken: token }),
   clearMessages: () => set({ messages: [], streamingToken: '' }),
 }));
+
+// R5 F230: logout / account switch (and the cross-tab equivalent) must not
+// leave the previous identity's transcript or in-flight stream in memory.
+// Registered at module load so it runs even if the chat UI is unmounted.
+if (typeof window !== 'undefined') {
+  onAuthIdentityLeft(() => {
+    useChatStore.getState().clearMessages();
+  });
+}

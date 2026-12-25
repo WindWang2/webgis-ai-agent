@@ -1,7 +1,7 @@
 import hashlib
 import math
 import threading
-from collections import Counter, OrderedDict
+from collections import Counter, OrderedDict, deque
 from typing import Any, Callable, Optional
 import numpy as np
 import pandas as pd
@@ -1690,6 +1690,51 @@ def compute_st_distance_matrix(
     return d_mat
 
 
+def _sparse_st_dbscan_labels(d_mat: Any, min_samples: int) -> np.ndarray:
+    """Run DBSCAN over a sparse normalized-distance graph (F270).
+
+    ``compute_st_distance_matrix`` stores only edges within eps1/eps2 for
+    n>1500. Passing that CSR to ``DBSCAN(metric="precomputed")`` is wrong:
+    missing entries are interpreted as distance 0 (every point becomes a
+    neighbor). Here an absent entry means "not a neighbor" and is treated as
+    distance > 1. All stored edges have normalized distance <= 1, so the
+    sparse adjacency graph is exactly the DBSCAN eps-neighborhood graph.
+    """
+    n = d_mat.shape[0]
+    csr = d_mat.tocsr()
+    indptr = csr.indptr
+    indices = csr.indices
+    neighbors: list[np.ndarray] = []
+    core = np.zeros(n, dtype=bool)
+    for i in range(n):
+        row = indices[indptr[i]:indptr[i + 1]]
+        # self is always a neighbor (distance 0) even if the sparse matrix
+        # omitted the diagonal.
+        if row.size == 0 or (row.size and not np.any(row == i)):
+            row = np.append(row, i)
+        neighbors.append(row)
+        core[i] = row.size >= min_samples
+
+    labels = np.full(n, -1, dtype=np.int64)
+    cluster_id = 0
+    for start in range(n):
+        if labels[start] != -1 or not core[start]:
+            continue
+        labels[start] = cluster_id
+        queue = deque([start])
+        while queue:
+            point = queue.popleft()
+            for nb in neighbors[point]:
+                nb = int(nb)
+                if labels[nb] != -1:
+                    continue
+                labels[nb] = cluster_id
+                if core[nb]:
+                    queue.append(nb)
+        cluster_id += 1
+    return labels
+
+
 def st_dbscan_narrated(
     geojson: dict,
     eps1_spatial_meters: float = 1000.0,
@@ -1801,8 +1846,11 @@ def st_dbscan_narrated(
 
     # 2. Pairwise Distance Matrix Computation (from LRU Cache)
     d_matrix = compute_st_distance_matrix(coords, t_seconds, eps1_spatial_meters, eps2_temporal_seconds)
-    db = DBSCAN(eps=1.0, min_samples=min_samples, metric="precomputed")
-    labels = db.fit_predict(d_matrix)
+    if sparse.issparse(d_matrix):
+        labels = _sparse_st_dbscan_labels(d_matrix, min_samples)
+    else:
+        db = DBSCAN(eps=1.0, min_samples=min_samples, metric="precomputed")
+        labels = db.fit_predict(d_matrix)
 
     # 3. Compute Metrics Summary
     unique_labels = set(labels)

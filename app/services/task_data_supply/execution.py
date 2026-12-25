@@ -113,6 +113,8 @@ def _query_spec_from_ads(ads_request: Dict[str, Any]):
     bbox = ads_request.get("bbox")
     if isinstance(bbox, list) and len(bbox) == 4 and bbox[0] > bbox[2]:
         bbox = None  # 跨线形状对单 bbox 下推不可解析——保持 None 并披露
+    version = str(ads_request.get("version") or "").strip()[:128]
+    extra = {"version": version} if version else {}
     return QuerySpec(
         bbox=bbox if isinstance(bbox, list) and len(bbox) == 4 else None,
         columns=[str(c) for c in (ads_request.get("columns") or [])][:16]
@@ -126,6 +128,7 @@ def _query_spec_from_ads(ads_request: Dict[str, Any]):
         max_vertices=50_000_000,
         max_bytes=256 * 1024 * 1024,
         deadline_s=30.0,
+        **extra,
     )
 
 
@@ -469,6 +472,17 @@ async def _execute_step(session_id: str, step: SupplyStep,
             # 404 语义：不泄漏跨租户条目存在性（R1 评审 B P1-2）
             return ("failed", "", None,
                     "候选目录条目不可见（无租户权限——如实拒绝）")
+        expected_version = str(
+            step.ads_request.get("version") or "").strip()[:128]
+        if expected_version:
+            actual_fp = str(getattr(item, "fingerprint", "") or "").strip()
+            if actual_fp != expected_version:
+                # 计划钉版必须与目录当前内容指纹一致：绝不在版本漂移后
+                # 静默取最新 revision（F239）。
+                return ("failed", "", None,
+                        f"候选版本已漂移（计划钉版 {expected_version[:24]}，"
+                        f"目录当前 {actual_fp[:24] or '<missing>'}）——"
+                        "拒绝静默取最新版本")
         result = await DataFabricManager.materialize_catalog_item(
             db, session_id, item_id=item.id, query_spec=spec,
             task_supply_dedup_key=step.dedup_key or None)

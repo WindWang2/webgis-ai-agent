@@ -78,9 +78,16 @@ async def set_lock(
     observed_value: str = "",
     reason: str = "",
     turn_id: str = "",
+    origin: str = "user",
     store: Any = None,
 ) -> ScenarioLock:
-    """落一条用户锁定（重复同 (kind,target,fields) 活跃锁 → 幂等返回原锁）。"""
+    """落一条锁定（重复同 (kind,target,fields) 活跃锁 → 幂等返回原锁）。
+
+    ``origin`` 区分真实用户显式锁（user，仅用户可释放）与 Agent 建议锁
+    （agent，可回收）。Agent 工具必须传 origin="agent"，不得伪造用户锁。
+    """
+    if origin not in ("user", "agent"):
+        raise RegistryError("lock_origin_invalid", f"未知锁来源 {origin!r}")
     reason = (reason or "")[:MAX_REASON]
     field_paths = _normalize_field_paths(kind, field_paths)
     if not field_paths:
@@ -95,6 +102,16 @@ async def set_lock(
             and (lock.target_id or "") == (target_id or "")
             and sorted(lock.field_paths) == sorted(field_paths)
         ):
+            if origin == "user" and lock.origin != "user":
+                # 真实用户确认同一锁定 → 升级为 user 来源（不可被 Agent 释放）。
+                async def _promote(entry: ScenarioLock) -> ScenarioLock:
+                    entry.origin = "user"
+                    return entry
+
+                promoted = await locked_registry_update(
+                    session_id, REGISTRY_LOCKS, lock.lock_id, _promote, store=store
+                )
+                return promoted or lock
             return lock
     lock = ScenarioLock(
         lock_id=mint_id("lock", session_id),
@@ -106,6 +123,7 @@ async def set_lock(
         created_at=utc_now_iso(),
         turn_id=str(turn_id or "")[:64],
         session_id=session_id,
+        origin=origin,
     )
     await upsert_registry_entry(session_id, REGISTRY_LOCKS, lock, store=store)
     return lock
@@ -119,14 +137,16 @@ async def release_lock(
     origin: str = "user",
     store: Any = None,
 ) -> ScenarioLock:
-    """释放锁（origin != user 拒绝 —— Agent 不得解用户锁）。"""
-    if origin != "user":
-        raise RegistryError(
-            "lock_release_forbidden",
-            "仅用户可释放锁定（Agent 不得解除用户显式决策）",
-        )
+    """释放锁：用户锁仅 user 可释放；Agent 只能释放自己创建的 agent 锁。"""
+    if origin not in ("user", "agent"):
+        raise RegistryError("lock_origin_invalid", f"未知锁来源 {origin!r}")
 
     def _mutate(lock: ScenarioLock) -> ScenarioLock:
+        if origin != "user" and getattr(lock, "origin", "user") == "user":
+            raise RegistryError(
+                "lock_release_forbidden",
+                "仅用户可释放锁定（Agent 不得解除用户显式决策）",
+            )
         if not lock.active:
             return lock
         lock.released_at = utc_now_iso()

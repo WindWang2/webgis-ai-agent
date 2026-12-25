@@ -31,7 +31,7 @@ import pytest
 # F160：SQLite 启动水位
 # ---------------------------------------------------------------------------
 
-EXPECTED_WATERMARK = "0128_notification_delivery_self_heal"
+EXPECTED_WATERMARK = "0129_notification_channel_config"
 
 #: 水位之上的修订给既有表补的列（迁移 → 表 → 列），逐项钉住，防止「水位上抬了
 #: 但某一列的 SQLite 分支其实是空操作」。
@@ -45,6 +45,7 @@ WATERMARK_ADDED_COLUMNS = {
         "env_lock", "env_requirements", "replay_of_run_id",
     },
     "workflow_notification_deliveries": {"self_heal_count"},  # 0128
+    "workflow_notification_subscriptions": {"channel_config"},  # 0129
 }
 #: 0124/0126 新建的表（水位之下时只有 create_all 兜底；存量库没有这层兜底）。
 WATERMARK_NEW_TABLES = {
@@ -298,6 +299,56 @@ def test_entry_does_not_outlive_its_write_ttl(clean_cache, monkeypatch):
     _get("iss", "https://x.example/pos", ttl_s=30)
     now["t"] += 40
     _get("iss", "https://x.example/pos")  # 缺省 3600s
+    assert len(calls) == 2
+
+
+def test_disk_entry_honors_write_ttl_on_longer_read(clean_cache, monkeypatch, tmp_path):
+    """F273：落盘信封保存 expires_at/ttl_s；写入 TTL 过后用更长 TTL 读不得复活。"""
+    cache_dir = tmp_path / "cache"
+    monkeypatch.setenv("PUBLIC_API_CACHE_DIR", str(cache_dir))
+    calls = _stub_upstream(monkeypatch)
+    now = {"t": 1_000.0}
+    monkeypatch.setattr("app.lib.public_api_cache.time.time", lambda: now["t"])
+    _get("iss", "https://x.example/pos", ttl_s=30)
+    assert len(calls) == 1
+    written = list(cache_dir.iterdir())
+    assert len(written) == 1
+    envelope = json.loads(written[0].read_text(encoding="utf-8"))
+    assert envelope["ttl_s"] == 30 and envelope["expires_at"] == 1_030.0
+    now["t"] += 60
+    clean_cache.clear_memory_cache()
+    _get("iss", "https://x.example/pos", ttl_s=3600)
+    assert len(calls) == 2
+
+
+def test_disk_hit_promoted_to_memory_respects_write_ttl(clean_cache, monkeypatch, tmp_path):
+    cache_dir = tmp_path / "cache"
+    monkeypatch.setenv("PUBLIC_API_CACHE_DIR", str(cache_dir))
+    calls = _stub_upstream(monkeypatch)
+    now = {"t": 2_000.0}
+    monkeypatch.setattr("app.lib.public_api_cache.time.time", lambda: now["t"])
+    _get("iss", "https://x.example/pos2", ttl_s=30)
+    assert len(calls) == 1
+    clean_cache.clear_memory_cache()
+    now["t"] += 20
+    _get("iss", "https://x.example/pos2", ttl_s=3600)  # 磁盘命中，剩余写入寿命 10s
+    assert len(calls) == 1
+    now["t"] += 20  # 超过写入 TTL → 内存条目也不得继续命中
+    _get("iss", "https://x.example/pos2", ttl_s=3600)
+    assert len(calls) == 2
+
+
+def test_disk_entry_honors_read_ttl_upper_bound(clean_cache, monkeypatch, tmp_path):
+    cache_dir = tmp_path / "cache"
+    monkeypatch.setenv("PUBLIC_API_CACHE_DIR", str(cache_dir))
+    calls = _stub_upstream(monkeypatch)
+    now = {"t": 3_000.0}
+    monkeypatch.setattr("app.lib.public_api_cache.time.time", lambda: now["t"])
+    _get("iss", "https://x.example/pos3", ttl_s=3600)
+    assert len(calls) == 1
+    clean_cache.clear_memory_cache()
+    now["t"] += 40
+    _get("iss", "https://x.example/pos3", ttl_s=30)
     assert len(calls) == 2
 
 

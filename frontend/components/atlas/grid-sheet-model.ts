@@ -189,6 +189,12 @@ export function gridEditIssue(
     }
     const target = requireEnabled(op.id);
     if (!target) return byId.has(op.id) ? 'grid_edit_disabled_overlap' : 'grid_edit_invalid';
+    // 单行/单列（含单格）在该方向二分会产生空半边 —— 与后端同词表拒绝
+    // （F290：旧实现产出 cells: [] 的幽灵图幅）。
+    const rect = cellsRect(target.cells);
+    if (op.direction === 'x' ? rect.minCol === rect.maxCol : rect.minRow === rect.maxRow) {
+      return 'grid_edit_invalid';
+    }
     return null;
   }
   if (op.kind === 'rename_sheet') {

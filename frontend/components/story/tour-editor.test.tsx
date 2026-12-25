@@ -345,3 +345,25 @@ describe('TourEditor 保存流', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+describe('TourEditor — F232 保存代次守卫', () => {
+  it('保存期间的结构性编辑不被保存响应/回读覆盖', async () => {
+    const spec = baseSpec();
+    const { onSaved } = renderEditor(spec);
+    let resolveSave: (v: { saved: boolean; revision: number; title: string }) => void = () => {};
+    saveMock.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveSave = resolve; }),
+    );
+    fireEvent.click(screen.getByTestId('tour-editor-save'));
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    // 保存在飞期间用户新增一站
+    fireEvent.click(screen.getByTestId('tour-editor-add-chapter'));
+    expect(screen.getByTestId('tour-editor-chapter-list').children).toHaveLength(3);
+    loadMock.mockResolvedValueOnce(JSON.parse(JSON.stringify(materializeDraft(spec))));
+    resolveSave({ saved: true, revision: 2, title: '罗马一日' });
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    // 新章节保留 + 仍为脏（已提交基线推进到保存载荷，本地新编辑待保存）
+    expect(screen.getByTestId('tour-editor-chapter-list').children).toHaveLength(3);
+    expect(screen.getByTestId('tour-editor-dirty-badge')).toBeInTheDocument();
+  });
+});

@@ -27,7 +27,7 @@ from app.schemas.workflow_runtime_schema import (  # noqa: F401 - 模块属性�
     PackageListResponse,    PackagePublishResponse,    PackageRegisterResponse,
     PackageVersionsResponse,    RecomputePlanResponse,
 )
-from app.core.auth import get_current_user, get_owner_token
+from app.core.auth import actor_ids, get_current_user, get_owner_token
 from app.services.workflow_runtime import contracts as C
 from app.services.workflow_runtime import service as SV
 from app.services.workflow_runtime import projection as PR
@@ -78,6 +78,30 @@ def _org(user: Dict[str, Any]) -> str:
     from app.core import tenancy
 
     return tenancy.effective_org_in_thread(user)
+
+
+async def _instance_owner(
+    instance_id: str,
+    user: Dict[str, Any],
+    owner_token: Optional[str],
+) -> Optional[str]:
+    """解析实例所属 owner 域（R5 F286）。
+
+    登录用户按 user id 派生；匿名用户创建时按 ``session_id`` 派生
+    ``s:hash(session)``，后续操作必须用同一派生域（否则永远 404）。
+    匿名访问需先复核实例绑定会话的写归属；实例不存在返回 None。"""
+    uid, _ = actor_ids(user)
+    if uid:
+        return _owner(user)
+    svc = _svc()
+    inst = await asyncio.to_thread(svc.store.get_instance, instance_id, None)
+    if inst is None:
+        return None
+    session_id = inst.get("session_id") or ""
+    if session_id:
+        await _authorize_session(session_id, user, owner_token)
+        return _owner(user, session_id)
+    return _owner(user)
 
 
 async def _authorize_session(
@@ -163,9 +187,14 @@ async def publish_package(
     user: Dict[str, Any] = Depends(get_current_user),
 ):
     svc = _svc()
+    # R5 F248：发布必须校验 project 写权限，并限定在 (org, project, owner)
+    # 作用域内更新——同一用户仅读权限的项目 B 不可被连带改发布态。
+    await _authorize_project_write(body.project_id, user)
+    org_id = await asyncio.to_thread(_org, user)
     row = await asyncio.to_thread(
         svc.registry.publish, package_id, body.version,
-        owner_scope=_owner(user))
+        owner_scope=_owner(user), project_id=body.project_id,
+        org_id=org_id or None)
     if row is None:
         raise _not_found()
     return {"success": True, "package": row}
@@ -231,9 +260,12 @@ async def create_instance(
 async def run_instance(
     instance_id: str, body: RunRequest,
     user: Dict[str, Any] = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
 ):
     svc = _svc()
-    owner = _owner(user)
+    owner = await _instance_owner(instance_id, user, owner_token)
+    if owner is None:
+        raise _not_found()
     try:
         return await svc.run_instance(
             instance_id, owner_scope=owner, caller=user,
@@ -248,9 +280,13 @@ async def run_instance(
 @router.post("/instances/{instance_id}/cancel", response_model=InstanceCancelResponse)
 async def cancel_instance(
     instance_id: str, user: Dict[str, Any] = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
 ):
+    owner = await _instance_owner(instance_id, user, owner_token)
+    if owner is None:
+        raise _not_found()
     try:
-        return await _svc().cancel_instance(instance_id, owner_scope=_owner(user))
+        return await _svc().cancel_instance(instance_id, owner_scope=owner)
     except SV.WorkflowRuntimeError as e:
         raise _http(e.code, 404, e.detail)
 
@@ -259,9 +295,12 @@ async def cancel_instance(
 async def apply_changes(
     instance_id: str, body: ChangesRequest,
     user: Dict[str, Any] = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
 ):
     svc = _svc()
-    owner = _owner(user)
+    owner = await _instance_owner(instance_id, user, owner_token)
+    if owner is None:
+        raise _not_found()
     changes = [C.PendingChange(
         dimension=c.dimension, target_kind=c.target_kind,
         target=c.target, detail=c.detail, source="api")
@@ -281,9 +320,12 @@ async def apply_changes(
 @router.get("/instances/{instance_id}", response_model=InstanceDetailResponse)
 async def get_instance(
     instance_id: str, user: Dict[str, Any] = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
 ):
     svc = _svc()
-    owner = _owner(user)
+    owner = await _instance_owner(instance_id, user, owner_token)
+    if owner is None:
+        raise _not_found()
     inst = await asyncio.to_thread(
         svc.store.get_instance, instance_id, owner)
     if inst is None:
@@ -301,10 +343,13 @@ async def get_instance(
 @router.get("/instances/{instance_id}/recompute-plan", response_model=RecomputePlanResponse)
 async def dry_run_plan(
     instance_id: str, user: Dict[str, Any] = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
 ):
     """GET 变体（无变更输入）—— 返回当前实例的复用/stale 全景。"""
     svc = _svc()
-    owner = _owner(user)
+    owner = await _instance_owner(instance_id, user, owner_token)
+    if owner is None:
+        raise _not_found()
     inst = await asyncio.to_thread(
         svc.store.get_instance, instance_id, owner)
     if inst is None:
@@ -319,9 +364,19 @@ async def dry_run_plan(
 
 
 @router.get("/instances", response_model=InstanceListResponse)
-async def list_instances(user: Dict[str, Any] = Depends(get_current_user)):
+async def list_instances(
+    session_id: str = "",
+    user: Dict[str, Any] = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
+):
+    uid, _ = actor_ids(user)
+    if uid or not session_id:
+        owner = _owner(user)
+    else:
+        await _authorize_session(session_id, user, owner_token)
+        owner = _owner(user, session_id)
     rows = await asyncio.to_thread(
-        _svc().store.list_owner_instances, _owner(user))
+        _svc().store.list_owner_instances, owner)
     return {"success": True, "instances": rows}
 
 
@@ -334,10 +389,13 @@ async def get_events(
     after_id: int = 0,
     kind: str = "",
     user: Dict[str, Any] = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
 ):
     """事件日志（append-only journal；因果序 = id 升序；分页有界）。"""
     svc = _svc()
-    owner = _owner(user)
+    owner = await _instance_owner(instance_id, user, owner_token)
+    if owner is None:
+        raise _not_found()
     inst = await asyncio.to_thread(svc.store.get_instance, instance_id, owner)
     if inst is None:
         raise _not_found()
@@ -352,10 +410,13 @@ async def get_events(
 async def get_node_detail(
     instance_id: str, node_id: str,
     user: Dict[str, Any] = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
 ):
     """节点检视：状态/attempts/转移环/绑定/复用证据/租约/取消旗标。"""
     svc = _svc()
-    owner = _owner(user)
+    owner = await _instance_owner(instance_id, user, owner_token)
+    if owner is None:
+        raise _not_found()
     inst = await asyncio.to_thread(svc.store.get_instance, instance_id, owner)
     if inst is None:
         raise _not_found()
@@ -375,10 +436,13 @@ async def retry_node(
     instance_id: str, node_id: str,
     force: bool = False,
     user: Dict[str, Any] = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
 ):
     """人工重试单节点（FAILED/STALE→READY；预算耗尽需 force=true）。"""
     svc = _svc()
-    owner = _owner(user)
+    owner = await _instance_owner(instance_id, user, owner_token)
+    if owner is None:
+        raise _not_found()
     try:
         return await svc.retry_node(instance_id, node_id, owner_scope=owner,
                                     force=force)
@@ -394,10 +458,13 @@ async def retry_node(
 async def cancel_nodes(
     instance_id: str, body: NodeCancelRequest,
     user: Dict[str, Any] = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
 ):
     """节点级取消（目标 + 后代闭包；持久旗标，driver/恢复面消费）。"""
     svc = _svc()
-    owner = _owner(user)
+    owner = await _instance_owner(instance_id, user, owner_token)
+    if owner is None:
+        raise _not_found()
     try:
         return await svc.cancel_nodes(
             instance_id, body.node_ids, owner_scope=owner,
@@ -415,8 +482,17 @@ async def clone_instance(
 ):
     """克隆运行（同包同版本新实例；skip unchanged 走复用索引）。"""
     svc = _svc()
-    await _authorize_session(body.session_id, user, owner_token)
-    owner = _owner(user)
+    uid, _ = actor_ids(user)
+    if uid:
+        await _authorize_session(body.session_id, user, owner_token)
+        owner = _owner(user)
+    elif body.session_id:
+        await _authorize_session(body.session_id, user, owner_token)
+        owner = _owner(user, body.session_id)
+    else:
+        owner = await _instance_owner(instance_id, user, owner_token)
+        if owner is None:
+            raise _not_found()
     try:
         return await svc.clone_run(
             instance_id, owner_scope=owner,
@@ -432,10 +508,13 @@ async def clone_instance(
 async def debug_instance(
     instance_id: str,
     user: Dict[str, Any] = Depends(get_current_user),
+    owner_token: Optional[str] = Depends(get_owner_token),
 ):
     """一次性检视面：投影 + 节点明细 + 因果事件尾 + 子工作流树。"""
     svc = _svc()
-    owner = _owner(user)
+    owner = await _instance_owner(instance_id, user, owner_token)
+    if owner is None:
+        raise _not_found()
     inst = await asyncio.to_thread(svc.store.get_instance, instance_id, owner)
     if inst is None:
         raise _not_found()

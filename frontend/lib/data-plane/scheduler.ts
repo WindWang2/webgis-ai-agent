@@ -154,7 +154,11 @@ export class DataPlaneScheduler {
   private readonly queue: QueueItem[] = [];
   /** 出队后、结算前的等待者集合（dedup 的挂靠点）。 */
   private readonly pending = new Map<string, WaiterGroup>();
-  private readonly inflight = new Set<string>();
+  /**
+   * key → 当前在飞 item 身份（F231/F275：按 item 身份结算，而非只按 key）。
+   * 旧请求的迟到结算绝不能删除/结算新请求接管的 pending group 或槽位。
+   */
+  private readonly inflight = new Map<string, QueueItem>();
   private readonly counters: SchedulerCounters = {
     enqueued: 0,
     deduped: 0,
@@ -264,6 +268,11 @@ export class DataPlaneScheduler {
         return new Promise((resolve) => existingGroup.waiters.push(() => resolve(this.request(req))));
       }
       return this.joinWaiter(existingGroup, req.signal);
+    }
+    // F231/F275：陈旧 pending group（既不在飞也不排队）按原 item 结算为取消，
+    // 避免其 waiters 永久悬挂；新请求随后建立自己的 group。
+    if (existingGroup) {
+      this.settle(key, { status: 'cancelled' }, existingGroup.item);
     }
 
     const controller = new AbortController();
@@ -415,7 +424,7 @@ export class DataPlaneScheduler {
     if (idx >= 0) {
       this.queue.splice(idx, 1);
       this.counters.cancelled += 1;
-      this.settle(item.key, { status: 'cancelled' });
+      this.settle(item.key, { status: 'cancelled' }, item);
       this.pump();
       return true;
     }
@@ -436,7 +445,7 @@ export class DataPlaneScheduler {
         }
       }
       const item = this.queue.splice(best, 1)[0];
-      this.inflight.add(item.key);
+      this.inflight.set(item.key, item);
       this.counters.peakInflight = Math.max(this.counters.peakInflight, this.inflight.size);
       this.startFetch(item);
     }
@@ -473,27 +482,29 @@ export class DataPlaneScheduler {
 
     void attempt.then(
       (outcome) => {
-        this.inflight.delete(key);
         if (item.cancelled) {
           this.counters.cancelled += 1;
-          this.settle(key, { status: 'cancelled' });
+          this.settle(key, { status: 'cancelled' }, item);
         } else if (outcome === 'not-modified') {
           const cached = this.cache.get(key);
           if (!cached) {
             // 304 但缓存已被逐出 —— 诚实失败，由调用方决定重拉。
             this.counters.fetchFailed += 1;
             this.onEvent?.('failed', { refId: req.refId, sessionId: req.sessionId, reason: '304-but-evicted' });
-            this.settle(key, { status: 'failed', error: new Error('304 but cache entry evicted') });
+            this.settle(key, { status: 'failed', error: new Error('304 but cache entry evicted') }, item);
           } else {
             this.counters.etag304 += 1;
             this.onEvent?.('not-modified', { refId: req.refId, sessionId: req.sessionId });
-            this.safeFulfilled(req.refId, cached.fc, cached.etag);
+            // F231/F275：先按 item 身份结算（清理 pending/inflight + 解析
+            // waiters），再回调 onFulfilled —— 回调里的重入 request 不会
+            // 被旧请求的迟到 settle 误删。
             this.settle(key, {
               status: 'not-modified',
               fc: cached.fc,
               etag: cached.etag,
               fromCache: true,
-            });
+            }, item);
+            this.safeFulfilled(req.refId, cached.fc, cached.etag);
           }
         } else {
           // ADR-0225：字节幅一次估算双消费（缓存预算 + 观测账本）——
@@ -508,34 +519,46 @@ export class DataPlaneScheduler {
           this.counters.fetchOk += 1;
           recordDataPlaneBytes(bytes);
           this.onEvent?.('fulfilled', { refId: req.refId, sessionId: req.sessionId });
+          this.settle(key, { status: 'fulfilled', fc: outcome.fc, etag: outcome.etag }, item);
           this.safeFulfilled(req.refId, outcome.fc, outcome.etag);
-          this.settle(key, { status: 'fulfilled', fc: outcome.fc, etag: outcome.etag });
         }
         this.pump();
       },
       (err) => {
-        this.inflight.delete(key);
         // transport 契约：调用方主动 abort 以原生 AbortError 直通 —— 那是
         // 预期控制流（会话切换/组件卸载），不是失败：与显式取消同账结算，
         // 绝不进失败账（不触发墓碑/告警）。
         if (item.cancelled || isAbortError(err)) {
           this.counters.cancelled += 1;
           this.onEvent?.('cancelled', { refId: req.refId, sessionId: req.sessionId });
-          this.settle(key, { status: 'cancelled' });
+          this.settle(key, { status: 'cancelled' }, item);
         } else {
           this.counters.fetchFailed += 1;
           this.onEvent?.('failed', { refId: req.refId, sessionId: req.sessionId, reason: 'fetch-error' });
-          this.settle(key, { status: 'failed', error: err });
+          this.settle(key, { status: 'failed', error: err }, item);
         }
         this.pump();
       },
     );
   }
 
-  private settle(key: string, result: RefFetchResult): void {
+  /**
+   * 按 key + item 身份结算（F231/F275）：只清理/解析仍归该 item 所有的
+   * pending group 与 inflight 槽位。旧请求的迟到结算（key 已被新请求接管）
+   * 直接返回 —— 绝不能取消/误结新请求。
+   */
+  private settle(key: string, result: RefFetchResult, item?: QueueItem): void {
     const group = this.pending.get(key);
+    if (item && group && group.item !== item) {
+      return;
+    }
+    if (item && !group && this.inflight.get(key) !== item) {
+      return;
+    }
     this.pending.delete(key);
-    this.inflight.delete(key);
+    if (!item || this.inflight.get(key) === item) {
+      this.inflight.delete(key);
+    }
     if (group) {
       // 结算即触发各 waiter 的 finish —— 那是外部 signal 监听器的
       // 卸除点（#1745 6）：不留给调用方的长命 signal 一个永不失效的

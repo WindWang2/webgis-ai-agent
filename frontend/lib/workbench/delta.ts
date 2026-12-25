@@ -41,14 +41,17 @@ interface GroupsById {
 }
 
 function groupsByIdOf(doc: WorkbenchDocV5): GroupsById {
-  const map: GroupsById = {};
+  // null 原型：`__proto__` 等合法组 ID 作为普通键写入，不会被对象原型索引
+  // 静默吞掉（普通 `{}` 上 `map['__proto__'] = {...}` 改原型，Object.values
+  // 会丢掉该组 —— F290）。
+  const map: GroupsById = Object.create(null);
   for (const g of doc.groups) map[g.id] = { ...g };
   return map;
 }
 
 /** 子孙组 id（含自身）；parent 缺失按根处理（与投影/归一化语义一致）。 */
 function descendantsOf(groupsById: GroupsById, roots: Set<string>): Set<string> {
-  const children: Record<string, string[]> = {};
+  const children: Record<string, string[]> = Object.create(null);
   for (const [gid, g] of Object.entries(groupsById)) {
     if (g.parentId != null && groupsById[g.parentId]) {
       (children[g.parentId] ??= []).push(gid);
@@ -114,7 +117,8 @@ export function applyWorkbenchDelta(doc: WorkbenchDocV5, delta: WorkbenchDelta):
 
   // 3. membershipSet（目标组必须此刻存在）→ membershipClear（Set 优先）。
   // 只清指向**本次被移除组**的键（与后端管线一致 —— 既有悬空键透传容忍）。
-  const membership: Record<string, string> = {};
+  // null 原型：layerId 为 `__proto__` 时不被原型索引吞掉。
+  const membership: Record<string, string> = Object.create(null);
   for (const [layerId, groupId] of Object.entries(doc.membership)) {
     if (removedGroups.has(groupId)) continue;
     membership[layerId] = groupId;
@@ -179,14 +183,18 @@ export function diffWorkbenchDocs(before: WorkbenchDocV5, after: WorkbenchDocV5)
   if (removeGroupIds.length > 0) delta.removeGroupIds = removeGroupIds;
   if (removeGroupIds.length > MAX_REMOVE_GROUPS) return null;
 
-  // membership：键级增改删。
+  // membership：键级增改删（hasOwn 读取 —— `__proto__` 等键不被原型索引污染）。
+  const hasOwn = (rec: Record<string, string>, key: string): boolean =>
+    Object.prototype.hasOwnProperty.call(rec, key);
   const membershipSet: MembershipSetEntry[] = [];
   const membershipClear: string[] = [];
   for (const [layerId, groupId] of Object.entries(after.membership)) {
-    if (before.membership[layerId] !== groupId) membershipSet.push({ layerId, groupId });
+    if (!hasOwn(before.membership, layerId) || before.membership[layerId] !== groupId) {
+      membershipSet.push({ layerId, groupId });
+    }
   }
   for (const layerId of Object.keys(before.membership)) {
-    if (after.membership[layerId] == null) membershipClear.push(layerId);
+    if (!hasOwn(after.membership, layerId)) membershipClear.push(layerId);
   }
   if (membershipSet.length > 0) delta.membershipSet = membershipSet;
   if (membershipClear.length > 0) delta.membershipClear = membershipClear;
@@ -237,13 +245,15 @@ export function invertWorkbenchDelta(
   // Clear → 恢复 before 值。forward 未触碰的键不动。
   const membershipSetBack: MembershipSetEntry[] = [];
   const membershipClearBack: string[] = [];
+  const beforeMembershipHas = (layerId: string): boolean =>
+    Object.prototype.hasOwnProperty.call(beforeDoc.membership, layerId);
   for (const { layerId } of forward.membershipSet ?? []) {
-    const prev = beforeDoc.membership[layerId];
+    const prev = beforeMembershipHas(layerId) ? beforeDoc.membership[layerId] : undefined;
     if (prev == null) membershipClearBack.push(layerId);
     else membershipSetBack.push({ layerId, groupId: prev });
   }
   for (const layerId of forward.membershipClear ?? []) {
-    const prev = beforeDoc.membership[layerId];
+    const prev = beforeMembershipHas(layerId) ? beforeDoc.membership[layerId] : undefined;
     if (prev != null) membershipSetBack.push({ layerId, groupId: prev });
   }
   if (membershipSetBack.length > 0) inverse.membershipSet = membershipSetBack;

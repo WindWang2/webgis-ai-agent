@@ -275,38 +275,38 @@ def _read_xlsx_rows(
     path, sheet: str, interp: TableInterpretation, row_limit: int, cancel: CancelCheck
 ) -> Tuple[List[Dict[str, str]], Optional[int], bool, Optional[int], Optional[int]]:
     """read_only + data_only 有界读取。返回 (rows, total|None, truncated,
-    formula_cells, uncached_formulas)。公式单元格给缓存值；无缓存按空披露。"""
+    formula_cells, uncached_formulas)。公式单元格给缓存值；无缓存按空披露。
+
+    F213：打开前检查 XLSX 内部 ZIP 展开/压缩比/共享字符串预算；两个
+    workbook 视图串行打开并关闭（不同时保留，峰值内存减半）。
+    """
     if sheet is None:
         raise InterpretationError("XLSX_SHEET_REQUIRED", "xlsx 成员必须指定工作表")
+    from app.services.data_import.discovery import check_xlsx_archive_budget
+
+    issue = check_xlsx_archive_budget(path)
+    if issue is not None:
+        raise InterpretationError(issue[0], issue[1][:200])
     try:
         import openpyxl
     except ImportError:
         raise InterpretationError("XLSX_ENGINE_UNAVAILABLE", "openpyxl 不可用")
+
+    rows: List[Dict[str, str]] = []
+    raw_rows: List[Tuple[Any, ...]] = []
+    data_abs_indices: List[int] = []
+    header: List[str] = []
+    truncated = False
     try:
         wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     except Exception as e:  # noqa: BLE001
         raise InterpretationError("XLSX_OPEN_FAILED", str(e)[:200]) from e
     try:
-        # 并行打开公式视图：data_only=True 只给缓存值，公式本身不可见，
-        # 无法计数/披露无缓存公式（快照与 discovery 同口径）。
-        wb_f = openpyxl.load_workbook(path, read_only=True, data_only=False)
-    except Exception as e:  # noqa: BLE001
-        wb.close()
-        raise InterpretationError("XLSX_OPEN_FAILED", str(e)[:200]) from e
-    rows: List[Dict[str, str]] = []
-    formula_cells = 0
-    uncached = 0
-    truncated = False
-    try:
         ws = wb[sheet]
-        ws_f = wb_f[sheet]
-        header: List[str] = []
         data_count = 0
         skipped = 0
         header_row = max(0, int(getattr(interp, "header_row", 0) or 0))
-        for row, row_f in zip(
-            ws.iter_rows(values_only=True), ws_f.iter_rows(values_only=True)
-        ):
+        for abs_idx, row in enumerate(ws.iter_rows(values_only=True)):
             if skipped < header_row:
                 skipped += 1
                 continue
@@ -323,15 +323,42 @@ def _read_xlsx_rows(
             if data_count > row_limit:
                 truncated = True
                 break
-            for v, f in zip(row, row_f):
-                if isinstance(f, str) and f.startswith("="):
-                    formula_cells += 1
-                    if v is None:
-                        uncached += 1
-            rows.append({header[i]: _cell_to_str(v) for i, v in enumerate(row) if i < len(header)})
+            rows.append({
+                header[i]: _cell_to_str(v)
+                for i, v in enumerate(row) if i < len(header)
+            })
+            raw_rows.append(tuple(row))
+            data_abs_indices.append(abs_idx)
     finally:
         wb.close()
-        wb_f.close()
+
+    formula_cells = 0
+    uncached = 0
+    if data_abs_indices:
+        # 公式视图：只读取与已采集数据行对齐的公式单元格（行号映射，不
+        # 依赖两次视图的空白行迭代完全一致）。
+        try:
+            wb_f = openpyxl.load_workbook(path, read_only=True, data_only=False)
+        except Exception as e:  # noqa: BLE001
+            raise InterpretationError("XLSX_OPEN_FAILED", str(e)[:200]) from e
+        try:
+            ws_f = wb_f[sheet]
+            data_index_by_abs = {
+                abs_idx: idx for idx, abs_idx in enumerate(data_abs_indices)
+            }
+            for abs_idx, row_f in enumerate(ws_f.iter_rows(values_only=True)):
+                data_index = data_index_by_abs.get(abs_idx)
+                if data_index is None:
+                    continue
+                row_v = raw_rows[data_index]
+                for ci, f in enumerate(row_f):
+                    if isinstance(f, str) and f.startswith("="):
+                        formula_cells += 1
+                        v = row_v[ci] if ci < len(row_v) else None
+                        if v is None:
+                            uncached += 1
+        finally:
+            wb_f.close()
     return rows, None, truncated, formula_cells, uncached
 
 

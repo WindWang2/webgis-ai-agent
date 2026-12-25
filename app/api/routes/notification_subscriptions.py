@@ -213,7 +213,7 @@ def _subscription_view(
         workflow_id=row.workflow_id,
         channel=row.channel,
         channel_config_masked=_mask_channel_config(row.channel, row.channel_config),
-        target_url=ND.redact_target_url(row.target_url),
+        target_url=ND.redact_target_url(row.target_url, row.channel),
         event_types=list(row.event_types or []),
         severities=list(row.severities or []),
         enabled=bool(row.enabled),

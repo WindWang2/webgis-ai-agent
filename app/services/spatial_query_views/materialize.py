@@ -200,9 +200,35 @@ async def preview(
 
     snapshot = view.get("snapshot") or {}
     snapshot_features: List[Any] = []
-    if snapshot.get("sample_features"):
+    diff_basis = "none"
+    if snapshot.get("ref_id"):
+        # F240：从 snapshot ref 读完整旧 FeatureCollection 做精确 diff；
+        # 行内 sample_features（64 条）只是有界 UI 样本，不能冒充全量快照。
+        from app.services.session_data import session_data_manager
+
+        old_fc = None
+        try:
+            res = await session_data_manager.get_ref_data_shared(
+                session_id, str(snapshot["ref_id"]))
+            if res.success and isinstance(res.data, dict):
+                nested = res.data.get("geojson")
+                if isinstance(nested, dict) and nested.get("type") == "FeatureCollection":
+                    old_fc = nested
+                elif res.data.get("type") == "FeatureCollection":
+                    old_fc = res.data
+        except Exception:  # noqa: BLE001 — fallback is explicitly labelled below
+            old_fc = None
+        if old_fc is not None and isinstance(old_fc.get("features"), list):
+            snapshot_features = old_fc["features"]
+            diff_basis = "snapshot_ref"
+        else:
+            snapshot_features = snapshot.get("sample_features") or []
+            diff_basis = "sample_estimate" if snapshot_features else "unavailable"
+    elif snapshot.get("sample_features"):
         snapshot_features = snapshot.get("sample_features")
+        diff_basis = "sample_estimate"
     diff = diff_snapshots(snapshot_features, features)
+    diff["basis"] = diff_basis
     receipt["diff"] = diff
     receipt["snapshot_available"] = bool(snapshot.get("ref_id"))
     receipt["mutation"] = "none"  # 预览零突变，显式声明

@@ -52,7 +52,7 @@ from .semantics import (
     conflicted_artifact_names,
     caps_for_receipt_row,
 )
-from .receipts import bound_receipt_rows
+from .receipts import bound_receipt_rows, _chapter_data_refs
 
 logger = logging.getLogger(__name__)
 
@@ -623,10 +623,84 @@ def _worst_fallback(chapter: dict[str, object]) -> Tuple[str, str]:
     return worst_class, note
 
 
+def _delivery_rows_for_fmt(
+    receipts: Optional[dict[str, object]], fmt: str,
+) -> List[Dict[str, object]]:
+    rows_all = [
+        r for r in _dict(_dict(receipts).get("families")).get("delivery", [])
+        if isinstance(r, dict)
+    ]
+    return [r for r in rows_all
+            if str(r.get("format") or "").strip().lower() == fmt]
+
+
+def _delivery_row_bound(
+    row: Dict[str, object],
+    *,
+    chapter: Optional[dict[str, object]],
+    goal_id: str,
+) -> bool:
+    """回执行是否属于当前目标/当前数据源（F223）。
+
+    缺失绑定字段的旧/合成行保持兼容（不因缺字段拒收）；一旦行携带
+    goal_id / source_ref 且与当前目标冲突则 fail-closed 不背书。
+    """
+    if goal_id:
+        row_goal = str(row.get("goal_id") or "").strip()
+        if row_goal and row_goal != goal_id:
+            return False
+    refs = _chapter_data_refs(chapter)
+    if refs:
+        src_ref = str(row.get("source_ref") or "").strip()
+        if not src_ref or src_ref not in refs:
+            return False
+    return True
+
+
+def _select_delivery_evidence(
+    requirement: GoalRequirement,
+    evidence: List[GoalEvidence],
+    receipts: dict[str, object],
+    *,
+    chapter: Optional[dict[str, object]],
+    goal_id: str,
+) -> Optional[GoalEvidence]:
+    """按回执行顺序（收集器 newest-first）选当前尝试的证据行。
+
+    证据 id 含 job 身份后不再跨尝试塌缩；选中证据的 ref=job_id 供语义闸
+    精确取回执行（旧失败回执不再污染成功重试）。
+    """
+    want_fmt = str(requirement.export_format or "").strip().lower()
+    rows = _delivery_rows_for_fmt(receipts, want_fmt)
+    if not rows:
+        return None
+    # created_at 在场时按最新优先（稳定排序；缺时间保持收集器 newest-first 序）。
+    rows = sorted(rows, key=lambda r: str(r.get("created_at") or ""),
+                  reverse=True)
+    for row in rows:
+        if not _delivery_row_bound(row, chapter=chapter, goal_id=goal_id):
+            continue
+        row_job = str(row.get("job_id") or "").strip()
+        candidate = next(
+            (e for e in evidence
+             if e.id.startswith("export_receipt:delivery:")
+             and e.detail.startswith(_DELIVERY_DETAIL_PREFIX)
+             and _detail_fmt(e.detail) == want_fmt
+             and (not row_job or e.ref == row_job)),
+            None,
+        )
+        if candidate is not None:
+            return candidate
+    return None
+
+
 def _eval_export_requirement(
     requirement: GoalRequirement,
     evidence: List[GoalEvidence],
     receipts: Optional[dict[str, object]] = None,
+    *,
+    chapter: Optional[dict[str, object]] = None,
+    goal_id: str = "",
 ) -> ReqVerdict:
     out = ReqVerdict(requirement_id=requirement.id, kind=requirement.kind)
     receipt_id = f"export_receipt:{requirement.export_format}"
@@ -635,12 +709,10 @@ def _eval_export_requirement(
         # 交付需求也接受 delivery:<fmt> 命名回执（适配器产出两种 id 形态）。
         # fmt 取 detail 内 token 的**精确**匹配（同 _delivery_caps_verdict
         # 行选择口径）—— 子串匹配会让 export:geojson 命中 fmt=geojsonseq。
-        want_fmt = str(requirement.export_format or "").strip().lower()
-        receipt = next(
-            (e for e in evidence
-             if e.id.startswith("export_receipt:delivery:")
-             and e.detail.startswith(_DELIVERY_DETAIL_PREFIX)
-             and _detail_fmt(e.detail) == want_fmt), None)
+        # F223：按当前目标/数据源绑定选择 newest 回执；旧目标回执不得背书。
+        receipt = _select_delivery_evidence(
+            requirement, evidence, receipts,
+            chapter=chapter, goal_id=goal_id)
         if receipt is not None:
             receipt_id = receipt.id
     out.evidence_ids = [receipt_id]
@@ -686,7 +758,7 @@ def _eval_export_requirement(
         return out
     if is_delivery and receipts is not None:
         cap_out = _delivery_caps_verdict(requirement, receipts, out,
-                                         evidence=receipt)
+                                         evidence=receipt, goal_id=goal_id)
         if cap_out is not None:
             return cap_out
     out.verdict = ReqState.FULFILLED
@@ -698,6 +770,8 @@ def _delivery_caps_verdict(
     receipts: dict[str, object],
     out: ReqVerdict,
     evidence: Optional[GoalEvidence] = None,
+    *,
+    goal_id: str = "",
 ) -> Optional[ReqVerdict]:
     """交付回执语义闸（scope/身份/取消；None = 无码）。
 
@@ -709,14 +783,25 @@ def _delivery_caps_verdict(
     rows_all = [r for r in _dict(receipts.get("families")).get("delivery", [])
                 if isinstance(r, dict)]
     bound_fmt = ""
+    bound_job = ""
     if evidence is not None:
         for token in str(evidence.detail or "").split():
             if token.startswith("fmt="):
                 bound_fmt = token[4:].strip().lower()
                 break
+        bound_job = str(evidence.ref or "").strip()
     fmt_token = bound_fmt or requirement.export_format
     rows = [r for r in rows_all
             if str(r.get("format") or "").strip().lower() == fmt_token]
+    # F223：按当前证据的 job_id 精确取回执行 —— 同格式历史失败行绝不
+    # 参与本次裁决（旧实现扫描前两行，旧失败污染成功重试）。
+    if bound_job:
+        rows = [r for r in rows
+                if str(r.get("job_id") or "").strip() == bound_job]
+    if goal_id:
+        rows = [r for r in rows
+                if not str(r.get("goal_id") or "").strip()
+                or str(r.get("goal_id") or "").strip() == goal_id]
     if not rows:
         # 证据行在场但 bundle 无同身份行 —— 证据↔回执身份不可对账，
         # fail-closed（绝不静默落回 fulfilled）。
@@ -727,13 +812,23 @@ def _delivery_caps_verdict(
         out.uncertainty.append(
             f"delivery receipt identity unmatched (fmt={fmt_token[:24]})")
         return out
+    row = rows[0]
+    # 证据 revision 与选中行内容哈希对账（绑定内容身份，F223）。
+    ev_sha = str(getattr(evidence, "revision", "") or "").strip() \
+        if evidence is not None else ""
+    row_sha = str(row.get("content_sha256") or "").strip()
+    if ev_sha and row_sha and ev_sha != row_sha:
+        out.missing.append(R_ARTIFACT_UNVERIFIED)
+        out.verdict = ReqState.PARTIAL
+        out.failed_rule = R_ARTIFACT_UNVERIFIED
+        out.next_action = "reexport"
+        out.uncertainty.append("delivery receipt content hash mismatch")
+        return out
     caps: List[str] = []
-    for row in rows[:2]:
-        caps.extend(caps_for_receipt_row("delivery", row))
+    caps.extend(caps_for_receipt_row("delivery", row))
     conflicted = conflicted_artifact_names(rows_all)
-    for row in rows[:2]:
-        if str(row.get("filename") or "").strip() in conflicted:
-            caps.append("artifact_checksum_mismatch")
+    if str(row.get("filename") or "").strip() in conflicted:
+        caps.append("artifact_checksum_mismatch")
     caps = list(dict.fromkeys(caps))[:6]
     hard = [c for c in caps if c in ("receipt_failed", "receipt_cancelled")]
     if hard:
@@ -753,7 +848,7 @@ def _delivery_caps_verdict(
             return out
     # 身份可验证性：completed 但无 content_sha256 → 不判 fulfilled（诚实
     # unknown —— 「文件生成了」≠「产物身份已核实」，A27 工件面）。
-    if not any(str(r.get("content_sha256") or "").strip() for r in rows[:2]):
+    if not row_sha:
         out.missing.append(R_ARTIFACT_UNVERIFIED)
         out.verdict = ReqState.PARTIAL
         out.failed_rule = R_ARTIFACT_UNVERIFIED
@@ -768,6 +863,8 @@ def _eval_requirement(
     chapter: dict[str, object],
     map_product: Optional[dict[str, object]],
     receipts: Optional[dict[str, object]] = None,
+    *,
+    goal_id: str = "",
 ) -> ReqVerdict:
     if requirement.polarity == "must_not":
         out = ReqVerdict(requirement_id=requirement.id,
@@ -798,7 +895,8 @@ def _eval_requirement(
         return _eval_map_requirement(
             requirement, evidence, chapter, map_product)
     if requirement.kind == RequirementKind.EXPORT:
-        return _eval_export_requirement(requirement, evidence, receipts)
+        return _eval_export_requirement(
+            requirement, evidence, receipts, chapter=chapter, goal_id=goal_id)
     return _eval_row_requirement(
         requirement, evidence, chapter, map_product, receipts)
 
@@ -922,7 +1020,8 @@ def evaluate_goal_satisfaction(
     evidence = build_evidence_registry(
         chapter, map_product, cartographic_review, receipts=receipts)
     verdicts = [
-        _eval_requirement(r, evidence, chapter, map_product, receipts)
+        _eval_requirement(r, evidence, chapter, map_product, receipts,
+                          goal_id=contract.goal_id)
         for r in contract.requirements
     ]
     verdict = _aggregate(verdicts, contract)

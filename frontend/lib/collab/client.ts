@@ -13,8 +13,8 @@
  * - 一切事件经 adopt 模块落地（本模块不做状态语义）。
  */
 import { getWsBase } from '@/lib/api/config';
-import { getAccessToken, subscribeAuth } from '@/lib/auth/tokenStore';
-import { getMapSpecSessionCursor } from '@/lib/mapspec/session-cursor';
+import { getAccessToken, onAuthIdentityLeft, subscribeAuth } from '@/lib/auth/tokenStore';
+import { getMapSpecSessionCursor, setMapSpecSessionCursor } from '@/lib/mapspec/session-cursor';
 import { devOnly } from '@/lib/utils/logger';
 import {
   collabSetLeases,
@@ -47,6 +47,11 @@ let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let stopped = true;
 let handler: InboundHandler | null = null;
 let lastKnownRevision = 0;
+/**
+ * R5 F230：4401（服务端撤销令牌）是永久拒绝 —— 不仅不排程重连，凭据变化
+ * 也不得自动重连，直到显式重新绑定会话（startCollabClient）。
+ */
+let permanentlyRejected = false;
 
 /** 对账轮询（C-2）：degraded 或页面恢复可见时轻量 revision 探测。 */
 const RECONCILE_POLL_MS = 15_000;
@@ -110,7 +115,7 @@ function backoffMs(): number {
 }
 
 function scheduleReconnect(): void {
-  if (stopped || boundSessionId == null) return;
+  if (stopped || boundSessionId == null || permanentlyRejected) return;
   if (reconnectTimer != null) return;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
@@ -172,7 +177,7 @@ function connect(): void {
     document.addEventListener('visibilitychange', handleVisibility);
     visibilityBound = true;
   }
-  if (stopped || boundSessionId == null) return;
+  if (stopped || boundSessionId == null || permanentlyRejected) return;
   const authFrame = buildAuthFrame();
   const protocols = authFrame ? ['auth-frame-v1'] : [];
   collabSetStatus(protocols.length > 0 ? 'connecting' : 'offline');
@@ -236,8 +241,11 @@ function connect(): void {
     if (!wasCurrent) return;
     clearTimers();
     const code = event ? event.code : 0;
-    // R2-m-7：永久性拒绝（认证失效/无所有权）→ 诚实离线，不再无限重连。
-    if (code === 4001 || code === 4003) {
+    // R2-m-7 / R5 F230：永久性拒绝（认证失效/无所有权/令牌被撤销 4401）
+    // → 诚实离线，不再无限重连。4401 是服务端 watchdog 发现会话权限被
+    // 撤销后的显式断开，重连只会再被拒（旧会话数据也不得继续接收）。
+    if (code === 4001 || code === 4003 || code === 4401) {
+      if (code === 4401) permanentlyRejected = true;
       collabSetStatus('offline');
       return;
     }
@@ -356,16 +364,61 @@ let authBound = false;
 /**
  * F-07/F-18: when credentials appear (login) or change (token refresh after a
  * 4001 close), a bound-but-disconnected client reconnects. A live socket or a
- * pending reconnect is left alone.
+ * pending reconnect is left alone. R5 F230: a 4401 permanent rejection is not
+ * reconnected by credential changes.
  */
 function bindAuthReconnect(): void {
   if (authBound) return;
   authBound = true;
   subscribeAuth(() => {
-    if (stopped || boundSessionId == null) return;
+    if (stopped || boundSessionId == null || permanentlyRejected) return;
     if (ws == null && reconnectTimer == null && getAccessToken()) connect();
   });
 }
+
+/** 身份离开（登出/换号，含跨标签）：清空会话绑定的地图/工作区状态。 */
+function clearSessionStateForIdentityLeave(): void {
+  try {
+    setMapSpecSessionCursor(undefined, 0, null);
+  } catch {
+    /* session cursor unavailable */
+  }
+  void (async () => {
+    try {
+      // 先解除持久化武装：resetLayerGroups 触发的订阅不得以旧身份提交空 doc。
+      const persistence = await import('@/lib/workbench/persistence');
+      persistence.notifyWorkbenchSessionChanged(null);
+    } catch {
+      /* best-effort */
+    }
+    try {
+      const { useHudStore } = await import('@/lib/store/useHudStore');
+      const s = useHudStore.getState();
+      s.clearLayers();
+      s.clearAnnotations();
+      s.clearOpsLog();
+      s.clearCausalChain();
+      s.clearProcessLayers();
+      s.setEditingLayerId(null);
+      s.clearCopilotState();
+      s.clearToolState();
+      s.resetDockState();
+      s.resetLayerGroups();
+      s.clearExplorerTasks();
+      s.clearResults();
+    } catch {
+      /* best-effort：store 不可用不得影响身份清理 */
+    }
+  })();
+}
+
+// R5 F230: identity-leave cleanup is unified at module load — an established
+// collab socket must be closed (no more old-session frames until the server
+// watchdog) and the map/workspace state of the left identity cleared.
+onAuthIdentityLeft(() => {
+  stopCollabClient();
+  clearSessionStateForIdentityLeave();
+});
 
 /** 绑定会话（workspace 会话切换时调用；幂等）。 */
 export function startCollabClient(
@@ -383,6 +436,7 @@ export function startCollabClient(
   }
   stopCollabClient();
   stopped = false;
+  permanentlyRejected = false;
   boundSessionId = sessionId;
   collabResetForSession();
   collabSetStatus('connecting');
@@ -391,6 +445,7 @@ export function startCollabClient(
 
 export function stopCollabClient(): void {
   stopped = true;
+  permanentlyRejected = false;
   if (reconnectTimer != null) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;

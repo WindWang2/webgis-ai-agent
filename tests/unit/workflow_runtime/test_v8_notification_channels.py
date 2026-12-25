@@ -1071,3 +1071,146 @@ def test_route_anonymous_rejected_without_override(env, monkeypatch):
         "/api/v1/projects/p1/notification-subscriptions",
         json={"channel": "webhook", "target_url": "https://hooks.example.com/x"})
     assert resp.status_code == 401
+
+
+# ── R5 审查修复回归：F217 / F226 / F286 ─────────────────────────────────
+
+
+def test_f217_feishu_path_token_masked_in_views(env):
+    """飞书 webhook 令牌在路径中：创建/清单/单条/健康视图一律掩码。"""
+    path_secret = "FS_PATH_SECRET_9f8e7d6c"
+    feishu_url = f"https://open.feishu.cn/open-apis/bot/v2/hook/{path_secret}"
+    created = env.client.post(
+        "/api/v1/projects/p1/notification-subscriptions",
+        json={"channel": "feishu", "target_url": feishu_url,
+              "channel_config": {"sign_key": FS_SECRET}})
+    assert created.status_code == 201, created.text
+    sub_id = created.json()["subscription"]["id"]
+    listing = env.client.get("/api/v1/projects/p1/notification-subscriptions")
+    single = env.client.get(
+        f"/api/v1/projects/p1/notification-subscriptions/{sub_id}")
+    health = env.client.get("/api/v1/projects/p1/notification-deliveries/health")
+    assert listing.status_code == single.status_code == health.status_code == 200
+    expected = "https://open.feishu.cn/open-apis/bot/v2/hook/********"
+    assert created.json()["subscription"]["target_url"] == expected
+    assert listing.json()["items"][0]["target_url"] == expected
+    assert single.json()["subscription"]["target_url"] == expected
+    assert health.json()["items"][0]["target_url"] == expected
+    for body in (created, listing, single, health):
+        assert path_secret not in body.text
+
+
+def test_f217_im_handshake_error_sanitized():
+    """IM 探针握手异常文本经统一脱敏（路径令牌与 query 凭证不回显）。"""
+    import requests
+
+    from app.services.workflow_runtime.notification_channels import (
+        get_adapter,
+    )
+    from app.services.workflow_runtime.notification_channels.registry import (
+        perform_channel_handshake,
+    )
+
+    path_secret = "FS_ERR_PATH_SECRET"
+    url = (f"https://open.feishu.cn/open-apis/bot/v2/hook/{path_secret}"
+           "?access_token=tok-secret")
+
+    def _raise(*args, **kwargs):
+        raise requests.ConnectionError(
+            f"Max retries exceeded with url: {url}")
+
+    ok, info = perform_channel_handshake(
+        get_adapter("feishu"), target_url=url,
+        secret_digest="ab" * 32, config={"sign_key": FS_SECRET},
+        http_post=_raise)
+    assert ok is False
+    assert path_secret not in info["error"]
+    assert "tok-secret" not in info["error"]
+    assert FS_SECRET not in info["error"]
+    assert len(info["error"]) <= 200
+
+
+def test_f286_im_secret_must_match_channel_config_sign_key(db):
+    """IM 创建同时传不同 secret 与 sign_key → typed 拒收；只传其一时响应
+    secret 与实际加签密钥一致。"""
+    with pytest.raises(ND.DeliveryError) as ei:
+        _create(
+            db, channel="feishu",
+            target_url="https://open.feishu.cn/open-apis/bot/v2/hook/h",
+            channel_config={"sign_key": FS_SECRET},
+            secret="whsec_different_secret")
+    assert ei.value.code == "CHANNEL_CONFIG_INVALID"
+
+    sub, plaintext = _create(
+        db, channel="feishu",
+        target_url="https://open.feishu.cn/open-apis/bot/v2/hook/h2",
+        channel_config={"sign_key": FS_SECRET})
+    assert plaintext == FS_SECRET
+    assert sub.channel_config["sign_key"] == FS_SECRET
+    assert sub.secret_digest == ND.secret_digest_of(FS_SECRET)
+
+    sub2, plaintext2 = _create(
+        db, channel="dingtalk",
+        target_url="https://oapi.dingtalk.com/robot/send?access_token=t2",
+        secret="whsec_explicit")
+    assert plaintext2 == "whsec_explicit"
+    assert sub2.channel_config["sign_key"] == "whsec_explicit"
+
+
+def test_f226_email_digest_honors_outbound_wallclock_and_releases_slot(
+        db, monkeypatch):
+    """邮件摘要经统一出站执行器：硬墙钟超时映射 Timeout 且归还槽位。"""
+    monkeypatch.setenv("GIS_SMTP_HOST", "127.0.0.1")
+    monkeypatch.setenv("GIS_SMTP_PORT", "25")
+    monkeypatch.setenv("GIS_SMTP_FROM", "f@x.io")
+    monkeypatch.setattr(ND, "WALL_CLOCK_TIMEOUT_S", 0.2)
+    sub, _ = _email_sub(db)
+    note = _note(db, "n-email-timeout")
+    started, gate = threading.Event(), threading.Event()
+
+    def _blocking_send(*args, **kwargs):
+        started.set()
+        gate.wait(timeout=5.0)
+
+    now = datetime(2026, 12, 22, 12, 0, 0)
+    with pytest.raises(Exception) as ei:
+        ED.deliver_email_digest(
+            db, sub, note, smtp_send=_blocking_send, now=now)
+    assert "Timeout" in type(ei.value).__name__
+    assert started.is_set()
+
+    gate.set()
+    sent = []
+    status, _text = ED.deliver_email_digest(
+        db, sub, note, smtp_send=lambda *a: sent.append(a), now=now)
+    assert status == 200
+    assert len(sent) == 1
+
+
+def test_f226_email_window_finds_matches_beyond_first_200(db, monkeypatch):
+    """繁忙项目窗口内 >200 条通知：匹配过滤下推 SQL，较晚匹配不漏报。"""
+    monkeypatch.setenv("GIS_SMTP_HOST", "127.0.0.1")
+    monkeypatch.setenv("GIS_SMTP_PORT", "25")
+    monkeypatch.setenv("GIS_SMTP_FROM", "f@x.io")
+    sub, _ = _email_sub(db, event_types=["budget_threshold_exceeded"])
+    base = datetime(2026, 12, 22, 1, 0, 0)
+    rows = [
+        WorkflowNotification(
+            id=f"noise-{i}", project_id=PROJ, type="sla_recovered",
+            payload_json={"workflow_id": "w1"},
+            created_at=base + timedelta(seconds=i))
+        for i in range(230)
+    ]
+    rows += [
+        WorkflowNotification(
+            id=f"match-{i}", project_id=PROJ,
+            type="budget_threshold_exceeded",
+            payload_json={"workflow_id": "w1"},
+            created_at=base + timedelta(seconds=300 + i))
+        for i in range(10)
+    ]
+    db.add_all(rows)
+    db.commit()
+    notes = ED.window_events(
+        db, sub, now=datetime(2026, 12, 22, 12, 0, 0), limit=20)
+    assert [n.id for n in notes] == [f"match-{i}" for i in range(10)]

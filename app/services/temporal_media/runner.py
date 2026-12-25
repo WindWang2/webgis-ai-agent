@@ -15,11 +15,12 @@ from typing import Any, Callable, Dict, List, Optional
 
 from .contracts import MAX_TEMP_BYTES, TemporalMediaError
 from .encode import build_encoded_frames, encode_media
-from .manifest import build_manifest, package_evidence, publish_manifest
+from .manifest import build_manifest, package_evidence, stage_manifest_exports
 from .render import build_compile_doc, render_digital_frame
 from .store import (
-    cache_dir, cached_frame, frame_key, is_cancelled, job_dir, load_plan,
-    put_cached_frame, update_state,
+    cache_dir, cached_frame, commit_staged_exports, discard_staged_exports,
+    frame_key, is_cancelled, job_dir, load_plan, put_cached_frame,
+    update_state,
 )
 from .verify import verify_delivery
 
@@ -95,6 +96,7 @@ def execute_media_job(
             except Exception:  # noqa: BLE001 — 进度上报绝不阻断交付
                 pass
 
+    staged_exports: Optional[List[Dict[str, Any]]] = None
     try:
         if cancelled():
             raise _Cancel()
@@ -219,8 +221,9 @@ def execute_media_job(
         publish_state(lambda s: _phase_mutate(s, "publishing", 92, "原子发布与授权下载"))
         manifest = build_manifest(plan, effective, media, verification, digital)
         evidence_zip = package_evidence(manifest, frames_dir, svgs_dir)
-        artifacts = publish_manifest(plan, principal, job_id, manifest,
-                                     media, evidence_zip)
+        # 先只写隐藏 staging；终态 CAS 成功后才 rename 到 exports 根。
+        artifacts, staged_exports = stage_manifest_exports(
+            plan, principal, job_id, manifest, media, evidence_zip)
 
         def finalize(state: Dict[str, Any]) -> None:
             state["status"] = "completed"
@@ -236,8 +239,17 @@ def execute_media_job(
             state["error"] = None
         final = update_state(principal, job_id, finalize)
         if final.get("status") != "completed":
+            discard_staged_exports(staged_exports)
+            staged_exports = None
             return {"status": "cancelled", "job_id": job_id,
                     "message": "取消终态保持，迟到成果未登记"}
+        try:
+            commit_staged_exports(staged_exports)
+        except BaseException:
+            discard_staged_exports(staged_exports)
+            staged_exports = None
+            raise
+        staged_exports = None
         return {
             "status": "completed",
             "job_id": job_id,
@@ -275,6 +287,8 @@ def execute_media_job(
         }))
         raise
     finally:
+        if staged_exports:
+            discard_staged_exports(staged_exports)
         _cleanup(work)
 
 

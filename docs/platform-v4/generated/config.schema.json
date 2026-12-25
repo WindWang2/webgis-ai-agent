@@ -651,7 +651,7 @@
       "type": "string"
     },
     "OWNER_TOKEN_QUERY_REJECT": {
-      "default": false,
+      "default": true,
       "title": "Owner Token Query Reject",
       "type": "boolean"
     },

@@ -10,9 +10,10 @@ import ipaddress
 import logging
 import re
 import socket
+import time
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote_plus, urlparse
 from typing import Dict, Any, Optional
 
 import requests.adapters
@@ -131,6 +132,11 @@ class DataFabricSecurity:
         r"([^=&#;]*(?:token|key|secret|passw|signature|sig|credential|auth)[^=&#;]*)"
         r"=([^&#;]*)"
     )
+    # F217：百分号编码参数名（access_%74oken=…）绕过旧正则；键名解码后再判定。
+    _QUERY_SECRET_KEY_RE = re.compile(
+        r"(?i)(?:token|key|secret|passw|signature|sig|credential|auth)"
+    )
+    _QUERY_PAIR_SEPARATOR_RE = re.compile(r"([&;])")
 
     @classmethod
     def _redact_query_values(cls, url: str) -> str:
@@ -139,11 +145,24 @@ class DataFabricSecurity:
             return url
         query = match.group(1)
 
-        def _sub(m: "re.Match[str]") -> str:
-            # 保留 =（token=********）—— 可读性：键与遮蔽值的边界清晰。
-            return m.group(1) + m.group(2) + "=********"
-
-        return url[: match.start(1)] + cls._QUERY_SECRET_NAME_RE.sub(_sub, query) + url[match.end(1):]
+        redacted_parts = []
+        for index, part in enumerate(cls._QUERY_PAIR_SEPARATOR_RE.split(query)):
+            if index % 2 == 1 or "=" not in part:
+                redacted_parts.append(part)
+                continue
+            key, _sep, _value = part.partition("=")
+            # 反复解码直到稳定（覆盖双重百分号编码）；只解码键名，原键保留。
+            decoded_key = key
+            for _ in range(3):
+                next_key = unquote_plus(decoded_key)
+                if next_key == decoded_key:
+                    break
+                decoded_key = next_key
+            if cls._QUERY_SECRET_KEY_RE.search(decoded_key):
+                redacted_parts.append(f"{key}=********")
+            else:
+                redacted_parts.append(part)
+        return url[: match.start(1)] + "".join(redacted_parts) + url[match.end(1):]
 
     @staticmethod
     def validate_url(
@@ -456,6 +475,40 @@ class DataFabricSecurity:
         hostport = match.group(2).rsplit("@", 1)[1]
         return DataFabricSecurity._redact_query_values(
             match.group(1) + hostport + url[match.end():])
+
+    # F219：查询结果 metadata 可携带嵌套 URL；出口递归脱敏（URL 凭证/敏感键）。
+    _METADATA_SENSITIVE_KEY_RE = re.compile(
+        r"(?i)(token|secret|passw|signature|credential|authorization|"
+        r"api[_-]?key|access[_-]?key|private[_-]?key|session[_-]?token|cookie|"
+        r"(?:^|[_-])auth(?:$|[_-])|(?:^|[_-])pwd(?:$|[_-]))"
+    )
+
+    @classmethod
+    def sanitize_metadata(cls, value: Any) -> Any:
+        """Recursively redact credentials embedded in metadata (F219).
+
+        Builds a copy: strings pass through ``redact_url`` (userinfo + sensitive
+        query values); dicts/lists recurse; credential-shaped dict keys are
+        masked regardless of value type. Non-URL strings are unchanged.
+        """
+        def _walk(item: Any) -> Any:
+            if isinstance(item, dict):
+                out: Dict[str, Any] = {}
+                for key, val in item.items():
+                    if isinstance(key, str) and cls._METADATA_SENSITIVE_KEY_RE.search(key):
+                        out[key] = "********"
+                    else:
+                        out[key] = _walk(val)
+                return out
+            if isinstance(item, list):
+                return [_walk(v) for v in item]
+            if isinstance(item, tuple):
+                return [_walk(v) for v in item]
+            if isinstance(item, str):
+                return DataFabricSecurity.redact_url(item)
+            return item
+
+        return _walk(value)
 
     @staticmethod
     def sanitize_profile_dict(profile_dict: Dict[str, Any]) -> Dict[str, Any]:
@@ -828,16 +881,24 @@ _MIN_HTTP_BODY_CAP = 16 * 1024 * 1024
 
 def bounded_get(session: requests.Session, url: str, *, params: Optional[Mapping[str, Any]] = None,
                 timeout: Any = 15, max_bytes: Optional[int] = None,
-                headers: Optional[Mapping[str, str]] = None) -> bytes:
-    """流式 + 有界 GET：Content-Length 预检 + 解压后逐块字节上限。
+                headers: Optional[Mapping[str, str]] = None,
+                deadline_s: Optional[float] = None) -> bytes:
+    """流式 + 有界 GET：Content-Length 预检 + 解压后逐块字节上限 + 总墙钟。
 
-    返回 ``bytes``；超限抛 ``SourceBadResponseError``（typed）。
-    所有 HTTP adapter 的 GET 都应经此（禁止裸 ``resp.content``）。
+    返回 ``bytes``；超限抛 ``SourceBadResponseError``，总墙钟超时抛
+    ``SourceTimeoutError``（均为 typed）。所有 HTTP adapter 的 GET 都应经此
+    （禁止裸 ``resp.content``）。``deadline_s`` 缺省取全局
+    ``total_query_timeout()``（慢滴源不得长期占用 worker）。
     """
-    from app.services.data_fabric.errors import SourceBadResponseError
-    from app.services.data_fabric.limits import max_response_bytes
+    from app.services.data_fabric.errors import SourceBadResponseError, SourceTimeoutError
+    from app.services.data_fabric.limits import max_response_bytes, total_query_timeout
 
     cap = max_bytes or max(max_response_bytes(), _MIN_HTTP_BODY_CAP)
+    overall_deadline_s = (
+        float(total_query_timeout()) if deadline_s is None
+        else max(float(deadline_s), 0.0)
+    )
+    deadline_at = time.monotonic() + overall_deadline_s
     resp = session.get(
         url, params=params, timeout=timeout, stream=True,
         headers=headers, allow_redirects=True,
@@ -860,6 +921,14 @@ def bounded_get(session: requests.Session, url: str, *, params: Optional[Mapping
     total = 0
     try:
         for chunk in resp.iter_content(chunk_size=256 * 1024):
+            if time.monotonic() > deadline_at:
+                raise SourceTimeoutError(
+                    f"response exceeded overall deadline ({overall_deadline_s:.1f}s)",
+                    details={
+                        "deadline_s": overall_deadline_s,
+                        "bytes_so_far": total,
+                    },
+                )
             if not chunk:
                 continue
             total += len(chunk)
@@ -876,12 +945,14 @@ def bounded_get(session: requests.Session, url: str, *, params: Optional[Mapping
 
 def safe_json_get(session: requests.Session, url: str, *, params: Optional[Mapping[str, Any]] = None,
                   timeout: Any = 15, max_bytes: Optional[int] = None,
-                  headers: Optional[Mapping[str, str]] = None) -> Any:
+                  headers: Optional[Mapping[str, str]] = None,
+                  deadline_s: Optional[float] = None) -> Any:
     """bounded_get + JSON 解析（depth/size 由字节上限间接约束）。"""
     import json as _json
 
     body = bounded_get(session, url, params=params, timeout=timeout,
-                       max_bytes=max_bytes, headers=headers)
+                       max_bytes=max_bytes, headers=headers,
+                       deadline_s=deadline_s)
     return _json.loads(body.decode("utf-8", errors="strict"))
 
 

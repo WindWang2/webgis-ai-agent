@@ -250,6 +250,54 @@ async def test_async_queue_full_is_typed_409(
         entry["release"].set()
 
 
+async def test_async_queue_cap_counts_queued_rows_from_other_instance(
+    async_exec_env, owned_headers, new_session_id
+):
+    """F252：跨实例排队帽 —— 其他实例已落库的 queued 行也占用本会话容量。
+
+    本进程内存队列为空（queued_count == 0），但 DB 中该会话已有
+    MAX_QUEUE_PER_SESSION 条 queued 行；新提交必须被 409 拒绝且不新增行。
+    """
+    from app.models.python_exec_run import PythonExecSessionLock
+    from app.services.python_exec import run_lock
+
+    client, sessions, _ = async_exec_env
+    sid = new_session_id()
+    await _make_session(sessions, sid)
+    cap = executor.MAX_QUEUE_PER_SESSION
+    async with sessions.begin() as db:
+        for index in range(cap):
+            db.add(PythonExecRun(
+                id=f"other-{sid[-8:]}-{index}",
+                session_id=sid,
+                status="queued",
+                mode="async",
+                script_label="<inline>",
+            ))
+    assert executor.queued_count(sid) == 0
+
+    resp = await client.post(
+        RUNS.format(sid) + "?mode=async", headers=owned_headers,
+        json={"code": "overflow"},
+    )
+    assert resp.status_code == 409, resp.text
+    assert "队列已满" in resp.json()["detail"]
+
+    async with sessions() as db:
+        rows = (
+            await db.execute(select(PythonExecRun).where(PythonExecRun.session_id == sid))
+        ).scalars().all()
+        assert len(rows) == cap
+        lock_rows = (
+            await db.execute(
+                select(PythonExecSessionLock).where(
+                    PythonExecSessionLock.session_id == run_lock.queue_admission_key(sid)
+                )
+            )
+        ).scalars().all()
+        assert lock_rows == [], "queue admission lock must be released on rejection"
+
+
 async def test_sync_mode_still_defaults_and_rejects_busy(
     async_exec_env, owned_headers, controllable_runner, new_session_id
 ):

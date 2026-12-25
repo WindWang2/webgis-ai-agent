@@ -196,3 +196,103 @@ def test_project_write_authority_checked_before_workflow_side_effects(client, mo
     response = client.post(f"/api/v1/workflow-runtime/{route}", json=payload, headers=_AUTH)
     assert response.status_code == 404, response.text
     assert calls == [("victim-project", "alice")]
+
+
+def test_f248_publish_checks_project_scope_and_write(client, monkeypatch):
+    """R5 F248：发布必须带匹配的 project_id 且通过项目写权限校验。"""
+    from fastapi import HTTPException
+    from app.api.routes import workflow_runtime as WR
+
+    async def _auth(project_id, user):
+        if project_id not in ("", "p1"):
+            raise HTTPException(status_code=404, detail="not found")
+
+    monkeypatch.setattr(WR, "_authorize_project_write", _auth)
+    reg = client.post("/api/v1/workflow-runtime/packages/register", json={
+        "query": "对工厂污染源周边做缓冲区分析并评估影响范围",
+        "project_id": "p1",
+    }, headers=_AUTH)
+    assert reg.status_code == 200, reg.text
+    pkg = reg.json()["package"]
+    url = f"/api/v1/workflow-runtime/packages/{pkg['package_id']}/publish"
+    # 缺 project_id（空串）不会命中 p1 的包行
+    assert client.post(url, json={"version": pkg["version"]},
+                       headers=_AUTH).status_code == 404
+    # 只有读权限的项目 p2：写权限检查拒绝
+    assert client.post(url, json={"version": pkg["version"], "project_id": "p2"},
+                       headers=_AUTH).status_code == 404
+    ok = client.post(url, json={"version": pkg["version"], "project_id": "p1"},
+                     headers=_AUTH)
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["package"]["status"] == "published"
+
+
+def test_f286_anonymous_instance_owner_scope_roundtrip(client, monkeypatch):
+    """R5 F286：匿名按 session_id 创建实例后，后续读/列表使用同一派生域。"""
+    from contextlib import asynccontextmanager
+    from fastapi import FastAPI
+    from app.api.routes import workflow_runtime as WR
+    from app.core.auth import get_current_user
+    from app.core.database import Base as _Base
+    from app.models.db_model import Conversation
+    from app.services import org_quota
+
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False},
+        poolclass=StaticPool)
+    _Base.metadata.create_all(engine)
+    fac = sessionmaker(bind=engine)
+    with fac() as db:
+        db.add(Conversation(id="sess-anon", user_id=None, owner_token="tok-anon"))
+        db.commit()
+    monkeypatch.setattr("app.core.database.SessionLocal", fac)
+
+    @asynccontextmanager
+    async def _admission(user):
+        yield "1"
+
+    async def _enforce(user, **kwargs):
+        return "1"
+
+    monkeypatch.setattr(org_quota, "serialized_admission", _admission)
+    monkeypatch.setattr(org_quota, "enforce_for_principal", _enforce)
+    anon = {"user_id": "anonymous", "role": "anonymous"}
+    mini = FastAPI()
+    mini.include_router(WR.router, prefix="/api/v1")
+    mini.dependency_overrides[get_current_user] = lambda: anon
+    try:
+        from app.services.workflow_runtime import service as SV
+        from app.services.workflow_runtime.service import owner_scope_for
+
+        session_owner = owner_scope_for(anon, "sess-anon")
+        compiled = SV._service.compile_and_register(
+            "对工厂污染源周边做缓冲区分析并评估影响范围",
+            owner_scope=session_owner, project_id="", org_id="1")
+        pkg = compiled["package"]
+        with TestClient(mini) as mini_client:
+            created = mini_client.post(
+                "/api/v1/workflow-runtime/instances",
+                json={"package_id": pkg["package_id"], "version": pkg["version"],
+                      "session_id": "sess-anon"},
+                headers={**_AUTH, "X-Session-Token": "tok-anon"})
+            assert created.status_code == 200, created.text
+            instance_id = created.json()["instance"]["instance_id"]
+            # 同一会话凭证 → 可读（修复前 owner 为 "anonymous" 恒 404）
+            detail = mini_client.get(
+                f"/api/v1/workflow-runtime/instances/{instance_id}",
+                headers={**_AUTH, "X-Session-Token": "tok-anon"})
+            assert detail.status_code == 200, detail.text
+            # 无会话凭证 → 不泄露存在性
+            denied = mini_client.get(
+                f"/api/v1/workflow-runtime/instances/{instance_id}",
+                headers=_AUTH)
+            assert denied.status_code == 404
+            listed = mini_client.get(
+                "/api/v1/workflow-runtime/instances",
+                params={"session_id": "sess-anon"},
+                headers={**_AUTH, "X-Session-Token": "tok-anon"})
+            assert listed.status_code == 200, listed.text
+            assert any(r["instance_id"] == instance_id
+                       for r in listed.json()["instances"])
+    finally:
+        engine.dispose()

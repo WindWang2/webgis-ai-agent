@@ -90,6 +90,8 @@ def _parse_coordinates(raw: Any) -> tuple[Optional[List[List[float]]], Optional[
             return None, f"coordinates[{i}] 非数值"
         if not (math.isfinite(lng) and math.isfinite(lat)):
             return None, f"coordinates[{i}] 非有限值"
+        if not (-180.0 <= lng <= 180.0 and -90.0 <= lat <= 90.0):
+            return None, f"coordinates[{i}] 超出 WGS84 合法域"
         out.append([lng, lat])
     return out, None
 

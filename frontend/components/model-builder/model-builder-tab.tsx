@@ -17,7 +17,7 @@
  *   实例节点态经 run-overlay 纯函数映射为画布描边/徽标。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { FolderOpen, Redo2, Undo2 } from 'lucide-react';
 import { useT } from '@/lib/i18n/useT';
 import { useHudStore } from '@/lib/store/useHudStore';
@@ -45,7 +45,7 @@ import {
   type ModelFinding,
   type DraftExecutionValidationResult,
 } from '@/lib/api/model-authoring';
-import { getSessionIdentity } from '@/lib/store/session-identity';
+import { getSessionIdentity, subscribeSessionIdentity } from '@/lib/store/session-identity';
 import { TracePromotionPanel } from './trace-promotion-panel';
 import {
   canConnect,
@@ -104,6 +104,11 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
   // 批量运行入口的文案走 batchRuns ns（入口按钮属于批量生产工作台词表）。
   const batchT = useT('batchRuns');
   const projectId = useHudStore((s) => s.activeProjectId);
+  const batchSessionId = useSyncExternalStore(
+    subscribeSessionIdentity,
+    () => getSessionIdentity().sessionId,
+    () => undefined,
+  );
 
   /* ── 能力目录（一次性 fetch + 手动重试） ── */
   const [caps, setCaps] = useState<ModelCapabilities | null>(null);
@@ -820,7 +825,7 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
           {/* 批量生产工作台折叠区：面板本体自带 预检→确认→提交→监控 全链路。 */}
           {batchOpen && (
             <div data-testid="batch-run-section" className="rounded-sm border border-edge-subtle p-2">
-              <BatchRunPanel ownerToken={ownerToken} />
+              <BatchRunPanel ownerToken={ownerToken} sessionId={batchSessionId} />
             </div>
           )}
 

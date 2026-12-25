@@ -32,6 +32,7 @@ from app.schemas.data_fabric_schema import (
 )
 from app.services.data_fabric.base_adapter import GeospatialDataSourceAdapter
 from app.services.data_fabric.errors import (
+    QueryUnsupportedError,
     SourceBadResponseError,
     SourceUnreachableError,
 )
@@ -237,13 +238,54 @@ class GeojsonUrlAdapter(GeospatialDataSourceAdapter):
             "source_type": "geojson_url",
         }
 
+    @staticmethod
+    def _reject_unsupported_query_clauses(query_spec: Optional[QuerySpec]) -> None:
+        """F261：单文件源不能下推空间/属性/偏移/投影；静默忽略会返回错行集。"""
+        if query_spec is None:
+            return
+        unsupported = []
+        if getattr(query_spec, "bbox", None):
+            unsupported.append("bbox")
+        if getattr(query_spec, "where", None) or getattr(query_spec, "filter_expr", None):
+            unsupported.append("where")
+        if getattr(query_spec, "datetime_range", None):
+            unsupported.append("datetime_range")
+        if getattr(query_spec, "fields", None) or getattr(query_spec, "columns", None):
+            unsupported.append("fields")
+        offset = getattr(query_spec, "offset", 0) or 0
+        if offset:
+            unsupported.append("offset")
+        if getattr(query_spec, "zoom", None) is not None:
+            unsupported.append("zoom")
+        if getattr(query_spec, "tile_coords", None):
+            unsupported.append("tile_coords")
+        if unsupported:
+            raise QueryUnsupportedError(
+                "geojson_url is a single-file source and cannot apply "
+                f"{', '.join(unsupported)}; only limit is supported",
+                details={"unsupported": unsupported, "supported": ["limit"]},
+            )
+
     def query(self, dataset_id: str, query_spec: Optional[QuerySpec]) -> QueryResult:
         import time as _time
 
         t0 = _time.monotonic()
+        self._reject_unsupported_query_clauses(query_spec)
         requested = getattr(query_spec, "limit", None) if query_spec else None
-        limit = int(requested) if requested else max_features()
+        # F261：limit=0 是合法空页（旧写法 `if requested` 把它回退成 max_features）。
+        limit = (
+            min(max(int(requested), 0), max_features())
+            if requested is not None else max_features()
+        )
         bounded, truncated, total = self._bounded_features(limit)
+        metadata = DataFabricSecurity.sanitize_metadata({
+            "source_url": DataFabricSecurity.redact_url(self.url),
+            "bounded_by": "feature_cap",
+            # 评审 F6：单文件 GeoJSON 无服务端谓词——如实披露未求值。
+            "filters_not_evaluated": True,
+        })
+        if isinstance(metadata.get("source_url"), str):
+            metadata["source_url"] = metadata["source_url"][:200]
         return QueryResult(
             dataset_id=str(dataset_id),
             query_spec=query_spec,
@@ -255,12 +297,7 @@ class GeojsonUrlAdapter(GeospatialDataSourceAdapter):
             is_pushed_down=False,  # 截断发生在取回后（诚实披露）
             payload_type="geojson",
             execution_time_seconds=round(_time.monotonic() - t0, 3),
-            metadata={
-                "source_url": self.url[:200],
-                "bounded_by": "feature_cap",
-                # 评审 F6：单文件 GeoJSON 无服务端谓词——如实披露未求值。
-                "filters_not_evaluated": True,
-            },
+            metadata=metadata,
         )
 
     def health(self) -> DataFabricHealth:

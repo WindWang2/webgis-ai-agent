@@ -50,6 +50,37 @@ def _enabled() -> bool:
     return os.getenv("GIS_WORKFLOW_RUNTIME_V6", "1") not in ("0", "false", "False")
 
 
+def _compiler_gate_fingerprint() -> str:
+    """Current compiler/registry version fingerprint for the recompile gate (F268).
+
+    Stored ``package_fingerprint`` only changes *after* a recompile; the gate
+    must also include current compiler/registry versions so a package or
+    registry upgrade triggers a fresh compile instead of matching the old gate.
+    """
+    try:
+        from app.services.gis_harness.recipes import get_recipe_registry
+        from app.services.gis_harness.workflow_v4.compiler_v4 import (
+            WORKFLOW_COMPILER_VERSION,
+        )
+        from app.services.gis_harness.workflow_v4.methodology import (
+            get_methodology_registry,
+        )
+        from app.services.gis_harness.workflow_v4.package import (
+            WORKFLOW_PACKAGE_SCHEMA_VERSION,
+        )
+
+        return "|".join((
+            str(WORKFLOW_COMPILER_VERSION),
+            str(WORKFLOW_PACKAGE_SCHEMA_VERSION),
+            str(get_recipe_registry().content_fingerprint() or ""),
+            str(get_methodology_registry().fingerprint or ""),
+        ))
+    except Exception:  # noqa: BLE001 — version probe failure must not block runtime
+        logger.debug("[RuntimeBridge] compiler gate fingerprint unavailable",
+                     exc_info=True)
+        return ""
+
+
 # ── node_id 命名空间（typed DAG 约定，唯一权威）──────────────────────────
 
 def capability_node_id(capability: str) -> str:
@@ -517,15 +548,45 @@ def derive_runtime_block(
                 else "reuse_unsafe:workflow_package")
             forced_recompute.append(node_id)
     if forced_recompute:
-        if recompute_plan is None:
-            from app.services.gis_harness.workflow_v4.recompute import (
-                RecomputePlan,
+        from app.services.gis_harness.workflow_v4.recompute import (
+            WorkflowChange,
+            compute_affected_subgraph,
+        )
+
+        # F268: artifact 失活/package 变更的强制重算必须走受影响子图闭包，
+        # 不能只标种子节点 —— 下游 satisfied 节点仍复用会产出陈旧组合。
+        forced_changes = [
+            WorkflowChange(
+                dimension="data", target_kind="node", target=nid,
+                detail="reuse_unsafe",
             )
-            recompute_plan = RecomputePlan()
-        merged = sorted(set(recompute_plan.recompute) | set(forced_recompute))
-        recompute_plan.recompute = merged[:32]
-        recompute_plan.reuse = sorted(
-            n for n in recompute_plan.reuse if n not in forced_recompute)
+            for nid in forced_recompute
+        ]
+        closure_plan = compute_affected_subgraph(dag, forced_changes)
+        affected = sorted(set(closure_plan.recompute) | set(forced_recompute))
+        by_node = {item["node_id"]: item for item in nodes_out}
+        for nid in affected:
+            item = by_node.get(nid)
+            if item is None or item["state"] != "satisfied":
+                continue
+            item["state"] = "stale"
+            if not item["stale_reason"]:
+                item["stale_reason"] = (
+                    "upstream_stale" if nid not in forced_recompute
+                    else "reuse_unsafe")
+        if recompute_plan is None:
+            recompute_plan = closure_plan
+            recompute_plan.recompute = list(recompute_plan.recompute[:32])
+        else:
+            merged = sorted(set(recompute_plan.recompute) | set(affected))
+            recompute_plan.recompute = merged[:32]
+            recompute_plan.reuse = sorted(
+                n for n in recompute_plan.reuse if n not in set(affected))
+            dims = list(recompute_plan.changed_dimensions or [])
+            for dim in closure_plan.changed_dimensions or ["data"]:
+                if dim not in dims:
+                    dims.append(dim)
+            recompute_plan.changed_dimensions = dims[:5]
         recompute_plan.explanations = list(recompute_plan.explanations) + [
             f"reuse=unsafe → 保守重算: {','.join(forced_recompute[:4])}",
         ]
@@ -570,6 +631,7 @@ def derive_runtime_block(
             chapter.get("workflow_contract") or "",
         ),
         "package": package_fp,
+        "compiler": _compiler_gate_fingerprint(),
     })
     prev_revision = 0
     prev_fp = ""
@@ -658,13 +720,15 @@ async def maybe_update_runtime_projection(
     stored = chapter.get(WORKFLOW_RUNTIME_KEY)
     package_fp = str((stored or {}).get("package_fingerprint") or "") \
         if isinstance(stored, dict) else ""
+    compiler_fp = _compiler_gate_fingerprint()
     rows_fp = rows_fingerprint(chapter)
     gate = canonical_fingerprint({
         "gate": gate_fingerprint(
             rows_fp, revision, render_seq, chapter.get("workflow_contract") or ""),
-        # 门不含 package 指纹本身（派生前未知）；rows/contract 变化已覆盖
-        # 重编译触发面（package 是编译的确定性产物）。
+        # F268: package_fp 是已持久化的旧包指纹；当前编译器/注册表版本
+        # 必须入键，否则升级后旧门仍匹配 → 跳过重编译。
         "package": package_fp,
+        "compiler": compiler_fp,
     })
     if (
         not force
@@ -714,8 +778,9 @@ async def maybe_update_runtime_projection(
             fresh_gate = canonical_fingerprint({
                 "gate": gate_fingerprint(
                     rows_fp, fresh_revision, fresh_render_seq,
-                    chapter.get("workflow_contract") or ""),
+                    fresh.gis_chapter.get("workflow_contract") or ""),
                 "package": package_fp,
+                "compiler": compiler_fp,
             })
             if fresh_gate != gate:
                 return None

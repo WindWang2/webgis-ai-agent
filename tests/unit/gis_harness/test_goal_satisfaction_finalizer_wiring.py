@@ -192,16 +192,19 @@ def test_receipt_evidence_rows_delivery_binds_export_id():
                       "scope_missing_ids": []}]}}
     rows = receipt_evidence_rows(bundle, session_id="s1")
     ids = [r.id for r in rows]
-    assert "export_receipt:delivery:csv" in ids
-    row = next(r for r in rows if r.id == "export_receipt:delivery:csv")
+    # F223：证据 id 绑定 job 身份（同格式多尝试不再塌缩同一 id）。
+    assert "export_receipt:delivery:csv:j1" in ids
+    row = next(r for r in rows if r.id == "export_receipt:delivery:csv:j1")
     assert row.status.value == "present"
     assert row.detail.startswith("delivery:")
+    assert row.ref == "j1"
+    assert row.revision == "x" * 64  # 内容哈希进入 revision 绑定
     # 注册进证据面（delivery_expected 需求绑定路径）
     chapter = {"query": "q", "intent": {"export_intents": ["csv"]},
                "analysis_steps": []}
     evidence = build_evidence_registry(chapter, _product(), None,
                                        receipts=bundle)
-    assert any(e.id == "export_receipt:delivery:csv" for e in evidence)
+    assert any(e.id == "export_receipt:delivery:csv:j1" for e in evidence)
 
 
 def test_receipt_evidence_rows_cancelled_delivery_absent():
@@ -210,7 +213,8 @@ def test_receipt_evidence_rows_cancelled_delivery_absent():
         "delivery": [{"delivery_id": "d9", "job_id": "j9",
                       "format": "shp", "status": "cancelled"}]}}
     rows = receipt_evidence_rows(bundle, session_id="s1")
-    row = next(r for r in rows if r.id == "export_receipt:delivery:shp")
+    row = next(r for r in rows
+               if r.id.startswith("export_receipt:delivery:shp:"))
     assert row.status.value == "absent"  # A19：取消 ≠ complete
 
 
@@ -403,3 +407,69 @@ def test_delivery_receipt_selection_matches_fmt_token_exactly():
     out_ok = _eval_export_requirement(req, evidence_ok, receipts=bundle_ok)
     assert "export_receipt_absent" not in out_ok.missing
     assert out_ok.failed_rule != "export_receipt_absent"
+
+
+# ── F223：回执目标/源绑定 + 重试不被旧失败污染 ──────────────────────────
+
+def test_delivery_retry_new_success_not_contaminated_by_old_failed():
+    """F223：同格式历史失败回执不得污染当前成功重试的裁决。"""
+    chapter = {"query": "q", "intent": {"export_intents": ["csv"]},
+               "analysis_steps": []}
+    bundle = {"session_id": "s1", "families": {
+        "edit": [], "compute": [], "import": [], "raster": [], "refresh": [],
+        "delivery": [
+            {"delivery_id": "d-old", "job_id": "j-old", "format": "csv",
+             "status": "failed", "filename": "a.csv", "row_count": 0,
+             "created_at": "2026-12-25T00:00:00+00:00"},
+            {"delivery_id": "d-new", "job_id": "j-new", "format": "csv",
+             "status": "completed", "filename": "a.csv", "row_count": 5,
+             "content_sha256": "n" * 64, "scope_missing_ids": [],
+             "created_at": "2026-12-25T00:01:00+00:00"},
+        ]}}
+    report = evaluate_goal_satisfaction(chapter, map_product=_product(),
+                                        receipts=bundle)
+    v = next(v for v in report.requirements if v.requirement_id == "export:csv")
+    assert v.verdict.value == "fulfilled"
+
+
+def test_old_goal_delivery_receipt_does_not_back_new_goal():
+    """F223：旧目标/旧数据源的完成回执不得背书新目标未交付。"""
+    from app.services.gis_harness.goal_satisfaction import (
+        resolve_goal_contract,
+    )
+
+    chapter = {
+        "query": "新目标导出",
+        "intent": {"query": "新目标导出", "task": "distribution_overview",
+                   "scope": {"name": "成都"},
+                   "subject": {"category": "学校"},
+                   "export_intents": ["geojson"]},
+        "analysis_steps": [{"capability": "poi.query", "status": "complete",
+                            "bound_ref": "ref:dataset-new"}],
+    }
+    goal_id = resolve_goal_contract(chapter).goal_id
+    assert goal_id
+
+    def _bundle(goal: str, src: str):
+        return {"session_id": "s1", "families": {
+            "edit": [], "compute": [], "import": [], "raster": [],
+            "refresh": [],
+            "delivery": [{"delivery_id": "d1", "job_id": "j1",
+                          "format": "geojson", "status": "completed",
+                          "filename": "a.geojson", "row_count": 3,
+                          "content_sha256": "a" * 64, "scope_missing_ids": [],
+                          "goal_id": goal, "source_ref": src}]}}
+
+    old = _bundle("old-goal", "ref:dataset-old")
+    report_old = evaluate_goal_satisfaction(chapter, map_product=_product(),
+                                            receipts=old)
+    v_old = next(v for v in report_old.requirements
+                 if v.requirement_id == "export:geojson")
+    assert v_old.verdict.value != "fulfilled"
+
+    cur = _bundle(goal_id, "ref:dataset-new")
+    report_cur = evaluate_goal_satisfaction(chapter, map_product=_product(),
+                                            receipts=cur)
+    v_cur = next(v for v in report_cur.requirements
+                 if v.requirement_id == "export:geojson")
+    assert v_cur.verdict.value == "fulfilled"

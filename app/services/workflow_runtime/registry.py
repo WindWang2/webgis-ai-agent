@@ -162,43 +162,58 @@ class PackageRegistry:
 
     def publish(
         self, package_id: str, version: str, *, owner_scope: str,
-        project_id: Optional[str] = None,
+        project_id: Optional[str] = "", org_id: Optional[str] = None,
     ) -> PackageRecord | None:
-        """draft → published（幂等；已 published 原样返回）。"""
+        """draft → published（幂等；已 published 原样返回）。
+
+        R5 F248：发布条件必须带 project_id（空串 = 未归属项目的包行），
+        绝不再以 ``sa.true()`` 跨项目批量更新；提供 ``org_id`` 时同列
+        校验。匹配多行（历史脏数据/作用域异常）直接拒绝而非任改。"""
         from app.models.db_model import WorkflowPackageRow
 
         if len(owner_scope) > 40:
             raise ValueError("owner_scope exceeds40 characters")
         if is_validation_package(package_id):
             return None
-        project_filter = (
-            WorkflowPackageRow.project_id == (project_id or "")[:255]
-            if project_id is not None else sa.true()
-        )
+        project_scope = (project_id or "")[:255]
+        filters = [
+            WorkflowPackageRow.package_id == package_id,
+            WorkflowPackageRow.version == version,
+            WorkflowPackageRow.owner_scope == owner_scope,
+            WorkflowPackageRow.project_id == project_scope,
+        ]
+        if org_id:
+            filters.append(WorkflowPackageRow.org_id == str(org_id)[:255])
 
         try:
             with self._factory() as db:
+                matches = db.query(WorkflowPackageRow).filter(
+                    *filters).limit(2).all()
+                if len(matches) != 1:
+                    if len(matches) > 1:
+                        logger.warning(
+                            "[WorkflowRuntime] publish refused ambiguous scope "
+                            "package=%s version=%s", package_id, version)
+                    return None
+                row = matches[0]
+                if row.status == PKG_PUBLISHED:
+                    return _row_to_dict(row)
+                if row.status != PKG_DRAFT:
+                    return None
                 updated = db.execute(
                     sa.update(WorkflowPackageRow)
                     .where(
-                        WorkflowPackageRow.package_id == package_id,
-                        WorkflowPackageRow.version == version,
-                        WorkflowPackageRow.owner_scope == owner_scope,
-                        WorkflowPackageRow.status.in_((PKG_DRAFT, PKG_PUBLISHED)),
-                        project_filter,
+                        *filters,
+                        WorkflowPackageRow.status == PKG_DRAFT,
                     )
                     .values(status=PKG_PUBLISHED, published_at=_utcnow())
                 )
-                db.commit()
-                if updated.rowcount == 0:
+                if updated.rowcount != 1:
+                    db.rollback()
                     return None
-                row = db.query(WorkflowPackageRow).filter(
-                    WorkflowPackageRow.package_id == package_id,
-                    WorkflowPackageRow.version == version,
-                    WorkflowPackageRow.owner_scope == owner_scope,
-                    project_filter,
-                ).first()
-                return _row_to_dict(row) if row is not None else None
+                db.commit()
+                db.refresh(row)
+                return _row_to_dict(row)
         except OperationalError:
             logger.warning("[WorkflowRuntime] publish db busy", exc_info=True)
             return None

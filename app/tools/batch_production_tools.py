@@ -239,6 +239,7 @@ def register_batch_production_tools(registry: ToolRegistry) -> None:
                 project_id=project_id, model_slug=model_slug,
                 source_session_id=source_session_id,
                 children_json=children_json, axes_json=axes_json,
+                input_bindings_json=input_bindings_json,
                 expand_mode=expand_mode, failure_policy=failure_policy,
                 max_concurrency=max_concurrency,
                 deadline_per_child_s=deadline_per_child_s,

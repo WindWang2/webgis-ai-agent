@@ -171,3 +171,24 @@ describe('ReviewDrawer', () => {
     await waitFor(() => expect(screen.getByTestId('review-error').textContent).toContain('checkpoint_failed'));
   });
 });
+
+describe('ReviewDrawer — F231 详情乱序守卫', () => {
+  it('先点 A 再点 B：A 的迟到详情不覆盖 B 的详情，批准仍作用于 B', async () => {
+    const user = userEvent.setup();
+    let resolveA: (v: unknown) => void = () => {};
+    vi.mocked(getReviewProposalDetail).mockImplementation((pid: string) => {
+      if (pid === 'rp_1') return new Promise((resolve) => { resolveA = resolve; });
+      return Promise.resolve(DETAIL_APPROVED_CONFLICT);
+    });
+    vi.mocked(reviewAction).mockResolvedValue(DETAIL_APPROVED_CONFLICT);
+    render(<ReviewDrawer open onClose={vi.fn()} />);
+    await user.click(await screen.findByText('河流改色'));
+    await user.click(screen.getByText('删掉路网层'));
+    await waitFor(() => expect(screen.getByTestId('review-detail').textContent).toContain('删掉路网层'));
+    // 迟到的 rp_1 详情到达：不得覆盖当前选中的 rp_2
+    resolveA(DETAIL_SUBMITTED);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByTestId('review-detail').textContent).toContain('删掉路网层');
+    expect(screen.getByTestId('review-detail').textContent).not.toContain('河流改色');
+  });
+});

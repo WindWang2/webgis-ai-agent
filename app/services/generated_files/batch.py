@@ -300,6 +300,30 @@ async def collect_batch(
     archive_name: Optional[str] = None,
     session_hint: Optional[str] = None,
 ) -> _BatchResult:
+    """受控批量收取入口。
+
+    F235：解析/哈希/组包整段都在有界 ``_inflight`` 信号量内执行（超预算
+    早退路径同样受并发帽约束）；解析阶段只取 stat 级证据，预算通过后才
+    对成员按需补全深度摘要，避免 50×64MB 哈希先于大小预算发生。
+    """
+    async with _inflight:
+        return await _collect_batch_locked(
+            db, file_ids, user, owner_token,
+            as_archive=as_archive, archive_name=archive_name,
+            session_hint=session_hint,
+        )
+
+
+async def _collect_batch_locked(
+    db: AsyncSession,
+    file_ids: list[str],
+    user: dict,
+    owner_token: str | None,
+    *,
+    as_archive: bool = True,
+    archive_name: Optional[str] = None,
+    session_hint: Optional[str] = None,
+) -> _BatchResult:
     accepted: list[BatchCollectionItem] = []
     rejected: list[BatchCollectionItem] = []
     members: list[_ResolvedMember] = []
@@ -325,7 +349,8 @@ async def collect_batch(
         index += 1
         try:
             resolved = await file_detail.resolve_file_detail(
-                db, file_id, user, owner_token, session_hint=item_hint)
+                db, file_id, user, owner_token, session_hint=item_hint,
+                stat_only=True)
         except file_detail.FileResolutionError:
             # R1-B F-5：统一枚举，不泄漏存在性/授权细分（明细仅日志面）。
             rejected.append(BatchCollectionItem(
@@ -374,10 +399,15 @@ async def collect_batch(
             continue
         total += size
         seen_paths.add(str(Path(path).resolve()))
-        version = file_detail.version_anchor_for(resolved.evidence)
+        # 预算/信号量已通过 → 才做预算内深度摘要（stat_only 解析阶段未哈希）。
+        evidence = resolved.evidence
+        if evidence.sha256 is None:
+            evidence = await asyncio.to_thread(
+                file_detail.deep_evidence_for_path, Path(path))
+        version = file_detail.version_anchor_for(evidence)
         members.append(_ResolvedMember(
             file_id=file_id, entry_name=resolved.name, path=Path(path),
-            size_bytes=size, sha256=resolved.evidence.sha256,
+            size_bytes=size, sha256=evidence.sha256,
             source=resolved.source, media_type=resolved.media_type,
             version=version,
             status=(resolved.lifecycle.status.value
@@ -401,9 +431,8 @@ async def collect_batch(
     if destination is None:
         # 生成器与校验器同字符族；走到这里代表内部契约被破坏，fail-closed。
         raise RuntimeError("failed to allocate safe batch archive path")
-    async with _inflight:
-        archive_path, archive_size = await asyncio.to_thread(
-            _write_archive, members, rejected, destination)
+    archive_path, archive_size = await asyncio.to_thread(
+        _write_archive, members, rejected, destination)
     return _BatchResult(
         response=BatchCollectionResponse(
             accepted=accepted, rejected=rejected, total_bytes=total + archive_size),

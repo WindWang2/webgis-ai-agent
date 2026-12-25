@@ -177,7 +177,7 @@ async def test_hold_session_run_lock_times_out_busy_and_releases_on_error(
 async def test_hold_session_run_lock_degrades_without_async_factory(
     async_exec_env, new_session_id, monkeypatch
 ):
-    """异步会话工厂缺席（如 Celery worker 进程）→ 退化为仅进程内锁，照常执行。"""
+    """异步会话工厂缺席（如本地 dev 单实例）→ 退化为仅进程内锁，照常执行。"""
     _client, sessions, _ = async_exec_env
     sid = new_session_id()
     monkeypatch.setattr(database, "AsyncSessionLocal", None)
@@ -185,6 +185,57 @@ async def test_hold_session_run_lock_degrades_without_async_factory(
         assert held.cross_instance is False
         assert held.lock_lost is False
     assert await _lock_rows(sessions, sid) == []
+
+
+async def test_hold_session_run_lock_fails_closed_without_factory_in_deployed_env(
+    async_exec_env, new_session_id, monkeypatch
+):
+    """F252：多实例部署（production/staging）中工厂缺席 → fail-closed，不执行。"""
+    from app.core.config import settings
+
+    _client, sessions, _ = async_exec_env
+    sid = new_session_id()
+    monkeypatch.setattr(database, "AsyncSessionLocal", None)
+    monkeypatch.setattr(settings, "ENV", "production")
+    with pytest.raises(run_lock.SessionRunLockUnavailable) as exc_info:
+        async with run_lock.hold_session_run_lock(sid, run_id="tool:test"):
+            pytest.fail("body must not run without cross-instance lock in multi-instance deployment")
+    assert exc_info.value.code == "PYTHON_RUN_LOCK_UNAVAILABLE"
+    assert await _lock_rows(sessions, sid) == []
+
+
+async def test_queue_admission_lock_serializes_cross_instance_callers(
+    async_exec_env, new_session_id
+):
+    """F252：排队准入锁跨实例串行（独立 key，释放后无残留行）。"""
+    _client, sessions, _ = async_exec_env
+    sid = new_session_id()
+    order: list[str] = []
+
+    async def worker(name: str, hold_s: float) -> None:
+        async with sessions() as db:
+            async with run_lock.hold_queue_admission_lock(
+                db, sid, owner=name, wait_max_s=5.0
+            ):
+                order.append(f"start:{name}")
+                await asyncio.sleep(hold_s)
+                order.append(f"end:{name}")
+
+    await asyncio.gather(worker("a", 0.2), worker("b", 0.05))
+    assert order == ["start:a", "end:a", "start:b", "end:b"]
+
+    from sqlalchemy import select as _select
+
+    key = run_lock.queue_admission_key(sid)
+    async with sessions() as db:
+        rows = (
+            await db.execute(
+                _select(PythonExecSessionLock).where(
+                    PythonExecSessionLock.session_id == key
+                )
+            )
+        ).scalars().all()
+    assert rows == []
 
 
 async def test_hold_session_run_lock_store_unreachable_is_typed(

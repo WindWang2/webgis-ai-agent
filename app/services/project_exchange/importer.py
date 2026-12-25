@@ -875,11 +875,31 @@ def _write_upload_file(
 def _gpkg_layer_to_features(gpkg: Path, layer: str,
                             max_features: int = pc.MAX_FEATURES_PER_DATASET
                             ) -> Optional[List[dict[str, object]]]:
-    """gpkg 图层 → FeatureCollection features（导入方向；有界）。"""
+    """gpkg 图层 → FeatureCollection features（导入方向；有界）。
+
+    F235：先 ``read_info`` 预检要素数，再以 ``max_features + 1`` 有界读取 ——
+    修复前 ``read_dataframe`` 在 200k 上限检查前把整层物化进内存。
+    """
     import pyogrio
 
     try:
-        frame = pyogrio.read_dataframe(str(gpkg), layer=layer)
+        info = pyogrio.read_info(str(gpkg), layer=layer)
+    except Exception as e:  # noqa: BLE001 — 元数据读失败 → 诚实不可注册
+        logger.warning("[project-exchange] gpkg layer info failed %s: %s",
+                       layer, e)
+        return None
+    declared = info.get("features") if isinstance(info, dict) else None
+    try:
+        declared_count = int(declared) if declared is not None else None
+    except (TypeError, ValueError):
+        declared_count = None
+    if declared_count is not None and declared_count > max_features:
+        logger.warning("[project-exchange] layer %s exceeds cap (%s > %s)",
+                       layer, declared_count, max_features)
+        return None
+    try:
+        frame = pyogrio.read_dataframe(
+            str(gpkg), layer=layer, max_features=max_features + 1)
     except Exception as e:  # noqa: BLE001 — 读回失败 → 诚实不可注册
         logger.warning("[project-exchange] gpkg layer read failed %s: %s",
                        layer, e)

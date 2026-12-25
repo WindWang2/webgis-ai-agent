@@ -23,6 +23,7 @@
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -119,7 +120,15 @@ def _admin_rank(value: Any) -> Optional[int]:
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        iv = int(value)
+        try:
+            numeric = float(value)
+        except (OverflowError, ValueError):
+            return None
+        # F272：数值行政等级必须有限且为整数 —— 2.5 不得被 int() 静默
+        # 截断成 2 级（伪造排序）；NaN/Inf 同样拒绝。
+        if not math.isfinite(numeric) or not numeric.is_integer():
+            return None
+        iv = int(numeric)
         return iv if 0 <= iv <= _ADMIN_LEVEL_MAX else None
     token = _normalize_token(value)
     for rank, aliases in _ADMIN_ALIASES.items():
@@ -241,7 +250,10 @@ def derive_importance_model(
             if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values):
                 if all(_admin_rank(v) is not None for v in values):
                     matched_vocab = "admin_level"
-                    ordered = [str(int(v)) for v in sorted(values, key=lambda v: int(v))]
+                    ordered = [
+                        str(_admin_rank(v))
+                        for v in sorted(values, key=lambda v: _admin_rank(v))
+                    ]
             if matched_vocab == "":
                 ranks = {v: _admin_rank(v) for v in values}
                 if all(r is not None for r in ranks.values()):

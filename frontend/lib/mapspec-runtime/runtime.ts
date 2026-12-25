@@ -1518,11 +1518,6 @@ export class MapSpecRuntime {
       paint: basePaint,
       layout: { ...normalizedLayout, ...(g40LayoutExtra ?? {}), visibility: vis.visibility },
     };
-    if (g40MainFilterExtra !== undefined) {
-      def.filter = def.filter
-        ? ["all", def.filter, g40MainFilterExtra]
-        : g40MainFilterExtra;
-    }
     // G20：数值栅格层引用派生 tile 源；透明度在服务端瓦片应用一次，
     // 不叠加 MapLibre raster-opacity（避免双重衰减）。
     if (spec?.sources?.[layer.source]?.type === "numeric_raster" && layer.raster_style?.style_id) {
@@ -1548,16 +1543,28 @@ export class MapSpecRuntime {
         visGate: vis.gate, planGate,
       }, layer.id);
     }
-    if (layer.filter) def.filter = layer.filter;
+    // F231: compose the live filter in the same order as the headless compiler
+    // (authored → cluster ¬point_count → G40 symbol-asset filter) instead of
+    // assigning each one separately. Previously `layer.filter` overwrote the
+    // G40 composition, and a cluster filter was dropped whenever an authored
+    // filter existed.
+    let composedFilter: unknown = layer.filter;
     // 簇计划：主层 = 未聚类点（与 headless compiler 同款 filter；按 spec
     // 层型判定 —— 首窗 heatmap 改写 baseType 不影响数据面语义）。仅在源级
     // 聚合真实注入时挂 filter（共享源降级计划无 point_count 语义）。
     if (
       planEffective && repPlan!.hasCluster && layer.type === "circle"
-      && this.repClusterBySource.has(layer.source) && !def.filter
+      && this.repClusterBySource.has(layer.source)
     ) {
-      def.filter = ["!", ["has", "point_count"]];
+      const unclustered = ["!", ["has", "point_count"]];
+      composedFilter = composedFilter ? ["all", composedFilter, unclustered] : unclustered;
     }
+    if (g40MainFilterExtra !== undefined) {
+      composedFilter = composedFilter
+        ? ["all", composedFilter, g40MainFilterExtra]
+        : g40MainFilterExtra;
+    }
+    if (composedFilter !== undefined) def.filter = composedFilter;
     // Data Plane: 矢量瓦片源要求 source-layer 字段（服务端编码器固定用
     // "data"；外部声明式瓦片源——如 Macrostrat units/lines——经 layer.sourceLayer
     // 直通，与 compiler.ts 同一合同）。

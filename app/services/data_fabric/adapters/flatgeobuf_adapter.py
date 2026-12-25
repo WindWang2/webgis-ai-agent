@@ -34,8 +34,14 @@ _FGB_DL_LOCKS_GUARD = threading.Lock()
 _FGB_DL_LOCKS: dict[str, list] = {}
 
 
-def _cached_remote_flatgeobuf(session, url: str) -> str:
-    """Download a remote FlatGeobuf once per URL and validator token."""
+def _cached_remote_flatgeobuf(session, url: str, *, identity: str = "") -> str:
+    """Download a remote FlatGeobuf once per (URL, validator, identity).
+
+    F218：``identity`` 为租户/凭证/源 profile 摘要（空串保留旧的按 URL 语义
+    供直接调用与测试使用）。远程缓存文件与锁均按该身份分区，认证源不会跨
+    租户复用已下载内容。
+    """
+    cache_key = f"{url}\x00{identity}" if identity else url
     validator = ""
     try:
         head = session.head(url, timeout=(5, 15), allow_redirects=True)
@@ -49,7 +55,7 @@ def _cached_remote_flatgeobuf(session, url: str) -> str:
         validator = ""
     def _fgb_cache_hit() -> Optional[str]:
         with _FGB_CACHE_LOCK:
-            hit = _FGB_CACHE.get(url)
+            hit = _FGB_CACHE.get(cache_key)
             if hit and hit[0] == validator and validator and os.path.isfile(hit[1]):
                 return hit[1]
         return None
@@ -61,15 +67,16 @@ def _cached_remote_flatgeobuf(session, url: str) -> str:
     directory = os.path.join(tempfile.gettempdir(), "webgis-fgb-cache")
     os.makedirs(directory, exist_ok=True)
     # 稳定摘要文件名：hash(url) 受进程随机化影响（跨进程必 miss）且只有
-    # 32 位（碰撞会把一个 URL 的文件当另一个返回）。
+    # 32 位（碰撞会把一个 URL 的文件当另一个返回）。带身份时按 cache_key
+    # 分区，跨租户/凭证不会命中同一本地文件。
     local = os.path.join(
-        directory, f"{hashlib.sha256(url.encode('utf-8')).hexdigest()[:16]}.fgb"
+        directory, f"{hashlib.sha256(cache_key.encode('utf-8')).hexdigest()[:16]}.fgb"
     )
     with _FGB_DL_LOCKS_GUARD:
-        entry = _FGB_DL_LOCKS.get(url)
+        entry = _FGB_DL_LOCKS.get(cache_key)
         if entry is None:
             entry = [threading.Lock(), 0]
-            _FGB_DL_LOCKS[url] = entry
+            _FGB_DL_LOCKS[cache_key] = entry
         entry[1] += 1
     dl_lock = entry[0]
     try:
@@ -108,11 +115,11 @@ def _cached_remote_flatgeobuf(session, url: str) -> str:
         with _FGB_DL_LOCKS_GUARD:
             entry[1] -= 1
             if entry[1] <= 0:
-                _FGB_DL_LOCKS.pop(url, None)
+                _FGB_DL_LOCKS.pop(cache_key, None)
     with _FGB_CACHE_LOCK:
         if len(_FGB_CACHE) >= _FGB_CACHE_MAX:
             _FGB_CACHE.pop(next(iter(_FGB_CACHE)), None)
-        _FGB_CACHE[url] = (validator or str(os.path.getmtime(local)), local)
+        _FGB_CACHE[cache_key] = (validator or str(os.path.getmtime(local)), local)
     return local
 
 
@@ -215,6 +222,29 @@ class FlatGeobufAdapter(GeospatialDataSourceAdapter):
         self.allow_private = getattr(self.profile, "allow_private", False)
         # SSRF-safe session: every request (incl. redirects) is revalidated.
         self.session = make_safe_session(allow_private=self.allow_private)
+        headers = (self.profile.options or {}).get("headers")
+        if isinstance(headers, dict):
+            self.session.headers.update(headers)
+
+    def _cache_identity(self) -> str:
+        """F218：缓存分区身份 —— 源 profile + 凭证摘要（绝不跨租户复用）。"""
+        options = dict(self.profile.options or {})
+        material = {
+            "profile_id": self.profile.id or "",
+            "source_type": self.profile.source_type or "",
+            "endpoint": self.endpoint,
+            "username": self.profile.username or "",
+            "password": self.profile.password or "",
+            "access_key": self.profile.access_key or "",
+            "secret_key": self.profile.secret_key or "",
+            "region": self.profile.region or "",
+            "credentials": self.profile.credentials or {},
+            "headers": options.get("headers"),
+            "token": options.get("token"),
+            "api_key": options.get("api_key"),
+        }
+        blob = json.dumps(material, sort_keys=True, default=str, separators=(",", ":"))
+        return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
     # ── V2 capability（诚实声明：未实现不下发）──────────────────────────
 
@@ -261,9 +291,11 @@ class FlatGeobufAdapter(GeospatialDataSourceAdapter):
         if not path.startswith(("http://", "https://")):
             yield path
             return
-        # One guarded local copy per (url, validator). describe/query/probe
-        # reuse it instead of downloading the whole file again.
-        yield _cached_remote_flatgeobuf(self.session, path)
+        # One guarded local copy per (url, validator, source/credential identity).
+        # describe/query/probe reuse it instead of downloading the whole file again.
+        yield _cached_remote_flatgeobuf(
+            self.session, path, identity=self._cache_identity()
+        )
 
     def probe(self) -> bool:
         """Probe FlatGeobuf file accessibility and magic signature.

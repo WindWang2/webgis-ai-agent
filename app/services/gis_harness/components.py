@@ -797,6 +797,21 @@ def mutate_component(
             err = validate_elevation_profile_payload(merged_opts)
             if err:
                 raise ComponentPayloadError(f"elevation_profile options 不合法: {err}")
+        # F251：通用 options 通道必须与专用 chart/stats 参数走同一校验与
+        # 点数预算（此前 options={"chart": ...} 绕过 ChartData 校验/500 点帽）。
+        if "chart" in options and mutated.type != "chart_panel":
+            raise ComponentPayloadError("options.chart 只适用于 chart_panel 组件")
+        if "stats" in options and mutated.type != "statistics_panel":
+            raise ComponentPayloadError("options.stats 只适用于 statistics_panel 组件")
+        if mutated.type == "chart_panel" and "chart" in merged_opts:
+            err = validate_chart_payload(merged_opts.get("chart"))
+            if err:
+                raise ComponentPayloadError(f"chart_panel options 不合法: {err}")
+        if mutated.type == "statistics_panel" and "stats" in merged_opts:
+            err = validate_stats_payload(merged_opts.get("stats"))
+            if err:
+                raise ComponentPayloadError(
+                    f"statistics_panel options 不合法: {err}")
         changes["options"] = {"from": mutated.options, "to": merged_opts}
         mutated.options = merged_opts
 

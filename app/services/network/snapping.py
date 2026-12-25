@@ -5,6 +5,7 @@ Computes snapped coordinate, nearest edge/node ID, fraction along edge, perpendi
 confidence score, and tolerance breach correction hints.
 """
 from __future__ import annotations
+import math
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -35,10 +36,19 @@ def _utm_crs_for_bbox(bbox: Optional[List[float]]) -> Optional[str]:
     """
     if not bbox or len(bbox) < 4:
         return None
-    west, south, east, north = bbox[0], bbox[1], bbox[2], bbox[3]
-    if not all(isinstance(v, (int, float)) for v in (west, south, east, north)):
+    try:
+        west, south, east, north = (
+            float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3]))
+    except (TypeError, ValueError):
         return None
+    if not all(math.isfinite(v) for v in (west, south, east, north)):
+        return None
+    # F281: antimeridian-crossing bbox (west > east, RFC 7946) must centre
+    # across the dateline rather than at Null Island (arithmetic mean 0°).
+    if east < west:
+        east += 360.0
     lon = (west + east) / 2.0
+    lon = (lon + 180.0) % 360.0 - 180.0
     lat = (south + north) / 2.0
     # UTM is only defined between -80° and 84° latitude.
     if lat < -80.0 or lat > 84.0:

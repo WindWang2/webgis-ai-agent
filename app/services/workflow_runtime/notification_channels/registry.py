@@ -65,6 +65,7 @@ def perform_channel_handshake(
         from app.services.workflow_runtime.notification_delivery import (
             HANDSHAKE_TIMEOUT_S,
             http_post_signed,
+            sanitize_error_text,
         )
 
         post = http_post or http_post_signed
@@ -73,13 +74,13 @@ def perform_channel_handshake(
                 target_url=target_url, secret_digest=secret_digest,
                 config=config)
         except Exception as exc:  # noqa: BLE001 — 配置缺项即握手失败，不炸创建面
-            return False, {"error": str(exc)[:200]}
+            return False, {"error": sanitize_error_text(str(exc))[:200]}
         try:
             status, text = post(
                 url, body=body, secret_digest=secret_digest,
                 timeout_s=HANDSHAKE_TIMEOUT_S, extra_headers=extra_headers)
         except Exception as exc:  # noqa: BLE001
-            return False, {"error": str(exc)[:200]}
+            return False, {"error": sanitize_error_text(str(exc))[:200]}
         verdict = adapter.classify(status, text)
         return verdict.ok, {
             "mode": "probe", "status": status,

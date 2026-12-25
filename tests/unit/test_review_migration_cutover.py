@@ -39,7 +39,7 @@ def test_local_startup_upgrades_managed_0099_data_to_head(tmp_path, monkeypatch)
         upgrade_sqlite_schema(engine)
         upgrade_sqlite_schema(engine)
         with engine.connect() as conn:
-            assert MigrationContext.configure(conn).get_current_revision() == "0128_notification_delivery_self_heal"
+            assert MigrationContext.configure(conn).get_current_revision() == "0129_notification_channel_config"
             assert "session_id" in {c["name"] for c in inspect(conn).get_columns("workflow_runs")}
             assert conn.execute(text("SELECT count(*) FROM conversations")).scalar_one() == 502
             assert conn.execute(text("SELECT owner_token FROM conversations WHERE id='501'")).scalar_one() == hashlib.sha256(b"raw-501").hexdigest()
@@ -53,7 +53,7 @@ def test_fresh_sqlite_bootstraps_are_serialized(tmp_path):
         with ThreadPoolExecutor(max_workers=2) as pool:
             list(pool.map(lambda _: upgrade_sqlite_schema(engine), range(2)))
         with engine.connect() as conn:
-            assert MigrationContext.configure(conn).get_current_revision() == "0128_notification_delivery_self_heal"
+            assert MigrationContext.configure(conn).get_current_revision() == "0129_notification_channel_config"
             assert conn.execute(text("SELECT count(*) FROM alembic_version")).scalar_one() == 1
     finally:
         engine.dispose()
@@ -94,6 +94,38 @@ def test_spatial_downgrade_refuses_before_any_ddl(incompatible, monkeypatch):
             with pytest.raises(RuntimeError, match="before schema changes"):
                 module.downgrade()
             assert conn.exec_driver_sql("SELECT name,sql FROM sqlite_master ORDER BY name").all() == before
+    finally:
+        engine.dispose()
+
+
+def test_0129_downgrade_refuses_im_rows_before_any_ddl(tmp_path, monkeypatch):
+    """R5 F282：存在 IM 渠道订阅行时，0129 降级必须在任何 DDL 前拒绝。"""
+    module = importlib.import_module(
+        "migrations.versions.0129_notification_channel_config")
+    engine = create_engine(f"sqlite:///{tmp_path / 'mig0129.db'}")
+    try:
+        with engine.begin() as conn:
+            _upgrade(conn, "0129_notification_channel_config")
+            conn.execute(text(
+                "INSERT INTO workflow_notification_subscriptions("
+                "id, project_id, channel, channel_config, target_url, "
+                "secret_digest, enabled, handshake_state) VALUES "
+                "('s-im', 'p1', 'feishu', '{}', "
+                "'https://open.feishu.cn/open-apis/bot/v2/hook/x', "
+                "'ab', 1, 'verified')"
+            ))
+        with engine.begin() as conn:
+            before = conn.exec_driver_sql(
+                "SELECT name,sql FROM sqlite_master ORDER BY name").all()
+            monkeypatch.setattr(
+                module, "op", Operations(MigrationContext.configure(conn)))
+            with pytest.raises(RuntimeError, match="before schema changes"):
+                module.downgrade()
+            assert conn.exec_driver_sql(
+                "SELECT name,sql FROM sqlite_master ORDER BY name").all() == before
+            assert conn.execute(text(
+                "SELECT channel FROM workflow_notification_subscriptions "
+                "WHERE id='s-im'")).scalar_one() == "feishu"
     finally:
         engine.dispose()
 

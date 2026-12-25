@@ -28,7 +28,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Sequence, Union
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -299,6 +299,19 @@ def _session_factory() -> AsyncSession:
     if factory is None:
         raise RuntimeError("async session factory unavailable (database not initialized)")
     return factory()
+
+
+async def _queued_rows_count(db: AsyncSession, session_id: str) -> int:
+    """跨实例异步排队容量口径（F252）：DB 中该会话仍处于 ``queued`` 的行数。"""
+    result = await db.execute(
+        select(func.count())
+        .select_from(PythonExecRun)
+        .where(
+            PythonExecRun.session_id == session_id,
+            PythonExecRun.status == "queued",
+        )
+    )
+    return int(result.scalar_one() or 0)
 
 
 async def _watch_run_lock(
@@ -1193,43 +1206,53 @@ async def _create_run_async_locked(
     )
     if lock_rejection is not None:
         return lock_rejection
-    if executor.queued_count(session_id) >= executor.MAX_QUEUE_PER_SESSION:
-        raise RunBusyError(f"session {session_id} async queue is full")
-    row = await _build_run_row(
-        db, session_id,
-        code=code, script_path=script_path, save_as=save_as,
-        input_refs=input_refs, owner_token=owner_token,
-        mode="async", status="queued",
-        env_requirements=env_requirements,
-        replay_of_run_id=replay_of,
-        fingerprint=fingerprint,
-    )
-    payload = executor.QueuedPayload(
-        run_id=str(row.id),
-        session_id=session_id,
-        code=code,
-        script_path=script_path,
-        save_as=save_as,
-        args=[str(a) for a in (args or [])] or None,
-        input_refs=[str(r) for r in (input_refs or [])] or None,
-        timeout_s=timeout_s,
-    )
+    # F252：队列容量准入跨实例原子化 —— 容量检查（DB queued 行数）+ 建行 +
+    # 入队在同一 DB 租约锁临界区内完成，两个 API 实例不会同时通过
+    # MAX_QUEUE_PER_SESSION 检查。锁仅覆盖短临界区，不与运行锁互相阻塞。
     try:
-        position = executor.enqueue(payload)
-    except executor.QueueFullError as exc:
-        # DB 提交期间其他请求可能已填满队列 —— 统一翻译为路由可捕获的
-        # typed 409，不能漏成 500；未受理行立即收口 failed，不留孤儿 queued。
-        await db.execute(
-            update(PythonExecRun)
-            .where(PythonExecRun.id == str(row.id), PythonExecRun.status == "queued")
-            .values(
-                status="failed",
-                finished_at=_utcnow(),
-                error_code="PYTHON_QUEUE_FULL",
-                error_message="Async queue filled before dispatch; run was not accepted.",
+        async with run_lock.hold_queue_admission_lock(db, session_id):
+            if executor.queued_count(session_id) >= executor.MAX_QUEUE_PER_SESSION:
+                raise RunBusyError(f"session {session_id} async queue is full")
+            queued_total = await _queued_rows_count(db, session_id)
+            if queued_total >= executor.MAX_QUEUE_PER_SESSION:
+                raise RunBusyError(f"session {session_id} async queue is full")
+            row = await _build_run_row(
+                db, session_id,
+                code=code, script_path=script_path, save_as=save_as,
+                input_refs=input_refs, owner_token=owner_token,
+                mode="async", status="queued",
+                env_requirements=env_requirements,
+                replay_of_run_id=replay_of,
+                fingerprint=fingerprint,
             )
-        )
-        await db.commit()
+            payload = executor.QueuedPayload(
+                run_id=str(row.id),
+                session_id=session_id,
+                code=code,
+                script_path=script_path,
+                save_as=save_as,
+                args=[str(a) for a in (args or [])] or None,
+                input_refs=[str(r) for r in (input_refs or [])] or None,
+                timeout_s=timeout_s,
+            )
+            try:
+                position = executor.enqueue(payload)
+            except executor.QueueFullError as exc:
+                # DB 提交期间其他请求可能已填满队列 —— 统一翻译为路由可捕获的
+                # typed 409，不能漏成 500；未受理行立即收口 failed，不留孤儿 queued。
+                await db.execute(
+                    update(PythonExecRun)
+                    .where(PythonExecRun.id == str(row.id), PythonExecRun.status == "queued")
+                    .values(
+                        status="failed",
+                        finished_at=_utcnow(),
+                        error_code="PYTHON_QUEUE_FULL",
+                        error_message="Async queue filled before dispatch; run was not accepted.",
+                    )
+                )
+                await db.commit()
+                raise RunBusyError(f"session {session_id} async queue is full") from exc
+    except run_lock.SessionRunLockBusy as exc:
         raise RunBusyError(f"session {session_id} async queue is full") from exc
     logger.info(
         "[python_exec_runs] async run accepted run=%s session=%s queue_position=%d",

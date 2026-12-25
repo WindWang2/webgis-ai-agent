@@ -177,15 +177,63 @@ def window_events(
     now: datetime,
     limit: int = 20,
 ) -> List[WorkflowNotification]:
-    """窗口内该订阅命中的事件（created_at 正序，截 20 条防超长正文）。"""
+    """窗口内该订阅命中的事件（created_at 正序，截 ``limit`` 条防超长正文）。
+
+    R5 F226(c)：过滤条件先下推 SQL（类型 / 严重程度映射的类型集），
+    不再先 ``limit(200)`` 再过滤——繁忙项目里较晚匹配的告警不会漏报；
+    仅剩 payload 内的 ``workflow_id`` 需在 Python 判定时，按时间倒序
+    分页扫描完整窗口直到凑满 ``limit`` 条。"""
+    size = int(limit)
+    if size <= 0:
+        return []
     start = window_start(
         str((sub.channel_config or {}).get("cadence", CADENCE_DAILY)), now)
-    rows = list(db.query(WorkflowNotification).filter(
+    filters = [
         WorkflowNotification.project_id == sub.project_id,
         WorkflowNotification.created_at >= start,
-    ).order_by(WorkflowNotification.created_at.asc()).limit(200).all())
-    matched = [r for r in rows if _subscription_matches(sub, r)]
-    return matched[-limit:]
+    ]
+    types = list(sub.event_types or [])
+    sevs = set(sub.severities or [])
+    if types or sevs:
+        if sevs:
+            from app.services.workflow_runtime.notification_delivery import (
+                severity_for_type)
+            from app.models.workflow_notifications import NOTIFICATION_TYPES
+
+            sev_types = {
+                t for t in NOTIFICATION_TYPES if severity_for_type(t) in sevs
+            }
+            if types:
+                types = [t for t in types if t in sev_types]
+            else:
+                types = sorted(sev_types)
+        if not types:
+            return []
+        filters.append(WorkflowNotification.type.in_(types))
+
+    base_query = db.query(WorkflowNotification).filter(*filters)
+    if not sub.workflow_id:
+        rows = list(
+            base_query.order_by(
+                WorkflowNotification.created_at.desc(),
+                WorkflowNotification.id.desc(),
+            ).limit(size).all()
+        )
+        rows.reverse()
+        return rows
+
+    # workflow_id 在 JSON payload 内：倒序流式扫描完整窗口，直到凑满 limit。
+    matched_desc: List[WorkflowNotification] = []
+    for row in base_query.order_by(
+        WorkflowNotification.created_at.desc(),
+        WorkflowNotification.id.desc(),
+    ).yield_per(200):
+        if _subscription_matches(sub, row):
+            matched_desc.append(row)
+            if len(matched_desc) >= size:
+                break
+    matched_desc.reverse()
+    return matched_desc
 
 
 def _fmt_ts(value: Optional[datetime]) -> str:
@@ -321,11 +369,23 @@ def deliver_email_digest(
         sub=sub, notes=notes, trigger_note_id=note.id, now=now_dt,
         sender=sender, recipients=recipients)
     send = smtp_send or default_smtp_send
-    send(sender, recipients, message_bytes)
+    # R5 F226(b)：SMTP 发送纳入统一出站执行器（与 HTTP 同一硬墙钟与
+    # 32 槽并发预算），不再以同步 smtplib 绕过。
+    from app.services.workflow_runtime.notification_delivery import (
+        WALL_CLOCK_TIMEOUT_S,
+        _run_http_with_deadline,
+    )
+
+    def _send_once() -> Tuple[int, str]:
+        send(sender, recipients, message_bytes)
+        return 200, f"digest sent to {len(recipients)} recipient(s)"
+
+    budget = min(WALL_CLOCK_TIMEOUT_S, 2 * SMTP_TIMEOUT_S)
+    status, text = _run_http_with_deadline(_send_once, budget, lambda: None)
     logger.info(
         "[wf-notif-email] digest sent subscription=%s events=%d recipients=%d",
         sub.id, len(notes), len(recipients))
-    return 200, f"digest sent to {len(recipients)} recipient(s)"
+    return status, text
 
 
 class EmailDigestAdapter:

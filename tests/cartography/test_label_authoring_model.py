@@ -205,10 +205,11 @@ class TestStatus:
         assert st == "field_missing"
 
     def test_field_missing_with_text_override_still_active(self):
+        # F272：缺少 sourceRevision / current_revision 时不能声称 active。
         st = la.override_status(
             {"text": "显式文字"}, feature_found=True, current_revision=None,
             label_field="name", feature_properties={"name": None})
-        assert st == "active"
+        assert st == "unverified"
 
     def test_active(self):
         assert la.override_status(

@@ -158,6 +158,17 @@ class CameraKeyframe(_StoryModel):
     # v1.1：场景随镜头走（缺省 = 不改变当前场景）。
     scene: Optional[KeyframeScene] = None
 
+    @model_validator(mode="after")
+    def _center_wgs84(self) -> "CameraKeyframe":
+        # F277：直存/导出路径此前只校验长度，[181, 0] 也会落盘；与
+        # tour_spec._norm_center 同口径校验 WGS84 合法域 + 有限性。
+        lng, lat = self.center
+        if not (math.isfinite(lng) and math.isfinite(lat)):
+            raise ValueError("center 坐标非有限值")
+        if not (-180.0 <= lng <= 180.0 and -90.0 <= lat <= 90.0):
+            raise ValueError("center 超出 WGS84 合法域")
+        return self
+
 
 class StoryChapter(_StoryModel):
     """一个叙事章节：弧角色 + 正文 + 素材追溯 + 联动引用。"""
