@@ -366,8 +366,10 @@ def _run_engine_with_timeout(
         logger.warning("[VisualProvider] concurrent evaluation budget exhausted")
         return None, _ENGINE_BUDGET_REASON
     outcome: Dict[str, Any] = {"report": None}
-    # 槽只归还一次：看门狗（墙钟到点）与 worker finally 谁先到谁释放；
-    # 另一次成为 no-op（BoundedSemaphore 重复 release 会抛 ValueError）。
+    # 槽由 worker 真正退出时归还（finally）。超时看门狗不得提前释放：
+    # 否则挂死的 daemon 线程继续占用资源而槽已放行，后续调用会不断再
+    # 派生新线程累积（F269）。BoundedSemaphore 重复 release 会抛 ValueError，
+    # 仍用一次守卫防 start 失败等异常路径重复归还。
     released = False
     release_guard = threading.Lock()
 
@@ -410,14 +412,18 @@ def _run_engine_with_timeout(
 
     thread = threading.Thread(target=_worker, daemon=True,
                               name="visual-observation-vlm")
-    thread.start()
+    try:
+        thread.start()
+    except BaseException:
+        _release_slot_once()
+        raise
     thread.join(provider_timeout_s())
     if thread.is_alive():
-        logger.warning("[VisualProvider] evaluation timed out after %.1fs",
+        logger.warning("[VisualProvider] evaluation timed out after %.1fs "
+                       "(worker still running; slot remains held until it exits)",
                        provider_timeout_s())
-        # 看门狗：协程挂起时 worker 的 finally 可能永不执行 —— 槽必须在此
-        # 归还，否则两次挂起后并发预算永久归零（所有评估恒 absent）。
-        _release_slot_once()
+        # 不在此归还槽：挂死 worker 仍是真实并发占用者，提前放行会累积
+        # daemon 线程并突破并发预算。worker 退出时 finally 归还。
         return None, _ENGINE_TIMEOUT_REASON
     report = outcome["report"]
     if report is None:

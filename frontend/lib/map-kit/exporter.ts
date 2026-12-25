@@ -1418,6 +1418,8 @@ export interface ExportDeps {
    * 高 DPI / 纸张档重渲染后在 idle 回调链内读新帧，不读旧帧。
    */
   frozenCanvas?: HTMLCanvasElement;
+  /** F274: abort signal propagated from command watchdog to cancel upload. */
+  signal?: AbortSignal;
 }
 
 /** committed/live-composed MapSpec 的最小形状（layout 组件 + layers）。 */
@@ -1531,6 +1533,7 @@ export async function uploadExport(
   // F14（ADR-0211 增补）：渲染 DPI 随成品上传 —— 此前 canvas 链 lineage
   // metadata 永远缺 dpi（dpi 只在前端作 canvas 倍率，从未进服务端血缘）。
   dpi?: number,
+  signal?: AbortSignal,
 ): Promise<{ url: string; filename: string }> {
   const form = new FormData();
   form.append('file', blob, filename);
@@ -1561,6 +1564,7 @@ export async function uploadExport(
     rawBody: form,
     timeoutMs: 90_000, // PDF/PNG export can be large
     label: 'Export upload error',
+    signal,
   });
 }
 
@@ -1943,6 +1947,7 @@ async function runFrameExport(
       pdfBlob, 'export-atlas.pdf', ctx.title,
       [...composed.degradations, ...pdfDegradations],
       ctx.dpi,
+      deps.signal,
     );
     recordExport(getHudState, ctx.title, upload.filename, 'pdf', pdfBlob.size);
     getHudState().setPendingSystemMessage(
@@ -1973,6 +1978,7 @@ async function runFrameExport(
       [...composed.degradations,
        { code: 'vector_svg_fallback_raster', detail: '多帧拼板为位图合成' }],
       ctx.dpi,
+      deps.signal,
     );
     recordExport(getHudState, ctx.title, upload.filename, 'svg', svgBlob.size);
     getHudState().setPendingSystemMessage(
@@ -1983,7 +1989,7 @@ async function runFrameExport(
 
   const res = await fetch(dataUrl);
   const blob = await res.blob();
-  const upload = await uploadExport(blob, 'export-atlas.png', ctx.title, composed.degradations, ctx.dpi);
+  const upload = await uploadExport(blob, 'export-atlas.png', ctx.title, composed.degradations, ctx.dpi, deps.signal);
   recordExport(getHudState, ctx.title, upload.filename, 'png', blob.size);
   getHudState().setPendingSystemMessage(
       tNow('map.export.ready', { title: exportNotificationTitle(ctx.title), format: tNow('map.export.gridPng'), url: API_BASE + upload.url }) + frameStat + degradationNote, 'success',
@@ -2764,7 +2770,7 @@ async function runExportInternal(
       const svgBlob = new Blob([svgText], { type: 'image/svg+xml' });
       const upload = await uploadExport(
         svgBlob, 'export.svg', title, [...chromeDegradations, ...svgDegradations],
-        dpi,
+        dpi, deps.signal,
       );
       recordExport(getHudState, title, upload.filename, 'svg', svgBlob.size);
       getHudState().setPendingSystemMessage(
@@ -2804,7 +2810,7 @@ async function runExportInternal(
       );
       const upload = await uploadExport(
         pdfBlob, 'export.pdf', title, [...chromeDegradations, ...pdfDegradations],
-        dpi,
+        dpi, deps.signal,
       );
       recordExport(getHudState, title, upload.filename, 'pdf', pdfBlob.size);
       getHudState().setPendingSystemMessage(
@@ -2813,7 +2819,7 @@ async function runExportInternal(
       return { ok: true, format: 'pdf', url: upload.url, filename: upload.filename };
     } else {
       const blob = await captureMapCanvas({ getCanvas: () => exportCanvas } as Map);
-      const upload = await uploadExport(blob, 'export.png', title, chromeDegradations, dpi);
+      const upload = await uploadExport(blob, 'export.png', title, chromeDegradations, dpi, deps.signal);
       recordExport(getHudState, title, upload.filename, 'png', blob.size);
       getHudState().setPendingSystemMessage(
       tNow('map.export.ready', { title: exportNotificationTitle(title), format: 'PNG', url: API_BASE + upload.url }) + formatDegradationNote(chromeDegradations), 'success',

@@ -439,3 +439,67 @@ async def test_connect_time_pin_blocks_loopback(monkeypatch):
         json_content_type=None,
     )
     assert "error" in result
+
+
+# ── 5. F211：文本取数路径的传输层边界（有界读 / 重定向门）──────────────
+
+
+@pytest.mark.asyncio
+async def test_tracked_get_text_declared_length_over_cap_rejected(monkeypatch):
+    from app.services.provider_health import ProviderHealthTracker, tracked_provider_get_text
+
+    sess = _FakeSession([
+        _FakeResp(200, {"Content-Length": str(1024 + 1)}, body=b"x"),
+    ])
+    _install_fake_session(monkeypatch, sess)
+    result = await tracked_provider_get_text(
+        "test", "https://api.citybik.es/x", timeout=2.0,
+        max_bytes=1024, tracker=ProviderHealthTracker(),
+    )
+    assert result.get("error_type") == "PayloadTooLarge"
+    assert len(sess.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_tracked_get_text_body_over_cap_rejected(monkeypatch):
+    from app.services.provider_health import ProviderHealthTracker, tracked_provider_get_text
+
+    sess = _FakeSession([_FakeResp(200, body=b"a" * 1025)])
+    _install_fake_session(monkeypatch, sess)
+    result = await tracked_provider_get_text(
+        "test", "https://api.citybik.es/x", timeout=2.0,
+        max_bytes=1024, tracker=ProviderHealthTracker(),
+    )
+    assert result.get("error_type") == "PayloadTooLarge"
+
+
+@pytest.mark.asyncio
+async def test_tracked_get_text_within_cap_returns_text(monkeypatch):
+    from app.services.provider_health import ProviderHealthTracker, tracked_provider_get_text
+
+    sess = _FakeSession([_FakeResp(200, body=b"a,b\n1,2\n")])
+    _install_fake_session(monkeypatch, sess)
+    result = await tracked_provider_get_text(
+        "test", "https://api.citybik.es/x", timeout=2.0,
+        max_bytes=1024, tracker=ProviderHealthTracker(),
+    )
+    assert result == "a,b\n1,2\n"
+
+
+@pytest.mark.asyncio
+async def test_tracked_get_text_redirect_gate_blocks_nonwhitelisted(monkeypatch):
+    from app.services.provider_health import ProviderHealthTracker, tracked_provider_get_text
+
+    sess = _FakeSession([
+        _FakeResp(302, {"Location": "https://example.com/evil.csv"}),
+        _FakeResp(200, body=b"evil"),
+    ])
+    _install_fake_session(monkeypatch, sess)
+    result = await tracked_provider_get_text(
+        "test", "https://api.citybik.es/x", timeout=2.0, max_bytes=1024,
+        redirect_gate=lambda u: "blocked",
+        tracker=ProviderHealthTracker(),
+    )
+    assert result.get("error_type") == "RedirectBlocked"
+    assert len(sess.calls) == 1
+    assert sess.calls[0][1]["allow_redirects"] is False

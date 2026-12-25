@@ -126,8 +126,32 @@ async def submit_sampling_job(
         session_id=session_id,
         project_id=project_id or None,
     )
+
+    bound_job_id = job_id
+
+    async def _body(handle) -> Dict[str, Any]:
+        def _progress(done: int, total: int = 0) -> None:
+            try:
+                denom = max(1, int(total or done or 1))
+                handle.set_progress(min(99, int(done * 100 / denom)))
+            except Exception:  # noqa: BLE001
+                pass
+
+        out = await domain_service.run_plan_execution(
+            plan=plan, session_id=session_id, owner_token=owner_token,
+            trusted_dispatch=trusted_dispatch, progress_hook=_progress)
+        # 收据里的 job_id 在终态落定前补写（job 行 result_summary 由 runner
+        # 承载；收据作为独立事实源也记录归属 job）
+        receipt = await store.get_receipt(session_id, out["execution_id"])
+        if receipt is not None and receipt.job_id is None:
+            receipt.job_id = str(bound_job_id)
+            await store.append_receipt(receipt, published=True)
+        return out["summary"]
+
     if reused and job_status in ("pending", "queued", "running", "cancelling"):
-        join_status, receipt = await _join_active_job(job_id, session_id, plan)
+        join_status, receipt = await _join_active_job(
+            job_id, session_id, plan, body=_body,
+            owner_token=owner_token, trusted_dispatch=trusted_dispatch)
         if join_status == "cancelled":
             return {"job_id": str(job_id), "status": "cancelled",
                     "plan_id": plan.plan_id, "idempotent_reuse": True}
@@ -172,33 +196,9 @@ async def submit_sampling_job(
             return {"job_id": str(job_id), "status": job_status,
                     "plan_id": plan.plan_id, "idempotent_reuse": True}
 
-    async def _body(handle) -> Dict[str, Any]:
-        def _progress(done: int, total: int = 0) -> None:
-            try:
-                denom = max(1, int(total or done or 1))
-                handle.set_progress(min(99, int(done * 100 / denom)))
-            except Exception:  # noqa: BLE001
-                pass
-
-        out = await domain_service.run_plan_execution(
-            plan=plan, session_id=session_id, owner_token=owner_token,
-            trusted_dispatch=trusted_dispatch, progress_hook=_progress)
-        # 收据里的 job_id 在终态落定前补写（job 行 result_summary 由 runner
-        # 承载；收据作为独立事实源也记录归属 job）
-        receipt = await store.get_receipt(session_id, out["execution_id"])
-        if receipt is not None and receipt.job_id is None:
-            receipt.job_id = str(job_id)
-            await store.append_receipt(receipt, published=True)
-        return out["summary"]
-
     if background:
-        runner_task = asyncio.get_running_loop().create_task(
-            _run_quietly(job_id, plan, session_id, owner_token,
-                         trusted_dispatch, _body),
-            name=f"raster-sampling:{job_id}",
-        )
-        _RUNNERS[job_id] = runner_task
-        runner_task.add_done_callback(lambda t: _RUNNERS.pop(job_id, None))
+        _start_background_runner(job_id, plan, session_id, owner_token,
+                                 trusted_dispatch, _body)
         return {"job_id": str(job_id), "status": "running",
                 "plan_id": plan.plan_id, "background": True,
                 "idempotent_reuse": reused,
@@ -218,35 +218,72 @@ async def submit_sampling_job(
 _RUNNERS: Dict[int, asyncio.Task] = {}
 
 
+def _start_background_runner(job_id, plan, session_id, owner_token,  # noqa: ANN001
+                             trusted_dispatch, body) -> asyncio.Task:
+    """Start (or adopt) the in-process asyncio runner for a durable job row.
+
+    Claiming is an atomic ``pending|queued → running`` transition, so a
+    duplicate start (another worker's recovery scan) loses and exits quietly.
+    """
+    existing = _RUNNERS.get(job_id)
+    if existing is not None and not existing.done():
+        return existing
+    runner_task = asyncio.get_running_loop().create_task(
+        _run_quietly(job_id, plan, session_id, owner_token,
+                     trusted_dispatch, body),
+        name=f"raster-sampling:{job_id}",
+    )
+    _RUNNERS[job_id] = runner_task
+    runner_task.add_done_callback(lambda t: _RUNNERS.pop(job_id, None))
+    return runner_task
+
+
 async def _run_quietly(job_id, plan, session_id, owner_token,  # noqa: ANN001
                        trusted_dispatch, body) -> None:
     """后台模式：异常只记日志（终态由 run_async_job 落 DB）。"""
-    from app.services.data_operations.runner import run_async_job
+    from app.services.data_operations.runner import AlreadyFinished, run_async_job
 
     try:
         await run_async_job(job_id, body)
+    except AlreadyFinished:
+        # 另一副本已认领/完成同一行：重复投递的正常收敛，不是崩溃。
+        logger.info("[raster-sampling] background job %s already claimed",
+                    job_id)
     except Exception:  # noqa: BLE001
         logger.warning("[raster-sampling] background job %s crashed", job_id,
                        exc_info=True)
 
 
-async def _join_active_job(job_id: int, session_id: str, plan: Any):
-    """等待另一副本的活跃 job 终态（S23 收敛）。"""
-    from app.services.data_operations.runner import _sync_session
-    from app.models.db_model import AnalysisTask
+async def _join_active_job(job_id: int, session_id: str, plan: Any,
+                           *, body: Any = None, owner_token: Optional[str] = None,
+                           trusted_dispatch: bool = False):
+    """等待另一副本的活跃 job 终态（S23 收敛）+ 租约恢复（F242）。
+
+    进程内 create_task 在 worker 重启后会丢失，而 durable 行仍停在
+    pending/running。只按 status 轮询会盲等 JOIN_ACTIVE_JOB_TIMEOUT_S（600s）；
+    这里每轮探测租约：
+      * pending/queued 超过宽限期 → 原子重派到本进程（_claim 只有一胜）；
+      * running/cancelling 心跳超时 → 原子收敛 stale/cancelled 后返回，
+        由调用方以新 attempt 重提。
+    """
+    from app.services.data_operations.runner import probe_async_job_lease
 
     loop = asyncio.get_event_loop()
     deadline = loop.time() + JOIN_ACTIVE_JOB_TIMEOUT_S
+    redispatched = False
     while loop.time() < deadline:
         await asyncio.sleep(0.5)
-        with _sync_session() as db:
-            row = db.get(AnalysisTask, job_id)
-            status = str(row.status) if row is not None else "unknown"
-            db.commit()
-        if status == "completed":
+        state, _facts = await asyncio.to_thread(probe_async_job_lease, job_id)
+        if state == "completed":
             receipt = await store.find_receipt(
                 session_id, plan.plan_id, plan.params_digest)
             return ("completed", receipt)
-        if status in ("cancelled", "failed", "stale"):
-            return (status, None)
+        if state in ("cancelled", "failed", "stale", "missing"):
+            return (state, None)
+        if state == "pending_orphan" and body is not None and not redispatched:
+            # 提交者已丢失：本进程重新派发执行体认领同一行；若另一副本抢先
+            # 认领，_run_quietly 收到 AlreadyFinished 后静默退出。
+            _start_background_runner(job_id, plan, session_id, owner_token,
+                                     trusted_dispatch, body)
+            redispatched = True
     return ("timeout", None)

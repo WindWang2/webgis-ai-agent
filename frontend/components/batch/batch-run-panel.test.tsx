@@ -150,6 +150,14 @@ describe('BatchRunPanel — 表单', () => {
     );
     expect(screen.getByTestId('batch-preview-btn')).toBeDisabled();
   });
+
+  it('缺少会话 ID 时即使其他字段完整也禁用预览，不发送空 source_session_id', () => {
+    render(<BatchRunPanel ownerToken="tok" />);
+    fireEvent.change(screen.getByTestId('batch-model-slug'), { target: { value: 'ndvi_stats' } });
+    fireEvent.change(screen.getByTestId('batch-project-id'), { target: { value: 'proj-1' } });
+    fireEvent.change(screen.getByTestId('batch-child-list'), { target: { value: VALID_LIST } });
+    expect(screen.getByTestId('batch-preview-btn')).toBeDisabled();
+  });
 });
 
 describe('BatchRunPanel — plan 流（零写入预检）', () => {

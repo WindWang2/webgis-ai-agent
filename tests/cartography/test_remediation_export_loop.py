@@ -96,7 +96,7 @@ async def _seed_receipt(session_id: str, revision: int, fmt: str = "png",
         entries = receipts if isinstance(receipts, list) else []
         entries = list(entries) + [{
             "format": fmt, "revision": str(revision), "vector": vector,
-            "filename": f"unit_{fmt}_{revision}", "created_at": 0,
+            "filename": f"unit_{fmt}_{revision}.{fmt}", "created_at": 0,
         }]
         fresh.gis_chapter["export_receipts"] = entries[-8:]
         await save_session_plan(fresh)
@@ -105,6 +105,7 @@ async def _seed_receipt(session_id: str, revision: int, fmt: str = "png",
 @pytest.mark.asyncio
 async def test_verify_persist_inject_closes_artifact_not_verified(session_id):
     from app.lib.cartography.acceptance_projection import STATUS_VERIFIED
+    from app.services import export_paths
     from app.services.cartography_acceptance import (
         build_acceptance_report,
         verify_and_persist_artifact,
@@ -112,14 +113,21 @@ async def test_verify_persist_inject_closes_artifact_not_verified(session_id):
 
     revision = await _seed_spec_with_plan(session_id)
     await _seed_receipt(session_id, revision, fmt="png", vector=False)
-
-    result = await verify_and_persist_artifact(
-        session_id, format_="png", data=_MIN_PNG, persist=True)
+    fname = f"unit_png_{revision}.png"
+    export_dir = export_paths.ensure_exports_root()
+    export_path = export_dir / fname
+    export_path.write_bytes(_MIN_PNG)
+    try:
+        result = await verify_and_persist_artifact(
+            session_id, format_="png", data=_MIN_PNG, filename=fname, persist=True)
+    finally:
+        export_path.unlink(missing_ok=True)
     assert result["ok"] is True
     assert result["persisted"] is True
     assert result["vector_chain"] is False
     assert result["targets"] == ["canvas_png"]
     assert result["expected_revision"] == revision
+    assert result["evidence_trust"] == "server_export"
 
     body = await build_acceptance_report(session_id)
     png_items = [i for i in body["report"]["items"]
@@ -127,9 +135,30 @@ async def test_verify_persist_inject_closes_artifact_not_verified(session_id):
     assert png_items, "receipt 在场时 canvas_png 条目必须存在"
     entry = png_items[0]
     assert entry["status"] == STATUS_VERIFIED, (
-        "持久实测注入后 canvas_png 条目必须 verified（不再是 "
-        "artifact_not_verified）")
+        "服务端导出字节 + 同代 receipt 对账后 canvas_png 条目必须 verified")
     assert entry.get("reason_code") != "artifact_not_verified"
+
+
+@pytest.mark.asyncio
+async def test_caller_asserted_bytes_are_not_verified(session_id):
+    """F257：仅客户端自证字节（无服务端导出/ receipt 绑定）不得标 verified。"""
+    from app.services.cartography_acceptance import (
+        build_acceptance_report,
+        verify_and_persist_artifact,
+    )
+
+    revision = await _seed_spec_with_plan(session_id)
+    await _seed_receipt(session_id, revision, fmt="png", vector=False)
+    result = await verify_and_persist_artifact(
+        session_id, format_="png", data=_MIN_PNG, persist=True)
+    assert result["ok"] is True
+    assert result["persisted"] is True
+    assert result["evidence_trust"] == "caller_asserted"
+    body = await build_acceptance_report(session_id)
+    png = [i for i in body["report"]["items"]
+           if i["id"].startswith("format:canvas_png")][0]
+    assert png["status"] == "degraded"
+    assert png["reason_code"] == "artifact_caller_asserted"
 
 
 @pytest.mark.asyncio
@@ -342,8 +371,8 @@ async def test_rest_remediation_plan_apply_flow(client, session_id):
 
 @pytest.mark.asyncio
 async def test_rest_verify_artifact_persists_by_default(client, session_id):
-    """verify-artifact 默认持久 → 验收查询携带产物实测。"""
-    import base64
+    """verify-artifact 默认持久：受控 filename 读取服务端导出并对账。"""
+    from app.services import export_paths
 
     await _seed_spec_with_plan(session_id)
     from app.services.distributed_lock import session_lock_registry
@@ -351,6 +380,7 @@ async def test_rest_verify_artifact_persists_by_default(client, session_id):
 
     revision = int((await session_data_manager.get_map_state(session_id))
                    .get("_cartographic_mutation_revision", 0))
+    fname = f"rest_{revision}.png"
     async with session_lock_registry.lock(session_id,
                                           fail_on_degraded=True) as lock:
         assert not lock.lost
@@ -360,19 +390,23 @@ async def test_rest_verify_artifact_persists_by_default(client, session_id):
             fresh.gis_chapter = {}
         fresh.gis_chapter["export_receipts"] = [{
             "format": "png", "revision": str(revision), "vector": False,
-            "filename": f"rest_{revision}", "created_at": 0,
+            "filename": fname, "created_at": 0,
         }]
         await save_session_plan(fresh)
-
-    resp = await client.post(
-        f"/api/v1/chat/sessions/{session_id}/cartography-acceptance/verify-artifact",
-        json={"format": "png",
-              "data_b64": base64.b64encode(_MIN_PNG).decode()})
+    export_path = export_paths.ensure_exports_root() / fname
+    export_path.write_bytes(_MIN_PNG)
+    try:
+        resp = await client.post(
+            f"/api/v1/chat/sessions/{session_id}/cartography-acceptance/verify-artifact",
+            json={"format": "png", "filename": fname})
+    finally:
+        export_path.unlink(missing_ok=True)
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["ok"] is True
     assert body["persisted"] is True
     assert body["targets"] == ["canvas_png"]
+    assert body["evidence_trust"] == "server_export"
 
     resp = await client.get(
         f"/api/v1/chat/sessions/{session_id}/cartography-acceptance")
@@ -389,6 +423,7 @@ async def test_stale_verification_never_verifies_new_revision(session_id):
     未实测回执 → 该格式条目必须仍是 degraded/artifact_not_verified，
     绝不 verified。
     """
+    from app.services import export_paths
     from app.services.cartography_acceptance import (
         build_acceptance_report,
         verify_and_persist_artifact,
@@ -396,9 +431,16 @@ async def test_stale_verification_never_verifies_new_revision(session_id):
 
     revision = await _seed_spec_with_plan(session_id)
     await _seed_receipt(session_id, revision, fmt="png", vector=False)
-    result = await verify_and_persist_artifact(
-        session_id, format_="png", data=_MIN_PNG, persist=True)
+    fname = f"unit_png_{revision}.png"
+    export_path = export_paths.ensure_exports_root() / fname
+    export_path.write_bytes(_MIN_PNG)
+    try:
+        result = await verify_and_persist_artifact(
+            session_id, format_="png", data=_MIN_PNG, filename=fname, persist=True)
+    finally:
+        export_path.unlink(missing_ok=True)
     assert result["ok"] is True and result["persisted"] is True
+    assert result["evidence_trust"] == "server_export"
 
     body = await build_acceptance_report(session_id)
     png = [i for i in body["report"]["items"]

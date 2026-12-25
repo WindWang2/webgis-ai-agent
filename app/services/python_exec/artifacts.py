@@ -23,6 +23,7 @@ from app.services.python_exec.models import (
 from app.services.python_exec.workspace import (
     WorkspaceError,
     _is_reparse_or_external_link,
+    is_foreign_workspace_file,
     read_single_link_bytes,
     resolve_workspace_path,
 )
@@ -148,6 +149,13 @@ async def collect_and_register_outputs(
         except WorkspaceError:
             continue
         if _is_reparse_or_external_link(file_path, root_real):
+            continue
+        if is_foreign_workspace_file(file_path, root_real):
+            # F209 纵深：早于工作区根创建时间的文件（跨根 rename 移入）不导出。
+            logger.warning(
+                "[python_exec_artifacts] skipped foreign-birthtime output session=%s path=%s",
+                session_id[:16], rel_path,
+            )
             continue
         if not await asyncio.to_thread(file_path.is_file):
             continue

@@ -38,6 +38,7 @@ from datetime import datetime, timezone as dt_timezone
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import select
+from sqlalchemy import update as sql_update
 from sqlalchemy.orm import Session
 
 from app.models.atlas_template import AtlasTemplate
@@ -218,7 +219,15 @@ def subscription_view(
 
 
 def _upstream_version(db: Session, row: TemplateSubscription) -> Optional[int]:
-    """上游当前版本快照（workflow = 行 version；atlas = 族内 is_latest 版本）。"""
+    """上游当前版本快照（workflow = 行 version；atlas = 族内 is_latest 版本）。
+
+    R5 F279：读取版本元数据前复核当前可见性——订阅建立后上游可见域被
+    收窄（或订阅方换 org）时，不再向订阅方泄露上游版本号/可用新版。"""
+    if not _upstream_visible_for_subscription(
+        db, row.domain, row.source_template_id, row.source_lineage_id,
+        row.subscriber_project_id,
+    ):
+        return None
     if row.domain == "workflow":
         src = db.execute(
             select(Workflow).where(Workflow.id == row.source_template_id)
@@ -506,17 +515,58 @@ def _perform_upgrade(
     return _upgrade_atlas_copy(db, sub)
 
 
+def _lock_source_workflow(
+    db: Session, source_template_id: str,
+) -> Optional[Workflow]:
+    """锁定上游工作流行后重读（R5 F279）。
+
+    PostgreSQL 走 ``FOR UPDATE``（与收窄可见域/改 org 的事务串行）；
+    SQLite 无行锁，先做一次空写取得库级写锁再重读（阻止并发写入在
+    可见性检查与深拷贝之间提交）。"""
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(
+            sql_update(Workflow)
+            .where(Workflow.id == source_template_id)
+            .values(updated_at=Workflow.updated_at)
+        )
+        stmt = select(Workflow).where(Workflow.id == source_template_id)
+    else:
+        stmt = (
+            select(Workflow)
+            .where(Workflow.id == source_template_id)
+            .with_for_update()
+        )
+    return db.execute(
+        stmt.execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+
+
+def _lock_projects_for_visibility(
+    db: Session, *project_ids: Optional[str],
+) -> None:
+    """锁定可见性判定依赖的项目行（org 归属可能被并发改写）。"""
+    ids = sorted({str(pid) for pid in project_ids if pid})
+    if not ids:
+        return
+    stmt = select(Project).where(Project.id.in_(ids))
+    if db.get_bind().dialect.name != "sqlite":
+        stmt = stmt.with_for_update()
+    db.execute(
+        stmt.execution_options(populate_existing=True)
+    ).scalars().all()
+
+
 def _upgrade_workflow_copy(
     db: Session, sub: TemplateSubscription, source_template_id: str,
 ) -> Dict[str, Any]:
     import copy as _copy
 
-    source = db.execute(
-        select(Workflow).where(Workflow.id == source_template_id)
-    ).scalar_one_or_none()
+    source = _lock_source_workflow(db, source_template_id)
     if source is None or not is_template(source) \
             or (source.template_status or "") != "published":
         raise TemplateError("TEMPLATE_NOT_FOUND", "Template not found")
+    _lock_projects_for_visibility(
+        db, sub.subscriber_project_id, source.project_id)
     if not _workflow_upstream_visible(db, source, sub.subscriber_project_id):
         _require_upstream_visible(source_template_id)
     copy_row = db.execute(
@@ -530,6 +580,10 @@ def _upgrade_workflow_copy(
     reasons = _workflow_upgrade_incompatibility(db, copy_row, source)
     if reasons:
         _reject_incompatible(reasons)
+    # 持锁期间复核可见性后立即复制：并发收窄可见域的写入在本事务提交前
+    # 无法提交（PostgreSQL 行锁 / SQLite 库写锁），不会复制旧权限内容。
+    if not _workflow_upstream_visible(db, source, sub.subscriber_project_id):
+        _require_upstream_visible(source_template_id)
     copy_row.graph_spec = _copy.deepcopy(source.graph_spec)
     copy_row.inputs_schema = _copy.deepcopy(source.inputs_schema)
     try:
@@ -564,15 +618,37 @@ def _upgrade_atlas_copy(
         ).scalars().all()
     )
     latest = next((v for v in family if v.is_latest), copy_row)
-    upstream = db.execute(
-        select(AtlasTemplate).where(
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(
+            sql_update(AtlasTemplate)
+            .where(
+                AtlasTemplate.lineage_id == sub.source_lineage_id,
+                AtlasTemplate.is_latest.is_(True),
+            )
+            .values(updated_at=AtlasTemplate.updated_at)
+        )
+        upstream_stmt = select(AtlasTemplate).where(
             AtlasTemplate.lineage_id == sub.source_lineage_id,
             AtlasTemplate.is_latest.is_(True),
             AtlasTemplate.status == "published",
         )
+    else:
+        upstream_stmt = (
+            select(AtlasTemplate)
+            .where(
+                AtlasTemplate.lineage_id == sub.source_lineage_id,
+                AtlasTemplate.is_latest.is_(True),
+                AtlasTemplate.status == "published",
+            )
+            .with_for_update()
+        )
+    upstream = db.execute(
+        upstream_stmt.execution_options(populate_existing=True)
     ).scalar_one_or_none()
     if upstream is None:
         raise TemplateError("TEMPLATE_NOT_FOUND", "Template not found")
+    _lock_projects_for_visibility(
+        db, sub.subscriber_project_id, upstream.project_id)
     if not _atlas_upstream_visible(db, upstream, sub.subscriber_project_id):
         _require_upstream_visible(upstream.id)
     reasons = list(parameter_schema_compatibility(

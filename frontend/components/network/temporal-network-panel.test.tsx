@@ -170,3 +170,73 @@ describe('TemporalNetworkPanel', () => {
     });
   });
 });
+
+describe('TemporalNetworkPanel — F232 导出语义', () => {
+  it('导出使用响应 time_semantics，而非表单当前日期/时刻', async () => {
+    ensureLayerData.mockResolvedValue({
+      status: 'hydrated',
+      source: { type: 'FeatureCollection', features: [] },
+    });
+    temporalRoute.mockResolvedValue({
+      origin_id: 'origin',
+      destination_id: 'destination',
+      departure_s: 28800,
+      arrival_s: 30143,
+      reachable: true,
+      legs: [],
+      total_time_s: 1343,
+      total_walk_s: 143,
+      total_transit_s: 600,
+      total_road_s: 0,
+      total_wait_s: 456,
+      transfers: 0,
+      geometry: { present: true, preview_coordinates: [[104.06, 30.65]] },
+      time_semantics: {
+        timezone: 'Asia/Shanghai',
+        service_date: '2026-11-30',
+        departure_clock: 28800,
+        arrival_clock: 30143,
+      },
+      warnings: [],
+    });
+    let capturedBlob: Blob | null = null;
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation((blob: Blob | MediaSource) => {
+      capturedBlob = blob as Blob;
+      return 'blob:temporal';
+    });
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    let clickedDownload = '';
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clickedDownload = this.download;
+    });
+    try {
+      render(<TemporalNetworkPanel sessionId="s1" />);
+      fireEvent.change(screen.getByTestId('temporal-network-layer'), { target: { value: 'l1' } });
+      fireEvent.change(screen.getByTestId('temporal-origin'), { target: { value: '104.06,30.65' } });
+      fireEvent.change(screen.getByTestId('temporal-destination'), { target: { value: '104.07,30.65' } });
+      fireEvent.click(screen.getByTestId('temporal-run-route'));
+      await waitFor(() => expect(screen.getByTestId('temporal-route-result')).toBeInTheDocument());
+      // 结果返回后改表单日期/出发时刻
+      fireEvent.change(screen.getByTestId('temporal-date'), { target: { value: '2026-12-25' } });
+      fireEvent.change(screen.getByTestId('temporal-departure'), { target: { value: '09:30' } });
+      fireEvent.click(screen.getByTestId('temporal-export'));
+      expect(capturedBlob).not.toBeNull();
+      const text = await new Promise<string>((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(String(fr.result));
+        fr.onerror = () => reject(fr.error);
+        fr.readAsText(capturedBlob!);
+      });
+      const fc = JSON.parse(text) as { features: Array<{ properties: Record<string, unknown> }> };
+      expect(fc.features[0].properties.service_date).toBe('2026-11-30');
+      expect(fc.features[0].properties.departure_clock_s).toBe(28800);
+      expect(fc.features[0].properties.arrival_clock_s).toBe(30143);
+      expect(fc.features[0].properties.timezone).toBe('Asia/Shanghai');
+      expect(clickedDownload).toBe('temporal_route_2026-11-30_0800.geojson');
+    } finally {
+      createSpy.mockRestore();
+      revokeSpy.mockRestore();
+      clickSpy.mockRestore();
+    }
+  });
+});

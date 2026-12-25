@@ -389,9 +389,17 @@ def _cache_get(key: tuple) -> Optional[tuple]:
         return gdf, utm, note
 
 
+def _geojson_nbytes(value: Any) -> int:
+    """Conservative serialized size of the pinned source GeoJSON (F271)."""
+    try:
+        return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+    except Exception:  # noqa: BLE001 - budget accounting must never break conversion
+        return 0
+
+
 def _entry_nbytes(entry: tuple) -> int:
-    """Deep byte size of the cached gdf in a cache entry (computed once per entry)."""
-    return int(entry[1].memory_usage(deep=True).sum())
+    """Deep byte size of a cache entry: cached gdf + pinned source GeoJSON."""
+    return int(entry[1].memory_usage(deep=True).sum()) + _geojson_nbytes(entry[0])
 
 
 def _cache_put(key: tuple, geojson_ref: Any, value: tuple) -> None:

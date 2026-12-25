@@ -1202,19 +1202,9 @@ async def session_usage_summary(
                 + int(pi_entries.get("estimated") or 0)) > 0:
             cost_sum = (cost_sum or 0) + int(pi.get("cost_total_micro_usd") or 0)
 
-    # WP3/B6（GOAL-20261127-01）：预算块与 admission（budget_admission）
-    # 同一权威 —— 生效 cap（用户自设 > 部署默认）+ 账本实数累计 + 余量。
-    # 前端 session-model-selector 一直读 usage.budget?.token_cap（此前恒
-    # undefined 的契约缺陷在此闭合）。cap=None = 无预算控制（如实 unlimited）。
-    from app.services.chat.model_runtime.session_model_prefs import (
-        effective_session_token_cap,
-    )
-
-    cap = await effective_session_token_cap(db, session_id)
-    budget: SessionUsageBudget = {"cap": cap, "token_cap": cap}
-    if cap is not None:
-        budget["used"] = int(totals_row[4] or 0)
-        budget["remaining"] = max(0, int(cap) - int(totals_row[4] or 0))
+    # F267：展示口径必须与 admission（budget_admission）共用累计口径 ——
+    # 含真实 turn + 带外行 + Pi 台账，而不是只看 turns（否则展示余量高于
+    # 准入实际会拒绝的余量）。
     merged_totals = {
         "input": (
             int(totals_row[0] or 0) + int(oob_tokens.get("input") or 0)
@@ -1237,6 +1227,19 @@ async def session_usage_summary(
             + int(pi_totals.get("total_tokens") or 0)
         ),
     }
+    # WP3/B6（GOAL-20261127-01）：预算块与 admission（budget_admission）
+    # 同一权威 —— 生效 cap（用户自设 > 部署默认）+ 合流实数累计 + 余量。
+    # 前端 session-model-selector 一直读 usage.budget?.token_cap（此前恒
+    # undefined 的契约缺陷在此闭合）。cap=None = 无预算控制（如实 unlimited）。
+    from app.services.chat.model_runtime.session_model_prefs import (
+        effective_session_token_cap,
+    )
+
+    cap = await effective_session_token_cap(db, session_id)
+    budget: SessionUsageBudget = {"cap": cap, "token_cap": cap}
+    if cap is not None:
+        budget["used"] = int(merged_totals["total"])
+        budget["remaining"] = max(0, int(cap) - int(merged_totals["total"]))
     return {
         "session_id": session_id,
         "totals": merged_totals,

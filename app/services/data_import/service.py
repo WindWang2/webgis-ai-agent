@@ -47,6 +47,8 @@ _BOUNDED_DISCOVERY_FAILURES = {
     "TOO_MANY_SHEETS",
     "ZIP_EXPANSION_TOO_LARGE",
     "ZIP_MEMBER_TOO_LARGE",
+    "XLSX_ARCHIVE_TOO_LARGE",
+    "XLSX_SHARED_STRINGS_TOO_LARGE",
 }
 
 
@@ -119,10 +121,17 @@ class DataImportService:
         attribution: str = "",
     ) -> ImportBatchState:
         """staging + 成员枚举（阻塞部分卸载线程）。"""
+        from app.services.distributed_lock import session_lock_registry
+
         try:
-            state = await asyncio.to_thread(
-                staging.stage_files, session_id, user_fingerprint, files
-            )
+            async with session_lock_registry.lock(
+                    f"{session_id}:data-import-batches"):
+                await asyncio.to_thread(
+                    staging.enforce_session_batch_cap_for_new_batch, session_id
+                )
+                state = await asyncio.to_thread(
+                    staging.stage_files, session_id, user_fingerprint, files
+                )
         except staging.StagingError as e:
             raise DataImportError(e.code, e.detail, status=413 if "LARGE" in e.code else 400)
         state.license = (license or "")[:200]

@@ -224,6 +224,77 @@ def test_sanitize_profile_redacts_url_aliases_and_nested_strings_without_mutatio
     assert profile == before
 
 
+# ── F217 / F219 / F220 round-5 regressions ───────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com/data?access_%74oken=SECRET",
+        "https://example.com/data?%61ccess_token=SECRET",
+        "https://example.com/data?access_%2574oken=SECRET",
+        "https://example.com/data?x=1&api%5Fkey=SECRET",
+    ],
+)
+def test_redact_url_decodes_query_keys_before_matching(url):
+    out = DataFabricSecurity.redact_url(url)
+    assert "SECRET" not in out
+    assert "********" in out
+
+
+def test_sanitize_metadata_recursively_redacts_urls_and_sensitive_keys():
+    meta = {
+        "source_url": "https://example.com/a?token=SECRET",
+        "nested": {
+            "href": "https://user:pass@example.com/x?key=K",
+            "api_key": "raw-secret",
+        },
+        "items": ["https://example.com/?sig=S"],
+        "count": 2,
+    }
+    out = DataFabricSecurity.sanitize_metadata(meta)
+    blob = json.dumps(out)
+    for secret in ("SECRET", "user:pass", "K", "S", "raw-secret"):
+        assert secret not in blob
+    assert out["source_url"] == "https://example.com/a?token=********"
+    assert out["count"] == 2
+
+
+def test_bounded_get_enforces_overall_deadline_and_closes_response():
+    import time as _time
+
+    from app.services.data_fabric.errors import SourceTimeoutError
+    from app.services.data_fabric.security import bounded_get
+
+    class _SlowResp:
+        headers = {}
+        closed = False
+
+        def raise_for_status(self):
+            return None
+
+        def iter_content(self, chunk_size=1):
+            yield b"a" * 10
+            _time.sleep(0.05)
+            yield b"b" * 10
+
+        def close(self):
+            self.closed = True
+
+    resp = _SlowResp()
+
+    class _Session:
+        def get(self, *args, **kwargs):
+            return resp
+
+    with pytest.raises(SourceTimeoutError):
+        bounded_get(
+            _Session(), "https://example.invalid/slow",
+            deadline_s=0.01, max_bytes=1024,
+        )
+    assert resp.closed is True
+
+
 # ── Cross-tenant catalog access guard ────────────────────────────────────────
 
 

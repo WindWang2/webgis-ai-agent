@@ -7,6 +7,7 @@ journal / assistant 消息行直插隔离测试 DB。
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -135,6 +136,37 @@ def test_from_session_compiles_and_persists_draft():
         headers=_auth_headers())
     assert put.status_code == 200, put.text
     assert put.json()["version"] == 2
+
+
+def test_load_tool_call_args_reads_most_recent_messages():
+    """F228：超过 500 条 tool_calls 消息时，参数索引取最近窗口而非最早窗口。"""
+    from app.core.database import SessionLocal
+    from app.models.db_model import Conversation
+    from app.services.workflow_compiler.from_session import (
+        _MAX_MESSAGE_ROWS,
+        _load_tool_call_args,
+    )
+
+    session_id = _unique("sess-many")
+    total = _MAX_MESSAGE_ROWS + 5
+    with SessionLocal() as db:
+        db.merge(Conversation(id=session_id, user_id="wf-compiler", title="many"))
+        for index in range(total):
+            db.add(_assistant_message(session_id, [{
+                "id": f"call-{index}", "type": "function",
+                "function": {
+                    "name": "t_a",
+                    "arguments": json.dumps({"n": index}),
+                },
+            }]))
+        db.commit()
+        args_index = _load_tool_call_args(db, session_id)
+
+    assert args_index[f"call-{total - 1}"] == {"n": total - 1}
+    assert args_index[f"call-{total - _MAX_MESSAGE_ROWS}"] == {
+        "n": total - _MAX_MESSAGE_ROWS,
+    }
+    assert "call-0" not in args_index
 
 
 def test_from_session_rejects_foreign_session():

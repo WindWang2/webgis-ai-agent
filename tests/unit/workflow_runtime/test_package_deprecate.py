@@ -117,6 +117,30 @@ def test_project_scoped_resolution_and_deprecation(factory):
                        version="1.0.0") is not None
 
 
+def test_f248_publish_is_project_scoped(factory):
+    """R5 F248：publish 精确限定 project_id（空串=未归属），不跨项目批量改态。"""
+    reg = RG.PackageRegistry(factory=factory)
+    reg.register(_FakePkg(pid="umodel_scoped", fp="1" * 64),
+                 owner_scope="u:abc", project_id="p1")
+    reg.register(_FakePkg(pid="umodel_scoped", fp="2" * 64),
+                 owner_scope="u:abc", project_id="p2")
+    published = reg.publish(
+        "umodel_scoped", "1.0.0", owner_scope="u:abc", project_id="p1")
+    assert published is not None and published["status"] == RG.PKG_PUBLISHED
+    assert reg.resolve("umodel_scoped", owner_scope="u:abc",
+                       project_id="p1")["status"] == RG.PKG_PUBLISHED
+    assert reg.resolve("umodel_scoped", owner_scope="u:abc",
+                       project_id="p2")["status"] == RG.PKG_DRAFT
+    # 不带 project_id（空串）不会命中已归属项目的包行
+    assert reg.publish("umodel_scoped", "1.0.0", owner_scope="u:abc") is None
+    # 错 org 同样拒绝（路由传入 effective org）
+    assert reg.publish(
+        "umodel_scoped", "1.0.0", owner_scope="u:abc",
+        project_id="p2", org_id="999") is None
+    assert reg.resolve("umodel_scoped", owner_scope="u:abc",
+                       project_id="p2")["status"] == RG.PKG_DRAFT
+
+
 # ── service 层（duck-typed registry；typed 语义）────────────────────────
 
 

@@ -246,19 +246,32 @@ async def update_view(
     update_fields["revision"] = new_revision
 
     def _update() -> Any:
+        from sqlalchemy import update as sa_update
         from app.core.database import SessionLocal
+        from app.models.spatial_query_view import SpatialQueryView
 
         with SessionLocal() as db:
-            live = db.get(type(row), view_id)
-            if live is None:
-                raise QueryViewError("not_found", "视图已删除", view_id=view_id)
-            if int(live.revision) != int(row.revision):
+            expected = int(row.revision)
+            result = db.execute(
+                sa_update(SpatialQueryView)
+                .where(
+                    SpatialQueryView.id == view_id,
+                    SpatialQueryView.session_id == session_id,
+                    SpatialQueryView.revision == expected,
+                )
+                .values(**update_fields)
+            )
+            if int(result.rowcount or 0) != 1:
+                db.rollback()
+                live = db.get(SpatialQueryView, view_id)
+                if live is None or live.session_id != session_id:
+                    raise QueryViewError(
+                        "not_found", "视图已删除", view_id=view_id)
                 raise QueryViewError(
                     "conflict", "视图 revision 已被并发修改",
                     current_revision=live.revision)
-            for key, value in update_fields.items():
-                setattr(live, key, value)
             db.commit()
+            live = db.get(SpatialQueryView, view_id)
             db.refresh(live)
             return live
 

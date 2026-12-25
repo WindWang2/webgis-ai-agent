@@ -6,14 +6,18 @@
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 import json
 import os
 import shutil
+import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+
+from app.lib.runtime.file_lock import exclusive_file_lock
 
 from .contracts import (
     MAX_FRAME_CACHE_BYTES, MAX_FRAME_CACHE_ENTRIES, MAX_MANIFEST_CHARS,
@@ -23,6 +27,8 @@ from .contracts import (
 _TERMINAL = frozenset(("completed", "cancelled", "failed"))
 _PREVIEW_TTL_SECONDS = 24 * 60 * 60
 _MAX_PREVIEW_ENTRIES = 64
+#: Serializes submit decisions for one (principal, plan_hash) across threads.
+_SUBMIT_THREAD_LOCK = threading.Lock()
 
 
 def owner_key(principal: str) -> str:
@@ -40,6 +46,30 @@ def job_dir(principal: str, job_id: str) -> Path:
     if not safe:
         raise TemporalMediaError("INVALID_JOB_ID", "invalid job id", status_code=422)
     return media_root() / owner_key(principal) / safe
+
+
+@contextmanager
+def submit_lock(principal: str, plan_hash: str) -> Iterator[None]:
+    """Serialize the check-create-dispatch-register submit transaction.
+
+    Two concurrent submits of the same frozen plan (e.g. double click / Pi
+    retry across uvicorn workers) must not race on the deterministic attempt
+    job id: without this lock B can observe A's freshly written
+    ``pending + durable_job_id=None`` state, mark it failed and dispatch
+    attempt+1 while A still dispatches attempt 0 (duplicate execution, attempt
+    0 permanently failed). The lock is a sidecar file under the owner's media
+    directory, held across the whole transaction.
+    """
+    root = media_root() / owner_key(principal)
+    root.mkdir(parents=True, exist_ok=True)
+    lock_path = root / f".submit-{str(plan_hash)[:16]}.lock"
+    with _SUBMIT_THREAD_LOCK:
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            with exclusive_file_lock(fd):
+                yield
+        finally:
+            os.close(fd)
 
 
 def _atomic_bytes(path: Path, data: bytes) -> None:
@@ -179,17 +209,14 @@ def update_state(principal: str, job_id: str,
     """跨进程文件锁下的读-改-写；终态字段整体保护 + 版本单调 CAS。
 
     uvicorn（取消）与 Celery worker（finalize）是不同进程，纯内存 CAS 会
-    出现「两者都读到 running，最后落盘者胜」的竞态。用 state.lock 的
-    ``flock(LOCK_EX)`` 把读-改-写收口为一次临界区；终态一旦成立，
-    迟到成功/进度/成果一律整体回退，而不是只回退 status。
+    出现「两者都读到 running，最后落盘者胜」的竞态。用 state.lock 的跨进程
+    排他锁（POSIX flock / Windows msvcrt）把读-改-写收口为一次临界区；终态
+    一旦成立，迟到成功/进度/成果一律整体回退，而不是只回退 status。
     """
-    import fcntl
-
     directory = job_dir(principal, job_id)
     directory.mkdir(parents=True, exist_ok=True)
-    with (directory / "state.lock").open("a+") as lock_file:
-        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-        try:
+    with (directory / "state.lock").open("a+b") as lock_file:
+        with exclusive_file_lock(lock_file.fileno()):
             state = load_state(principal, job_id)
             before = dict(state)
             mutator(state)
@@ -204,8 +231,6 @@ def update_state(principal: str, job_id: str,
             state["version"] = int(before.get("version") or 0) + 1
             save_state(principal, job_id, state)
             return state
-        finally:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 def request_cancel(principal: str, job_id: str) -> Dict[str, Any]:
@@ -310,22 +335,103 @@ def _evict(root: Path) -> None:
                 side.unlink(missing_ok=True)
 
 
+def _signed_export_url(filename: str, principal: str) -> str:
+    from app.core.signing import sign_path
+
+    path = f"/api/v1/export/download/{filename}"
+    exp, sig = sign_path(path, ttl_seconds=3600, principal=principal)
+    return f"{path}?exp={exp}&sig={sig}"
+
+
+def stage_export_bytes(filename: str, data: bytes, ext: str,
+                       principal: str) -> Dict[str, Any]:
+    """Write artifact bytes to a hidden staging file inside the exports root.
+
+    The final filename/owner receipt only appears on
+    :func:`commit_staged_exports`; until then nothing is downloadable and a
+    cancelled/failed publish can roll back without leaving orphaned exports.
+    """
+    from app.services import export_paths
+
+    root = Path(export_paths.ensure_exports_root())
+    root.mkdir(parents=True, exist_ok=True)
+    staged_name = f".staging-{uuid.uuid4().hex}-{filename}"
+    staged_path = root / staged_name
+    tmp = root / f".{staged_name}.{uuid.uuid4().hex}.tmp"
+    try:
+        with tmp.open("wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, staged_path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return {
+        "filename": filename,
+        "staged_path": str(staged_path),
+        "ext": ext,
+        "principal": principal,
+        "bytes": len(data),
+        "url": _signed_export_url(filename, principal),
+    }
+
+
+def commit_staged_exports(staged: List[Dict[str, Any]]) -> None:
+    """Publish staged files (rename into place + owner receipts), rolling back
+    everything already moved if any step fails."""
+    from app.services import export_paths
+    from app.services.export_storage import EXPORT_OWNERS, set_export_owner
+
+    root = Path(export_paths.ensure_exports_root())
+    committed: List[str] = []
+    owned: List[str] = []
+    try:
+        for item in staged:
+            filename = str(item["filename"])
+            source = Path(str(item["staged_path"]))
+            if not source.is_file():
+                raise FileNotFoundError(
+                    f"staged temporal media export missing: {source.name}")
+            os.replace(source, root / filename)
+            committed.append(filename)
+        for item in staged:
+            filename = str(item["filename"])
+            set_export_owner(filename, str(item["principal"]))
+            owned.append(filename)
+    except BaseException:
+        for filename in owned:
+            try:
+                (root / f"{filename}.owner").unlink(missing_ok=True)
+            except OSError:
+                pass
+            EXPORT_OWNERS.pop(filename, None)
+        for filename in committed:
+            try:
+                (root / filename).unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
+
+
+def discard_staged_exports(staged: List[Dict[str, Any]]) -> None:
+    """Remove staged files after a cancelled/failed publish (best effort)."""
+    for item in staged:
+        try:
+            Path(str(item.get("staged_path") or "")).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def publish_bytes(filename: str, data: bytes, ext: str,
                   principal: str) -> str:
     """原子发布到既有 exports 根 + 注册 .owner；返回签名下载 URL。"""
-    from app.services.export_storage import (
-        export_owner_for_path as _export_owner_for_path,
-        persist_export_file as _persist_export_file,
-        set_export_owner as _set_export_owner,
-    )
-    from app.core.signing import sign_path
-
-    _persist_export_file(filename, data, ext)
-    _set_export_owner(filename, principal)
-    path = f"/api/v1/export/download/{filename}"
-    exp, sig = sign_path(path, ttl_seconds=3600,
-                         principal=_export_owner_for_path(path))
-    return f"{path}?exp={exp}&sig={sig}"
+    staged = stage_export_bytes(filename, data, ext, principal)
+    try:
+        commit_staged_exports([staged])
+    except BaseException:
+        discard_staged_exports([staged])
+        raise
+    return str(staged["url"])
 
 
 def new_artifact_name(job_id: str, stem: str, ext: str) -> str:
@@ -354,8 +460,9 @@ def list_jobs(principal: str) -> List[Dict[str, Any]]:
 __all__ = [
     "owner_key", "media_root", "job_dir", "atomic_json", "read_json",
     "save_plan", "load_plan", "save_preview", "resolve_preview",
-    "initial_state", "save_state", "load_state",
+    "initial_state", "save_state", "load_state", "submit_lock",
     "update_state", "request_cancel", "is_cancelled", "frame_key",
-    "cached_frame", "put_cached_frame", "publish_bytes",
+    "cached_frame", "put_cached_frame", "stage_export_bytes",
+    "commit_staged_exports", "discard_staged_exports", "publish_bytes",
     "new_artifact_name", "list_jobs",
 ]

@@ -77,6 +77,22 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     if _table_exists("workflow_notification_subscriptions"):
+        # Old CHECK cannot represent IM channel rows. Refuse before any DDL,
+        # rather than leaving a partially rebuilt SQLite schema.
+        if _column_exists("workflow_notification_subscriptions", "channel"):
+            bind = op.get_bind()
+            incompatible = bind.execute(sa.text(
+                "SELECT 1 FROM workflow_notification_subscriptions "
+                "WHERE channel NOT IN ('webhook', 'email_digest') LIMIT 1"
+            )).first()
+            if incompatible is not None:
+                raise RuntimeError(
+                    "0129 downgrade refused before schema changes: "
+                    "workflow_notification_subscriptions contains IM/unsupported "
+                    "channel rows that cannot fit the old channel CHECK. Back up "
+                    "and explicitly reconcile those rows before retrying; no rows "
+                    "were deleted."
+                )
         if _column_exists("workflow_notification_subscriptions", "channel_config"):
             op.drop_column(
                 "workflow_notification_subscriptions", "channel_config")

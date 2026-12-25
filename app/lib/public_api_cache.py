@@ -130,32 +130,69 @@ def _is_error_doc(data: Any) -> bool:
     return isinstance(data, dict) and "error" in data
 
 
-def _read_disk(key: str, ttl_s: float) -> Optional[JsonDoc]:
+def _read_disk(key: str, ttl_s: float) -> Optional[tuple[JsonDoc, float]]:
+    """读落盘缓存 → ``(data, remaining_ttl_s)``；未命中/过期 → None。
+
+    F273：磁盘信封同时保存写入时的 ``expires_at``/``ttl_s``，读取时执行
+    双重上界——**写入 TTL**（条目寿命硬上界）与**本次读取 TTL**（调用方
+    要求的最大年龄）；缺 ``expires_at`` 的旧信封无法证明寿命，按未命中
+    回源（绝不因读取方 ttl 更长而复活短 TTL 实时数据）。
+    """
     d = cache_dir()
     if d is None:
         return None
     path = d / _disk_file_name(key)
+    now = time.time()
     try:
-        if not path.exists() or (time.time() - path.stat().st_mtime) >= ttl_s:
+        if not path.exists():
+            return None
+        mtime = path.stat().st_mtime
+        if (now - mtime) >= ttl_s:
             return None
         payload = json.loads(path.read_text())
     except Exception:  # noqa: BLE001 — 缓存不可读视为未命中（如实回源）
         return None
-    data = payload.get("data") if isinstance(payload, dict) else None
-    if isinstance(data, (dict, list)) and not _is_error_doc(data):
-        return data
-    return None
+    if not isinstance(payload, dict):
+        return None
+    data = payload.get("data")
+    if not (isinstance(data, (dict, list)) and not _is_error_doc(data)):
+        return None
+    fetched_raw = payload.get("fetched_at")
+    try:
+        fetched_at = float(fetched_raw) if fetched_raw is not None else mtime
+    except (TypeError, ValueError):
+        return None
+    remaining_read = ttl_s - (now - fetched_at)
+    if remaining_read <= 0:
+        return None
+    expires_raw = payload.get("expires_at")
+    if expires_raw is None:
+        return None
+    try:
+        remaining_write = float(expires_raw) - now
+    except (TypeError, ValueError):
+        return None
+    if remaining_write <= 0:
+        return None
+    return data, min(remaining_read, remaining_write)
 
 
-def _write_disk(key: str, url: str, data: JsonDoc) -> None:
+def _write_disk(key: str, url: str, data: JsonDoc, ttl_s: float) -> None:
     d = cache_dir()
-    if d is None:
+    if d is None or ttl_s <= 0:
         return
     try:
         name = _disk_file_name(key)
         d.mkdir(parents=True, exist_ok=True)
+        now = time.time()
         (d / name).write_text(
-            json.dumps({"url": url, "fetched_at": time.time(), "data": data}, ensure_ascii=False)
+            json.dumps({
+                "url": url,
+                "fetched_at": now,
+                "expires_at": now + ttl_s,
+                "ttl_s": ttl_s,
+                "data": data,
+            }, ensure_ascii=False)
         )
     except Exception:  # noqa: BLE001 — 缓存写失败不影响返回（回源结果照常交付）
         logger.debug("public api cache write failed for %s", key, exc_info=True)
@@ -309,9 +346,10 @@ async def cached_get_json(
         with _STATS_LOCK:
             _STATS["hits"] += 1
         return hit.data
-    disk = await asyncio.to_thread(_read_disk, key, ttl_s)
-    if disk is not None:
-        await _mem_put(key, disk, ttl_s, now)
+    disk_entry = await asyncio.to_thread(_read_disk, key, ttl_s)
+    if disk_entry is not None:
+        disk, disk_ttl = disk_entry
+        await _mem_put(key, disk, min(ttl_s, disk_ttl), now)
         with _STATS_LOCK:
             _STATS["hits"] += 1
         return disk
@@ -320,7 +358,7 @@ async def cached_get_json(
     result = await fetch()
     if isinstance(result, (dict, list)) and not _is_error_doc(result):
         await _mem_put(key, result, ttl_s, time.time())
-        _write_disk(key, url, result)
+        _write_disk(key, url, result, ttl_s)
         return result
     if isinstance(result, dict):
         return result
@@ -363,12 +401,18 @@ async def cached_get_text(
     *,
     ttl_s: float = DEFAULT_TTL_S,
     timeout: float = 30.0,
+    max_bytes: Optional[int] = None,
+    redirect_gate: Optional[Any] = None,
 ) -> str | dict:
     """``cached_get_json`` 的 raw-text 变体 —— qa-cases-v2（CSV/DAT 表格接入层）。
 
     与 JSON 版共享：熔断/限流（tracked 同通道）+ 进程内 TTL + 磁盘缓存
     （文本载荷以 {"_text": ...} 封套复用同一落盘格式——键派生/读取链不变）。
     返回文本字符串；失败返回 {"error": ...}（不缓存）。
+
+    F211：与 JSON 版同款传输层字节帽（``max_bytes`` 缺省由本层施加
+    ``DEFAULT_MAX_BYTES``，经 ContextVar 下传；有界读在解析/解码前拒绝超帽）
+    与可选 ``redirect_gate``（逐跳重定向门）。
     """
     key = cache_key(provider, url)
     now = time.time()
@@ -376,19 +420,30 @@ async def cached_get_text(
         hit = _mem_get(key, now)
         if hit is not None and now - hit.fetched_at < ttl_s and isinstance(hit.data, dict) and "_text" in hit.data:
             return hit.data["_text"]
-        disk = await asyncio.to_thread(_read_disk, key, ttl_s)
-        if isinstance(disk, dict) and "_text" in disk:
-            await _mem_put(key, disk, ttl_s, now)
-            return disk["_text"]
+        disk_entry = await asyncio.to_thread(_read_disk, key, ttl_s)
+        if disk_entry is not None:
+            disk, disk_ttl = disk_entry
+            if isinstance(disk, dict) and "_text" in disk:
+                await _mem_put(key, disk, min(ttl_s, disk_ttl), now)
+                return disk["_text"]
 
     from app.services.provider_health import tracked_provider_get_text
 
-    result = await tracked_provider_get_text(provider, url, timeout=timeout)
+    boundary: dict = {}
+    if max_bytes is not None:
+        boundary["max_bytes"] = max_bytes
+    if redirect_gate is not None:
+        boundary["redirect_gate"] = redirect_gate
+    token = RESPONSE_CAP_POLICY.set(max_bytes if max_bytes is not None else DEFAULT_MAX_BYTES)
+    try:
+        result = await tracked_provider_get_text(provider, url, timeout=timeout, **boundary)
+    finally:
+        RESPONSE_CAP_POLICY.reset(token)
     if isinstance(result, str):
         if ttl_s > 0:
             envelope = {"_text": result}
             await _mem_put(key, envelope, ttl_s, time.time())
-            _write_disk(key, url, envelope)
+            _write_disk(key, url, envelope, ttl_s)
         return result
     return result
 

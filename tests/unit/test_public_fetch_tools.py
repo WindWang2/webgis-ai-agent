@@ -222,3 +222,37 @@ async def test_fetch_external_json_non_overpass_no_mirror_qa11(monkeypatch):
     }, session_id="qa-test-session")
     assert result.get("success") is False
     assert len(calls) == 1, f"非 overpass 宿主不得轮换: {calls}"
+
+
+# ─── F211：fetch_external_table 同款边界 + provider 桶归一 ────────────────
+
+
+@pytest.mark.asyncio
+async def test_fetch_external_table_normalizes_provider_and_bounds(monkeypatch, tmp_path):
+    from app.tools import public_fetch_tools as pft
+
+    captured: dict = {}
+
+    async def fake_cached_get_text(provider, url, **kwargs):
+        captured["provider"] = provider
+        captured["url"] = url
+        captured.update(kwargs)
+        return "name,value\na,1\n"
+
+    monkeypatch.setattr(pft, "cached_get_text", fake_cached_get_text)
+    monkeypatch.setattr(pft, "ensure_workspace", lambda sid: tmp_path)
+    monkeypatch.setattr(pft, "validate_fetch_url", lambda url: (url, None))
+    registry = ToolRegistry()
+    register_public_fetch_tools(registry)
+    tool = registry.get("fetch_external_table")
+    result = await tool(
+        url="https://raw.githubusercontent.com/o/r/main/data.csv",
+        provider="hostile-provider",
+        session_id="sess-table",
+    )
+    assert result.get("success") is True, result
+    assert result["provider"] == "raw.githubusercontent.com"
+    assert result["warnings"]
+    assert captured["provider"] == "raw.githubusercontent.com"
+    assert captured["max_bytes"] == MAX_PAYLOAD_BYTES
+    assert callable(captured["redirect_gate"])

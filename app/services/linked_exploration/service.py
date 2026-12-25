@@ -907,6 +907,36 @@ async def _freeze_plan_sources(
     return frozen_by_ref
 
 
+async def _authorize_project_write(
+    project_id: str, actor: dict[str, object]
+) -> None:
+    """F283：project_id 不是能力 —— 写入前必须过 ProjectService 写授权门。
+
+    与 model_authoring / workflow_runtime / project_exchange 同一权威：
+    仅项目所有者或同组织 editor/admin 可写；匿名/缺失用户 fail closed。
+    """
+    def _allowed() -> bool:
+        from app.core.database import SessionLocal
+        from app.services.project_service import ProjectService
+
+        with SessionLocal() as db:
+            return ProjectService.get_project_for_write(
+                db,
+                project_id,
+                user_id=actor.get("user_id"),
+                org_id=actor.get("org_id"),
+            ) is not None
+
+    if not await asyncio.to_thread(_allowed):
+        raise LinkedExplorationError(
+            "PROJECT_FORBIDDEN",
+            "无权向该项目保存视图（或项目不存在）",
+            field="project_id",
+            status_code=403,
+            correction_hint="仅项目所有者或有编辑权限的成员可写入；请检查 project_id。",
+        )
+
+
 async def save_view(
     session_id: str,
     actor: dict[str, object],
@@ -920,6 +950,8 @@ async def save_view(
     if not title or len(title) > 200:
         raise LinkedExplorationError(
             "INVALID_TITLE", "标题必须是 1-200 字符", status_code=422)
+    if project_id:
+        await _authorize_project_write(project_id, actor)
     await _freeze_plan_sources(session_id, plan, actor)
     primary = contract.plan_primary_binding(plan)
     blob = json.dumps(plan.model_dump(mode="json"), ensure_ascii=False)

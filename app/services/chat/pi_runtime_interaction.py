@@ -62,6 +62,13 @@ NATIVE_TIMEOUT_GRACE_S = 5.0
 FIRE_MERGE_WINDOW_S = 1.0
 MAX_NOTIFY_TTL_S = 120.0
 MAX_NOTIFY_KEEP = 5
+#: F267：全局内存边界 —— 交互记录按会话永久驻留会随历史会话无界增长。
+#: 会话级 idle TTL + LRU 上限 + 终态记录 TTL + 全局记录硬上限；live pending
+#: 会话不淘汰（进行中的卡片不能静默消失）。
+MAX_SESSIONS = int(__import__("os").environ.get("PI_UI_MAX_SESSIONS", "64"))
+MAX_TOTAL_RECORDS = int(__import__("os").environ.get("PI_UI_MAX_TOTAL_RECORDS", "2048"))
+SESSION_IDLE_TTL_S = float(__import__("os").environ.get("PI_UI_SESSION_IDLE_TTL_S", "86400"))
+TERMINAL_RECORD_TTL_S = float(__import__("os").environ.get("PI_UI_TERMINAL_TTL_S", "3600"))
 
 _DIALOG_WAITING_STATES = ("pending", "answer_written")
 
@@ -240,6 +247,8 @@ class RuntimeInteractionService:
     def __init__(self) -> None:
         self._by_id: dict[str, RuntimeInteraction] = {}
         self._by_session: dict[str, list[str]] = {}
+        #: 会话最近活动时间（monotonic）—— 全局 LRU/TTL 回收依据（F267）。
+        self._session_touch: dict[str, float] = {}
         # 封套-native 配对表（review P2-1：实例级 —— 类级 dict 会跨
         # reset_interaction_service 换装共享泄漏；过期/失效时修剪，见
         # _prune_expired_envelopes / invalidate_turn）。
@@ -281,6 +290,8 @@ class RuntimeInteractionService:
     def _handle_fire(self, rpc, bridge, req: ParsedUiRequest) -> None:
         turn = getattr(bridge, "_current_turn", None)
         session_id = getattr(turn, "session_id", "") or ""
+        self._touch(session_id)
+        self._prune_sessions()
         projection = self._fire.setdefault(session_id or "_", _FireProjection())
         payload = projection.project(req)
         if payload is None:
@@ -376,6 +387,8 @@ class RuntimeInteractionService:
 
     def register_envelope_wait(self, session_id: str, turn_id: str, envelope: dict) -> None:
         """封套已随工具结果发回扩展，等待其 native 请求到达（同轮配对）。"""
+        self._touch(session_id)
+        self._prune_sessions()
         self._awaiting_envelopes.setdefault((session_id, turn_id), []).append(envelope)
 
     def _pop_awaiting_envelope(self, session_id: str, turn_id: str, req: ParsedUiRequest) -> Optional[dict]:
@@ -409,6 +422,8 @@ class RuntimeInteractionService:
 
     def session_view(self, session_id: str) -> dict[str, Any]:
         """GET 水合：pending + 近期终态 + fire 投影（有界）。"""
+        self._touch(session_id)
+        self._prune_sessions()
         ids = self._by_session.get(session_id, [])
         records = [self._by_id[i] for i in ids if i in self._by_id]
         pending = [r.public_payload() for r in records if not r.state.terminal]
@@ -452,6 +467,7 @@ class RuntimeInteractionService:
         record = self._by_id.get(interaction_id)
         if record is None or record.session_id != session_id:
             return {"result": "rejected", "reason": "NOT_FOUND", "state": None}
+        self._touch(session_id)
         async with record.lock:
             if record.state is not InteractionState.PENDING:
                 # 幂等：重复提交/迟到提交返回当前态，不写第二次 stdin。
@@ -583,7 +599,9 @@ class RuntimeInteractionService:
         """
         expired: list[RuntimeInteraction] = []
         now = time.monotonic()
+        self._touch(session_id)
         self._prune_expired_envelopes()
+        self._prune_sessions(now)
         for i in list(self._by_session.get(session_id, [])):
             record = self._by_id.get(i)
             if record is None or record.state.terminal or record.deadline_monotonic is None:
@@ -657,10 +675,116 @@ class RuntimeInteractionService:
         })
 
     def _register(self, record: RuntimeInteraction) -> None:
+        self._touch(record.session_id)
         self._by_id[record.interaction_id] = record
         bucket = self._by_session.setdefault(record.session_id, [])
         bucket.append(record.interaction_id)
         self._prune_history(record.session_id)
+        self._prune_sessions()
+
+    def _touch(self, session_id: str) -> None:
+        if session_id:
+            self._session_touch[session_id] = time.monotonic()
+
+    def _session_has_live(self, session_id: str) -> bool:
+        for i in self._by_session.get(session_id, []):
+            record = self._by_id.get(i)
+            if record is not None and not record.state.terminal:
+                return True
+        return False
+
+    def _drop_session(self, session_id: str) -> int:
+        """Remove all in-memory state for one session; returns records removed."""
+        ids = list(self._by_session.pop(session_id, []))
+        removed = 0
+        for i in ids:
+            if self._by_id.pop(i, None) is not None:
+                removed += 1
+        # Defensive: records whose bucket entry was already pruned.
+        for i in [k for k, r in self._by_id.items() if r.session_id == session_id]:
+            self._by_id.pop(i, None)
+            removed += 1
+        self._fire.pop(session_id, None)
+        self._session_touch.pop(session_id, None)
+        for key in [k for k in self._awaiting_envelopes if k[0] == session_id]:
+            self._awaiting_envelopes.pop(key, None)
+        return removed
+
+    def clear_session(self, session_id: str) -> int:
+        """会话删除清理：释放该会话的全部交互记录/fire 投影/封套等待。"""
+        return self._drop_session(session_id)
+
+    def _prune_sessions(self, now: Optional[float] = None) -> int:
+        """Global TTL/LRU bound for interaction records (F267).
+
+        - terminal records older than TERMINAL_RECORD_TTL_S are dropped;
+        - idle sessions with no live pending record are evicted by TTL and,
+          when over MAX_SESSIONS, by least-recently-touched;
+        - a hard MAX_TOTAL_RECORDS cap trims the oldest terminal records.
+        """
+        now = time.monotonic() if now is None else now
+        removed = 0
+        # 1) per-record terminal TTL
+        for session_id, ids in list(self._by_session.items()):
+            keep: list[str] = []
+            for i in ids:
+                record = self._by_id.get(i)
+                if record is None:
+                    continue
+                if record.state.terminal:
+                    stamp = (
+                        record.resolved_at or record.answered_at
+                        or record.created_at
+                    )
+                    if stamp is not None and now - stamp > TERMINAL_RECORD_TTL_S:
+                        self._by_id.pop(i, None)
+                        removed += 1
+                        continue
+                keep.append(i)
+            if keep:
+                self._by_session[session_id] = keep
+            else:
+                self._by_session.pop(session_id, None)
+        # 2) session idle TTL + global LRU cap (never evict live pending)
+        sessions = set(self._by_session) | set(self._fire) | set(self._session_touch)
+        for key in self._awaiting_envelopes:
+            sessions.add(key[0])
+        for session_id in list(sessions):
+            if self._session_has_live(session_id):
+                continue
+            last = self._session_touch.get(session_id)
+            if last is not None and now - last > SESSION_IDLE_TTL_S:
+                removed += self._drop_session(session_id)
+                sessions.discard(session_id)
+        if len(sessions) > MAX_SESSIONS:
+            candidates = sorted(
+                (s for s in sessions if not self._session_has_live(s)),
+                key=lambda s: self._session_touch.get(s, 0.0),
+            )
+            overflow = len(sessions) - MAX_SESSIONS
+            for session_id in candidates:
+                if overflow <= 0:
+                    break
+                removed += self._drop_session(session_id)
+                overflow -= 1
+        # 3) global record hard cap (trim oldest terminal records first)
+        if len(self._by_id) > MAX_TOTAL_RECORDS:
+            terminal = sorted(
+                (
+                    (r.resolved_at or r.answered_at or r.created_at or 0.0, i)
+                    for i, r in self._by_id.items() if r.state.terminal
+                )
+            )
+            excess = len(self._by_id) - MAX_TOTAL_RECORDS
+            for _, i in terminal[:excess]:
+                record = self._by_id.pop(i, None)
+                if record is None:
+                    continue
+                removed += 1
+                bucket = self._by_session.get(record.session_id)
+                if bucket and i in bucket:
+                    bucket.remove(i)
+        return removed
 
     def _prune_history(self, session_id: str) -> None:
         ids = self._by_session.get(session_id)

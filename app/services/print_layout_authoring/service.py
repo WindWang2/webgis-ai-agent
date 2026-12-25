@@ -669,20 +669,53 @@ def _typography_artifact_verification(
     )
 
 
+async def _mutation_revision_field(session_id: str) -> Optional[int]:
+    """Raw authoritative revision field (None when the store cannot answer)."""
+    from app.services.session_data import session_data_manager
+
+    getter = getattr(session_data_manager, "get_state_field", None)
+    raw = await getter(session_id, "_cartographic_mutation_revision") if callable(getter) else None
+    if raw is None:
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
 async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
                         page_id: str = "", cancel_event: Any = None,
-                        asset_identity: Optional[dict[str, object]] = None) -> dict[str, object]:
+                        asset_identity: Optional[dict[str, object]] = None,
+                        expected_revision: Optional[int] = None) -> dict[str, object]:
     """提交**既有**导出链（PDF/SVG/PNG），作者计划从同一 MapSpec 读取。
 
     返回 refs-only 回执；不返回整页像素或字体 bytes。取消 / 依赖缺失 →
     明确终态，不影响其它用户页面与任务。
+
+    Review F254：渲染前冻结 ``(mapspec, mapspec_revision)`` 快照；渲染期间
+    若 MapSpec 修订推进，持久化前复核并返回 ``SUPERSEDED``，绝不把旧内容
+    标注成新 revision。
     """
     fmt = str(fmt or "pdf").lower()
     if fmt not in ("pdf", "svg", "png"):
         return {"success": False, "code": "UNSUPPORTED_FORMAT", "format": fmt}
     if cancel_event is not None and getattr(cancel_event, "is_set", lambda: False)():
         return {"success": False, "status": "cancelled", "code": "CANCELLED"}
+    rev_before = await _mutation_revision_field(session_id)
     mapspec = await load_mapspec(session_id)
+    mapspec_revision = await _spec_revision(session_id, mapspec)
+    if rev_before is not None and int(mapspec_revision) != int(rev_before):
+        # A mutation committed between reading the revision and the document;
+        # the pair is not a coherent snapshot — let the caller re-read.
+        return {"success": False, "status": "blocked", "code": "SUPERSEDED",
+                "committed": False,
+                "message": (f"mapspec revision changed while reading snapshot "
+                            f"({rev_before} -> {mapspec_revision}); re-read and retry")}
+    if expected_revision is not None and int(mapspec_revision) != int(expected_revision):
+        return {"success": False, "status": "blocked", "code": "SUPERSEDED",
+                "committed": False,
+                "message": (f"mapspec revision {mapspec_revision} != expected "
+                            f"{expected_revision}; re-read and retry")}
     plan = plan_of(mapspec)
     if plan is None:
         return {"success": False, "status": "blocked",
@@ -740,7 +773,7 @@ async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
         "format": fmt, "target_dpi": dpi_i,
         "paper_mm": {"width": pw, "height": ph},
         "print_layout": receipt,
-        "mapspec_revision": await _spec_revision(session_id, mapspec),
+        "mapspec_revision": mapspec_revision,
     }
     if symbol_assets or symbol_failures:
         manifest["symbol_assets"] = {
@@ -780,6 +813,13 @@ async def submit_export(session_id: str, *, fmt: str = "pdf", dpi: int = 300,
             "message": "rendered artifact failed content or typography verification",
             "verification": verification.to_dict(),
         }
+    # Review F254: verify the MapSpec revision is still the one we rendered
+    # before persisting the artifact; a concurrent mutation makes this render
+    # stale (SUPERSEDED) rather than silently mislabeled.
+    if int(await _spec_revision(session_id, mapspec)) != int(mapspec_revision):
+        return {"success": False, "status": "blocked", "code": "SUPERSEDED",
+                "committed": False,
+                "message": "MapSpec revision changed during export; re-read and retry"}
     artifact = {"bytes": payload, "media_type": media, "extension": ext,
                 "manifest": manifest}
     from app.services.mixed_map_export import persist_mixed_export

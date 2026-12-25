@@ -27,7 +27,7 @@ import socket
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional, Sequence
 
-from sqlalchemy import ColumnElement, Select, and_, or_, select, update
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
@@ -968,7 +968,11 @@ class DurableJobStore:
         """
         return and_(
             AnalysisTask.status.in_([JobStatus.pending.value, JobStatus.queued.value]),
-            AnalysisTask.created_at < cutoff,
+            # F250(b): 以「本次入队时间」判孤儿 —— start_retry 保留旧
+            # created_at 但会写新的 queued_at；用 created_at 会把刚重试
+            # 的老 job 立即判死。queued_at 缺失（未 mark_queued 的 pending）
+            # 回退 created_at。
+            func.coalesce(AnalysisTask.queued_at, AnalysisTask.created_at) < cutoff,
         )
 
     @staticmethod

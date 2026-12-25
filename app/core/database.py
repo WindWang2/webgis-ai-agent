@@ -27,17 +27,23 @@ def process_role() -> str:
 
 
 def _to_sync_url(url: str) -> str:
-    """裸 postgres URL 显式钉 psycopg2 驱动（#1592）。
+    """裸 postgres URL 显式钉 psycopg2 驱动（#1592），asyncpg 同步侧改写（F234）。
 
     SQLAlchemy 2.1.x 起裸 postgresql:// 的默认方言从 psycopg2 改为 psycopg (v3)，
     而 requirements.lock 只有 psycopg2-binary，create_engine 会抛
     ModuleNotFoundError: No module named 'psycopg'。显式钉 psycopg2 驱动以
-    恢复 2.0.x 行为；已带 '+' 驱动后缀的 URL 原样返回。
+    恢复 2.0.x 行为。生产配置接受 ``postgresql+asyncpg://``（async 侧驱动），
+    但同步 Engine 不能用 asyncpg 方言（首次连接即 ``MissingGreenlet``），
+    故同步侧对称改写为 psycopg2；其余显式驱动后缀原样返回。
     """
     if url.startswith("postgresql://"):
         return url.replace("postgresql://", "postgresql+psycopg2://", 1)
     if url.startswith("postgres://"):
         return url.replace("postgres://", "postgresql+psycopg2://", 1)
+    if url.startswith("postgresql+asyncpg://"):
+        return url.replace("postgresql+asyncpg://", "postgresql+psycopg2://", 1)
+    if url.startswith("postgres+asyncpg://"):
+        return url.replace("postgres+asyncpg://", "postgresql+psycopg2://", 1)
     return url
 
 

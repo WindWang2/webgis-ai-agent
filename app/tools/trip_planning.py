@@ -14,6 +14,7 @@ POI（限制在路线 buffer 内）+ 总距离/预计耗时。
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, Dict, List, Mapping, MutableMapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, Field
@@ -44,6 +45,14 @@ _ROUTE_COLOR = "#1565c0"
 _POI_COLOR = "#ef6c00"
 #: 沿线 POI 不超过这个数才带名称注记（再多会互相压盖，只保留点）。
 _POI_LABEL_MAX = 40
+#: F285：POI 类别白名单（OSM tag 值：小写字母/数字/下划线，≤64 字符）——
+#: 类别直接进入 Overpass QL，绝不接受引号/分号/括号等注入字符。
+_SAFE_POI_CATEGORY = re.compile(r"^[a-z0-9_]{1,64}$")
+_MAX_POI_CATEGORIES = 16
+#: F285：单次 Overpass POI 返回要素硬上限（此前 limit=None 无界解析）。
+_POI_OVERPASS_LIMIT = 200
+#: 沿线检索半径上界（米）—— around 半径过大等同全城扫描。
+_MAX_POI_RADIUS_M = 5000
 
 #: 起终点圆点（px）与注记字号：注记默认居中压在圆点上，这里按「圆点半径 + 间距 +
 #: 注记块半高」把注记上移到圆点正上方（MapLibre text-offset，em = 相对字号）。
@@ -273,20 +282,37 @@ class RouteWithPoiArgs(BaseModel):
 
 
 def _overpass_poi_query(coords: List[List[float]], categories: List[str], radius_m: int) -> str:
-    """构造沿路线 buffer 的 Overpass 查询（采样路径点控制查询长度）。"""
+    """构造沿路线 buffer 的 Overpass 查询（采样路径点控制查询长度）。
+
+    F285：类别只接受白名单 OSM tag 值并做严格校验（防 Overpass QL 注入），
+    半径也在此处二次钳制（直接调用方同样受保护）。
+    """
+    try:
+        radius = int(radius_m)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"radius_m 非整数: {radius_m!r}") from exc
+    if not 1 <= radius <= _MAX_POI_RADIUS_M:
+        raise ValueError(f"radius_m 须在 [1, {_MAX_POI_RADIUS_M}]")
+    clean_cats: List[str] = []
+    for cat in categories:
+        text = str(cat).strip().lower()
+        if not _SAFE_POI_CATEGORY.fullmatch(text):
+            raise ValueError(f"非法 POI 类别: {cat!r}")
+        clean_cats.append(text)
+
     sampled = coords[:: max(1, len(coords) // 40)]
     if coords[-1] != sampled[-1]:
         sampled.append(coords[-1])
     path = ",".join(f"{c[1]:.6f},{c[0]:.6f}" for c in sampled)
     cat_map = {"cafe": 'node["amenity"="cafe"]', "convenience_store": 'node["shop"="convenience"]', "convenience": 'node["shop"="convenience"]'}
     parts = []
-    for cat in categories:
-        sel = cat_map.get(cat) or cat_map["cafe"] if cat == "cafe" else cat_map.get(cat)
+    for cat in clean_cats:
+        sel = cat_map.get(cat)
         if not sel:
-            # 通用：把类别当 OSM amenity/shop 值检索
-            sel = f'node["amenity"="{cat}"]' if cat not in ("convenience_store", "convenience") else cat_map["convenience_store"]
-        parts.append(f'{sel}(around:{radius_m},{path});')
-    body = "\n  ".join(parts) if parts else f'node["amenity"="cafe"](around:{radius_m},{path});'
+            # 通用：把类别当 OSM amenity 值检索（已过白名单校验，无 QL 特殊字符）
+            sel = f'node["amenity"]="{cat}"'
+        parts.append(f'{sel}(around:{radius},{path});')
+    body = "\n  ".join(parts) if parts else f'node["amenity"="cafe"](around:{radius},{path});'
     # 只返回查询体（_query_overpass 会统一补 [out:json] 与 out body geom 包装），
     # 不要再自带 out 声明/out body，否则会被重复包装导致 Overpass 400。
     return "(\n  " + body + "\n)"
@@ -326,7 +352,26 @@ def register_trip_tools(registry: ToolRegistry) -> None:
         radius_m: int = 200,
         session_id: str = "",
     ) -> dict:
-        cats = poi_categories or ["cafe", "convenience_store"]
+        raw_cats = poi_categories or ["cafe", "convenience_store"]
+        if len(raw_cats) > _MAX_POI_CATEGORIES:
+            return {"status": "error", "code": "invalid_args",
+                    "message": f"poi_categories 最多 {_MAX_POI_CATEGORIES} 个"}
+        cats: List[str] = []
+        for cat in raw_cats:
+            text = str(cat).strip().lower()
+            if not _SAFE_POI_CATEGORY.fullmatch(text):
+                return {"status": "error", "code": "invalid_args",
+                        "message": f"poi_categories 含非法类别: {cat!r}（仅接受字母/数字/下划线）"}
+            cats.append(text)
+        try:
+            radius = int(radius_m)
+        except (TypeError, ValueError):
+            return {"status": "error", "code": "invalid_args",
+                    "message": f"radius_m 非整数: {radius_m!r}"}
+        if not 1 <= radius <= _MAX_POI_RADIUS_M:
+            return {"status": "error", "code": "invalid_args",
+                    "message": f"radius_m 须在 [1, {_MAX_POI_RADIUS_M}]"}
+        radius_m = radius
         # 1) geocode（地名 → 坐标；已是坐标则直接用）
         async def resolve(pt: Any, label: str) -> Tuple[Optional[Dict[str, float]], Optional[str]]:
             if isinstance(pt, str) and not pt.strip().startswith("[") and not pt.strip().startswith("{") and "," not in pt:
@@ -366,12 +411,12 @@ def register_trip_tools(registry: ToolRegistry) -> None:
         poi_features: List[Mapping[str, Any]] = []
         poi_error = None
         try:
-            q = _overpass_poi_query(coords, cats, int(radius_m or 200))
-            poi_res = await _query_overpass(q, limit=None)
+            q = _overpass_poi_query(coords, cats, radius_m)
+            poi_res = await _query_overpass(q, limit=_POI_OVERPASS_LIMIT)
             if poi_res.get("error"):
                 poi_error = poi_res["error"]
             else:
-                poi_features = poi_res.get("features", [])
+                poi_features = list(poi_res.get("features", []))[:_POI_OVERPASS_LIMIT]
         except Exception as e:  # noqa: BLE001 — POI 失败不阻断路线交付（如实披露）
             poi_error = str(e)
 

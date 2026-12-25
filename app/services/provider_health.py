@@ -602,11 +602,18 @@ async def tracked_provider_get_text(
     ssl_context: Any = None,
     proxy: str | None = None,
     tracker: "ProviderHealthTracker | None" = None,
+    max_bytes: int | None = None,
+    redirect_gate: Callable[[str], str | None] | None = None,
 ) -> str | dict:
     """``tracked_provider_get`` 的 raw-text 变体 —— qa-cases-v2 CSV/DAT 接入。
 
     同一熔断/限流/UA/代理纪律，仅响应按 text 取回（公开表格端点无 JSON）。
     返回文本；失败返回 {"error": ...}。
+
+    F211：与 JSON 路径同款传输层边界 —— ``max_bytes``（缺省取
+    ``RESPONSE_CAP_POLICY``）走 Content-Length 预检 + 有界读（cap+1），
+    绝不 ``resp.text()`` 整包驻留后再校验；``redirect_gate`` 在场时逐跳
+    校验重定向目标（白名单外/私网拒绝跟随）。
     """
     ht = tracker or health_tracker
     if not await ht.record_attempt(provider):
@@ -618,24 +625,73 @@ async def tracked_provider_get_text(
 
     actual_ssl = ssl_context or get_ssl_context()
     actual_proxy = proxy if proxy is not None else (settings.HTTPS_PROXY or settings.HTTP_PROXY)
+    cap = max_bytes if max_bytes is not None else RESPONSE_CAP_POLICY.get()
+    hop_cap = _REDIRECT_HOP_CAP if redirect_gate is not None else 0
+    hop_left = hop_cap
+    current_url = url
 
     try:
         session = await get_shared_client()
-        async with session.get(
-            url,
-            ssl=actual_ssl,
-            proxy=actual_proxy,
-            timeout=ClientTimeout(total=timeout),
-        ) as resp:
-            if resp.status != 200:
-                if resp.status in {400, 422}:
-                    await ht.record_success(provider)
+        while True:
+            async with session.get(
+                current_url,
+                ssl=actual_ssl,
+                proxy=actual_proxy,
+                timeout=ClientTimeout(total=timeout),
+                allow_redirects=(redirect_gate is None),
+            ) as resp:
+                if resp.status in {301, 302, 303, 307, 308} and redirect_gate is not None:
+                    if hop_left <= 0:
+                        await ht.record_error(provider)
+                        return {"error": (
+                            f"{provider.capitalize()} 重定向跳数超上限"
+                            f"（>{_REDIRECT_HOP_CAP}），已停止跟随"),
+                            "error_type": "RedirectLoop"}
+                    location = resp.headers.get("Location", "")
+                    target = urljoin(current_url, location)
+                    gate_err = redirect_gate(target)
+                    if gate_err is not None:
+                        await ht.record_error(provider)
+                        return {"error": gate_err, "error_type": "RedirectBlocked",
+                                "redirect_target": _sanitize_error_text(target)[:512]}
+                    current_url = target
+                    hop_left -= 1
+                    continue
+                if resp.status != 200:
+                    if resp.status in {400, 422}:
+                        await ht.record_success(provider)
+                    else:
+                        await ht.record_error(provider)
+                    return {"error": f"{provider.capitalize()} API HTTP {resp.status}"}
+                if cap is not None:
+                    declared = str(resp.headers.get("Content-Length", "") or "")
+                    if declared.isdigit() and int(declared) > cap:
+                        await ht.record_error(provider)
+                        return {"error": (
+                            f"{provider.capitalize()} 响应声明 {declared} 字节，"
+                            f"超传输上限 {cap}"),
+                            "error_type": "PayloadTooLarge"}
+                    raw = await resp.content.read(cap + 1)
+                    if len(raw) > cap:
+                        await ht.record_error(provider)
+                        return {"error": (
+                            f"{provider.capitalize()} 响应体超传输上限 {cap} 字节"),
+                            "error_type": "PayloadTooLarge"}
+                    charset = None
+                    get_encoding = getattr(resp, "get_encoding", None)
+                    if callable(get_encoding):
+                        try:
+                            charset = get_encoding()
+                        except Exception:  # noqa: BLE001 — 异常编码头按 UTF-8 兜底
+                            charset = None
+                    try:
+                        text = raw.decode(charset or "utf-8", errors="replace")
+                    except (LookupError, TypeError):
+                        text = raw.decode("utf-8", errors="replace")
                 else:
-                    await ht.record_error(provider)
-                return {"error": f"{provider.capitalize()} API HTTP {resp.status}"}
-            text = await resp.text(errors="replace")
-            await ht.record_success(provider)
-            return text
+                    text = await resp.text(errors="replace")
+                await ht.record_success(provider)
+                return text
     except Exception as e:
         await ht.record_error(provider, e)
         return {"error": f"{provider.capitalize()} request failed", "error_type": type(e).__name__}

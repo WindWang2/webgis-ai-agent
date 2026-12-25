@@ -22,6 +22,7 @@ from app.services.data_fabric.query.cursor_contract import apply_cursor_page_inv
 from app.services.data_fabric.errors import (
     DataFabricError,
     MATERIALIZATION_FAILED,
+    SecurityBlockedError,
     error_from_query_result,
 )
 from app.services.data_fabric.fingerprint import dataset_fingerprint_service
@@ -201,6 +202,7 @@ class DataFabricManager:
         allow_private: bool = False,
         org_id: Optional[int] = None,
         owner_id: Optional[str] = None,
+        allow_local_sources: bool = False,
     ) -> DataSourceModel:
         """Register a new Data Source connection profile in DB."""
         source_id = f"ds_{uuid.uuid4().hex[:12]}"
@@ -211,7 +213,16 @@ class DataFabricManager:
         # swallowed UnsupportedSourceError, the row was still persisted with
         # status="unreachable", and create returned success — a false-success
         # registration for types the fabric can never serve (e.g. 'csv').
-        resolve_adapter_spec(source_type)
+        spec = resolve_adapter_spec(source_type)
+        # F214：local_file/local_sqlite 可经 options.base_dir 指向 DATA_DIR 内
+        # 其他租户的文件；公共注册面默认 fail-closed，仅服务端声明源（YAML /
+        # 受信内部调用显式 allow_local_sources=True）可注册。
+        if spec.canonical == "local_file" and not allow_local_sources:
+            raise SecurityBlockedError(
+                "local_file data sources cannot be registered through the "
+                "public API; declare them server-side in config/sources/*.yaml",
+                details={"source_type": source_type},
+            )
 
         # Validate URL via SSRF policy engine
         clean_url = endpoint_url
@@ -489,7 +500,13 @@ class DataFabricManager:
         enforce_result_bounds(result.features)
         # ADR-0352 WP1（P2-F-1 遗留收口）：cursor 分页查询强制
         # 「has_more=True ⇒ next_cursor 非空」；不能产游标的适配器诚实降级。
-        return apply_cursor_page_invariant(result, query_spec)
+        result = apply_cursor_page_invariant(result, query_spec)
+        if result.metadata:
+            # F219：adapter metadata 出口递归脱敏（URL query 凭证/userinfo）。
+            result = result.model_copy(update={
+                "metadata": DataFabricSecurity.sanitize_metadata(result.metadata)
+            })
+        return result
 
     # ── V3（ADR-0119）：provider mixin 的能力感知流式分发（additive）────
     # 既有 query/materialize 路径逐字节不变；仅当扩展 adapter 声明了
@@ -580,7 +597,13 @@ class DataFabricManager:
         # its own (idempotent) enforcement before storing the ref.
         enforce_result_bounds(result.features)
         # ADR-0352 WP1：cursor 分页不变量与 sync 查询漏斗同口径（两面统一）。
-        return apply_cursor_page_invariant(result, query_spec)
+        result = apply_cursor_page_invariant(result, query_spec)
+        if result.metadata:
+            # F219：adapter metadata 出口递归脱敏（URL query 凭证/userinfo）。
+            result = result.model_copy(update={
+                "metadata": DataFabricSecurity.sanitize_metadata(result.metadata)
+            })
+        return result
 
     @classmethod
     async def materialize_catalog_item(

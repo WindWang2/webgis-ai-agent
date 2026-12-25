@@ -372,6 +372,142 @@ def xlsx_available() -> bool:
     return True
 
 
+# ── XLSX 压缩/共享字符串硬预算（F213）──────────────────────────────────
+# openpyxl 的 read_only 仍会把 sharedStrings.xml 全量物化；50MB 压缩 XLSX
+# 可在解压后膨胀到数 GB。打开 workbook 前先检查内部 ZIP 成员预算。
+_XLSX_MAX_ZIP_ENTRIES = 4096
+_XLSX_MAX_TOTAL_UNCOMPRESSED_BYTES = 256 * 1024 * 1024
+_XLSX_MAX_MEMBER_UNCOMPRESSED_BYTES = 128 * 1024 * 1024
+_XLSX_MAX_COMPRESSION_RATIO = 200
+_XLSX_RATIO_MIN_BYTES = 1024 * 1024
+_XLSX_MAX_SHARED_STRINGS = 200_000
+_XLSX_MAX_SHARED_STRINGS_BYTES = 64 * 1024 * 1024
+
+
+class _XlsxBudgetExceeded(Exception):
+    pass
+
+
+class _LimitedZipReader:
+    """有界读取 ZIP 解压流：单次读取永不超过剩余预算 + 1 字节。"""
+
+    def __init__(self, raw: Any, limit: int) -> None:
+        self._raw = raw
+        self._limit = int(limit)
+        self._total = 0
+
+    def read(self, size: int = -1) -> bytes:
+        remaining = self._limit - self._total
+        if size is None or size < 0:
+            size = remaining + 1
+        else:
+            size = min(int(size), remaining + 1)
+        data = self._raw.read(size)
+        self._total += len(data)
+        if self._total > self._limit:
+            raise _XlsxBudgetExceeded(
+                f"sharedStrings 解压超过 {self._limit} 字节预算"
+            )
+        return data
+
+
+def check_xlsx_archive_budget(path: Any) -> Optional[Tuple[str, str]]:
+    """XLSX 内部 ZIP 成员展开/压缩比/共享字符串预算检查。
+
+    返回 ``None`` 表示通过；否则返回 ``(code, detail)`` 供调用方转 typed
+    DiscoveryError/InterpretationError。损坏 ZIP 返回 None（交由 openpyxl
+    报 XLSX_OPEN_FAILED）。
+    """
+    import xml.etree.ElementTree as ET
+
+    try:
+        zf = zipfile.ZipFile(path, "r")
+    except (zipfile.BadZipFile, OSError):
+        return None
+    with zf:
+        infos = zf.infolist()
+        if len(infos) > _XLSX_MAX_ZIP_ENTRIES:
+            return (
+                "XLSX_ARCHIVE_TOO_LARGE",
+                f"ZIP 成员数 {len(infos)} 超过上限 {_XLSX_MAX_ZIP_ENTRIES}",
+            )
+        total_uncompressed = 0
+        total_compressed = 0
+        shared_info = None
+        for info in infos:
+            if info.is_dir():
+                continue
+            name = info.filename or ""
+            size = int(info.file_size or 0)
+            comp = int(info.compress_size or 0)
+            if size < 0 or comp < 0:
+                return ("XLSX_ARCHIVE_TOO_LARGE", f"成员 {name}: 非法大小")
+            if size > _XLSX_MAX_MEMBER_UNCOMPRESSED_BYTES:
+                return (
+                    "XLSX_ARCHIVE_TOO_LARGE",
+                    f"成员 {name} 解压后 {size} 字节超过单成员上限",
+                )
+            if (
+                size >= _XLSX_RATIO_MIN_BYTES
+                and comp > 0
+                and size / comp > _XLSX_MAX_COMPRESSION_RATIO
+            ):
+                return (
+                    "XLSX_ARCHIVE_TOO_LARGE",
+                    f"成员 {name} 压缩比 {size / comp:.0f} 超过上限 "
+                    f"{_XLSX_MAX_COMPRESSION_RATIO}",
+                )
+            total_uncompressed += size
+            total_compressed += comp
+            if name.lower() == "xl/sharedstrings.xml":
+                shared_info = info
+        if total_uncompressed > _XLSX_MAX_TOTAL_UNCOMPRESSED_BYTES:
+            return (
+                "XLSX_ARCHIVE_TOO_LARGE",
+                f"ZIP 解压合计 {total_uncompressed} 字节超过上限 "
+                f"{_XLSX_MAX_TOTAL_UNCOMPRESSED_BYTES}",
+            )
+        if (
+            total_uncompressed >= _XLSX_RATIO_MIN_BYTES
+            and total_compressed > 0
+            and total_uncompressed / total_compressed
+            > _XLSX_MAX_COMPRESSION_RATIO
+        ):
+            return (
+                "XLSX_ARCHIVE_TOO_LARGE",
+                f"ZIP 总压缩比 {total_uncompressed / total_compressed:.0f} "
+                f"超过上限 {_XLSX_MAX_COMPRESSION_RATIO}",
+            )
+        if shared_info is not None:
+            if int(shared_info.file_size or 0) > _XLSX_MAX_SHARED_STRINGS_BYTES:
+                return (
+                    "XLSX_SHARED_STRINGS_TOO_LARGE",
+                    f"sharedStrings 解压后 {shared_info.file_size} 字节超过上限",
+                )
+            count = 0
+            try:
+                with zf.open(shared_info) as raw:
+                    limited = _LimitedZipReader(
+                        raw, _XLSX_MAX_SHARED_STRINGS_BYTES
+                    )
+                    for _event, elem in ET.iterparse(limited, events=("end",)):
+                        tag = str(elem.tag).rsplit("}", 1)[-1]
+                        if tag == "si":
+                            count += 1
+                            if count > _XLSX_MAX_SHARED_STRINGS:
+                                return (
+                                    "XLSX_SHARED_STRINGS_TOO_LARGE",
+                                    f"sharedStrings 条目数超过上限 "
+                                    f"{_XLSX_MAX_SHARED_STRINGS}",
+                                )
+                            elem.clear()
+            except _XlsxBudgetExceeded as exc:
+                return ("XLSX_SHARED_STRINGS_TOO_LARGE", str(exc))
+            except ET.ParseError:
+                return None  # malformed XML -> openpyxl reports XLSX_OPEN_FAILED
+    return None
+
+
 def discover_xlsx(path: Path, source: SourceFile) -> Tuple[List[MemberRecord], List[str]]:
     """XLSX sheet 枚举（read_only + data_only；公式缓存值可用性披露）。
 
@@ -390,33 +526,34 @@ def discover_xlsx(path: Path, source: SourceFile) -> Tuple[List[MemberRecord], L
             size_bytes=source.size,
         )
         return [member], [f"{source.original_name}: XLSX 引擎（openpyxl）不可用，无法导入"]
+    issue = check_xlsx_archive_budget(path)
+    if issue is not None:
+        raise DiscoveryError(issue[0], f"{source.original_name}: {issue[1]}")
     import openpyxl
 
     notes: List[str] = []
+    sheet_data: Dict[str, Dict[str, Any]] = {}
     try:
         wb_v = openpyxl.load_workbook(path, read_only=True, data_only=True)
-        wb_f = openpyxl.load_workbook(path, read_only=True, data_only=False)
     except Exception as e:  # noqa: BLE001
         raise DiscoveryError("XLSX_OPEN_FAILED", f"{source.original_name}: {e}") from e
-    members: List[MemberRecord] = []
     try:
-        sheets = list(wb_v.sheetnames)[: budgets.XLSX_MAX_SHEETS]
-        if len(wb_v.sheetnames) > budgets.XLSX_MAX_SHEETS:
+        all_sheets = list(wb_v.sheetnames)
+        if len(all_sheets) > budgets.XLSX_MAX_SHEETS:
             raise DiscoveryError(
                 "TOO_MANY_SHEETS",
-                f"{source.original_name}: {len(wb_v.sheetnames)} 个工作表超过上限",
+                f"{source.original_name}: {len(all_sheets)} 个工作表超过上限",
             )
+        sheets = all_sheets[: budgets.XLSX_MAX_SHEETS]
         for sheet in sheets:
             ws_v = wb_v[sheet]
-            ws_f = wb_f[sheet]
+            rows_v: List[Tuple[Any, ...]] = []
             columns: List[str] = []
-            formula_cells = 0
-            uncached_formulas = 0
-            rows_seen = 0
             empty = True
-            for row_v, row_f in zip(ws_v.iter_rows(max_row=budgets.XLSX_SHEET_SCAN_ROWS, values_only=True),
-                                    ws_f.iter_rows(max_row=budgets.XLSX_SHEET_SCAN_ROWS, values_only=True)):
-                rows_seen += 1
+            for row_v in ws_v.iter_rows(
+                max_row=budgets.XLSX_SHEET_SCAN_ROWS, values_only=True
+            ):
+                rows_v.append(tuple(row_v))
                 if all(v is None or str(v).strip() == "" for v in row_v):
                     continue
                 empty = False
@@ -425,9 +562,37 @@ def discover_xlsx(path: Path, source: SourceFile) -> Tuple[List[MemberRecord], L
                         str(v).strip() if v is not None else f"col{i + 1}"
                         for i, v in enumerate(row_v)
                     ][: budgets.MAX_COLUMNS_SHOWN]
-                for v, f in zip(row_v, row_f):
+            sheet_data[sheet] = {
+                "rows": rows_v, "columns": columns, "empty": empty,
+            }
+    finally:
+        wb_v.close()
+
+    # 串行打开公式视图（不同时保留两个 workbook，峰值内存减半）。
+    try:
+        wb_f = openpyxl.load_workbook(path, read_only=True, data_only=False)
+    except Exception as e:  # noqa: BLE001
+        raise DiscoveryError("XLSX_OPEN_FAILED", f"{source.original_name}: {e}") from e
+    members: List[MemberRecord] = []
+    try:
+        for sheet in sheets:
+            info = sheet_data.get(sheet) or {}
+            rows_v = info.get("rows") or []
+            columns = info.get("columns") or []
+            empty = bool(info.get("empty", True))
+            formula_cells = 0
+            uncached_formulas = 0
+            ws_f = wb_f[sheet]
+            for idx, row_f in enumerate(ws_f.iter_rows(
+                max_row=budgets.XLSX_SHEET_SCAN_ROWS, values_only=True
+            )):
+                row_v = rows_v[idx] if idx < len(rows_v) else ()
+                if all(v is None or str(v).strip() == "" for v in row_v):
+                    continue
+                for ci, f in enumerate(row_f):
                     if isinstance(f, str) and f.startswith("="):
                         formula_cells += 1
+                        v = row_v[ci] if ci < len(row_v) else None
                         if v is None:
                             uncached_formulas += 1
             if empty:
@@ -455,7 +620,6 @@ def discover_xlsx(path: Path, source: SourceFile) -> Tuple[List[MemberRecord], L
                 notes.append(note)
             members.append(member)
     finally:
-        wb_v.close()
         wb_f.close()
     return members, notes
 

@@ -64,6 +64,10 @@ def canonical_request_payload(
             "where": where_canonical,
             "fields": sorted(getattr(s, "fields", None) or []),
             "srs": getattr(s, "srs", None),
+            # F262：规划提示（estimated_rows 影响 join 顺序/树形状）与源类型
+            # （能力矩阵注入）必须进键，否则不同计划复用旧缓存结果。
+            "estimated_rows": getattr(s, "estimated_rows", None),
+            "source_type": getattr(s, "source_type", None),
         }
 
     def _join(j: Any) -> Any:

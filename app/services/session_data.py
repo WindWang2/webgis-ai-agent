@@ -505,11 +505,41 @@ class MemorySessionStore(BaseSessionStore):
         SAME key so callers that hold the original ref_id (e.g. plan_mode's
         ``update_plan_status``) read the updated payload on the next ``get``.
 
+        F258：overwrite 与 store 共用单载荷上限（``SESSION_STORE_MAX_BYTES``）
+        与会话总字节预算/LRU 淘汰 —— 超限拒绝（``SessionPayloadBudgetExceeded``），
+        不再直接替换对象绕过预算。
+
         Returns True if the ref_id existed and was updated, False otherwise.
         """
         from app.services.session_control_refs import is_control_ref
         from app.services.session_control_budget import encoded_size
-        control_size = await asyncio.to_thread(encoded_size, data) if is_control_ref(ref_id) else None
+
+        is_control = is_control_ref(ref_id)
+        if not is_control:
+            # G-2 hot-path guard: same object re-persisted (plan_mode persists
+            # step_results after every wave) — skip the O(features) size
+            # estimate + descriptor recompute. Re-checked after reacquiring the
+            # lock below; this pre-check avoids the size work entirely.
+            async with self._lock:
+                session_cache = self._store.get(session_id)
+                if not session_cache or ref_id not in session_cache:
+                    return False
+                if expected_revision is not None:
+                    current = session_cache[ref_id]
+                    if not isinstance(current, dict) or current.get("revision", 0) != expected_revision:
+                        return False
+                if data is session_cache[ref_id]:
+                    self._touch_cache_item(session_cache, ref_id)
+                    self._touch_session(session_id)
+                    return True
+
+        # 尺寸是纯计算，放在全 store 锁之外（与 store() 同纪律）。
+        _max_bytes = int(os.getenv("SESSION_STORE_MAX_BYTES", "52428800"))
+        control_size = await asyncio.to_thread(encoded_size, data) if is_control else None
+        new_size = await asyncio.to_thread(
+            self._measure_payload_bytes, data, control_size, _max_bytes
+        )
+        spills: list[tuple[str, Any]] = []
         async with self._lock:
             session_cache = self._store.get(session_id)
             if not session_cache or ref_id not in session_cache:
@@ -518,31 +548,67 @@ class MemorySessionStore(BaseSessionStore):
                 current = session_cache[ref_id]
                 if not isinstance(current, dict) or current.get("revision", 0) != expected_revision:
                     return False
-            if data is session_cache[ref_id] and not is_control_ref(ref_id):
-                # Same object re-persisted (plan_mode persists step_results after
-                # every wave) — nothing changed, skip the O(features) size
-                # estimate + descriptor recompute (G-2 hot-path guard).
+            if data is session_cache[ref_id] and not is_control:
                 self._touch_cache_item(session_cache, ref_id)
                 self._touch_session(session_id)
                 return True
-            # DA-P2-1：覆写尺寸 O(1) 增减
-            try:
-                from app.lib.json_size import estimate_json_bytes as _est_bytes
-                new_size = _est_bytes(data) if isinstance(data, (dict, list)) else len(str(data).encode())
-            except Exception:
-                new_size = 0
-            if control_size is not None:
-                new_size = control_size
+            if new_size > _max_bytes:
+                raise SessionPayloadBudgetExceeded(
+                    "session payload exceeds the per-session byte budget",
+                    payload_bytes=int(new_size), max_bytes=int(_max_bytes),
+                )
+            # DA-P2-1：覆写尺寸 O(1) 增减；旧会话缺账本时先做一次防御性同步。
             sizes = self._ref_sizes.get(session_id)
-            if is_control_ref(ref_id):
+            if sizes is None or len(sizes) != len(session_cache):
+                sizes = self._ref_sizes.setdefault(session_id, {})
+                total_bytes = 0
+                for r_id, v in session_cache.items():
+                    try:
+                        from app.lib.json_size import estimate_json_bytes as _eb2
+                        sz = _eb2(v) if isinstance(v, (dict, list)) else len(str(v).encode())
+                    except Exception:
+                        sz = 0
+                    sizes[r_id] = sz
+                    total_bytes += sz
+                self._session_bytes[session_id] = total_bytes
+            total_bytes = self._session_bytes.get(session_id, 0)
+            old_size = sizes.get(ref_id, 0)
+            from app.services.session_control_refs import CONTROL_REF_PREFIXES
+
+            if is_control:
                 from app.services.session_control_budget import trim_memory_for_write
                 trim_memory_for_write(self, session_id, ref_id, data, new_size)
-            session_cache[ref_id] = data
-            if sizes is not None:
-                self._session_bytes[session_id] = (
-                    self._session_bytes.get(session_id, 0) - sizes.get(ref_id, 0) + new_size
+                total_bytes = self._session_bytes.get(session_id, 0)
+            else:
+                control_bytes = sum(
+                    size for rid, size in sizes.items()
+                    if rid.startswith(CONTROL_REF_PREFIXES)
                 )
-                sizes[ref_id] = new_size
+                eligible = [
+                    rid for rid in session_cache
+                    if rid != ref_id and not rid.startswith(CONTROL_REF_PREFIXES)
+                ]
+                # 非控制面总量 = 其他非控制项 + 新载荷；超预算按 LRU 淘汰（与 store 同口径）。
+                while eligible and (
+                    total_bytes - control_bytes - old_size + new_size > _max_bytes
+                ):
+                    oldest_ref = eligible.pop(0)
+                    evict_data = session_cache.get(oldest_ref)
+                    if evict_data is not None:
+                        spills.append((oldest_ref, evict_data))
+                    session_cache.pop(oldest_ref, None)
+                    total_bytes -= sizes.pop(oldest_ref, 0)
+                    self._remove_alias_by_ref(session_id, oldest_ref)
+                    if session_id in self._descriptors:
+                        self._descriptors[session_id].pop(oldest_ref, None)
+                    self._ref_revisions.get(session_id, {}).pop(oldest_ref, None)
+                    self._invalidate_derived_caches(session_id, oldest_ref, reason='EVICT')
+                    logger.debug(
+                        f"Session {session_id}: evicted {oldest_ref} (overwrite byte budget)"
+                    )
+            session_cache[ref_id] = data
+            self._session_bytes[session_id] = total_bytes - old_size + new_size
+            sizes[ref_id] = new_size
             self._invalidate_derived_caches(session_id, ref_id, reason='OVERWRITE')
             # V5-E: same ref identity, new content — bump the revision.
             revs = self._ref_revisions.setdefault(session_id, {})
@@ -552,6 +618,15 @@ class MemorySessionStore(BaseSessionStore):
             # recency so a just-updated plan is not the next eviction victim.
             self._touch_cache_item(session_cache, ref_id)
             self._touch_session(session_id)
+
+        # 被预算淘汰的条目落持久副本（与 store() 同款；不持有缓存锁）。
+        for spilled_ref, payload in spills:
+            try:
+                await asyncio.to_thread(ref_spill_store.spill, session_id, spilled_ref, payload)
+            except Exception as exc:
+                logger.debug(
+                    "Session %s: spill %s failed: %s", session_id, spilled_ref, exc
+                )
 
         # B-1（review-fix-rereview-20261108）：descriptor 计算移出全 store 锁
         # —— 与 store() 的既定纪律一致（"Disk and descriptor work must not

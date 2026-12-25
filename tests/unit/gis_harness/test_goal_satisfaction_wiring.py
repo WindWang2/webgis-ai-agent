@@ -3,8 +3,8 @@
 锁定四条接线契约 + 零漂移红线：
 - map_product_block 挂 additive ``goal_satisfaction`` 键（chapter 缺席时
   键省略 —— 旧调用零漂移）；
-- ``_is_task_complete`` 折叠语义不变（goal partial 不改写既有完成布尔
-  —— 决策 D-007：advisory，不抢产品裁决权威）；
+- ``_is_task_complete`` 折叠消费 goal_satisfaction（F223：目标未显式
+  satisfied → task_complete=False；无 goal 契约/旧块保持既有折叠）；
 - task_complete SSE / [GIS Plan] 投影行消费存储块（缺键 → 键/行省略）；
 - 投影面只读存储块，不重算（块缺席 = 诚实缺席）。
 """
@@ -69,13 +69,20 @@ def test_map_product_block_without_chapter_omits_key():
     assert block["task_complete"] is True  # 既有折叠不受影响
 
 
-def test_task_complete_semantics_unchanged_by_goal():
-    """D-007：goal partial 不改写既有 task_complete 布尔（advisory）。"""
+def test_task_complete_requires_satisfied_goal():
+    """F223：地图 READY/渲染 verified 但 goal partial（导出未兑现）→ 任务未完成。"""
     chapter = _chapter()
     block = map_product_block(_result(), 7, chapter=chapter)
     # export:png 无回执 → goal 必为 partial/not_evaluated，但产品 READY。
     assert block["goal_satisfaction"]["verdict"] != "satisfied"
+    assert block["task_complete"] is False
+    assert _is_task_complete(block) is False
+    # 目标显式 satisfied 时（所有必需需求 fulfilled）才回到完成态。
+    block["goal_satisfaction"]["verdict"] = "satisfied"
     assert _is_task_complete(block) is True
+    # 旧块（无 goal_satisfaction 键）保持既有折叠，零漂移。
+    legacy = {k: v for k, v in block.items() if k != "goal_satisfaction"}
+    assert _is_task_complete(legacy) is True
 
 
 def test_bounded_payload_and_goal_line_from_block():

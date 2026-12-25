@@ -1820,8 +1820,15 @@ jobs:
 
       - name: Find Previous Stable Commit
         run: |
-          # 跳过当前 HEAD，找上一个 merge commit（通常是稳定 PR 合并点）
-          PREV_SHA=$(git log --merges --skip=1 -n 1 --format='%H')
+          # 跳过当前 HEAD，找上一个 merge commit（通常是稳定 PR 合并点）。
+          # F280：仅当 HEAD 本身是 merge commit 时才 --skip=1；非 merge HEAD
+          # （squash/直接提交）若仍 skip 会跳过最近一次稳定部署、回滚过头。
+          HEAD_PARENTS=$(git rev-list --parents -n 1 HEAD | wc -w)
+          if [ "$HEAD_PARENTS" -gt 2 ]; then
+            PREV_SHA=$(git log --merges --skip=1 -n 1 --format='%H')
+          else
+            PREV_SHA=$(git log --merges -n 1 --format='%H')
+          fi
           if [ -z "$PREV_SHA" ]; then
             # 没 merge commit，fallback 到 HEAD^
             PREV_SHA=$(git rev-parse HEAD^)

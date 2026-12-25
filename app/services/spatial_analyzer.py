@@ -44,6 +44,38 @@ _to_feature_collection = to_feature_collection
 _FILTER_FIELDS_SHOWN = 40
 
 
+def enforce_scoped_raster_path(resolved_path: str) -> str:
+    """F222：本地 raster_path 在全局 containment 之外还必须落在调用方
+    会话/项目的 raster 归属根内（与地形工具 F175 同口径）。
+
+    归属作用域取自 RuntimeContext（``registry.dispatch`` 注入的可信
+    session_id / project_id）。未绑定任何作用域的直接调用（脚本/测试）保持
+    既有全局 containment；一旦绑定了作用域，作用域解析失败或路径越界即
+    fail closed（抛 ValueError，由调用方映射为类型化拒绝）。
+    """
+    from app.core.runtime_context import current_runtime_context
+
+    ctx = current_runtime_context()
+    session_id = getattr(ctx, "session_id", None) or None
+    project_id = getattr(ctx, "project_id", None) or None
+    if session_id is None and project_id is None:
+        return resolved_path
+
+    from app.services.scoped_raster_paths import (
+        resolve_scoped_raster_path,
+        scoped_raster_roots,
+    )
+
+    roots = []
+    if session_id:
+        roots.extend(scoped_raster_roots(session_id=session_id))
+    if project_id:
+        roots.extend(scoped_raster_roots(project_id=project_id))
+    if not roots:
+        raise ValueError("raster owner scope resolves to no raster roots")
+    return resolve_scoped_raster_path(resolved_path, roots=roots)
+
+
 class SpatialAnalyzer:
     """
     Spatial analysis operator class - delegates to specialized geoprocessing & geo_analysis libraries.
@@ -582,7 +614,7 @@ class SpatialAnalyzer:
         validated = []
         for p in paths:
             try:
-                validated.append(validate_data_path(p))
+                validated.append(enforce_scoped_raster_path(validate_data_path(p)))
             except ValueError as e:
                 return None, GeoAnalysisResult(
                     False, None,

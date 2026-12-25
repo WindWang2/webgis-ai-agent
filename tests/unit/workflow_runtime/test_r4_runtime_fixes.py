@@ -543,6 +543,21 @@ def test_f41_atlas_visible_upstream_auto_upgrade_as_before(sub_db):
     assert _atlas_copy_versions(sub_db) == [1, 2]
 
 
+def test_f279_subscription_view_hides_upstream_version_when_not_visible(sub_db):
+    """R5 F279：订阅建立后上游可见域收窄 → 视图不再泄露上游版本元数据。"""
+    from app.services.workflow_runtime import template_subscriptions as SUB
+
+    _copy, sub = _wf_subscribe(sub_db, auto_upgrade=False)
+    # 可见时照常给出上游版本
+    view = SUB.subscription_view(sub_db, sub)
+    assert view["upstream_version"] == 1
+    # 上游出新版并把可见域收窄到 project（订阅方不再可见）
+    _wf_upstream_v2(sub_db, visibility="project")
+    view = SUB.subscription_view(sub_db, sub)
+    assert view["upstream_version"] is None
+    assert view["version_available"] is False
+
+
 # ── F184：调度崩溃恢复重试必须先经 durable 认领 ────────────────────────
 
 SLOT = "2026-12-07T12:00:00"

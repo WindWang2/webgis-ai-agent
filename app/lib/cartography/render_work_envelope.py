@@ -40,6 +40,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.lib.cartography.render_scene import _layer_visible
+
 #: 执行信封契约版本（additive 演进升位；消费方按版本解释字段）。
 RENDER_WORK_SCHEMA_VERSION = "render_work.v1"
 
@@ -317,7 +319,8 @@ def project_render_work_envelope(
             layer_id=_bounded_id(ly.get("id")),
             layer_type=_bounded_id(ly.get("type")),
             source_id=_bounded_id(ly.get("source")),
-            visible=ly.get("visible") is not False,
+            # F272：权威可见性 resolver（layout.visibility="none" 同为隐藏）。
+            visible=_layer_visible(ly),
         )
         for ly in layers_raw
         if _bounded_id(ly.get("id"))
@@ -387,6 +390,18 @@ def project_render_work_envelope(
         ))
         prev_layers = {w.layer_id for w in previous.layer_work}
         cur_layers = {w.layer_id for w in layer_work}
+        # F272：style_only 必须比较完整 layer_work 身份元组（layer_id/
+        # layer_type/source_id/visible）—— 换源或显隐变化是真实执行面
+        # 变化，不得再报 style_only=True（否则 runtime 跳过数据/可见性
+        # 重应用）。层增删仍由 layers_added/removed 单独披露。
+        prev_layer_identity = {
+            (w.layer_id, w.layer_type, w.source_id, w.visible)
+            for w in previous.layer_work
+        }
+        cur_layer_identity = {
+            (w.layer_id, w.layer_type, w.source_id, w.visible)
+            for w in layer_work
+        }
         prev_components = {
             (w.component_id, w.component_type, w.enabled)
             for w in previous.component_work
@@ -409,8 +424,7 @@ def project_render_work_envelope(
         invalidation = InvalidationHints(
             style_only=(
                 not data_changed
-                and not (cur_layers - prev_layers)
-                and not (prev_layers - cur_layers)
+                and prev_layer_identity == cur_layer_identity
                 and prev_components == cur_components
                 and prev_scene == cur_scene
             ),

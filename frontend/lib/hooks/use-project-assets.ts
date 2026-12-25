@@ -512,22 +512,36 @@ export interface SnapshotDiffResult {
   b: SnapshotVerification;
   artifacts: {
     totalDelta: number;
+    liveDelta: number;
     missingAdded: string[];
     missingRemoved: string[];
   };
   layers: {
     totalDelta: number;
+    liveDelta: number;
     missingAdded: string[];
     missingRemoved: string[];
   };
   integrityChanges: Array<{ id: string; from: string; to: string }>;
+  /** Snapshot-level verification flags that differ (F290：不只比较 availability)。 */
+  statusChanges: Array<{
+    field: 'exists' | 'integrity_ok' | 'restorable' | 'mapspec_available';
+    from: boolean;
+    to: boolean;
+  }>;
+  existsChanged: boolean;
+  integrityOkChanged: boolean;
+  restorableChanged: boolean;
   mapspecChanged: boolean;
+  /** True when any compared field differs (totals/liveness/integrity/status). */
+  anyChanged: boolean;
 }
 
 /**
  * Client-side aggregation: two verify reports → structured diff. The backend
  * has no snapshot-diff endpoint (recon doc §2.10) — this compares liveness,
- * integrity map, and mapspec availability between the two reports.
+ * integrity map, and the full verification status (exists / integrity_ok /
+ * restorable / mapspec availability) between the two reports.
  */
 export function diffSnapshots(a: SnapshotVerification, b: SnapshotVerification): SnapshotDiffResult {
   const addedIn = (from: string[], to: string[]) => {
@@ -541,21 +555,50 @@ export function diffSnapshots(a: SnapshotVerification, b: SnapshotVerification):
     const to = b.integrity[id] ?? 'pointer_missing';
     if (from !== to) integrityChanges.push({ id, from, to });
   }
+  // F290：此前只比较 mapspec_available，exists/integrity_ok/restorable 的
+  // 变化会被报告成「一致」。逐 flag 对比并在 statusChanges 如实列出。
+  const statusFields = ['exists', 'integrity_ok', 'restorable', 'mapspec_available'] as const;
+  const statusChanges: SnapshotDiffResult['statusChanges'] = [];
+  for (const field of statusFields) {
+    if (a[field] !== b[field]) {
+      statusChanges.push({ field, from: a[field], to: b[field] });
+    }
+  }
+  const artifacts = {
+    totalDelta: b.artifacts.total - a.artifacts.total,
+    liveDelta: b.artifacts.live - a.artifacts.live,
+    missingAdded: addedIn(b.artifacts.missing, a.artifacts.missing),
+    missingRemoved: addedIn(a.artifacts.missing, b.artifacts.missing),
+  };
+  const layers = {
+    totalDelta: b.layers.total - a.layers.total,
+    liveDelta: b.layers.live - a.layers.live,
+    missingAdded: addedIn(b.layers.missing, a.layers.missing),
+    missingRemoved: addedIn(a.layers.missing, b.layers.missing),
+  };
+  const anyChanged =
+    statusChanges.length > 0
+    || integrityChanges.length > 0
+    || artifacts.totalDelta !== 0
+    || artifacts.liveDelta !== 0
+    || artifacts.missingAdded.length > 0
+    || artifacts.missingRemoved.length > 0
+    || layers.totalDelta !== 0
+    || layers.liveDelta !== 0
+    || layers.missingAdded.length > 0
+    || layers.missingRemoved.length > 0;
   return {
     a,
     b,
-    artifacts: {
-      totalDelta: b.artifacts.total - a.artifacts.total,
-      missingAdded: addedIn(b.artifacts.missing, a.artifacts.missing),
-      missingRemoved: addedIn(a.artifacts.missing, b.artifacts.missing),
-    },
-    layers: {
-      totalDelta: b.layers.total - a.layers.total,
-      missingAdded: addedIn(b.layers.missing, a.layers.missing),
-      missingRemoved: addedIn(a.layers.missing, b.layers.missing),
-    },
+    artifacts,
+    layers,
     integrityChanges,
+    statusChanges,
+    existsChanged: a.exists !== b.exists,
+    integrityOkChanged: a.integrity_ok !== b.integrity_ok,
+    restorableChanged: a.restorable !== b.restorable,
     mapspecChanged: a.mapspec_available !== b.mapspec_available,
+    anyChanged,
   };
 }
 

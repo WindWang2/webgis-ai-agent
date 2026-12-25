@@ -7,6 +7,7 @@ ALL prior steps' artifacts as an indistinguishable partial batch. Now each
 step commits its artifact + lineage before the next tool dispatch, and a
 failure rolls back only the current step.
 """
+import json
 import uuid
 
 import pytest
@@ -65,9 +66,17 @@ class _FakeRegistry:
         self.results = results or {}
         self.fail_on = fail_on
         self.calls = []
+        self.args_calls = []
 
     async def dispatch(self, tool_name, tool_args, session_id=None):
         self.calls.append(tool_name)
+        parsed_args = tool_args
+        if isinstance(tool_args, str):
+            try:
+                parsed_args = json.loads(tool_args)
+            except ValueError:
+                parsed_args = {}
+        self.args_calls.append((tool_name, dict(parsed_args or {})))
         if self.fail_on == tool_name:
             raise RuntimeError(f"tool {tool_name} exploded")
         return self.results.get(tool_name, {"success": True, "ref_id": f"ref:{tool_name}"})
@@ -99,6 +108,48 @@ def test_workflow_commits_each_step_and_produces_artifacts(db_session):
 
     artifacts = db.execute(select(Artifact)).scalars().all()
     assert len(artifacts) == 2, "both step artifacts must be persisted"
+
+
+def test_compiled_output_binding_reaches_downstream_tool_unwrapped(db_session):
+    """F212：``step_s1.output`` 绑定把上游工具结果本体传给下游，而非 {"result": ...}。"""
+    import asyncio
+
+    db = db_session
+    wf = _seed_workflow(db, steps_data=[
+        {
+            "step_id": "step_1", "tool_name": "buffer_analysis",
+            "args_template": {"dist": 100}, "input_bindings": {},
+            "dependencies": [], "output_names": ["output"],
+        },
+        {
+            "step_id": "step_2", "tool_name": "clip",
+            "args_template": {}, "input_bindings": {"target_layer": "step_1.output"},
+            "dependencies": ["step_1"], "output_names": ["output"],
+        },
+    ])
+    upstream_result = {
+        "success": True, "ref_id": "ref:b1",
+        "geojson": {"type": "FeatureCollection", "features": []},
+    }
+    registry = _FakeRegistry(results={
+        "buffer_analysis": upstream_result,
+        "clip": {"success": True, "ref_id": "ref:c1"},
+    })
+
+    run = asyncio.run(WorkflowEngine.execute_workflow_run(
+        db=db, workflow_id=wf.id, tool_registry=registry,
+        expected_project_id="proj_1", user_id="tx-owner", org_id=1,
+        session_id="tx-session",
+    ))
+    assert run.status == "completed"
+    clip_calls = [args for name, args in registry.args_calls if name == "clip"]
+    assert len(clip_calls) == 1
+    target_layer = clip_calls[0]["target_layer"]
+    # 上游工具结果本体（经 ToolDispatchService 归一化/补充元数据），不是 {"result": ...} 包装。
+    assert isinstance(target_layer, dict)
+    assert "result" not in target_layer
+    assert target_layer.get("success") is True
+    assert target_layer.get("ref_id") == "ref:b1"
 
 
 def test_failed_step_rolls_back_only_current_step(db_session):

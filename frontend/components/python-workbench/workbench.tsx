@@ -837,19 +837,26 @@ export function PythonWorkbench({
         }
       }
       if (activeSessionId && hasMeaningfulDrafts(cells)) {
-        stashWorkbenchDrafts(activeSessionId, cells);
+        // F231: only replace the flow after the safety stash is durably written;
+        // a failed stash must not silently destroy the user's unsaved workbook.
+        if (!stashWorkbenchDrafts(activeSessionId, cells)) {
+          setError(t('history.replayDraftFailed'));
+          return;
+        }
         setReplayStashAvailable(true);
       }
-      const next: WorkbenchCell[] = [
-        {
-          ...newCell('code', code),
-          // WP4：输入引用随草稿带入（逗号分隔，与单元格输入面同格式）。
-          inputRefsText: draft.input_refs.length > 0 ? draft.input_refs.join(', ') : '',
-        },
-      ];
+      // F231: env declarations must precede the code cell — collectEnvRequirements
+      // only reads env cells ABOVE the target cell, so appending env after the
+      // replayed code cell silently dropped the requirements on run.
+      const next: WorkbenchCell[] = [];
       if (draft.env_requirements.length > 0) {
         next.push(newCell('env', draft.env_requirements.join('\n')));
       }
+      next.push({
+        ...newCell('code', code),
+        // WP4：输入引用随草稿带入（逗号分隔，与单元格输入面同格式）。
+        inputRefsText: draft.input_refs.length > 0 ? draft.input_refs.join(', ') : '',
+      });
       setCells(next);
       setReplayOfRunId(draft.replay_of);
       setHint(t(hintKey, { runId: draft.replay_of }));

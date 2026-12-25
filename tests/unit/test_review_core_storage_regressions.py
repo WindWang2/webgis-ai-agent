@@ -35,6 +35,44 @@ async def test_memory_payload_budget_preserves_control_plane(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_memory_overwrite_rejects_oversized_payload(monkeypatch):
+    """F258：overwrite 与 store 共用单载荷上限；超限拒绝且原载荷不变。"""
+    from app.services.session_data import (
+        MemorySessionStore,
+        SessionPayloadBudgetExceeded,
+    )
+
+    monkeypatch.setenv("SESSION_STORE_MAX_BYTES", "2000")
+    monkeypatch.setenv("GIS_REF_SPILL", "0")
+    store = MemorySessionStore(capacity=8)
+    ref = await store.store("s", {"small": 1}, prefix="planresult")
+    with pytest.raises(SessionPayloadBudgetExceeded) as exc_info:
+        await store.overwrite("s", ref, {"pad": "x" * 20000})
+    assert exc_info.value.max_bytes == 2000
+    assert exc_info.value.payload_bytes > 2000
+    assert await store.get("s", ref) == {"small": 1}
+
+
+@pytest.mark.asyncio
+async def test_memory_overwrite_enforces_total_byte_budget_with_lru_eviction(monkeypatch):
+    """F258：overwrite 触发会话总字节预算淘汰（最旧条目先逐出）。"""
+    from app.services.session_data import MemorySessionStore
+
+    monkeypatch.setenv("SESSION_STORE_MAX_BYTES", "1000")
+    monkeypatch.setenv("GIS_REF_SPILL", "0")
+    store = MemorySessionStore(capacity=8)
+    old_ref = await store.store("s", {"a": "x" * 400}, prefix="planresult")
+    new_ref = await store.store("s", {"b": "y" * 300}, prefix="planresult")
+
+    assert await store.overwrite("s", new_ref, {"b": "y" * 800})
+
+    assert await store.get("s", new_ref) == {"b": "y" * 800}
+    assert await store.get("s", old_ref) is None
+    assert store._session_bytes["s"] <= 1000
+    assert store._session_bytes["s"] == store._ref_sizes["s"][new_ref]
+
+
+@pytest.mark.asyncio
 async def test_state_and_descriptor_reads_do_not_escape_nested_aliases():
     from app.services.session_data import MemorySessionStore
 

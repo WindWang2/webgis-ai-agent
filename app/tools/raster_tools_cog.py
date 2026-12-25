@@ -58,6 +58,14 @@ def register_raster_cog_tools(registry: ToolRegistry):
         raster_path: str, out_dir: str = "cog", session_id: str = "",
     ) -> dict:
         try:
+            if session_id and (
+                not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", session_id)
+                or session_id.lower() in {
+                    "uploads", "projects", "modelops", "content", "blobs",
+                    "cache", "exports", "tmp", "publications",
+                }
+            ):
+                raise ValueError(f"invalid or reserved session scope: {session_id!r}")
             src = validate_data_path(raster_path)
             # #2156 P3：validate_data_path 会把相对 out_dir 拼到 ./data 下，
             # 默认 "data/cog" 与描述让 LLM 传 "./data/..." 都会落到
@@ -72,10 +80,16 @@ def register_raster_cog_tools(registry: ToolRegistry):
             # GIS-08: Isolate output directory by session_id to prevent multi-tenant file collision
             effective_out_dir = str(Path(_norm_out) / session_id) if session_id else _norm_out
             dst = validate_data_path(effective_out_dir)
+            from app.services.export_paths import exports_root
+
+            exports_dir = exports_root().resolve()
+            dst_resolved = Path(dst).resolve()
+            if dst_resolved == exports_dir or dst_resolved.is_relative_to(exports_dir):
+                raise ValueError("out_dir must not target the global exports directory")
         except ValueError as e:
             return std_error_response(
                 str(e), code="INVALID_PATH",
-                correction_hint="raster_path / out_dir 必须位于 ./data 目录之下。",
+                correction_hint="raster_path / out_dir 必须位于 ./data 目录之下，且 out_dir 不得指向 exports。",
             )
 
         from app.lib.geo_raster.cog import ensure_cog, validate_cog

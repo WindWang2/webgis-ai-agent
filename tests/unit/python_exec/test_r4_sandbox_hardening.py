@@ -1,12 +1,14 @@
-"""R4 审查修复包 B —— 沙箱 / 工作区加固（F01 止血 + F188）。
+"""R4 审查修复包 B —— 沙箱 / 工作区加固（F01 止血 + F188 + F209）。
 
 F01 止血分两层（根因 = 沙箱不是安全边界，OS 级隔离不在本包范围）：
 
-- **沙箱层**：审计钩子显式拒绝 ``os.link`` / ``os.symlink``（``os.rename`` /
-  ``os.replace`` 是合法用法，不拦）；
+- **沙箱层**：审计钩子显式拒绝 ``os.link`` / ``os.symlink``；F209 起也拒绝
+  **跨允许写根**的 ``os.rename`` / ``os.replace``（根内改名/原子写照常）；
 - **宿主层**：硬链接的路径仍在工作区内，宿主凡代会话读取工作区文件的地方
   （read / write / snapshot / 产物收集 / 回放草稿 / 沙箱入口读脚本与 result.json）
   都拒绝 ``st_nlink > 1`` 的普通文件 —— 绝不把内容带出或截断工作区外同一 inode。
+  F209 纵深：rename 保留 birthtime，早于工作区根创建时间的文件同样视为
+  外来文件，不进快照/产物收集、``read`` 拒绝。
 
 F188：用户 / LLM 可见的工作区列表不能枚举内部暂存目录 ``_inputs/``，
 而内部暂存链路（``stage_inputs`` → 沙箱读 ``_inputs/``）照常工作。
@@ -19,6 +21,7 @@ from collections import OrderedDict
 import json
 import os
 from pathlib import Path
+import time
 from types import SimpleNamespace
 import uuid
 
@@ -83,9 +86,10 @@ async def test_sandbox_denies_hard_link_and_symlink_but_allows_rename(
     tmp_path: Path,
 ) -> None:
     """``os.link`` / ``os.symlink``（含 pathlib / shutil 变体）→ PermissionError；
-    ``os.rename`` / ``os.replace`` 在工作区内照常。"""
+    F209：跨允许写根的 ``os.rename`` / ``os.replace`` 拒绝，根内改名/替换照常。"""
     outside = tmp_path / "outside_note.txt"
     outside.write_text(_SENTINEL, encoding="utf-8")
+    escaped_dst = tmp_path / "escaped_note.txt"
     sid = _sid("link")
     code = (
         "import os, shutil\n"
@@ -112,6 +116,11 @@ async def test_sandbox_denies_hard_link_and_symlink_but_allows_rename(
         "os.replace('b.py', 'renamed.py')\n"
         "out['renamed'] = Path('renamed.py').is_file() "
         "and not Path('a.py').exists() and not Path('b.py').exists()\n"
+        f"_attempt('rename_in', lambda: os.rename({str(outside)!r}, 'stolen_rename.txt'))\n"
+        f"_attempt('replace_in', lambda: os.replace({str(outside)!r}, 'stolen_replace.txt'))\n"
+        f"_attempt('path_rename_in', lambda: Path({str(outside)!r}).rename('stolen_path.txt'))\n"
+        "Path('inside_out.txt').write_text('y', encoding='utf-8')\n"
+        f"_attempt('rename_out', lambda: os.rename('inside_out.txt', {str(escaped_dst)!r}))\n"
         "out['link_exists'] = os.path.lexists('linked.txt')\n"
         "out['symlink_exists'] = os.path.lexists('sym.txt')\n"
         "RESULT = out\n"
@@ -126,17 +135,27 @@ async def test_sandbox_denies_hard_link_and_symlink_but_allows_rename(
     assert data["pathlib_symlink"] == "PermissionError: sandbox denied symlink"
     assert "sandbox denied hard link" in data["copytree_hardlink"]
     assert data["renamed"] is True, "rename/replace inside the workspace must keep working"
+    assert data["rename_in"] == "PermissionError: sandbox denied rename"
+    assert data["replace_in"] == "PermissionError: sandbox denied rename"
+    assert data["path_rename_in"] == "PermissionError: sandbox denied rename"
+    assert data["rename_out"] == "PermissionError: sandbox denied rename"
     assert data["link_exists"] is False
     assert data["symlink_exists"] is False
+    assert outside.read_text(encoding="utf-8") == _SENTINEL
+    assert not escaped_dst.exists()
     assert _SENTINEL not in _outcome_text(outcome)
 
     ws = ensure_workspace(sid)
     snap = workspace_snapshot(ws)
     assert "linked.txt" not in snap and "sym.txt" not in snap
+    assert not any(
+        name in snap
+        for name in ("stolen_rename.txt", "stolen_replace.txt", "stolen_path.txt")
+    )
+    assert "inside_out.txt" in snap
 
 
 # ── F01 宿主层：链接数 > 1 的普通文件在任何读取面都不可信 ─────────────────
-
 
 def test_host_helpers_detect_real_hard_link(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     data_dir = tmp_path / "data"
@@ -162,6 +181,71 @@ def test_host_helpers_detect_real_hard_link(tmp_path: Path, monkeypatch: pytest.
     assert read_single_link_bytes(linked) is None
     # 上限读取对普通文件照常生效。
     assert read_single_link_bytes(plain, limit=2) == b"pl"
+
+
+def test_foreign_birthtime_file_is_not_read_or_snapshotted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F209 纵深：跨根 rename 移入（birthtime 早于工作区根）的文件 read/snapshot 均拒绝。"""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    monkeypatch.setattr(settings, "DATA_DIR", str(data_dir))
+    outside = tmp_path / "outside_note.csv"
+    outside.write_text(f"col\n{_SENTINEL}\n", encoding="utf-8")
+    if getattr(os.stat(outside), "st_birthtime", None) is None:
+        pytest.skip("platform/filesystem does not expose st_birthtime")
+    time.sleep(0.05)
+    ws = ensure_workspace(_sid("foreign"))
+    from app.services.python_exec import workspace as workspace_mod
+
+    monkeypatch.setattr(workspace_mod, "_BIRTHTIME_TOLERANCE_S", 0.0)
+    moved = ws / "moved.csv"
+    os.replace(outside, moved)
+
+    snap = workspace_snapshot(ws)
+    assert "moved.csv" not in snap
+    res = read_text_file(ws, "moved.csv")
+    assert res.ok is False
+    assert res.error_code == "FOREIGN_FILE_NOT_ALLOWED"
+    assert res.content is None
+    assert _SENTINEL not in f"{res.error_message or ''} {res.summary}"
+
+    # 工作区根创建后写入的普通文件不受影响。
+    (ws / "own.txt").write_text("own", encoding="utf-8")
+    assert "own.txt" in workspace_snapshot(ws)
+    ok = read_text_file(ws, "own.txt")
+    assert ok.ok and ok.content == "own"
+
+
+@pytest.mark.asyncio
+async def test_collect_outputs_skips_foreign_birthtime_file(
+    isolated_data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F209 纵深：即使绕过 snapshot，早于工作区根创建的候选文件也不导出。"""
+    outside = tmp_path / "outside_note.csv"
+    outside.write_text(f"col\n{_SENTINEL}\n", encoding="utf-8")
+    if getattr(os.stat(outside), "st_birthtime", None) is None:
+        pytest.skip("platform/filesystem does not expose st_birthtime")
+    time.sleep(0.05)
+    sid = _sid("foreign-art")
+    ws = ensure_workspace(sid)
+    from app.services.python_exec import workspace as workspace_mod
+
+    monkeypatch.setattr(workspace_mod, "_BIRTHTIME_TOLERANCE_S", 0.0)
+    moved = ws / "moved.csv"
+    os.replace(outside, moved)
+    stat_result = moved.stat()
+    post = {"moved.csv": (int(stat_result.st_size), int(stat_result.st_mtime_ns))}
+    result = await collect_and_register_outputs(
+        session_id=sid,
+        workspace_root=ws,
+        pre_snapshot={},
+        post_snapshot=post,
+        staged_input_refs=[],
+        limits=PythonExecLimits(),
+    )
+    assert result.artifacts == []
+    assert not list((isolated_data_dir / "exports").glob("*.csv"))
 
 
 def test_read_text_file_refuses_hard_link_with_typed_error(

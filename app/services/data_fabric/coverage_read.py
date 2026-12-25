@@ -40,6 +40,11 @@ RC_UNREACHABLE = "unreachable"
 
 #: 默认预算（M8 可收紧）：像元帽 = 全网格 nx*ny*bands 上限；字节帽 = 单响应。
 DEFAULT_MAX_CELLS = 4_000_000
+#: F221：调用方（LLM 工具参数）不得把 max_cells 抬高超过此服务端硬上限。
+MAX_CELLS_HARD_CAP = 16_000_000
+#: F221：解码前内存预算 —— height × width × bands × dtype.itemsize 必须 ≤ 此值，
+#: 防止高压缩 GeoTIFF 绕过压缩字节帽在 ds.read() 时分配数十 GB。
+MAX_DECODE_BYTES = 128 * 1024 * 1024
 DEFAULT_MAX_RESPONSE_BYTES = 128 * 1024 * 1024
 #: COVJSON 要整包 json.loads。128MiB 文本的 Python 对象峰值可达数 GB，
 #: 单独收紧（GeoTIFF 仍用调用方字节帽）。
@@ -91,6 +96,15 @@ def _axis_kind(name: str) -> Optional[str]:
     return None
 
 
+def _clamp_max_cells(max_cells: Any) -> int:
+    """F221：max_cells 服务端硬上限钳制（工具面与领域层双重保险）。"""
+    try:
+        value = int(max_cells)
+    except (TypeError, ValueError):
+        value = DEFAULT_MAX_CELLS
+    return max(0, min(value, MAX_CELLS_HARD_CAP))
+
+
 def _identify_spatial_axes(axes: Dict[str, Dict[str, Any]]) -> Optional[Tuple[str, str]]:
     """声明轴 → (lon_axis, lat_axis)；不可判 → None（诚实拒绝 bbox）。"""
     lon_axis = lat_axis = None
@@ -125,6 +139,8 @@ async def read_coverage_subset(
     ``bbox``：仅当声明轴可识别为经/纬轴时接受（否则 typed 拒绝要求显式
     subsets —— 不猜轴序）。
     """
+    # F221：max_cells 来自 LLM 参数 —— 领域层同样钳制硬上限，不接受无限抬高。
+    max_cells = _clamp_max_cells(max_cells)
     desc = await asyncio.to_thread(adapter.describe, dataset_id)
     meta = desc.metadata
     cap = meta.get("capability") or {}
@@ -433,6 +449,7 @@ def _parse_covjson(
 
     from rasterio.transform import Affine
 
+    max_cells = _clamp_max_cells(max_cells)
     try:
         doc = _json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, _json.JSONDecodeError) as e:
@@ -599,6 +616,7 @@ def _parse_geotiff(
     """GeoTIFF 输出：字节 → rasterio 内存读（transform/CRS/nodata 全来自文件）。"""
     from rasterio.io import MemoryFile
 
+    max_cells = _clamp_max_cells(max_cells)
     with MemoryFile(body) as mem:
         with mem.open() as ds:
             indexes = list(range(1, ds.count + 1))
@@ -608,8 +626,28 @@ def _parse_geotiff(
                 if missing:
                     raise CoverageReadError(f"GeoTIFF missing requested bands: {sorted(missing)}", reason_code=RC_CAPABILITY_NOT_DECLARED)
                 indexes = [index for index, name in zip(indexes, names) if name in bands]
-            if ds.height * ds.width * len(indexes) > max_cells:
+            cells = int(ds.height) * int(ds.width) * len(indexes)
+            if cells > max_cells:
                 raise CoverageReadError("GeoTIFF response grid exceeds pixel budget", reason_code=RC_BUDGET_EXCEEDED)
+            dtype_bytes = max(
+                (np.dtype(ds.dtypes[i - 1]).itemsize for i in indexes),
+                default=0,
+            )
+            decode_bytes = cells * int(dtype_bytes)
+            if decode_bytes > MAX_DECODE_BYTES:
+                raise CoverageReadError(
+                    f"GeoTIFF decode requires {decode_bytes} bytes "
+                    f"(> budget {MAX_DECODE_BYTES})",
+                    reason_code=RC_BUDGET_EXCEEDED,
+                    details={
+                        "height": int(ds.height),
+                        "width": int(ds.width),
+                        "bands": len(indexes),
+                        "dtype_bytes": int(dtype_bytes),
+                        "decode_bytes": decode_bytes,
+                        "max_decode_bytes": MAX_DECODE_BYTES,
+                    },
+                )
             arr = ds.read(indexes)
             transform = ds.transform
             crs = ds.crs.to_string() if ds.crs else None
@@ -645,6 +683,8 @@ def _write_gtiff(
 __all__ = [
     "CoverageReadError",
     "DEFAULT_MAX_CELLS",
+    "MAX_CELLS_HARD_CAP",
+    "MAX_DECODE_BYTES",
     "read_coverage_subset",
     "RC_AXIS_NOT_IDENTIFIABLE",
     "RC_BUDGET_EXCEEDED",

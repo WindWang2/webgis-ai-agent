@@ -32,6 +32,7 @@ import json
 import logging
 import re
 import secrets as secrets_mod
+import socket
 import threading
 import time
 import uuid
@@ -255,6 +256,7 @@ def sanitize_error_text(text: Optional[str]) -> str:
     # userinfo 取到最后一个 @（与 DataFabricSecurity.redact_url 的 rsplit 同义）；
     # 协议前缀可选——``//user:pass@host`` 形态同样剥离。
     stripped = _URL_USERINFO_RE.sub(r"\1//", text)
+    stripped = _mask_feishu_hook_path(stripped)
     return _URL_QUERY_RE.sub("", stripped)
 
 
@@ -262,15 +264,23 @@ def sanitize_error_text(text: Optional[str]) -> str:
 _URL_USERINFO_RE = re.compile(r"(\b[a-zA-Z][a-zA-Z0-9+.\-]*:)?//[^\s/?#]*@")
 #: query / fragment：自 ``?`` / ``#`` 起到下一个空白或引号/括号类分隔符。
 _URL_QUERY_RE = re.compile(r"[?#][^\s\"'<>)\]]*")
+#: 飞书机器人 webhook 的令牌在路径末段（query 脱敏覆盖不到，R5 F217）。
+_FEISHU_HOOK_PATH_RE = re.compile(
+    r"(/open-apis/bot/v2/hook/)([^/?#\s\"'<>)\]]+)", re.IGNORECASE)
 
 
-def redact_target_url(url: Optional[str]) -> str:
+def _mask_feishu_hook_path(text: str) -> str:
+    return _FEISHU_HOOK_PATH_RE.sub(r"\1********", text)
+
+
+def redact_target_url(url: Optional[str], channel: Optional[str] = None) -> str:
     """视图投影用的目标地址：剥离 userinfo、凭证类 query 值打码
-    （``DataFabricSecurity.redact_url`` 同一策略——数据源 egress 面同款）。
-    库中原值不动：投递必须用完整地址。"""
+    （``DataFabricSecurity.redact_url`` 同一策略——数据源 egress 面同款），
+    并掩码飞书 webhook 路径令牌（R5 F217）。库中原值不动：投递必须用完整地址。"""
     from app.services.data_fabric.security import DataFabricSecurity
 
-    return DataFabricSecurity.redact_url(url) or ""
+    redacted = DataFabricSecurity.redact_url(url) or ""
+    return _mask_feishu_hook_path(redacted)
 
 
 def validate_url_shape(url: str) -> str:
@@ -407,6 +417,57 @@ def _close_quietly(resource: object) -> None:
             )
 
 
+def _track_session_sockets(session: object, sockets: List[object]) -> None:
+    """登记 session 底层 urllib3 连接创建的原生 socket（R5 F226a）。
+
+    超时回调可对这些 socket 执行 ``shutdown(SHUT_RDWR)``，使阻塞在
+    ``recv``（响应头/响应体）的 worker 线程真正退出并归还槽位；仅
+    ``session.close()`` 不能可靠打断另一线程中的阻塞 recv。"""
+    adapters = getattr(session, "adapters", None)
+    if not isinstance(adapters, dict):
+        return
+    for adapter in list(adapters.values()):
+        manager = getattr(adapter, "poolmanager", None)
+        pool_classes = getattr(manager, "pool_classes_by_scheme", None)
+        if not isinstance(pool_classes, dict):
+            continue
+        for scheme, pool_cls in list(pool_classes.items()):
+            conn_cls = getattr(pool_cls, "ConnectionCls", None)
+            if conn_cls is None:
+                continue
+
+            def _make_pool(base_pool=pool_cls, base_conn=conn_cls,
+                           registry=sockets):
+                class _TrackingConnection(base_conn):  # type: ignore[misc,valid-type]
+                    def _new_conn(self):
+                        sock = super()._new_conn()
+                        registry.append(sock)
+                        return sock
+
+                class _TrackingPool(base_pool):  # type: ignore[misc,valid-type]
+                    ConnectionCls = _TrackingConnection
+
+                return _TrackingPool
+
+            pool_classes[scheme] = _make_pool()
+
+
+def _shutdown_sockets(sockets: List[object]) -> None:
+    for sock in list(sockets):
+        try:
+            shutdown = getattr(sock, "shutdown", None)
+            if callable(shutdown):
+                shutdown(socket.SHUT_RDWR)
+        except Exception:  # noqa: BLE001 — 已关闭/已断开的 socket 忽略
+            pass
+        try:
+            close = getattr(sock, "close", None)
+            if callable(close):
+                close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def _run_http_with_deadline(
     fn: Callable[[], Tuple[int, str]],
     budget_s: float,
@@ -417,8 +478,12 @@ def _run_http_with_deadline(
     覆盖连接、响应头与响应体三个阶段 —— ``requests`` 的 ``(connect, read)``
     元组只约束单次 socket recv 间隔，慢速滴流响应头可让 ``session.post``
     永不返回。超时即抛 ``requests.exceptions.ReadTimeout``（调用方映射
-    ``REASON_TIMEOUT``）；槽位许可只由 worker 退出时归还（见常量注释）。
-    """
+    ``REASON_TIMEOUT``）。
+
+    R5 F226(a)：超时后调用方先触发中断（关闭响应/会话并 shutdown 底层
+    socket），再归还槽位；worker 退出时归还槽位是幂等的（双归还不会把
+    BoundedSemaphore 撑破）。被慢滴流对端卡住的 worker 因而能真正退出，
+    不会永久占满 32 个并发出站槽位。"""
     budget = max(0.05, float(budget_s))
     deadline = time.monotonic() + budget
     slot_wait = max(0.0, min(1.0, deadline - time.monotonic()))
@@ -426,6 +491,14 @@ def _run_http_with_deadline(
         raise requests.exceptions.Timeout("webhook outbound concurrency budget exhausted")
     done = threading.Event()
     box: List[Tuple[Optional[Tuple[int, str]], Optional[BaseException]]] = []
+    slot_lock = threading.Lock()
+    slot_held = [True]
+
+    def _release_slot() -> None:
+        with slot_lock:
+            if slot_held[0]:
+                slot_held[0] = False
+                _INFLIGHT_HTTP_SLOTS.release()
 
     def _worker() -> None:
         try:
@@ -433,7 +506,7 @@ def _run_http_with_deadline(
         except BaseException as exc:  # 异常原样带回给调用线程分类
             box.append((None, exc))
         finally:
-            _INFLIGHT_HTTP_SLOTS.release()
+            _release_slot()
             done.set()
 
     thread = threading.Thread(
@@ -448,6 +521,10 @@ def _run_http_with_deadline(
             logger.debug(
                 "[notification_delivery] on_timeout interrupt failed: %s", type(exc).__name__
             )
+        # 给协作退出（socket shutdown / close）一个短暂窗口；无论 worker
+        # 是否及时退出都归还槽位，避免 32 槽被永久耗尽。
+        done.wait(timeout=0.2)
+        _release_slot()
         raise requests.exceptions.ReadTimeout(
             f"webhook request exceeded wall-clock budget of {budget:g}s"
         )
@@ -501,9 +578,11 @@ def http_post_signed(
     # worker 与超时回调共享的句柄槽（仅用 list 追加，避免可变 dict 跨线程同步问题）。
     sessions: List[object] = []
     responses: List[object] = []
+    sockets: List[object] = []
 
     def _exchange() -> Tuple[int, str]:
         session = make_safe_session(allow_private=False, honor_trusted_private=False)
+        _track_session_sockets(session, sockets)
         sessions.append(session)
         try:
             resp = session.post(
@@ -527,6 +606,7 @@ def http_post_signed(
             _close_quietly(session)
 
     def _interrupt() -> None:
+        _shutdown_sockets(sockets)
         for item in [*responses, *sessions]:
             _close_quietly(item)
 
@@ -823,14 +903,28 @@ def create_subscription(
         validator(target_url)
 
     plaintext = secret or generate_secret()
-    digest = secret_digest_of(plaintext)
     from app.services.workflow_runtime.notification_channels import (
         get_adapter as _get_adapter_create)
 
     if "sign_key" in _get_adapter_create(channel).config_keys():
         # 平台加签需要明文密钥——以 channel_config 承载（掩码纪律）；wecom
         # 无加签（config_keys 为空），绝不落无用途明文（P2-2 清偿）。
-        normalized_config.setdefault("sign_key", plaintext)
+        # R5 F286：响应回吐的 secret 必须与实际加签密钥一致；同时提供两个
+        # 不同值属于歧义输入，typed 拒收（绝不静默选其一）。
+        configured_key = normalized_config.get("sign_key")
+        if configured_key is not None:
+            if not isinstance(configured_key, str) or not configured_key:
+                raise DeliveryError(
+                    "CHANNEL_CONFIG_INVALID",
+                    "channel_config.sign_key 必须是非空字符串")
+            if secret is not None and configured_key != secret:
+                raise DeliveryError(
+                    "CHANNEL_CONFIG_INVALID",
+                    "secret 与 channel_config.sign_key 不一致（IM 渠道二者须相同或只传其一）")
+            plaintext = configured_key
+        else:
+            normalized_config["sign_key"] = plaintext
+    digest = secret_digest_of(plaintext)
     state, enabled, info = _run_handshake_gate(
         target_url, digest, handshake_performer,
         channel=channel, channel_config=normalized_config)
@@ -1494,7 +1588,7 @@ def delivery_health(
         ).order_by(WorkflowNotificationDelivery.next_attempt_at.asc()).first()
         healths.append(DeliveryHealth(
             subscription_id=sub.id,
-            target_url=redact_target_url(sub.target_url),
+            target_url=redact_target_url(sub.target_url, sub.channel),
             channel=sub.channel or "",
             enabled=bool(sub.enabled),
             handshake_state=sub.handshake_state or "",

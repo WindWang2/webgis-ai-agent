@@ -15,6 +15,10 @@ STAC (SpatioTemporal Asset Catalog) Data Source Adapter — V2 (ADR-0094 Wave F)
 import logging
 import json
 import time
+import base64
+import binascii
+import hashlib
+import hmac
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urljoin, quote
 
@@ -41,7 +45,6 @@ from app.services.data_fabric.query.execution import (
     compute_aggregates,
     decode_cursor,
     deterministic_sample,
-    encode_cursor,
 )
 from app.services.data_fabric.query.models import (
     CursorPage,
@@ -73,6 +76,65 @@ logger = logging.getLogger(__name__)
 
 MAX_PREVIEW_LIMIT = 50
 MAX_QUERY_LIMIT = 1000
+
+# ── F260：STAC cursor 服务端签名 + 绑定 source/profile/原查询 ─────────────
+_CURSOR_SIGNING_CONTEXT = b"webgis:data_fabric:stac-cursor:v1"
+_FALLBACK_CURSOR_SECRET: Optional[bytes] = None
+
+
+def _cursor_signing_key() -> bytes:
+    """Derive a domain-separated HMAC key (URL/JWT secret, process fallback)."""
+    from app.core.config import settings
+
+    secret = (
+        (getattr(settings, "URL_SIGNING_SECRET", "") or "").strip()
+        or (getattr(settings, "JWT_SECRET_KEY", "") or "").strip()
+    )
+    if secret:
+        base = secret.encode("utf-8")
+    else:
+        global _FALLBACK_CURSOR_SECRET
+        if _FALLBACK_CURSOR_SECRET is None:
+            import secrets as _secrets
+
+            _FALLBACK_CURSOR_SECRET = _secrets.token_bytes(32)
+        base = _FALLBACK_CURSOR_SECRET
+    return hmac.new(base, _CURSOR_SIGNING_CONTEXT, hashlib.sha256).digest()
+
+
+def _encode_signed_stac_cursor(state: Any, binding: str) -> str:
+    payload = json.dumps(
+        {"v": 1, "b": binding, "d": state},
+        sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+    ).encode("utf-8")
+    sig = hmac.new(_cursor_signing_key(), payload, hashlib.sha256).hexdigest()
+    return base64.urlsafe_b64encode(payload).decode("ascii") + "." + sig
+
+
+def _decode_signed_stac_cursor(cursor: str, binding: str) -> Any:
+    if not isinstance(cursor, str) or "." not in cursor:
+        raise InvalidQueryError("malformed STAC cursor")
+    body_b64, _sep, sig = cursor.rpartition(".")
+    if not body_b64 or not sig:
+        raise InvalidQueryError("malformed STAC cursor")
+    try:
+        payload = base64.urlsafe_b64decode(body_b64.encode("ascii"))
+    except (binascii.Error, UnicodeError) as e:
+        raise InvalidQueryError("malformed STAC cursor") from e
+    expected = hmac.new(_cursor_signing_key(), payload, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        raise InvalidQueryError("STAC cursor signature is invalid")
+    try:
+        envelope = json.loads(payload)
+    except (ValueError, UnicodeError) as e:
+        raise InvalidQueryError("malformed STAC cursor") from e
+    if (
+        not isinstance(envelope, dict)
+        or envelope.get("v") != 1
+        or envelope.get("b") != binding
+    ):
+        raise InvalidQueryError("STAC cursor does not match this source/query")
+    return envelope.get("d")
 
 SYNTHETIC_STAC_FIXTURES: Dict[str, Dict[str, Any]] = {
     "landsat-8-c2-l2": {
@@ -514,6 +576,50 @@ class STACAdapter(GeospatialDataSourceAdapter):
             logger.warning(f"STAC remote query failed for '{dataset_id}': {e}")
             raise SourceBadResponseError(f"STAC search failed: {e}") from e
 
+    def _cursor_binding(self, dataset_id: str, v2: QuerySpecV2) -> str:
+        """Bind a signed cursor to this source/profile/credentials and query."""
+        from app.services.data_fabric.query.predicates import predicate_to_canonical_dict
+
+        options = dict(self.profile.options or {})
+        payload = {
+            "source": {
+                "id": self.profile.id or "",
+                "source_type": self.profile.source_type or "",
+                "endpoint": self.endpoint,
+                "username": self.profile.username or "",
+                "password": self.profile.password or "",
+                "access_key": self.profile.access_key or "",
+                "secret_key": self.profile.secret_key or "",
+                "credentials": self.profile.credentials or {},
+                "headers": options.get("headers"),
+                "token": options.get("token"),
+            },
+            "dataset_id": dataset_id,
+            "limit": v2.page.limit,
+            "select": sorted(set(v2.select)) if v2.select else None,
+            "filter": (
+                predicate_to_canonical_dict(v2.filter)
+                if v2.filter is not None else None
+            ),
+            "spatial": (
+                predicate_to_canonical_dict(v2.spatial)
+                if v2.spatial is not None else None
+            ),
+            "temporal": (
+                predicate_to_canonical_dict(v2.temporal)
+                if v2.temporal is not None else None
+            ),
+            "output": {
+                "mode": str(getattr(v2.output.mode, "value", v2.output.mode)),
+                "crs": v2.output.crs,
+            },
+        }
+        blob = json.dumps(
+            payload, sort_keys=True, ensure_ascii=False, default=str,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:32]
+
     def _search_remote(self, dataset_id: str, v2: QuerySpecV2, plan, started: float,
                        fp: Optional[str] = None, caps=None) -> QueryResult:
         safe_url = DataFabricSecurity.validate_url(self.endpoint, allow_private=self.allow_private)
@@ -523,6 +629,7 @@ class STACAdapter(GeospatialDataSourceAdapter):
         offset = page.offset if isinstance(page, OffsetPage) else 0
         if offset:
             raise InvalidQueryError("STAC Item Search requires links.next cursor pagination; offset is unsupported")
+        cursor_binding = self._cursor_binding(dataset_id, v2)
 
         payload: Dict[str, Any] = {
             "collections": [dataset_id],
@@ -530,30 +637,43 @@ class STACAdapter(GeospatialDataSourceAdapter):
         }
         cursor_request = None
         request_method = "POST"
-        # 游标（links.next token 或 next URL；与写入侧 encode_cursor 成对）
+        # 游标（服务端签名；拒绝调用方伪造的 method/body/href）
         if isinstance(page, CursorPage) and page.cursor:
-            raw_cursor = decode_cursor(page.cursor)
-            if raw_cursor and isinstance(raw_cursor[0], dict):
-                cursor_request = raw_cursor[0]
+            cursor_state = _decode_signed_stac_cursor(page.cursor, cursor_binding)
+            if isinstance(cursor_state, dict):
+                allowed = {"href", "method", "body", "merge"}
+                if not set(cursor_state) <= allowed:
+                    raise InvalidQueryError("STAC cursor contains unsupported fields")
+                href = cursor_state.get("href")
+                if not isinstance(href, str) or not href:
+                    raise InvalidQueryError("malformed STAC cursor (missing next href)")
+                cursor_request = cursor_state
                 request_method = str(cursor_request.get("method", "GET")).upper()
                 if request_method not in {"GET", "POST"}:
                     raise InvalidQueryError("STAC cursor method must be GET or POST")
+                body = cursor_request.get("body")
+                if body is not None and not isinstance(body, dict):
+                    raise InvalidQueryError("STAC next body must be an object")
+                if request_method == "GET" and body is not None:
+                    raise InvalidQueryError("STAC GET cursor must not carry a body")
                 from app.services.data_fabric.security import ensure_same_origin_url
-                search_url = ensure_same_origin_url(str(cursor_request.get("href", "")), self.endpoint)
-                decoded = (None, None)
-            else:
-                decoded = self._decode_next_token(page.cursor)
-            if decoded is None:
-                raise InvalidQueryError("malformed STAC cursor (expected links.next token)")
-            next_url, token = decoded
-            if token:
-                payload["token"] = token
-                payload["next"] = token
-            if next_url and next_url.startswith("http"):
-                # R3-M3：与 OGC cursor 同源校验（防伪造 URL 代理滥用）。
-                from app.services.data_fabric.security import ensure_same_origin_url
+                search_url = ensure_same_origin_url(href, self.endpoint)
+            elif isinstance(cursor_state, str) and cursor_state:
+                next_url, token = (
+                    (cursor_state, None)
+                    if cursor_state.startswith("http")
+                    else (None, cursor_state)
+                )
+                if token:
+                    payload["token"] = token
+                    payload["next"] = token
+                if next_url:
+                    # R3-M3：与 OGC cursor 同源校验（防伪造 URL 代理滥用）。
+                    from app.services.data_fabric.security import ensure_same_origin_url
 
-                search_url = ensure_same_origin_url(next_url, self.endpoint)
+                    search_url = ensure_same_origin_url(next_url, self.endpoint)
+            else:
+                raise InvalidQueryError("malformed STAC cursor (expected links.next token)")
 
         if v2.spatial is not None:
             payload["bbox"] = list(v2.spatial.bbox)
@@ -657,13 +777,19 @@ class STACAdapter(GeospatialDataSourceAdapter):
             if matched is not None:
                 truncated = truncated or matched > offset + returned
             truncated = truncated or bool(next_link)
-        next_cursor = encode_cursor([next_link]) if (truncated and next_link) else None
+        next_cursor = (
+            _encode_signed_stac_cursor(next_link, cursor_binding)
+            if (truncated and next_link) else None
+        )
         for link in data.get("links", []) or []:
             if isinstance(link, dict) and link.get("rel") == "next" and link.get("href"):
                 cursor_link = {"href": urljoin(search_url, str(link["href"])),
                                "method": str(link.get("method", "GET")).upper(),
                                "body": link.get("body"), "merge": bool(link.get("merge", False))}
-                next_cursor = encode_cursor([cursor_link]) if truncated else None
+                next_cursor = (
+                    _encode_signed_stac_cursor(cursor_link, cursor_binding)
+                    if truncated else None
+                )
                 break
 
         # 属性谓词本地求值（V7 前恒本地；现在仅本地余项 —— pushed 时余项

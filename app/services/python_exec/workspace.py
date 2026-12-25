@@ -110,6 +110,43 @@ def is_multi_link_file(path: Path) -> bool:
     return stat.S_ISREG(st.st_mode) and int(st.st_nlink) > 1
 
 
+#: F209 纵深：文件 birthtime 与工作区根创建时间的容差（抵御时钟/粗粒度 FS 抖动）。
+_BIRTHTIME_TOLERANCE_S = 2.0
+
+
+def _birthtime(st: os.stat_result) -> Optional[float]:
+    value = getattr(st, "st_birthtime", None)
+    if value is None:
+        return None
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+def is_foreign_workspace_file(path: Path, workspace_root: Path) -> bool:
+    """True if ``path`` was created before the workspace root (moved in from outside).
+
+    F209 纵深：``os.rename``/``os.replace`` 保留文件的创建（birth）时间。审计
+    钩子已拦截跨根 rename；若用户经 ctypes 直调系统调用绕过审计钩子把工作区
+    外文件移入工作区，该文件的 birthtime 仍早于会话工作区根，宿主据此拒绝
+    读取/导出（不暴露 birthtime 的平台或文件系统降级为 False，由审计钩子与
+    硬链接复核兜底）。
+    """
+    try:
+        root_real = Path(os.path.realpath(workspace_root))
+        root_stat = os.stat(root_real)
+        path_stat = os.lstat(path)
+    except OSError:
+        return False
+    file_birth = _birthtime(path_stat)
+    root_birth = _birthtime(root_stat)
+    if file_birth is None or root_birth is None:
+        return False
+    return file_birth < root_birth - _BIRTHTIME_TOLERANCE_S
+
+
 def read_single_link_bytes(path: Path, limit: Optional[int] = None) -> Optional[bytes]:
     """Read ``path`` only if the opened file has exactly one directory entry.
 
@@ -250,6 +287,13 @@ def workspace_snapshot(
                 # 修复前残留 —— 留告警便于排查，不静默。
                 logger.warning(
                     "[python_exec_workspace] hard-linked file excluded from snapshot path=%s",
+                    fpath.relative_to(root_real).as_posix(),
+                )
+                continue
+            # F209 纵深：早于工作区根创建时间的文件（跨根 rename 移入）不进快照。
+            if is_foreign_workspace_file(fpath, root_real):
+                logger.warning(
+                    "[python_exec_workspace] foreign-birthtime file excluded from snapshot path=%s",
                     fpath.relative_to(root_real).as_posix(),
                 )
                 continue
@@ -399,6 +443,19 @@ def _hardlink_not_allowed(rel_path: str) -> WorkspaceActionResult:
     )
 
 
+def _foreign_file_not_allowed(rel_path: str) -> WorkspaceActionResult:
+    """Typed refusal for a workspace file created before the workspace root (F209)."""
+    msg = f"File predates the workspace and cannot be read: {rel_path}"
+    return WorkspaceActionResult(
+        ok=False,
+        action="read",
+        path=rel_path,
+        error_code="FOREIGN_FILE_NOT_ALLOWED",
+        error_message=msg,
+        summary=msg,
+    )
+
+
 def read_text_file(
     workspace_root: Path,
     rel_path: str,
@@ -432,6 +489,9 @@ def read_text_file(
     # F01 止血：硬链接的路径在工作区内，内容却属于工作区外的另一个文件名。
     if is_multi_link_file(target):
         return _hardlink_not_allowed(rel_path)
+    # F209 纵深：早于工作区根创建时间的文件（跨根 rename 移入）不读取。
+    if is_foreign_workspace_file(target, workspace_root):
+        return _foreign_file_not_allowed(rel_path)
     raw_size = int(target.stat().st_size)
     chunk = read_single_link_bytes(target, limit=capped_bytes + 1)
     if chunk is None:

@@ -33,7 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_async_db
-from app.models.db_model import User
+from app.models.db_model import Organization, User
 
 security = HTTPBearer(auto_error=False)
 
@@ -400,7 +400,10 @@ def _check_legacy_token(payload: dict, token: str) -> None:
 # - DB 不可用：拒绝认证（503，见 ``_live_identity``）。不再「沿用 claim」——
 #   签过名的 token 在无法复核 token_version / 停用时也不能放行。
 #   ``get_current_user_with_version`` 是同一 fail-closed 语义的强一致路径。
-_LIVE_STATE_TTL_S = 2.0
+#: F288：实时状态缓存 TTL 默认 0 = 每请求 DB 复核。进程内缓存无法跨实例
+#: 失效（logout/停用/降级只在当前进程 invalidate），2s 窗口在多副本下会
+#: 放行已撤销 token；置 >0 可换吞吐，但多实例撤销最长延迟该秒数。
+_LIVE_STATE_TTL_S = 0.0
 _LIVE_STATE_MAX = 4096
 _live_state_cache: dict[str, tuple[float, Optional[tuple]]] = {}
 
@@ -429,20 +432,24 @@ def invalidate_live_user_state(user_id: Optional[str] = None) -> None:
 
 
 async def _load_live_user_state(user_id: str) -> tuple[str, Optional[tuple]]:
-    """→ ("ok", (ver, is_active, role, org_id)) | ("missing", None) | ("error", None)。"""
+    """→ ("ok", (ver, is_active, role, org_id, org_row_id, org_active)) | missing | error。"""
     import time as _time
 
     now = _time.monotonic()
-    hit = _live_state_cache.get(user_id)
-    if hit is not None and hit[0] > now:
-        return ("ok", hit[1]) if hit[1] is not None else ("missing", None)
+    ttl_s = _LIVE_STATE_TTL_S
+    if ttl_s > 0:
+        hit = _live_state_cache.get(user_id)
+        if hit is not None and hit[0] > now:
+            return ("ok", hit[1]) if hit[1] is not None else ("missing", None)
 
     from app.core.database import async_db_session
 
     try:
         async with async_db_session() as db:
             result: Result = await db.execute(
-                select(User.token_version, User.is_active, User.role, User.org_id)
+                select(User.token_version, User.is_active, User.role, User.org_id,
+                       Organization.id, Organization.is_active)
+                .outerjoin(Organization, Organization.id == User.org_id)
                 .where(User.id == user_id)
             )
             row = result.one_or_none()
@@ -457,17 +464,19 @@ async def _load_live_user_state(user_id: str) -> tuple[str, Optional[tuple]]:
 
     state = None if row is None else (
         int(row[0] or 0), bool(row[1]) if row[1] is not None else True,
-        row[2], row[3])
-    if len(_live_state_cache) >= _LIVE_STATE_MAX:
-        _evict_live_state_cache(now)
-    _live_state_cache[user_id] = (now + _LIVE_STATE_TTL_S, state)
+        row[2], row[3],
+        row[4], bool(row[5]) if row[5] is not None else None)
+    if ttl_s > 0:
+        if len(_live_state_cache) >= _LIVE_STATE_MAX:
+            _evict_live_state_cache(now)
+        _live_state_cache[user_id] = (now + ttl_s, state)
     return ("ok", state) if state is not None else ("missing", None)
 
 
 async def _live_identity(user_id: str, payload: dict) -> Optional[dict]:
     """复核实时状态；返回 DB role/org，缺席或查询失败时拒绝认证。
 
-    ver 不符 / 停用抛 HTTPException（optional 在
+    ver 不符 / 停用 / 所属组织停用抛 HTTPException（optional 在
     OPTIONAL_AUTH_REJECT_INVALID_BEARER=false 时仍可降级匿名）。
     """
     kind, state = await _load_live_user_state(str(user_id))
@@ -475,7 +484,11 @@ async def _live_identity(user_id: str, payload: dict) -> Optional[dict]:
         raise HTTPException(status_code=503, detail="Authentication state unavailable")
     if kind != "ok" or state is None:
         raise HTTPException(status_code=401, detail="User no longer exists")
-    ver, is_active, role, org_id = state
+    if len(state) >= 6:
+        ver, is_active, role, org_id, org_row_id, org_active = state[:6]
+    else:  # 兼容旧形态缓存（测试/升级前条目）：无组织信息时不做组织拒绝
+        ver, is_active, role, org_id = state[:4]
+        org_row_id, org_active = 0, None
     if int(payload.get("ver", 0)) != ver:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -486,6 +499,11 @@ async def _live_identity(user_id: str, payload: dict) -> Optional[dict]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="账号已停用",
+        )
+    if org_id is not None and (org_row_id is None or org_active is False):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="所属组织已停用",
         )
     return {"role": role or "viewer", "org_id": org_id}
 
@@ -691,8 +709,15 @@ async def get_current_user_with_version(
     _check_legacy_token(payload, token)
 
     # 查 DB 拿 token_version；User.id 是 PK，走 indexed lookup。
-    result = await db.execute(select(User).where(User.id == user_id))
-    user = result.scalar_one_or_none()
+    # F287：同一条 SELECT outerjoin 所属组织（仍为单条 SQL），停用组织
+    # 与停用账号同口径拒绝（403）。
+    result = await db.execute(
+        select(User, Organization.id, Organization.is_active)
+        .outerjoin(Organization, Organization.id == User.org_id)
+        .where(User.id == user_id)
+    )
+    row = result.first()
+    user = row[0] if row is not None else None
     if user is None:
         # 用户已删除 -- token 应当失效
         raise HTTPException(
@@ -700,6 +725,7 @@ async def get_current_user_with_version(
             detail="User no longer exists",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    org_row_id, org_active = (row[1], row[2]) if row is not None else (None, None)
 
     # ver 校验：旧 token 无 ver claim 视为 0。
     token_ver = int(payload.get("ver", 0))
@@ -714,6 +740,11 @@ async def get_current_user_with_version(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="账号已停用",
+        )
+    if user.org_id is not None and (org_row_id is None or org_active is False):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="所属组织已停用",
         )
 
     # security F-06：role 以 DB 实时值为准 —— 降级即时生效（此前 JWT claim

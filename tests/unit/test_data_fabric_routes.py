@@ -453,6 +453,35 @@ def test_create_data_source_demo_labeled_767():
     assert res.json()["data_source"]["is_demo"] is True
 
 
+def test_create_local_file_source_rejected_f214():
+    """F214：公共 REST 面不得注册 local_file（options.base_dir 可跨租户读 DATA_DIR）。"""
+    client = TestClient(app)
+    headers = _df_auth_headers()
+    res = client.post(
+        "/api/v1/data-fabric/sources",
+        json={
+            "name": "Local escape",
+            "source_type": "local_file",
+            "endpoint_url": "",
+            "options": {"base_dir": "data/uploads/victim", "theme_root": "original.geojson"},
+        },
+        headers=headers,
+    )
+    assert res.status_code == 400, res.text
+    body = res.json()
+    assert body["success"] is False
+    assert body["error_type"] == "SECURITY_BLOCKED"
+
+    from app.models.data_fabric import DataSourceModel
+
+    with SessionLocal() as db:
+        assert (
+            db.query(DataSourceModel)
+            .filter(DataSourceModel.name == "Local escape")
+            .count()
+        ) == 0
+
+
 def test_global_source_delete_probe_sync_require_admin():
     """security F-10：viewer/editor 不得删除/探查/同步全局数据源；admin 可以。"""
     import uuid
