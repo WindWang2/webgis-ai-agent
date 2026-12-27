@@ -1,0 +1,27 @@
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+function subscribe(channel, callback) {
+  if (typeof callback !== 'function') return () => {};
+  const listener = (_event, payload) => callback(payload);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
+contextBridge.exposeInMainWorld('agentDesktop', {
+  isDesktop: true,
+  platform: process.platform,
+  versions: {
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+  },
+  getInfo: () => ipcRenderer.invoke('desktop:get-info'),
+  restartBackend: () => ipcRenderer.invoke('desktop:restart-backend'),
+  openInBrowser: () => ipcRenderer.invoke('desktop:open-in-browser'),
+  openBackendLog: () => ipcRenderer.invoke('desktop:open-backend-log'),
+  retryFromLoading: () => ipcRenderer.invoke('desktop:retry-loading'),
+  onBackendStatus: (callback) => subscribe('desktop:backend-status', callback),
+  onLoadingProgress: (callback) => subscribe('desktop:loading-progress', callback),
+  onMenuAction: (callback) => subscribe('desktop:menu-action', callback),
+});

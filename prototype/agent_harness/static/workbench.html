@@ -1,0 +1,2072 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css" />
+  <title>GeoAgent · WebGIS Agent Workbench</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --font: "DM Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+      --mono: "JetBrains Mono", "Fira Code", Consolas, monospace;
+      --topH: 48px;
+      --stH: 26px;
+      --railW: 48px;
+      --panel-w: 380px;
+
+      --surface-canvas: #e3eaf2;
+      --surface-panel: #f7fafd;
+      --surface-raised: #ffffff;
+      --surface-overlay: #fafcfe;
+      --surface-sunken: #e7eef6;
+      --surface-hover: rgba(15, 23, 42, 0.05);
+      --surface-selected: rgba(22, 163, 74, 0.10);
+      --surface-scrim: rgba(15, 23, 42, 0.32);
+
+      --border-subtle: rgba(15, 23, 42, 0.07);
+      --border-default: rgba(15, 23, 42, 0.13);
+      --border-strong: rgba(15, 23, 42, 0.24);
+
+      --text-primary: #0f172a;
+      --text-secondary: #47556a;
+      --text-muted: #566579;
+      --text-disabled: #7a8798;
+      --text-on-accent: #ffffff;
+
+      --accent: #15803d;
+      --accent-vivid: #16a34a;
+      --accent-strong: #166534;
+      --accent-soft: rgba(22, 163, 74, 0.10);
+      --accent-border: rgba(22, 163, 74, 0.26);
+      --success: #15803d;
+      --success-soft: rgba(22, 163, 74, 0.10);
+      --info: #1d4ed8;
+      --info-soft: rgba(37, 99, 235, 0.10);
+      --warning: #b45309;
+      --warning-soft: rgba(234, 88, 12, 0.10);
+      --critical: #be123c;
+      --critical-soft: rgba(220, 38, 38, 0.10);
+
+      --elevation-raised: 0 1px 2px rgba(15, 23, 42, 0.06);
+      --elevation-overlay: 0 4px 16px rgba(15, 23, 42, 0.10), 0 1px 3px rgba(15, 23, 42, 0.06);
+      --elevation-drawer: 0 8px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.07);
+
+      --map-chrome-bg: rgba(253, 254, 254, 0.94);
+      --map-chrome-border: rgba(15, 23, 42, 0.13);
+      --map-chrome-text: #0f172a;
+      --map-chrome-text-muted: #5b6b82;
+      --map-chrome-shadow: 0 4px 16px rgba(15, 23, 42, 0.10), 0 1px 3px rgba(15, 23, 42, 0.06);
+
+      /* aliases used by the conversation components */
+      --bg: var(--surface-canvas);
+      --panel: var(--surface-panel);
+      --panel-solid: var(--surface-raised);
+      --panel-2: var(--surface-overlay);
+      --panel-3: var(--surface-sunken);
+      --panel-4: #dce5ef;
+      --border: var(--border-default);
+      --border-soft: var(--border-subtle);
+      --text: var(--text-primary);
+      --muted: var(--text-secondary);
+      --faint: var(--text-disabled);
+      --accent-hover: var(--accent-strong);
+      --green: var(--success);
+      --green-soft: var(--success-soft);
+      --amber: var(--warning);
+      --amber-soft: var(--warning-soft);
+      --red: var(--critical);
+      --red-soft: var(--critical-soft);
+      --purple: #6d28d9;
+      --purple-soft: rgba(109, 40, 217, 0.10);
+      --radius: 8px;
+      --radius-lg: 10px;
+      --shadow-2: var(--elevation-raised);
+      --shadow-4: var(--elevation-overlay);
+      --acrylic: none;
+    }
+    [data-theme="dark"] {
+      color-scheme: dark;
+      --surface-canvas: #141a22;
+      --surface-panel: #1b222d;
+      --surface-raised: #222b38;
+      --surface-overlay: #202936;
+      --surface-sunken: #121820;
+      --surface-hover: rgba(255,255,255,.06);
+      --surface-scrim: rgba(0,0,0,.5);
+      --border-subtle: rgba(255,255,255,.08);
+      --border-default: rgba(255,255,255,.14);
+      --border-strong: rgba(255,255,255,.26);
+      --text-primary: #f1f5f9;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --text-disabled: #64748b;
+      --accent: #4ade80;
+      --accent-vivid: #22c55e;
+      --accent-strong: #86efac;
+      --accent-soft: rgba(74, 222, 128, 0.12);
+      --accent-border: rgba(74, 222, 128, 0.30);
+      --success: #4ade80;
+      --success-soft: rgba(74, 222, 128, 0.12);
+      --info: #60a5fa;
+      --info-soft: rgba(96, 165, 250, 0.12);
+      --warning: #fbbf24;
+      --warning-soft: rgba(251, 191, 36, 0.12);
+      --critical: #fb7185;
+      --critical-soft: rgba(251, 113, 133, 0.12);
+      --map-chrome-bg: rgba(27, 34, 45, 0.94);
+      --map-chrome-border: rgba(255,255,255,.14);
+      --map-chrome-text: #f1f5f9;
+      --map-chrome-text-muted: #94a3b8;
+      --map-chrome-shadow: 0 4px 16px rgba(0,0,0,.35);
+      --bg: var(--surface-canvas);
+      --panel: var(--surface-panel);
+      --panel-solid: var(--surface-raised);
+      --panel-2: var(--surface-overlay);
+      --panel-3: var(--surface-sunken);
+      --panel-4: #2b3646;
+      --border: var(--border-default);
+      --border-soft: var(--border-subtle);
+      --text: var(--text-primary);
+      --muted: var(--text-secondary);
+      --faint: var(--text-disabled);
+      --accent-hover: var(--accent-strong);
+      --green: var(--success);
+      --green-soft: var(--success-soft);
+      --amber: var(--warning);
+      --amber-soft: var(--warning-soft);
+      --red: var(--critical);
+      --red-soft: var(--critical-soft);
+      --purple: #c4b5fd;
+      --purple-soft: rgba(196, 181, 253, 0.12);
+      --shadow-2: 0 1px 2px rgba(0,0,0,.35);
+      --shadow-4: 0 4px 16px rgba(0,0,0,.4);
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      background: var(--surface-canvas);
+      color: var(--text-primary);
+      font: 13px/1.45 var(--font);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    body.resizing { cursor: col-resize; user-select: none; }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    .workspace-shell { height: 100vh; width: 100vw; display: flex; flex-direction: column; overflow: hidden; background: var(--surface-canvas); }
+
+    /* ── top bar ── */
+    .topbar {
+      height: var(--topH); flex: none; display: flex; align-items: center; gap: 8px;
+      padding: 0 10px; background: var(--surface-panel); border-bottom: 1px solid var(--border-subtle);
+      position: relative; z-index: 40;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; color: var(--text-primary); }
+    .brand-mark { width: 26px; height: 26px; border-radius: 6px; background: var(--accent); color: var(--text-on-accent); display: grid; place-items: center; font-size: 13px; font-weight: 700; }
+    .session-heading { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border-left: 1px solid var(--border-subtle); padding-left: 10px; margin-left: 2px; }
+    .session-heading .title { font-size: 13px; font-weight: 500; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
+    .session-heading .id { font: 10px var(--mono); color: var(--text-disabled); }
+    .status-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; background: var(--surface-sunken); color: var(--text-muted); white-space: nowrap; }
+    .status-pill.active { background: var(--accent-soft); color: var(--accent); }
+    .status-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .topbar .actions { display: flex; gap: 4px; align-items: center; }
+    .topbar select { height: 28px; background: var(--surface-raised); border: 1px solid var(--border-default); border-radius: 5px; padding: 0 6px; font-size: 11.5px; color: var(--text-secondary); max-width: 122px; outline: none; }
+    .topbar select:focus { border-color: var(--accent); }
+    .icon-btn { width: 28px; height: 28px; border-radius: 6px; border: none; background: transparent; color: var(--text-secondary); display: inline-flex; align-items: center; justify-content: center; padding: 0; flex: none; }
+    .icon-btn:hover { background: var(--surface-hover); color: var(--text-primary); }
+    .btn {
+      border: 1px solid var(--border-default); background: var(--surface-raised); color: var(--text-primary);
+      border-radius: 5px; padding: 5px 10px; min-height: 28px; font-size: 11.5px; font-weight: 500;
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap;
+      transition: background .12s, border-color .12s, opacity .12s;
+    }
+    .btn:hover { background: var(--surface-sunken); }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); font-weight: 600; }
+    .btn.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+    .btn.danger { color: var(--critical); }
+    .btn.ghost { background: transparent; border-color: transparent; }
+    .btn.ghost:hover { background: var(--surface-hover); }
+    .btn.small { padding: 3px 7px; min-height: 26px; font-size: 11px; }
+    .btn.full { width: 100%; }
+
+    /* ── workspace body ── */
+    .workspace-body { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+    .nav-rail {
+      position: absolute; left: 0; top: 0; bottom: 0; width: var(--railW);
+      background: var(--surface-panel); border-right: 1px solid var(--border-subtle);
+      z-index: 30; display: flex; flex-direction: column; align-items: center; padding: 8px 0; gap: 4px; overflow: hidden;
+    }
+    .rail-tabs { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+    .rail-tabs::-webkit-scrollbar { display: none; }
+    .rail-btn { width: 34px; height: 34px; border-radius: 7px; border: none; background: transparent; color: var(--text-muted); display: grid; place-items: center; cursor: pointer; position: relative; padding: 0; }
+    .rail-btn:hover { background: var(--surface-hover); color: var(--text-primary); }
+    .rail-btn.active { background: var(--accent-soft); color: var(--accent); }
+    .rail-btn.active::before { content: ""; position: absolute; left: -7px; top: 7px; bottom: 7px; width: 3px; border-radius: 0 2px 2px 0; background: var(--accent); }
+    .rail-badge { position: absolute; right: 1px; top: 1px; min-width: 14px; height: 14px; border-radius: 7px; background: var(--accent); color: var(--text-on-accent); font-size: 9px; display: grid; place-items: center; padding: 0 3px; font-family: var(--mono); }
+    .rail-spacer { flex: 1; }
+
+    .context-panel {
+      position: absolute; left: var(--railW); top: 0; bottom: 0; width: var(--panel-w);
+      background: var(--surface-panel); border-right: 1px solid var(--border-default);
+      z-index: 25; display: flex; flex-direction: column;
+      transition: transform .22s cubic-bezier(.4, 0, .2, 1);
+    }
+    body.panel-collapsed .context-panel { transform: translateX(calc(-100% - var(--railW))); }
+    .panel-header { height: 42px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 12px; border-bottom: 1px solid var(--border-subtle); }
+    .panel-header h2 { font-size: 13px; margin: 0; font-weight: 600; color: var(--text-primary); display: flex; align-items: center; gap: 7px; }
+    .panel-header .sub { font-size: 11px; color: var(--text-muted); font-weight: 400; }
+    .panel-body { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+    .panel-tab { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .panel-tab[hidden] { display: none; }
+    .panel-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
+    .panel-resizer { position: absolute; right: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 8; }
+    .panel-resizer:hover { background: var(--accent-soft); }
+
+    .map-workspace {
+      position: absolute; top: 0; bottom: 0; right: 0; left: calc(var(--railW) + var(--panel-w));
+      transition: left .22s cubic-bezier(.4, 0, .2, 1); background: var(--surface-canvas);
+    }
+    body.panel-collapsed .map-workspace { left: var(--railW); }
+    .map-canvas { position: absolute; inset: 0; }
+    .map-toolbar {
+      position: absolute; top: 12px; left: 12px; z-index: 15; display: flex; align-items: center; gap: 7px;
+      background: var(--map-chrome-bg); border: 1px solid var(--map-chrome-border); border-radius: 8px;
+      padding: 5px 9px; box-shadow: var(--map-chrome-shadow); font-size: 11.5px; color: var(--map-chrome-text);
+    }
+    .map-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+    .map-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .map-sep { width: 1px; height: 15px; background: var(--border-default); }
+    .map-legend { position: absolute; left: 12px; bottom: 12px; z-index: 15; display: flex; gap: 6px; flex-wrap: wrap; max-width: 72%; }
+    .map-chip {
+      display: inline-flex; align-items: center; gap: 6px; background: var(--map-chrome-bg);
+      border: 1px solid var(--map-chrome-border); border-radius: 16px; padding: 4px 9px;
+      font-size: 11px; box-shadow: var(--map-chrome-shadow); cursor: pointer; user-select: none;
+      color: var(--map-chrome-text); transition: opacity .12s;
+    }
+    .map-chip:hover { background: var(--surface-raised); }
+    .map-chip.off { opacity: .5; text-decoration: line-through; }
+    .map-chip .swatch { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+    .map-chip .count { color: var(--map-chrome-text-muted); font-family: var(--mono); font-size: 10px; }
+    .map-hint {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 14;
+      color: var(--map-chrome-text-muted); font-size: 12px; background: var(--map-chrome-bg);
+      border: 1px solid var(--map-chrome-border); border-radius: 8px; padding: 8px 12px;
+      box-shadow: var(--map-chrome-shadow); pointer-events: none; text-align: center;
+    }
+    .map-readout {
+      position: absolute; right: 12px; bottom: 10px; z-index: 15; background: var(--map-chrome-bg);
+      border: 1px solid var(--map-chrome-border); border-radius: 6px; padding: 3px 8px;
+      font: 10.5px var(--mono); color: var(--map-chrome-text-muted); box-shadow: var(--map-chrome-shadow);
+      pointer-events: none;
+    }
+    .maplibregl-ctrl-group { border-radius: 6px !important; box-shadow: var(--map-chrome-shadow) !important; }
+    .maplibregl-ctrl-group button { background: var(--surface-raised) !important; }
+    .maplibregl-ctrl-scale { background: var(--map-chrome-bg) !important; border-color: var(--map-chrome-border) !important; color: var(--map-chrome-text-muted) !important; }
+    .maplibregl-popup-content { background: var(--surface-raised); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: 8px; box-shadow: var(--elevation-overlay); font: 12px var(--font); padding: 8px 10px; }
+    .maplibregl-popup-tip { border-top-color: var(--surface-raised) !important; border-bottom-color: var(--surface-raised) !important; }
+
+    /* ── status bar ── */
+    .statusbar {
+      height: var(--stH); flex: none; display: flex; align-items: center; gap: 10px; padding: 0 10px;
+      background: var(--surface-panel); border-top: 1px solid var(--border-subtle);
+      font-size: 11px; color: var(--text-muted); z-index: 35; white-space: nowrap; overflow: hidden;
+    }
+    .statusbar .sep { width: 1px; height: 11px; background: var(--border-subtle); flex: none; }
+    .statusbar .right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+    .statusbar .statusbar-item { display: inline-flex; align-items: center; gap: 6px; }
+
+    /* ── transcript + composer ── */
+    .transcript-wrap { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 12px 8px; scroll-behavior: smooth; }
+    .transcript { display: flex; flex-direction: column; gap: 9px; }
+    .composer-wrap { flex: none; border-top: 1px solid var(--border-subtle); background: var(--surface-panel); padding: 9px 10px 10px; }
+    .composer { display: flex; gap: 7px; align-items: flex-end; }
+    .composer textarea {
+      flex: 1; resize: none; min-height: 36px; max-height: 120px; background: var(--surface-raised);
+      border: 1px solid var(--border-default); border-radius: 7px; padding: 8px 10px; outline: none;
+      font-size: 12.5px; line-height: 1.45;
+    }
+    .composer textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+    .composer .send { height: 34px; padding: 0 13px; border-radius: 7px; }
+    .composer-hint { margin-top: 5px; color: var(--text-disabled); font-size: 10px; display: flex; justify-content: space-between; gap: 8px; }
+
+    /* ── history drawer ── */
+    .drawer-scrim { position: fixed; inset: 0; background: var(--surface-scrim); z-index: 60; display: none; }
+    .drawer-scrim.open { display: block; }
+    .history-drawer {
+      position: fixed; left: var(--railW); top: var(--topH); bottom: var(--stH); width: 320px;
+      background: var(--surface-panel); border-right: 1px solid var(--border-default);
+      box-shadow: var(--elevation-drawer); z-index: 70; display: flex; flex-direction: column;
+      transform: translateX(-120%); visibility: hidden; transition: transform .2s ease, visibility .2s;
+    }
+    .history-drawer.open { transform: translateX(0); visibility: visible; }
+    .drawer-header { height: 42px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 14px; border-bottom: 1px solid var(--border-subtle); }
+    .drawer-header h3 { margin: 0; font-size: 13px; font-weight: 600; display: inline-flex; align-items: baseline; gap: 7px; }
+    .drawer-header .sub { font-size: 11px; color: var(--text-muted); font-weight: 400; }
+    .drawer-actions { padding: 10px 12px 6px; }
+    .search-wrap { padding: 0 12px 8px; display: flex; gap: 8px; align-items: center; }
+    .search-wrap input[type="search"] { width: 100%; background: var(--surface-raised); border: 1px solid var(--border-default); border-radius: 6px; padding: 6px 9px; outline: none; font-size: 12px; }
+    .search-wrap input:focus { border-color: var(--accent); }
+    .search-wrap label { color: var(--text-muted); font-size: 11px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+    .session-list { flex: 1; overflow-y: auto; padding: 4px 8px 12px; }
+    .session-item { border: 1px solid transparent; border-radius: 6px; padding: 8px 9px; margin-bottom: 2px; cursor: pointer; position: relative; }
+    .session-item:hover { background: var(--surface-hover); }
+    .session-item.active { background: var(--surface-selected); border-color: var(--accent-border); }
+    .session-item .row1 { display: flex; align-items: center; gap: 6px; }
+    .session-item .title { font-size: 12.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    .session-item .meta { color: var(--text-muted); font-size: 10.5px; margin-top: 4px; display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+    .session-item .pin-btn { border: none; background: transparent; color: var(--text-disabled); padding: 0 2px; font-size: 12px; }
+    .session-item .pin-btn:hover { color: var(--warning); }
+
+    /* ── badges / status dots / small components ── */
+    .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; padding: 1px 6px; border-radius: 999px; color: var(--text-muted); background: var(--surface-sunken); white-space: nowrap; font-weight: 500; }
+    .badge.accent { color: var(--accent); background: var(--accent-soft); }
+    .badge.green { color: var(--success); background: var(--success-soft); }
+    .badge.amber { color: var(--warning); background: var(--warning-soft); }
+    .badge.red { color: var(--critical); background: var(--critical-soft); }
+    .badge.purple { color: var(--purple); background: var(--purple-soft); }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: var(--text-disabled); flex: none; }
+    .status-dot.running { background: var(--accent-vivid); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .status-dot.done, .status-dot.completed, .status-dot.approved { background: var(--success); }
+    .status-dot.failed, .status-dot.denied, .status-dot.cancelled { background: var(--critical); }
+    .status-dot.pending, .status-dot.active { background: var(--warning); }
+    .empty-note { color: var(--text-muted); font-size: 11.5px; padding: 4px 0; }
+
+    /* ── conversation-first inline blocks ── */
+    .empty-state { max-width: 320px; margin: 26px auto; text-align: center; color: var(--text-muted); }
+    .empty-state h2 { color: var(--text-primary); font-size: 18px; margin-bottom: 8px; font-weight: 600; letter-spacing: -.02em; }
+    .empty-state p { margin: 6px 0; font-size: 12px; line-height: 1.55; }
+    .example-chips { display: flex; flex-direction: column; gap: 7px; margin-top: 16px; text-align: left; }
+    .example-chip { border: 1px solid var(--border-subtle); background: var(--surface-raised); color: var(--text-primary); border-radius: 7px; padding: 8px 10px; font-size: 12px; cursor: pointer; box-shadow: var(--elevation-raised); text-align: left; display: flex; align-items: center; gap: 7px; }
+    .example-chip::before { content: "↗"; color: var(--accent); font-size: 11px; }
+    .example-chip:hover { background: var(--surface-hover); border-color: var(--accent-border); color: var(--accent); }
+    .msg-user { align-self: flex-end; max-width: 88%; background: var(--accent); color: var(--text-on-accent); border-radius: 10px 10px 3px 10px; padding: 7px 10px; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; }
+    .msg-assistant { align-self: stretch; background: transparent; border: none; border-radius: 0; padding: 0; min-width: 0; box-shadow: none; }
+    .msg-assistant .role { font-size: 10.5px; color: var(--text-muted); margin-bottom: 3px; display: flex; gap: 6px; align-items: center; font-weight: 500; }
+    .msg-assistant .text { white-space: pre-wrap; word-break: break-word; font-size: 12.5px; line-height: 1.55; color: var(--text-primary); }
+    .reasoning { margin-bottom: 5px; }
+    .reasoning summary { color: var(--text-muted); font-size: 11px; cursor: pointer; user-select: none; }
+    .reasoning .body { color: var(--text-muted); font-size: 11.5px; margin-top: 4px; white-space: pre-wrap; border-left: 2px solid var(--border-default); padding-left: 8px; }
+    .inline-plan { align-self: stretch; background: transparent; border: 1px solid var(--border-subtle); border-radius: 7px; font-size: 12px; }
+    .inline-plan > summary { list-style: none; cursor: pointer; padding: 6px 9px; display: flex; align-items: center; gap: 7px; color: var(--text-muted); font-size: 11.5px; }
+    .inline-plan > summary::-webkit-details-marker { display: none; }
+    .inline-plan-body { padding: 2px 10px 8px; display: flex; flex-direction: column; gap: 2px; }
+    .plan-inline-step { display: flex; align-items: center; gap: 7px; font-size: 11.5px; padding: 1px 0; }
+    .plan-inline-icon { width: 14px; text-align: center; font-family: var(--mono); color: var(--text-muted); flex: none; }
+    .plan-inline-icon.done { color: var(--success); }
+    .plan-inline-icon.active { color: var(--accent); }
+    .plan-inline-icon.cancelled { color: var(--critical); }
+    .tool-inline { align-self: stretch; border-left: 2px solid var(--border-default); padding: 0 0 0 9px; font-size: 12px; background: transparent; }
+    .tool-inline.running { border-left-color: var(--accent); }
+    .tool-inline.completed { border-left-color: var(--success); }
+    .tool-inline.denied, .tool-inline.failed { border-left-color: var(--critical); }
+    .tool-inline > summary { list-style: none; display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 4px 0; min-height: 26px; flex-wrap: nowrap; overflow: hidden; }
+    .tool-inline > summary::-webkit-details-marker { display: none; }
+    .tool-name { font-weight: 500; white-space: nowrap; color: var(--text-primary); font-size: 12px; }
+    .tool-code { color: var(--text-disabled); font: 10px var(--mono); white-space: nowrap; }
+    .tool-summary-text { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
+    .tool-detail { padding: 2px 0 7px 14px; }
+    .tool-detail-label { color: var(--text-disabled); font-size: 10px; margin-top: 4px; }
+    .tool-detail pre, .raw-detail pre { margin: 3px 0; background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: 5px; padding: 6px 7px; overflow-x: auto; font: 10.5px/1.45 var(--mono); color: var(--text-secondary); max-height: 180px; white-space: pre-wrap; word-break: break-word; }
+    .permission-inline { align-self: stretch; background: var(--warning-soft); border: 1px solid var(--warning-border, rgba(234,88,12,.26)); border-radius: 8px; padding: 10px 11px; }
+    .permission-inline.decided-approved, .permission-inline.decided-denied { background: var(--surface-raised); border-color: var(--border-subtle); box-shadow: var(--elevation-raised); }
+    .permission-title { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 12.5px; }
+    .permission-reason { margin-top: 5px; font-size: 12px; line-height: 1.5; color: var(--text-primary); }
+    .arg-chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 7px; }
+    .arg-chip { font-size: 10.5px; color: var(--text-muted); background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: 4px; padding: 1px 6px; }
+    .raw-detail summary { color: var(--text-muted); font-size: 11px; cursor: pointer; margin-top: 5px; user-select: none; }
+    .permission-actions { display: flex; gap: 6px; margin-top: 8px; }
+    .map-update-inline { align-self: flex-start; display: inline-flex; align-items: center; gap: 7px; font-size: 11px; color: var(--text-muted); background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: 14px; padding: 3px 9px; }
+    .map-update-btn { border: none; background: transparent; color: var(--accent); font-size: 11px; font-weight: 600; cursor: pointer; padding: 0 2px; }
+    .subagent-inline { align-self: stretch; border: 1px dashed var(--border-default); border-radius: 7px; padding: 4px 9px; font-size: 12px; background: transparent; }
+    .subagent-inline > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 7px; padding: 2px 0; }
+    .subagent-inline > summary::-webkit-details-marker { display: none; }
+    .subagent-body { padding: 4px 0 3px 22px; color: var(--text-muted); font-size: 11.5px; }
+    .artifact-inline { align-self: flex-start; display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; border: 1px solid var(--border-subtle); background: var(--surface-raised); border-radius: 6px; padding: 5px 8px; font-size: 11.5px; box-shadow: var(--elevation-raised); }
+    .artifact-inline .art-name { font-weight: 600; }
+    .artifact-inline .art-ref { color: var(--text-disabled); font: 10px var(--mono); }
+    .divider { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 11px; margin: 3px 0; }
+    .divider::before, .divider::after { content: ""; height: 1px; background: var(--border-subtle); flex: 1; }
+    .turn-line { color: var(--text-muted); font-size: 11px; display: flex; gap: 7px; align-items: center; }
+    .card-title { font-weight: 600; font-size: 12px; }
+    .card-sub { color: var(--text-muted); font-size: 11px; }
+    .card-body { margin-top: 5px; color: var(--text-primary); font-size: 11.5px; }
+    .insp-section { margin-bottom: 16px; }
+    .insp-title { font-size: 11px; font-weight: 600; color: var(--text-muted); margin: 0 0 8px; letter-spacing: .02em; }
+    .mini-card { border: 1px solid var(--border-subtle); background: var(--surface-raised); border-radius: 7px; padding: 8px 9px; margin-bottom: 6px; font-size: 11.5px; box-shadow: var(--elevation-raised); }
+    .mini-card .mc-head { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+    .mini-card .mc-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mini-card .mc-body { color: var(--text-muted); word-break: break-word; }
+    .metric-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 11.5px; }
+    .metric-row .k { color: var(--text-muted); }
+    .metric-row .v { font-family: var(--mono); font-size: 11px; }
+    .bar { height: 5px; background: var(--surface-sunken); border-radius: 999px; overflow: hidden; margin-top: 5px; }
+    .bar > i { display: block; height: 100%; background: var(--accent-vivid); }
+    .branch-link { color: var(--accent); cursor: pointer; text-decoration: none; font-size: 11.5px; }
+    .branch-link:hover { text-decoration: underline; }
+    .toast { position: fixed; right: 16px; bottom: 36px; z-index: 80; background: var(--surface-raised); border: 1px solid var(--border-default); color: var(--text-primary); border-radius: 8px; padding: 9px 12px; font-size: 12px; max-width: 380px; box-shadow: var(--elevation-overlay); display: none; }
+    .toast.show { display: block; }
+
+    @media (max-width: 1180px) {
+      .topbar .actions .btn.ghost:not(#desktop-restart-btn) { padding: 3px 5px; }
+      .session-heading .id { display: none; }
+    }
+</style>
+</head>
+<body>
+<div class="workspace-shell">
+  <header class="topbar">
+    <button class="icon-btn" id="panel-toggle-btn" title="折叠侧栏（地图优先）" aria-expanded="true">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+    </button>
+    <div class="brand">
+      <div class="brand-mark">G</div>
+      <span>GeoAgent</span>
+    </div>
+    <div class="session-heading">
+      <span class="title" id="session-title" title="点击重命名">选择或新建会话</span>
+      <span class="id" id="session-id"></span>
+      <span class="status-pill" id="ai-status-pill"><span class="dot"></span><span id="ai-status-text">就绪</span></span>
+    </div>
+    <div class="actions">
+      <select id="model-select" title="模型">
+        <option value="pi/glm-5.3">Pi · glm-5.3（真实 Agent）</option>
+        <option value="mock-gis-1">mock-gis-1（演示）</option>
+        <option value="mock-gis-pro">mock-gis-pro（演示）</option>
+      </select>
+      <select id="mode-select" title="权限模式">
+        <option value="ask">ask（逐次确认）</option>
+        <option value="auto">auto（自动批准）</option>
+        <option value="plan">plan（只读规划）</option>
+      </select>
+      <button class="btn primary small" id="new-session-btn" title="新会话（Ctrl+N）">＋ 新会话</button>
+      <button class="icon-btn" id="history-btn" title="会话历史">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+      </button>
+      <button class="btn small ghost" id="compact-btn" title="压缩上下文">压缩</button>
+      <button class="btn small ghost" id="fork-btn" title="Fork 当前会话（Ctrl+Shift+F）">Fork</button>
+      <a class="btn small ghost" id="export-link" href="#" target="_blank" rel="noopener" title="导出 Markdown">导出</a>
+      <button class="btn small ghost" id="pin-btn" title="置顶">☆</button>
+      <button class="btn small ghost" id="archive-btn" title="归档">归档</button>
+      <span class="badge accent" id="desktop-badge" style="display:none" title="正在运行桌面版">桌面</span>
+      <button class="btn small ghost" id="desktop-restart-btn" style="display:none" title="重启桌面 Python 后端">↻</button>
+      <button class="icon-btn" id="theme-btn" title="切换浅色/深色主题">◐</button>
+    </div>
+  </header>
+
+  <div class="workspace-body">
+    <nav class="nav-rail" aria-label="工作区导航">
+      <div class="rail-tabs" id="rail-tabs"></div>
+      <button class="rail-btn" id="rail-history-btn" title="会话历史">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+      </button>
+    </nav>
+
+    <aside class="context-panel" id="side-panel">
+      <div class="panel-header">
+        <h2><span id="panel-title">对话</span><span class="sub" id="panel-subtitle">自然语言驱动地图</span></h2>
+        <button class="icon-btn" id="panel-close-btn" title="折叠侧栏">‹</button>
+      </div>
+      <div class="panel-body">
+        <section class="panel-tab" id="panel-chat">
+          <div class="transcript-wrap" id="transcript-wrap">
+            <div class="transcript" id="transcript"></div>
+          </div>
+          <div class="composer-wrap">
+            <div class="composer">
+              <textarea id="message-input" rows="1" placeholder="接着说…（例如：把缓冲区改成 500 米）"></textarea>
+              <button class="btn primary send" id="send-btn" disabled>发送</button>
+              <button class="btn danger send" id="stop-btn" style="display:none">停止</button>
+            </div>
+            <div class="composer-hint">
+              <span id="turn-hint">对话直接驱动地图、图层与分析过程</span>
+              <span id="stream-hint"></span>
+            </div>
+          </div>
+        </section>
+        <section class="panel-tab" id="panel-layers" hidden>
+          <div class="panel-scroll">
+            <div class="insp-section">
+              <div class="insp-title">当前地图图层</div>
+              <div id="map-layer-inspector"><div class="empty-note">暂无图层</div></div>
+            </div>
+            <div class="insp-section">
+              <div class="insp-title">分支</div>
+              <div id="branch-panel"><div class="empty-note">当前是根会话</div></div>
+            </div>
+          </div>
+        </section>
+        <section class="panel-tab" id="panel-artifacts" hidden>
+          <div class="panel-scroll">
+            <div class="insp-section">
+              <div class="insp-title">产物与引用</div>
+              <div id="artifact-list"><div class="empty-note">暂无产物</div></div>
+            </div>
+            <div class="insp-section">
+              <div class="insp-title">上下文</div>
+              <div id="context-panel"><div class="empty-note">暂无上下文数据</div></div>
+            </div>
+            <div class="insp-section">
+              <div class="insp-title">本轮用量</div>
+              <div id="usage-panel"><div class="empty-note">暂无用量数据</div></div>
+            </div>
+          </div>
+        </section>
+        <section class="panel-tab" id="panel-dynamic" hidden>
+          <div class="panel-scroll" id="dynamic-panel-scroll"></div>
+        </section>
+      </div>
+      <div class="panel-resizer" id="panel-resizer" title="拖动调整面板宽度"></div>
+    </aside>
+
+    <main class="map-workspace" id="map-workspace">
+      <div id="map" class="map-canvas"></div>
+      <div class="map-toolbar">
+        <span class="map-title"><span class="map-dot"></span> 成都</span>
+        <span class="badge" id="map-layer-count">0 layers</span>
+        <span class="map-sep"></span>
+        <button class="btn small ghost" id="map-fit-btn" title="回到成都视图">⌖ 适应</button>
+        <button class="btn small ghost" id="map-expand-btn" title="展开/收起侧栏">⤢</button>
+      </div>
+      <div class="map-legend" id="map-legend"></div>
+      <div class="map-hint" id="map-hint">对话中的图层会直接出现在这里</div>
+      <div class="map-readout" id="map-readout">EPSG:4326 · 成都 · zoom 11.4</div>
+    </main>
+  </div>
+
+  <footer class="statusbar">
+    <span class="statusbar-item"><span class="status-dot" id="statusbar-dot"></span><span id="statusbar-status">就绪</span></span>
+    <span class="sep"></span><span id="statusbar-session">未选择会话</span>
+    <span class="sep"></span><span id="statusbar-model">mock-gis-1</span>    <span class="sep"></span><span id="statusbar-mode">ask</span>
+    <span class="right"><span id="statusbar-layers">0 layers</span><span class="sep"></span><span>EPSG:4326 · 成都</span></span>
+  </footer>
+</div>
+
+<div class="drawer-scrim" id="drawer-scrim"></div>
+<aside class="history-drawer" id="history-drawer">
+  <div class="drawer-header">
+    <h3>会话历史 <span class="sub">ZCode-style 对话</span></h3>
+    <button class="icon-btn" id="drawer-close" title="关闭">×</button>
+  </div>
+  <div class="drawer-actions">
+    <button class="btn primary full" id="drawer-new-session">＋ 新会话</button>
+  </div>
+  <div class="search-wrap">
+    <input type="search" id="session-search" placeholder="搜索会话 / 内容…" />
+    <label><input type="checkbox" id="show-archived" /> 归档</label>
+  </div>
+  <div class="session-list" id="session-list"></div>
+</aside>
+<div class="toast" id="toast"></div>
+
+<script type="module">
+import * as maplibreModule from '/vendor/maplibre/maplibre-gl.mjs';
+import { PANELS, PANEL_BY_ID } from '/static/panels/index.js';
+const maplibregl = maplibreModule.default ?? maplibreModule;
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const state = {
+    sessions: [],
+    current: null,
+    events: [],
+    session: null,
+    streaming: false,
+    controller: null,
+    search: '',
+    showArchived: false,
+    map: null,
+    mapReady: false,
+    mapLayers: [],
+    mapRendered: new Map(),
+    mapVisibility: {},
+    mapOpacity: {},
+    activeTab: 'chat',
+    panelOpen: true,
+    panelWidth: 380,
+    drawerOpen: false,
+    defaultModel: 'mock-gis-1',
+    modelTouched: false,
+  };
+
+  const MODE_LABEL = { ask: 'ask', auto: 'auto', plan: 'plan' };
+  const TOOL_LABELS = {
+    webgis_data_inspect: '查看数据',
+    webgis_buffer: '缓冲区分析',
+    webgis_layer_upsert: '更新地图图层',
+    webgis_map_status: '读取地图状态',
+    webgis_overlay: '叠加数据',
+    webgis_analysis: '空间分析',
+    webgis_model_run: '运行模型',
+    webgis_review: '精度复核',
+    webgis_query: '查询数据',
+    webgis_python: '检查代码',
+  };
+
+  // Fluent 2 light/dark theme preference (default light).
+  try {
+    const savedTheme = localStorage.getItem('ah-theme');
+    if (savedTheme === 'dark' || savedTheme === 'light') document.documentElement.dataset.theme = savedTheme;
+  } catch (_) { /* ignore */ }
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function badge(text, tone = '') {
+    return el('span', `badge ${tone}`.trim(), text);
+  }
+
+  function statusDot(status) {
+    const s = String(status || '');
+    const cls = ['running', 'completed', 'done', 'failed', 'denied', 'cancelled', 'approved', 'pending', 'active'].includes(s) ? s : '';
+    return el('span', `status-dot ${cls}`.trim());
+  }
+
+  function toast(msg) {
+    const node = $('toast');
+    node.textContent = msg;
+    node.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => node.classList.remove('show'), 4200);
+  }
+
+  async function api(path, options = {}) {
+    const resp = await fetch(path, {
+      ...options,
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    });
+    if (!resp.ok) {
+      let detail = `HTTP ${resp.status}`;
+      try {
+        const body = await resp.json();
+        detail = body.detail || body.message || detail;
+      } catch (_) { /* ignore */ }
+      throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+    }
+    return resp.json();
+  }
+
+  function relativeTime(iso) {
+    if (!iso) return '';
+    const t = new Date(iso).getTime();
+    if (Number.isNaN(t)) return '';
+    const diff = Math.max(0, Date.now() - t);
+    if (diff < 60000) return '刚刚';
+    if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟前`;
+    if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`;
+    return new Date(iso).toLocaleDateString();
+  }
+
+
+  // ── GIS map (MapLibre GL JS, local bundle; demo GeoJSON generated from events) ──
+  const MAP_CENTER = [104.065, 30.67];
+  const MAP_DEMO_POINTS = [];
+  let bufferSignature = "";
+  const MAP_LAYER_DEFS = {
+    chengdu_schools: { source: 'schools', layers: ['schools-circle'] },
+    buffer_300m: { source: 'buffers', layers: ['buffer-fill', 'buffer-line'] },
+  };
+
+  function seededPoints(count) {
+    if (MAP_DEMO_POINTS.length) return MAP_DEMO_POINTS;
+    let seed = 20261225;
+    const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+    const cosLat = Math.cos(MAP_CENTER[1] * Math.PI / 180);
+    for (let i = 0; i < count; i++) {
+      const inner = i < Math.floor(count * 0.65);
+      const radius = Math.sqrt(rnd()) * (inner ? 0.034 : 0.085);
+      const angle = rnd() * Math.PI * 2;
+      MAP_DEMO_POINTS.push([
+        MAP_CENTER[0] + Math.cos(angle) * radius / cosLat,
+        MAP_CENTER[1] + Math.sin(angle) * radius * 0.82,
+      ]);
+    }
+    return MAP_DEMO_POINTS;
+  }
+
+  function circlePolygon(lon, lat, radiusMeters, steps = 14) {
+    const dLat = radiusMeters / 111320;
+    const dLon = dLat / Math.cos(lat * Math.PI / 180);
+    const ring = [];
+    for (let i = 0; i <= steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      ring.push([lon + Math.cos(a) * dLon, lat + Math.sin(a) * dLat]);
+    }
+    return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } };
+  }
+
+  function buildBaseRoads() {
+    const features = [];
+    for (const r of [0.012, 0.025, 0.045, 0.07]) {
+      const ring = [];
+      for (let i = 0; i <= 64; i++) {
+        const a = (i / 64) * Math.PI * 2;
+        ring.push([MAP_CENTER[0] + Math.cos(a) * r / 0.86, MAP_CENTER[1] + Math.sin(a) * r * 0.82]);
+      }
+      features.push({ type: 'Feature', properties: { kind: 'ring' }, geometry: { type: 'LineString', coordinates: ring } });
+    }
+    for (let k = 0; k < 8; k++) {
+      const a = k * Math.PI / 4 + 0.2;
+      features.push({
+        type: 'Feature', properties: { kind: 'road' },
+        geometry: { type: 'LineString', coordinates: [MAP_CENTER, [MAP_CENTER[0] + Math.cos(a) * 0.11 / 0.86, MAP_CENTER[1] + Math.sin(a) * 0.09]] },
+      });
+    }
+    return { type: 'FeatureCollection', features };
+  }
+
+  function buildBaseRiver() {
+    return {
+      type: 'FeatureCollection',
+      features: [{
+        type: 'Feature', properties: {},
+        geometry: { type: 'LineString', coordinates: [[103.95, 30.72], [104.02, 30.69], [104.06, 30.67], [104.10, 30.64], [104.18, 30.60]] },
+      }],
+    };
+  }
+
+  function buildMapStyle() {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    return {
+      version: 8,
+      sources: {
+        'base-roads': { type: 'geojson', data: buildBaseRoads() },
+        'base-river': { type: 'geojson', data: buildBaseRiver() },
+      },
+      layers: [
+        { id: 'background', type: 'background', paint: { 'background-color': dark ? '#1b2028' : '#e3eaf2' } },
+        { id: 'base-river', type: 'line', source: 'base-river', paint: { 'line-color': dark ? '#2f5f8a' : '#9ec5e8', 'line-width': 3, 'line-opacity': 0.75 } },
+        { id: 'base-roads', type: 'line', source: 'base-roads', paint: { 'line-color': dark ? '#394656' : '#c6d1df', 'line-width': 1.2, 'line-opacity': 0.85 } },
+      ],
+    };
+  }
+
+  function initMap() {
+    if (state.map) return;
+    try {
+      state.map = new maplibregl.Map({
+        container: 'map',
+        style: buildMapStyle(),
+        center: MAP_CENTER,
+        zoom: 11.4,
+        attributionControl: false,
+        dragRotate: false,
+      });
+      state.map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+      state.map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-right');
+      state.map.on('load', () => {
+        state.mapReady = true;
+        updateMapReadout();
+        syncMapFromEvents();
+      });
+      state.map.on('move', updateMapReadout);
+      state.map.on('click', 'schools-circle', (e) => {
+        const feature = e.features && e.features[0];
+        if (!feature) return;
+        const name = (feature.properties && feature.properties.name) || '成都小学 POI';
+        const popup = document.createElement('div');
+        popup.textContent = `${name} · EPSG:4326`;
+        new maplibregl.Popup({ offset: 10 }).setLngLat(e.lngLat).setDOMContent(popup).addTo(state.map);
+      });
+    } catch (err) {
+      console.error('map init failed', err);
+      const hint = $('map-hint');
+      if (hint) hint.textContent = `地图初始化失败：${err.message || err}`;
+    }
+  }
+
+  function applyMapTheme() {
+    if (!state.map || !state.mapReady) return;
+    const dark = document.documentElement.dataset.theme === 'dark';
+    state.map.setPaintProperty('background', 'background-color', dark ? '#1b2028' : '#e3eaf2');
+    state.map.setPaintProperty('base-river', 'line-color', dark ? '#2f5f8a' : '#9ec5e8');
+    state.map.setPaintProperty('base-roads', 'line-color', dark ? '#394656' : '#c6d1df');
+  }
+
+  function ensurePointLayer(layer) {
+    if (!state.map || !state.mapReady) return;
+    const isSchools = layer.id === 'chengdu_schools';
+    const safeId = String(layer.id || 'layer').replace(/[^a-z0-9_]/gi, '_');
+    const sourceId = isSchools ? 'schools' : `pts-${safeId}`;
+    const layerId = isSchools ? 'schools-circle' : `${sourceId}-circle`;
+    MAP_LAYER_DEFS[layer.id] = { source: sourceId, layers: [layerId], kind: 'points' };
+    if (state.map.getSource(sourceId)) return;
+    const count = isSchools ? 982 : Math.max(10, Math.min(982, Number(layer.count) || 120));
+    const points = seededPoints(982).slice(0, count);
+    const label = layer.name || (isSchools ? '成都小学' : layer.id);
+    const fc = {
+      type: 'FeatureCollection',
+      features: points.map((coord, i) => ({
+        type: 'Feature', properties: { id: i + 1, name: `${label} ${i + 1}` },
+        geometry: { type: 'Point', coordinates: coord },
+      })),
+    };
+    state.map.addSource(sourceId, { type: 'geojson', data: fc });
+    state.map.addLayer({
+      id: layerId, type: 'circle', source: sourceId,
+      paint: {
+        'circle-color': layer.color || (isSchools ? '#0f6cbd' : '#7c3aed'),
+        'circle-radius': isSchools ? 2.5 : 3.2,
+        'circle-opacity': 0.9,
+        'circle-stroke-width': 0.6,
+        'circle-stroke-color': '#ffffff',
+      },
+    });
+    state.map.on('click', layerId, (e) => {
+      const feature = e.features && e.features[0];
+      if (!feature) return;
+      const name = (feature.properties && feature.properties.name) || label;
+      const popup = document.createElement('div');
+      popup.textContent = `${name} · EPSG:4326`;
+      new maplibregl.Popup({ offset: 10 }).setLngLat(e.lngLat).setDOMContent(popup).addTo(state.map);
+    });
+  }
+
+  function ensureBufferLayer(layer) {
+    if (!state.map || !state.mapReady) return;
+    const distance = Number(layer.distance_m) || 300;
+    const color = layer.color || '#107c10';
+    const sig = `${layer.count || 982}:${distance}:${color}`;
+    if (!state.map.getSource('buffers')) {
+      const points = seededPoints(982);
+      const fc = { type: 'FeatureCollection', features: points.map((coord) => circlePolygon(coord[0], coord[1], distance)) };
+      state.map.addSource('buffers', { type: 'geojson', data: fc });
+      const before = state.map.getLayer('schools-circle') ? 'schools-circle' : undefined;
+      state.map.addLayer({
+        id: 'buffer-fill', type: 'fill', source: 'buffers',
+        paint: { 'fill-color': color, 'fill-opacity': 0.12 },
+      }, before);
+      state.map.addLayer({
+        id: 'buffer-line', type: 'line', source: 'buffers',
+        paint: { 'line-color': color, 'line-width': 0.8, 'line-opacity': 0.42 },
+      }, before);
+      bufferSignature = sig;
+    } else if (bufferSignature !== sig) {
+      const points = seededPoints(982);
+      const fc = { type: 'FeatureCollection', features: points.map((coord) => circlePolygon(coord[0], coord[1], distance)) };
+      state.map.getSource('buffers').setData(fc);
+      state.map.setPaintProperty('buffer-fill', 'fill-color', color);
+      state.map.setPaintProperty('buffer-line', 'line-color', color);
+      bufferSignature = sig;
+    }
+  }
+
+  function removeMapLayer(id) {
+    if (!state.map || !state.mapReady) return;
+    const def = MAP_LAYER_DEFS[id];
+    if (!def) return;
+    for (const lid of [...def.layers].reverse()) {
+      if (state.map.getLayer(lid)) state.map.removeLayer(lid);
+    }
+    if (state.map.getSource(def.source)) state.map.removeSource(def.source);
+    if (id === 'buffer_300m') bufferSignature = '';
+    if (!['chengdu_schools', 'buffer_300m'].includes(id)) delete MAP_LAYER_DEFS[id];
+  }
+
+  function computeMapLayers(events) {
+    const byId = {};
+    const order = [];
+    for (const ev of events) {
+      if (ev.type !== 'map.layer.updated') continue;
+      const p = ev.payload || {};
+      const id = p.id || `layer_${ev.seq}`;
+      if (!byId[id]) order.push(id);
+      byId[id] = { ...p, id, visible: p.visible !== false };
+    }
+    return order.map((id) => byId[id]);
+  }
+
+  function renderMapLegend(layers) {
+    const box = $('map-legend');
+    if (!box) return;
+    box.innerHTML = '';
+    for (const layer of layers) {
+      const visible = state.mapVisibility[layer.id] !== false && layer.visible !== false;
+      const chip = el('button', `map-chip ${visible ? '' : 'off'}`.trim());
+      chip.type = 'button';
+      chip.title = '点击切换图层显隐';
+      const swatch = el('span', 'swatch');
+      swatch.style.background = layer.color || 'var(--accent)';
+      chip.appendChild(swatch);
+      chip.appendChild(el('span', '', layer.name || layer.id));
+      if (layer.count !== undefined) chip.appendChild(el('span', 'count', layer.count));
+      chip.addEventListener('click', () => {
+        state.mapVisibility[layer.id] = !(state.mapVisibility[layer.id] !== false);
+        syncMapFromEvents();
+      });
+      box.appendChild(chip);
+    }
+  }
+
+  function syncMapFromEvents() {
+    const layers = computeMapLayers(state.events);
+    state.mapLayers = layers;
+    renderMapLegend(layers);
+    const hint = $('map-hint');
+    if (hint) hint.style.display = layers.length ? 'none' : '';
+    const count = $('map-layer-count');
+    if (count) count.textContent = `${layers.length} layer${layers.length === 1 ? '' : 's'}`;
+    const statusLayers = $('statusbar-layers');
+    if (statusLayers) statusLayers.textContent = `${layers.length} layer${layers.length === 1 ? '' : 's'}`;
+    const railLayer = $('rail-layer-badge');
+    if (railLayer) {
+      railLayer.textContent = String(layers.length);
+      railLayer.style.display = layers.length ? 'grid' : 'none';
+    }
+    if (!state.map || !state.mapReady) return;
+    const active = new Set(layers.map((l) => l.id));
+    for (const id of [...state.mapRendered.keys()]) {
+      if (!active.has(id)) {
+        removeMapLayer(id);
+        state.mapRendered.delete(id);
+      }
+    }
+    for (const layer of layers) {
+      if (layer.kind === 'points') ensurePointLayer(layer);
+      else if (layer.kind === 'buffers') ensureBufferLayer(layer);
+      const def = MAP_LAYER_DEFS[layer.id];
+      if (!def) continue;
+      const visible = state.mapVisibility[layer.id] !== false && layer.visible !== false;
+      for (const lid of def.layers) {
+        if (state.map.getLayer(lid)) {
+          state.map.setLayoutProperty(lid, 'visibility', visible ? 'visible' : 'none');
+        }
+      }
+      const factor = Math.max(0.1, Math.min(1, state.mapOpacity[layer.id] ?? 1));
+      if (layer.kind === 'points') {
+        const lid = def.layers[0];
+        if (state.map.getLayer(lid)) state.map.setPaintProperty(lid, 'circle-opacity', 0.9 * factor);
+      } else if (layer.kind === 'buffers') {
+        if (state.map.getLayer('buffer-fill')) state.map.setPaintProperty('buffer-fill', 'fill-opacity', 0.12 * factor);
+        if (state.map.getLayer('buffer-line')) state.map.setPaintProperty('buffer-line', 'line-opacity', 0.42 * factor);
+      }
+      state.mapRendered.set(layer.id, true);
+    }
+  }
+
+
+  function initDesktopBridge() {
+    const bridge = window.agentDesktop;
+    if (!bridge || !bridge.isDesktop) return;
+    $('desktop-badge').style.display = 'inline-flex';
+    $('desktop-restart-btn').style.display = 'inline-flex';
+    bridge.getInfo().then((info) => {
+      if (info && info.backendUrl) $('desktop-badge').title = `桌面版 · 后端 ${info.backendUrl}`;
+    }).catch(() => {});
+    bridge.onBackendStatus((status) => {
+      const badgeNode = $('desktop-badge');
+      if (!badgeNode || !status) return;
+      if (status.state === 'ready') { badgeNode.textContent = '桌面'; badgeNode.title = `桌面版 · 后端 ${status.backendUrl || ''}`; }
+      if (status.state === 'exited' || status.state === 'error') { badgeNode.textContent = '后端异常'; badgeNode.title = '桌面后端已退出，可点击 ↻ 重启'; }
+    });
+    bridge.onMenuAction((action) => {
+      if (action === 'new-session') createSession();
+      else if (action === 'fork') forkSession();
+      else if (action === 'export' && state.current) {
+        const a = document.createElement('a');
+        a.href = `/api/sessions/${encodeURIComponent(state.current)}/export`;
+        a.download = `${state.current}.md`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+    });
+    $('desktop-restart-btn').addEventListener('click', async () => {
+      const btn = $('desktop-restart-btn');
+      btn.disabled = true;
+      toast('正在重启桌面 Python 后端…');
+      try {
+        const info = await bridge.restartBackend();
+        window.location.href = `${info.backendUrl}/`;
+      } catch (err) {
+        toast(`重启失败：${err.message || err}`);
+        btn.disabled = false;
+      }
+    });
+  }
+
+  function fitMap() {
+    if (!state.map) return;
+    state.map.easeTo({ center: MAP_CENTER, zoom: 11.4, duration: 450 });
+  }
+
+  function updateMapReadout() {
+    const node = $('map-readout');
+    if (!node) return;
+    if (!state.map) { node.textContent = 'EPSG:4326 · 成都 · zoom 11.4'; return; }
+    const c = state.map.getCenter();
+    const z = state.map.getZoom();
+    node.textContent = `EPSG:4326 · ${c.lng.toFixed(3)}, ${c.lat.toFixed(3)} · z${z.toFixed(1)}`;
+  }
+
+  function setPanelOpen(open) {
+    state.panelOpen = Boolean(open);
+    document.body.classList.toggle('panel-collapsed', !state.panelOpen);
+    const toggle = $('panel-toggle-btn');
+    if (toggle) {
+      toggle.title = state.panelOpen ? '折叠侧栏（地图优先）' : '展开侧栏';
+      toggle.setAttribute('aria-expanded', String(state.panelOpen));
+    }
+    const expand = $('map-expand-btn');
+    if (expand) expand.textContent = state.panelOpen ? '⤢' : '⤡';
+    setTimeout(() => { if (state.map) state.map.resize(); }, 240);
+  }
+
+  function togglePanel() { setPanelOpen(!state.panelOpen); }
+
+  const panelCache = new Map();
+  let panelLoadSeq = 0;
+
+  function panelCtx() {
+    return {
+      state,
+      get projection() { return project(state.events); },
+      get session() { return state.session; },
+      runInChat,
+      sendPrompt: runInChat,
+      openTab: (id) => { setActiveTab(id); setPanelOpen(true); },
+      toast,
+      revealMapLayer,
+      openSession,
+      refreshSession: () => (state.current ? openSession(state.current, { keepScroll: true }) : null),
+    };
+  }
+
+  async function ensureDynamicPanel(tab) {
+    const host = $('dynamic-panel-scroll');
+    const meta = PANEL_BY_ID[tab];
+    if (!host || !meta || !meta.loader) return;
+    const seq = ++panelLoadSeq;
+    if (panelCache.has(tab)) {
+      const entry = panelCache.get(tab);
+      host.replaceChildren(entry.root);
+      try { entry.instance?.refresh?.(panelCtx()); } catch (err) { console.error(err); }
+      return;
+    }
+    host.replaceChildren(el('div', 'empty-note', '正在加载…'));
+    try {
+      const mod = await meta.loader();
+      if (seq !== panelLoadSeq || state.activeTab !== tab) return;
+      const root = el('div', 'wb-panel');
+      root.dataset.panel = tab;
+      const instance = mod.mount ? mod.mount(root, panelCtx()) : null;
+      panelCache.set(tab, { root, instance, mod });
+      if (state.activeTab === tab) host.replaceChildren(root);
+    } catch (err) {
+      console.error('panel load failed', tab, err);
+      if (seq === panelLoadSeq && state.activeTab === tab) {
+        host.replaceChildren(el('div', 'empty-note', `面板加载失败：${err.message || err}`));
+      }
+    }
+  }
+
+  function renderNavRail() {
+    const wrap = $('rail-tabs');
+    if (!wrap) return;
+    wrap.innerHTML = '';
+    for (const meta of PANELS) {
+      const btn = el('button', 'rail-btn');
+      btn.dataset.tab = meta.id;
+      btn.title = meta.subtitle ? `${meta.title} · ${meta.subtitle}` : meta.title;
+      btn.setAttribute('aria-label', meta.title);
+      btn.innerHTML = meta.icon;
+      if (meta.id === 'layers') {
+        const badge = el('span', 'rail-badge', '0');
+        badge.id = 'rail-layer-badge';
+        badge.style.display = 'none';
+        btn.appendChild(badge);
+      }
+      if (meta.id === 'artifacts') {
+        const badge = el('span', 'rail-badge', '0');
+        badge.id = 'rail-artifact-badge';
+        badge.style.display = 'none';
+        btn.appendChild(badge);
+      }
+      btn.addEventListener('click', () => activateTab(meta.id));
+      wrap.appendChild(btn);
+    }
+  }
+
+  function setActiveTab(tab) {
+    const meta = PANEL_BY_ID[tab];
+    if (!meta) return;
+    state.activeTab = tab;
+    document.querySelectorAll('.rail-btn[data-tab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === tab);
+    });
+    const isBuiltin = !meta.loader;
+    document.querySelectorAll('.panel-tab').forEach((sec) => {
+      if (sec.id === 'panel-dynamic') sec.hidden = isBuiltin;
+      else sec.hidden = isBuiltin ? sec.id !== `panel-${tab}` : true;
+    });
+    const title = $('panel-title');
+    const sub = $('panel-subtitle');
+    if (title) title.textContent = meta.title;
+    if (sub) sub.textContent = meta.subtitle || '';
+    if (!isBuiltin) ensureDynamicPanel(tab);
+  }
+
+  function activateTab(tab) {
+    if (!PANEL_BY_ID[tab]) return;
+    if (state.activeTab === tab && state.panelOpen) { setPanelOpen(false); return; }
+    setActiveTab(tab);
+    setPanelOpen(true);
+  }
+
+  function setDrawerOpen(open) {
+    state.drawerOpen = Boolean(open);
+    const drawer = $('history-drawer');
+    const scrim = $('drawer-scrim');
+    if (drawer) drawer.classList.toggle('open', state.drawerOpen);
+    if (scrim) scrim.classList.toggle('open', state.drawerOpen);
+    if (state.drawerOpen) refreshSessions();
+  }
+
+  function initPanelResizer() {
+    const handle = $('panel-resizer');
+    if (!handle) return;
+    let dragging = false;
+    let startX = 0;
+    let startW = 0;
+    const onMove = (e) => {
+      if (!dragging) return;
+      const width = Math.min(520, Math.max(300, startW + (e.clientX - startX)));
+      state.panelWidth = width;
+      document.documentElement.style.setProperty('--panel-w', `${width}px`);
+    };
+    const onUp = () => {
+      if (!dragging) return;
+      dragging = false;
+      document.body.classList.remove('resizing');
+      try { localStorage.setItem('ah-panel-w', String(state.panelWidth)); } catch (_) { /* ignore */ }
+      if (state.map) state.map.resize();
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    handle.addEventListener('pointerdown', (e) => {
+      if (!state.panelOpen) return;
+      dragging = true;
+      startX = e.clientX;
+      startW = state.panelWidth;
+      document.body.classList.add('resizing');
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      e.preventDefault();
+    });
+  }
+
+  function initLayout() {
+    try {
+      const saved = parseInt(localStorage.getItem('ah-panel-w') || '', 10);
+      if (Number.isFinite(saved) && saved >= 300 && saved <= 520) state.panelWidth = saved;
+    } catch (_) { /* ignore */ }
+    document.documentElement.style.setProperty('--panel-w', `${state.panelWidth}px`);
+    renderNavRail();
+    setActiveTab('chat');
+    setPanelOpen(true);
+    initPanelResizer();
+    const bind = (id, fn) => { const node = $(id); if (node) node.addEventListener('click', fn); };
+    bind('panel-toggle-btn', togglePanel);
+    bind('panel-close-btn', () => setPanelOpen(false));
+    bind('history-btn', () => setDrawerOpen(true));
+    bind('rail-history-btn', () => setDrawerOpen(true));
+    bind('drawer-close', () => setDrawerOpen(false));
+    bind('drawer-scrim', () => setDrawerOpen(false));
+    bind('drawer-new-session', async () => { await createSession(); setDrawerOpen(false); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.drawerOpen) setDrawerOpen(false);
+    });
+  }
+
+  // ── event projection (mirrors prototype reducer for inspector) ──
+  function project(events) {
+    const messages = [];
+    const assistantByTurn = {};
+    let plan = { steps: [] };
+    let todos = [];
+    const tools = [];
+    const toolById = {};
+    const permissions = [];
+    const permissionById = {};
+    const subagents = [];
+    const subagentById = {};
+    const artifacts = [];
+    const mapLayers = [];
+    const mapLayerById = {};
+    let usage = {};
+    let context = {};
+    let summary = null;
+    for (const ev of events) {
+      const p = ev.payload || {};
+      if (ev.type === 'user.message') {
+        messages.push({ role: 'user', turn_id: ev.turn_id, text: p.text || '', reasoning: '' });
+      } else if (ev.type === 'assistant.delta') {
+        const tid = ev.turn_id || '';
+        if (!assistantByTurn[tid]) {
+          assistantByTurn[tid] = { role: 'assistant', turn_id: tid, text: '', reasoning: '' };
+          messages.push(assistantByTurn[tid]);
+        }
+        if (p.channel === 'reasoning') assistantByTurn[tid].reasoning += (p.text || '');
+        else assistantByTurn[tid].text += (p.text || '');
+      } else if (ev.type === 'plan.updated') {
+        plan = { steps: Array.isArray(p.steps) ? p.steps : [] };
+      } else if (ev.type === 'todo.updated') {
+        todos = Array.isArray(p.items) ? p.items : [];
+      } else if (ev.type === 'tool.call') {
+        const id = p.id || `tool_${ev.seq}`;
+        const item = { id, name: p.name || 'tool', args: p.args || {}, risk: p.risk || 'low', status: 'running', summary: '', data: null, error: null, turn_id: ev.turn_id };
+        toolById[id] = item;
+        tools.push(item);
+      } else if (ev.type === 'tool.result') {
+        const id = p.id || '';
+        let item = toolById[id];
+        if (!item) {
+          item = { id: id || `tool_${ev.seq}`, name: p.name || 'tool', args: {}, risk: 'low', status: 'completed', summary: '', data: null, error: null, turn_id: ev.turn_id };
+          toolById[item.id] = item;
+          tools.push(item);
+        }
+        item.status = p.status || 'completed';
+        item.summary = p.summary || '';
+        item.data = p.data;
+        item.error = p.error;
+      } else if (ev.type === 'permission.requested') {
+        const id = p.id || `perm_${ev.seq}`;
+        const item = { id, tool: p.tool || '', args: p.args || {}, risk: p.risk || 'medium', reason: p.reason || '', status: 'pending', decision: null, turn_id: ev.turn_id };
+        permissionById[id] = item;
+        permissions.push(item);
+      } else if (ev.type === 'permission.decided') {
+        const item = permissionById[p.id || ''];
+        if (item) {
+          item.status = p.decision || 'decided';
+          item.decision = p.decision || '';
+        }
+      } else if (ev.type === 'subagent.started') {
+        const id = p.id || `sub_${ev.seq}`;
+        const item = { id, role: p.role || 'subagent', task: p.task || '', child_session_id: p.child_session_id, status: 'running', summary: '' };
+        subagentById[id] = item;
+        subagents.push(item);
+      } else if (ev.type === 'subagent.completed') {
+        const item = subagentById[p.id || ''];
+        if (item) {
+          item.status = p.status || 'completed';
+          item.summary = p.summary || '';
+        }
+      } else if (ev.type === 'artifact.created') {
+        artifacts.push({ id: p.id || `art_${ev.seq}`, name: p.name || 'artifact', kind: p.kind || 'file', ref: p.ref || '', size: p.size, description: p.description || '' });
+      } else if (ev.type === 'map.layer.updated') {
+        const id = p.id || `layer_${ev.seq}`;
+        const item = { ...p, id, visible: p.visible !== false };
+        if (!mapLayerById[id]) mapLayers.push(item);
+        else mapLayers[mapLayers.findIndex((l) => l.id === id)] = item;
+        mapLayerById[id] = item;
+      } else if (ev.type === 'usage.updated') {
+        usage = { ...p };
+      } else if (ev.type === 'context.updated') {
+        context = { ...p };
+      } else if (ev.type === 'session.compacted') {
+        summary = { summary: p.summary || '', event_count: p.event_count, until_seq: p.until_seq };
+      }
+    }
+    return { messages, plan, todos, tools, permissions, subagents, artifacts, mapLayers, usage, context, summary };
+  }
+
+  // ── render ──
+  function renderSessions() {
+    const list = $('session-list');
+    list.innerHTML = '';
+    if (!state.sessions.length) {
+      list.appendChild(el('div', 'empty-note', '暂无会话'));
+      return;
+    }
+    const mainThreads = state.sessions.filter((s) => s.metadata?.kind !== 'subagent');
+    if (!mainThreads.length) {
+      list.appendChild(el('div', 'empty-note', '暂无主对话会话'));
+      return;
+    }
+    for (const s of mainThreads) {
+      const item = el('div', `session-item ${s.id === state.current ? 'active' : ''}`);
+      item.addEventListener('click', () => { setDrawerOpen(false); openSession(s.id); });
+      const row1 = el('div', 'row1');
+      if (s.pinned) row1.appendChild(el('span', '', '📌'));
+      row1.appendChild(el('div', 'title', s.title || '未命名会话'));
+      const pinBtn = el('button', 'pin-btn', s.pinned ? '★' : '☆');
+      pinBtn.title = s.pinned ? '取消置顶' : '置顶';
+      pinBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        try {
+          await api(`/api/sessions/${encodeURIComponent(s.id)}`, { method: 'PATCH', body: JSON.stringify({ pinned: !s.pinned }) });
+          await refreshSessions();
+          if (state.current === s.id) await openSession(s.id, { keepScroll: true });
+        } catch (err) { toast(err.message); }
+      });
+      row1.appendChild(pinBtn);
+      item.appendChild(row1);
+      const meta = el('div', 'meta');
+      if (s.parent_session_id) meta.appendChild(badge('fork', 'purple'));
+      if (s.archived) meta.appendChild(badge('archived', 'amber'));
+      meta.appendChild(badge(s.model || 'model'));
+      meta.appendChild(badge(s.permission_mode || 'ask', s.permission_mode === 'auto' ? 'green' : s.permission_mode === 'plan' ? 'amber' : ''));
+      meta.appendChild(el('span', '', relativeTime(s.updated_at)));
+      item.appendChild(meta);
+      list.appendChild(item);
+    }
+  }
+
+  function revealMapLayer(id) {
+    state.mapVisibility[id] = true;
+    syncMapFromEvents();
+    if (state.map) {
+      state.map.easeTo({ center: MAP_CENTER, zoom: id === 'buffer_300m' ? 11.8 : 11.4, duration: 450 });
+    }
+    if (state.map && state.mapReady && id === 'buffer_300m' && state.map.getLayer('buffer-fill')) {
+      state.map.setPaintProperty('buffer-fill', 'fill-opacity', 0.32);
+      setTimeout(() => {
+        if (state.map && state.map.getLayer('buffer-fill')) state.map.setPaintProperty('buffer-fill', 'fill-opacity', 0.12);
+      }, 900);
+    }
+  }
+
+  function renderInspector(proj) {
+    const layerBox = $('map-layer-inspector');
+    if (layerBox) {
+      layerBox.innerHTML = '';
+      const layers = computeMapLayers(state.events);
+      const railLayer = $('rail-layer-badge');
+      if (railLayer) {
+        railLayer.textContent = String(layers.length);
+        railLayer.style.display = layers.length ? 'grid' : 'none';
+      }
+      if (!layers.length) layerBox.appendChild(el('div', 'empty-note', '对话产生图层后会列在这里'));
+      for (const layer of layers) {
+        const visible = state.mapVisibility[layer.id] !== false && layer.visible !== false;
+        const card = el('div', 'mini-card');
+        const head = el('div', 'mc-head');
+        const dot = el('span', '');
+        dot.style.cssText = `width:9px;height:9px;border-radius:50%;background:${layer.color || 'var(--accent)'};display:inline-block;flex:none`;
+        head.appendChild(dot);
+        const titleBtn = el('button', 'mc-title');
+        titleBtn.style.cssText = 'background:none;border:none;padding:0;text-align:left;cursor:pointer;flex:1;color:var(--text)';
+        titleBtn.textContent = layer.name || layer.id;
+        titleBtn.title = '在地图中查看';
+        titleBtn.addEventListener('click', () => revealMapLayer(layer.id));
+        head.appendChild(titleBtn);
+        const toggle = el('button', 'btn small ghost');
+        toggle.style.cssText = 'padding:0 4px;min-height:22px';
+        toggle.textContent = visible ? '显' : '隐';
+        toggle.title = '切换图层显隐';
+        toggle.addEventListener('click', () => {
+          state.mapVisibility[layer.id] = !(state.mapVisibility[layer.id] !== false);
+          syncMapFromEvents();
+          renderInspector(project(state.events));
+        });
+        head.appendChild(toggle);
+        card.appendChild(head);
+        card.appendChild(el('div', 'mc-body', layer.count !== undefined ? `${layer.count} 个要素${layer.distance_m ? ` · ${layer.distance_m}m` : ''}` : (layer.kind || '')));
+        const opRow = el('div', 'wb-card-row');
+        opRow.style.marginTop = '2px';
+        opRow.appendChild(el('span', 'wb-small wb-muted', '不透明度'));
+        const range = document.createElement('input');
+        range.type = 'range';
+        range.min = '10';
+        range.max = '100';
+        range.value = String(Math.round((state.mapOpacity[layer.id] ?? 1) * 100));
+        range.style.cssText = 'flex:1;min-width:0;accent-color:var(--accent)';
+        range.addEventListener('input', () => {
+          state.mapOpacity[layer.id] = Number(range.value) / 100;
+          syncMapFromEvents();
+        });
+        opRow.appendChild(range);
+        card.appendChild(opRow);
+        layerBox.appendChild(card);
+      }
+    }
+    // Artifacts
+    const artList = $('artifact-list');
+    if (artList) {
+      artList.innerHTML = '';
+      const railArt = $('rail-artifact-badge');
+      if (railArt) {
+        railArt.textContent = String(proj.artifacts.length);
+        railArt.style.display = proj.artifacts.length ? 'grid' : 'none';
+      }
+      if (!proj.artifacts.length) artList.appendChild(el('div', 'empty-note', '暂无产物'));
+      for (const art of proj.artifacts) {
+        const card = el('div', 'mini-card');
+        const head = el('div', 'mc-head');
+        head.appendChild(el('div', 'mc-title', art.name));
+        card.appendChild(head);
+        card.appendChild(el('div', 'mc-body', art.description || ''));
+        card.appendChild(el('div', 'mc-body', art.ref));
+        artList.appendChild(card);
+      }
+    }
+    // Context
+    const ctxPanel = $('context-panel');
+    if (ctxPanel) {
+      ctxPanel.innerHTML = '';
+      if (!proj.context || Object.keys(proj.context).length === 0) {
+        ctxPanel.appendChild(el('div', 'empty-note', '暂无上下文数据'));
+      } else {
+        const c = proj.context;
+        const row = el('div', 'metric-row');
+        row.appendChild(el('span', 'k', 'tokens'));
+        row.appendChild(el('span', 'v', `${c.used_tokens ?? '—'} / ${c.max_tokens ?? '—'}`));
+        ctxPanel.appendChild(row);
+        const bar = el('div', 'bar');
+        const fill = el('i');
+        fill.style.width = `${Math.min(100, Math.max(0, Number(c.percent) || 0))}%`;
+        bar.appendChild(fill);
+        ctxPanel.appendChild(bar);
+        if (c.compacted) ctxPanel.appendChild(el('div', 'empty-note', '已压缩（compacted）'));
+      }
+    }
+    // Usage
+    const usagePanel = $('usage-panel');
+    if (usagePanel) {
+      usagePanel.innerHTML = '';
+      if (!proj.usage || Object.keys(proj.usage).length === 0) {
+        usagePanel.appendChild(el('div', 'empty-note', '暂无用量数据'));
+      } else {
+        const u = proj.usage;
+        for (const [k, v] of [['input', u.input_tokens ?? '—'], ['output', u.output_tokens ?? '—'], ['cost', u.cost_usd !== undefined ? `$${Number(u.cost_usd).toFixed(4)}` : '—']]) {
+          const row = el('div', 'metric-row');
+          row.appendChild(el('span', 'k', k));
+          row.appendChild(el('span', 'v', v));
+          usagePanel.appendChild(row);
+        }
+      }
+    }
+    // Branch
+    const branchPanel = $('branch-panel');
+    if (branchPanel) {
+      branchPanel.innerHTML = '';
+      const s = state.session;
+      if (!s || !s.parent_session_id) {
+        branchPanel.appendChild(el('div', 'empty-note', '当前是根会话'));
+      } else {
+        const link = el('a', 'branch-link', `← 回到父会话`);
+        link.href = '#';
+        link.addEventListener('click', (e) => { e.preventDefault(); openSession(s.parent_session_id); });
+        branchPanel.appendChild(link);
+        branchPanel.appendChild(el('div', 'mc-body', `fork 于 seq ${s.fork_from_seq ?? '—'}`));
+      }
+      if (proj.summary) {
+        const box = el('div', 'mini-card');
+        box.style.marginTop = '6px';
+        box.appendChild(el('div', 'mc-title', '压缩摘要'));
+        box.appendChild(el('div', 'mc-body', proj.summary.summary));
+        branchPanel.appendChild(box);
+      }
+    }
+  }
+
+  function toolLabel(name) {
+    return TOOL_LABELS[name] || name || '工具';
+  }
+
+  async function quickSend(text) {
+    if (state.streaming) { toast('当前轮次仍在运行，请稍候'); return; }
+    if (!state.current) await createSession();
+    if (!state.current) return;
+    const input = $('message-input');
+    input.value = text;
+    autoGrow(input);
+    updateControls();
+    sendMessage();
+  }
+
+  async function runInChat(text) {
+    if (!text || state.streaming) {
+      if (state.streaming) toast('当前轮次仍在运行，请稍候');
+      return;
+    }
+    setActiveTab('chat');
+    setPanelOpen(true);
+    await quickSend(text);
+  }
+
+  function renderEmptyState(transcript) {
+    const box = el('div', 'empty-state');
+    box.appendChild(el('h2', '', '今天想一起看看什么？'));
+    box.appendChild(el('p', '', '直接说你的想法就好。我会边聊边查数据、改地图；确认事项和过程都在这段对话里。'));
+    const chips = el('div', 'example-chips');
+    for (const text of ['把成都小学 POI 做 300m 缓冲区', '看看地图上现在有什么', '把缓冲区改成 500 米']) {
+      const btn = el('button', 'example-chip', text);
+      btn.type = 'button';
+      btn.addEventListener('click', () => quickSend(text));
+      chips.appendChild(btn);
+    }
+    box.appendChild(chips);
+    transcript.appendChild(box);
+  }
+
+  function renderTranscript(proj) {
+    const transcript = $('transcript');
+    const wrap = $('transcript-wrap');
+    const nearBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 160;
+    transcript.innerHTML = '';
+    if (!state.events.some((e) => e.type === 'user.message')) {
+      renderEmptyState(transcript);
+      renderInspector(proj);
+      return;
+    }
+
+    let activeAssistant = null;
+    const toolEntries = {};
+    const permissionCards = {};
+    const subagentEntries = {};
+    const planEntries = {};
+    const plansByTurn = {};
+    const todosByTurn = {};
+    const finishedTurns = new Set();
+    const permissionById = Object.fromEntries((proj.permissions || []).map((p) => [p.id, p]));
+
+    const STATUS_ICON = { done: '✓', active: '…', pending: '○', cancelled: '×' };
+
+    function refreshPlanBlock(turnId) {
+      const entry = planEntries[turnId];
+      if (!entry) return;
+      const steps = plansByTurn[turnId] || [];
+      const todos = todosByTurn[turnId] || [];
+      const items = steps.length ? steps.map((s) => ({ icon: STATUS_ICON[s.status] || '○', text: s.title, status: s.status })) : todos.map((t) => ({ icon: STATUS_ICON[t.status] || '○', text: t.text, status: t.status }));
+      const done = items.filter((i) => i.status === 'done').length;
+      entry.summary.innerHTML = '';
+      entry.summary.appendChild(el('span', '', finishedTurns.has(turnId) ? '已完成的思路' : '当前思路'));
+      entry.summary.appendChild(badge(`${done}/${items.length}`));
+      entry.summary.appendChild(el('span', 'tool-code', finishedTurns.has(turnId) ? '点击展开' : '实时更新'));
+      entry.list.innerHTML = '';
+      for (const item of items) {
+        const row = el('div', 'plan-inline-step');
+        row.appendChild(el('span', `plan-inline-icon ${item.status || ''}`.trim(), item.icon));
+        const text = el('span', '', item.text || '');
+        if (item.status === 'done' || item.status === 'cancelled') text.style.color = 'var(--muted)';
+        if (item.status === 'cancelled') text.style.textDecoration = 'line-through';
+        row.appendChild(text);
+        entry.list.appendChild(row);
+      }
+      entry.details.open = !finishedTurns.has(turnId);
+    }
+
+    function updateToolDetail(entry, args, resultPayload) {
+      entry.detail.innerHTML = '';
+      if (args && Object.keys(args).length) {
+        entry.detail.appendChild(el('div', 'tool-detail-label', '输入'));
+        entry.detail.appendChild(el('pre', '', JSON.stringify(args, null, 2)));
+      }
+      if (resultPayload) {
+        entry.detail.appendChild(el('div', 'tool-detail-label', '结果'));
+        entry.detail.appendChild(el('pre', '', JSON.stringify(resultPayload.data ?? resultPayload.summary ?? '', null, 2)));
+      }
+    }
+
+    for (const ev of state.events) {
+      const p = ev.payload || {};
+      if (ev.type === 'turn.started') {
+        finishedTurns.delete(ev.turn_id || '');
+      } else if (ev.type === 'user.message') {
+        activeAssistant = null;
+        transcript.appendChild(el('div', 'msg-user', p.text || ''));
+      } else if (ev.type === 'assistant.delta') {
+        const tid = ev.turn_id || 'turn';
+        if (!activeAssistant || activeAssistant.turnId !== tid) {
+          const bubble = el('div', 'msg-assistant');
+          const role = el('div', 'role');
+          role.appendChild(el('span', '', '助手'));
+          role.appendChild(badge(state.session?.model || 'mock'));
+          bubble.appendChild(role);
+          const reasoning = el('details', 'reasoning');
+          reasoning.style.display = 'none';
+          reasoning.appendChild(el('summary', '', '思考过程'));
+          const rBody = el('div', 'body');
+          reasoning.appendChild(rBody);
+          bubble.appendChild(reasoning);
+          const text = el('div', 'text');
+          bubble.appendChild(text);
+          activeAssistant = { turnId: tid, bubble, reasoning, rBody, text };
+          transcript.appendChild(bubble);
+        }
+        const entry = activeAssistant;
+        if (p.channel === 'reasoning') {
+          entry.rBody.textContent += (p.text || '');
+          entry.reasoning.style.display = '';
+        } else {
+          entry.text.textContent += (p.text || '');
+        }
+      } else if (ev.type === 'plan.updated') {
+        const tid = ev.turn_id || '';
+        plansByTurn[tid] = Array.isArray(p.steps) ? p.steps : [];
+        if (!planEntries[tid]) {
+          const details = el('details', 'inline-plan');
+          details.open = true;
+          const summary = el('summary');
+          const list = el('div', 'inline-plan-body');
+          details.appendChild(summary);
+          details.appendChild(list);
+          planEntries[tid] = { details, summary, list };
+          transcript.appendChild(details);
+        }
+        refreshPlanBlock(tid);
+      } else if (ev.type === 'todo.updated') {
+        const tid = ev.turn_id || '';
+        todosByTurn[tid] = Array.isArray(p.items) ? p.items : [];
+        if (planEntries[tid] && !(plansByTurn[tid] || []).length) refreshPlanBlock(tid);
+      } else if (ev.type === 'tool.call') {
+        activeAssistant = null;
+        const id = p.id || `tool_${ev.seq}`;
+        const label = toolLabel(p.name);
+        const details = el('details', 'tool-inline running');
+        const summary = el('summary');
+        const dot = statusDot('running');
+        const nameNode = el('span', 'tool-name', label);
+        const codeNode = el('span', 'tool-code', p.name || '');
+        const brief = el('span', 'tool-summary-text', p.args?.query ? `“${p.args.query}”` : (p.args?.distance_m ? `${p.args.distance_m}m` : '执行中…'));
+        summary.appendChild(dot);
+        summary.appendChild(nameNode);
+        summary.appendChild(codeNode);
+        summary.appendChild(brief);
+        const detail = el('div', 'tool-detail');
+        details.appendChild(summary);
+        details.appendChild(detail);
+        const entry = { details, summary, dot, brief, detail, label, args: p.args || {} };
+        toolEntries[id] = entry;
+        updateToolDetail(entry, p.args || {}, null);
+        transcript.appendChild(details);
+      } else if (ev.type === 'tool.result') {
+        const id = p.id || '';
+        let entry = toolEntries[id];
+        if (!entry) {
+          const details = el('details', 'tool-inline');
+          const summary = el('summary');
+          const dot = statusDot(p.status || 'completed');
+          const nameNode = el('span', 'tool-name', toolLabel(p.name));
+          const brief = el('span', 'tool-summary-text');
+          summary.appendChild(dot); summary.appendChild(nameNode); summary.appendChild(brief);
+          const detail = el('div', 'tool-detail');
+          details.appendChild(summary); details.appendChild(detail);
+          entry = { details, summary, dot, brief, detail, label: toolLabel(p.name), args: {} };
+          toolEntries[id] = entry;
+          transcript.appendChild(details);
+        }
+        const st = p.status || 'completed';
+        entry.details.className = `tool-inline ${st}`;
+        entry.dot.className = `status-dot ${st === 'completed' ? 'completed' : 'denied'}`;
+        entry.brief.textContent = p.summary || (st === 'denied' ? '已取消' : '已完成');
+        updateToolDetail(entry, entry.args, p);
+      } else if (ev.type === 'permission.requested') {
+        activeAssistant = null;
+        const id = p.id || `perm_${ev.seq}`;
+        const current = permissionById[id] || { status: 'pending', decision: null };
+        const card = el('div', `permission-inline ${current.status === 'pending' ? '' : `decided-${current.decision}`}`);
+        const title = el('div', 'permission-title');
+        title.appendChild(el('span', '', '确认一下'));
+        title.appendChild(badge(toolLabel(p.tool), 'amber'));
+        card.appendChild(title);
+        card.appendChild(el('div', 'permission-reason', p.reason || `需要在地图上执行「${toolLabel(p.tool)}」，要继续吗？`));
+        const chips = el('div', 'arg-chips');
+        const a = p.args || {};
+        if (a.layer) chips.appendChild(el('span', 'arg-chip', `对象：${a.layer}`));
+        if (a.distance_m !== undefined) chips.appendChild(el('span', 'arg-chip', `距离：${a.distance_m}m`));
+        if (a.replace_existing) chips.appendChild(el('span', 'arg-chip', '更新已有图层'));
+        if (chips.childNodes.length) card.appendChild(chips);
+        const raw = el('details', 'raw-detail');
+        raw.appendChild(el('summary', '', '查看工具参数'));
+        raw.appendChild(el('pre', '', JSON.stringify(a, null, 2)));
+        card.appendChild(raw);
+        if (current.status === 'pending') {
+          const actions = el('div', 'permission-actions');
+          const approve = el('button', 'btn primary small', '批准');
+          const deny = el('button', 'btn danger small', '拒绝');
+          approve.addEventListener('click', async () => {
+            approve.disabled = true; deny.disabled = true;
+            try { await api(`/api/permissions/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ decision: 'approved' }) }); }
+            catch (err) { toast(err.message); }
+          });
+          deny.addEventListener('click', async () => {
+            approve.disabled = true; deny.disabled = true;
+            try { await api(`/api/permissions/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ decision: 'denied' }) }); }
+            catch (err) { toast(err.message); }
+          });
+          actions.appendChild(approve);
+          actions.appendChild(deny);
+          card.appendChild(actions);
+        } else {
+          const stateRow = el('div', 'permission-state card-body');
+          stateRow.appendChild(badge(current.decision === 'approved' ? '已批准' : '已拒绝', current.decision === 'approved' ? 'green' : 'red'));
+          card.appendChild(stateRow);
+        }
+        permissionCards[id] = card;
+        transcript.appendChild(card);
+      } else if (ev.type === 'permission.decided') {
+        const card = permissionCards[p.id || ''];
+        if (card) {
+          const approved = (p.decision || '') === 'approved';
+          card.className = `permission-inline decided-${approved ? 'approved' : 'denied'}`;
+          const actions = card.querySelector('.permission-actions');
+          if (actions) actions.remove();
+          let stateRow = card.querySelector('.permission-state');
+          if (!stateRow) {
+            stateRow = el('div', 'permission-state card-body');
+            card.appendChild(stateRow);
+          }
+          stateRow.innerHTML = '';
+          stateRow.appendChild(badge(approved ? '已批准' : '已拒绝', approved ? 'green' : 'red'));
+        }
+      } else if (ev.type === 'map.layer.updated') {
+        activeAssistant = null;
+        const row = el('div', 'map-update-inline');
+        row.appendChild(el('span', '', `◈ 地图已更新：${p.name || p.id}`));
+        const btn = el('button', 'map-update-btn', '看一下');
+        btn.type = 'button';
+        btn.addEventListener('click', () => revealMapLayer(p.id));
+        row.appendChild(btn);
+        transcript.appendChild(row);
+      } else if (ev.type === 'subagent.started') {
+        activeAssistant = null;
+        const id = p.id || `sub_${ev.seq}`;
+        const details = el('details', 'subagent-inline');
+        details.open = true;
+        const summary = el('summary');
+        summary.appendChild(statusDot('running'));
+        summary.appendChild(el('span', 'card-title', '请制图复核助手看一眼'));
+        summary.appendChild(badge('进行中', 'purple'));
+        const body = el('div', 'subagent-body', p.task || '');
+        details.appendChild(summary);
+        details.appendChild(body);
+        subagentEntries[id] = { details, summary, body };
+        transcript.appendChild(details);
+      } else if (ev.type === 'subagent.completed') {
+        const entry = subagentEntries[p.id || ''];
+        if (entry) {
+          entry.summary.innerHTML = '';
+          entry.summary.appendChild(statusDot('completed'));
+          entry.summary.appendChild(el('span', 'card-title', '制图复核助手'));
+          entry.summary.appendChild(badge('已完成', 'green'));
+          entry.body.appendChild(el('div', '', `↳ ${p.summary || ''}`));
+          entry.details.open = false;
+        }
+      } else if (ev.type === 'artifact.created') {
+        activeAssistant = null;
+        const item = el('div', 'artifact-inline');
+        item.appendChild(el('span', '', '📎'));
+        item.appendChild(el('span', 'art-name', p.name || '产物'));
+        if (p.description) item.appendChild(el('span', 'card-sub', p.description));
+        item.appendChild(el('span', 'art-ref', p.ref || ''));
+        transcript.appendChild(item);
+      } else if (ev.type === 'session.compacted') {
+        transcript.appendChild(el('div', 'divider', `上下文已压缩 · ${p.summary || ''}`));
+      } else if (ev.type === 'session.forked') {
+        transcript.appendChild(el('div', 'divider', `从这个点继续聊 · 分支自 ${p.source_title || ''}`));
+      } else if (ev.type === 'turn.completed') {
+        const tid = ev.turn_id || '';
+        finishedTurns.add(tid);
+        if (planEntries[tid]) refreshPlanBlock(tid);
+      } else if (ev.type === 'turn.failed') {
+        finishedTurns.add(ev.turn_id || '');
+        const line = el('div', 'turn-line');
+        line.appendChild(statusDot('failed'));
+        line.appendChild(el('span', '', `这次回复没能完成：${p.error || ''}`));
+        transcript.appendChild(line);
+      } else if (ev.type === 'turn.cancelled') {
+        finishedTurns.add(ev.turn_id || '');
+        const line = el('div', 'turn-line');
+        line.appendChild(statusDot('cancelled'));
+        line.appendChild(el('span', '', '已停止这次回复，地图保持在当前状态。'));
+        transcript.appendChild(line);
+      } else if (ev.type === 'stream.error') {
+        const line = el('div', 'turn-line');
+        line.appendChild(statusDot('failed'));
+        line.appendChild(el('span', '', `连接中断：${p.error || ''}`));
+        transcript.appendChild(line);
+      }
+    }
+    renderInspector(proj);
+    if (nearBottom) requestAnimationFrame(() => { wrap.scrollTop = wrap.scrollHeight; });
+  }
+
+  function updateControls() {
+    const has = Boolean(state.current);
+    $('send-btn').disabled = state.streaming || state.creating || !$('message-input').value.trim();
+    $('send-btn').style.display = state.streaming ? 'none' : '';
+    $('stop-btn').style.display = state.streaming ? '' : 'none';
+    $('compact-btn').disabled = !has || state.streaming;
+    $('fork-btn').disabled = !has || state.streaming;
+    $('export-link').style.pointerEvents = has ? '' : 'none';
+    $('export-link').style.opacity = has ? '' : '.45';
+    $('stream-hint').textContent = state.streaming ? '● 对话进行中' : '';
+    $('turn-hint').textContent = state.streaming
+      ? '可以直接在对话里批准或拒绝；也可以点停止打断'
+      : (has ? '对话直接驱动地图、图层与分析过程' : '直接输入并发送即可开始新会话');
+    const pill = $('ai-status-pill');
+    const pillText = $('ai-status-text');
+    const sbStatus = $('statusbar-status');
+    const sbDot = $('statusbar-dot');
+    if (pill) pill.classList.toggle('active', state.streaming);
+    if (pillText) pillText.textContent = state.streaming ? '对话中' : '就绪';
+    if (sbStatus) sbStatus.textContent = state.streaming ? '对话中' : '就绪';
+    if (sbDot) sbDot.className = `status-dot ${state.streaming ? 'running' : ''}`.trim();
+  }
+
+  function updateHeader() {
+    const s = state.session;
+    $('session-title').textContent = s ? (s.title || '未命名会话') : '选择或新建会话';
+    $('session-id').textContent = s ? s.id : '';
+    const activeModel = s?.model || state.defaultModel || 'mock-gis-1';
+    $('model-select').value = activeModel;
+    if (!$('model-select').value) {
+      const fallback = document.createElement('option');
+      fallback.value = activeModel;
+      fallback.textContent = activeModel;
+      $('model-select').appendChild(fallback);
+      $('model-select').value = activeModel;
+    }
+    $('mode-select').value = s?.permission_mode || 'ask';
+    $('pin-btn').textContent = s?.pinned ? '★' : '☆';
+    $('archive-btn').textContent = s?.archived ? '取消归档' : '归档';
+    $('export-link').href = s ? `/api/sessions/${encodeURIComponent(s.id)}/export` : '#';
+    for (const id of ['model-select', 'mode-select', 'pin-btn', 'archive-btn', 'compact-btn', 'fork-btn', 'export-link']) {
+      const node = $(id);
+      if (node) node.style.visibility = s ? 'visible' : 'hidden';
+    }
+    const sbSession = $('statusbar-session');
+    if (sbSession) sbSession.textContent = s ? (s.title || s.id) : '未选择会话';
+    const sbModel = $('statusbar-model');
+    if (sbModel) sbModel.textContent = activeModel;
+    const sbMode = $('statusbar-mode');
+    if (sbMode) sbMode.textContent = s?.permission_mode || 'ask';
+  }
+
+  function render() {
+    const proj = project(state.events);
+    renderTranscript(proj);
+    updateHeader();
+    updateControls();
+    syncMapFromEvents();
+  }
+
+  // ── data actions ──
+  async function refreshSessions() {
+    try {
+      const params = new URLSearchParams();
+      if (state.search.trim()) params.set('search', state.search.trim());
+      if (state.showArchived) params.set('include_archived', 'true');
+      const data = await api(`/api/sessions?${params.toString()}`);
+      state.sessions = data.sessions || [];
+      renderSessions();
+    } catch (err) { toast(err.message); }
+  }
+
+  async function openSession(id, opts = {}) {
+    if (!id) return;
+    if (state.streaming) { toast('当前轮次仍在运行，先停止再切换会话'); return; }
+    try {
+      const bundle = await api(`/api/sessions/${encodeURIComponent(id)}`);
+      state.current = id;
+      state.session = bundle.session;
+      state.events = bundle.events || [];
+      setActiveTab('chat');
+      renderSessions();
+      render();
+      if (!opts.keepScroll) {
+        requestAnimationFrame(() => {
+          const wrap = $('transcript-wrap');
+          wrap.scrollTop = wrap.scrollHeight;
+        });
+      }
+    } catch (err) { toast(err.message); }
+  }
+
+  async function createSession() {
+    try {
+      const chosenModel = state.modelTouched
+        ? $('model-select').value
+        : (state.defaultModel || $('model-select').value || 'mock-gis-1');
+      const data = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '新会话', model: chosenModel, permission_mode: $('mode-select').value || 'ask' }) });
+      await refreshSessions();
+      await openSession(data.session.id);
+      return data.session.id;
+    } catch (err) { toast(err.message); return null; }
+  }
+
+  async function patchSession(fields) {
+    if (!state.current) return;
+    try {
+      const data = await api(`/api/sessions/${encodeURIComponent(state.current)}`, { method: 'PATCH', body: JSON.stringify(fields) });
+      state.session = data.session;
+      const idx = state.sessions.findIndex((s) => s.id === state.current);
+      if (idx >= 0) state.sessions[idx] = data.session;
+      updateHeader();
+      renderSessions();
+      if (fields.archived) await refreshSessions();
+    } catch (err) { toast(err.message); }
+  }
+
+  async function sendMessage() {
+    if (state.streaming || state.creating) return;
+    const input = $('message-input');
+    const text = input.value.trim();
+    if (!text) return;
+    if (!state.current) {
+      state.creating = true;
+      updateControls();
+      try {
+        const id = await createSession();
+        if (!id) return;
+      } finally {
+        state.creating = false;
+      }
+    }
+    input.value = '';
+    autoGrow(input);
+    state.streaming = true;
+    updateControls();
+    const controller = new AbortController();
+    state.controller = controller;
+    try {
+      const resp = await fetch(`/api/sessions/${encodeURIComponent(state.current)}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+        signal: controller.signal,
+      });
+      if (!resp.ok) {
+        let detail = `HTTP ${resp.status}`;
+        try { const body = await resp.json(); detail = body.detail || detail; } catch (_) {}
+        throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+      }
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let sep;
+        while ((sep = buffer.indexOf('\n\n')) >= 0) {
+          const chunk = buffer.slice(0, sep);
+          buffer = buffer.slice(sep + 2);
+          const dataLine = chunk.split('\n').find((line) => line.startsWith('data:'));
+          if (!dataLine) continue;
+          try {
+            const event = JSON.parse(dataLine.slice(5).trim());
+            state.events.push(event);
+            render();
+          } catch (err) { console.error('bad SSE event', err, chunk); }
+        }
+      }
+    } catch (err) {
+      if (err.name !== 'AbortError') toast(err.message || String(err));
+    } finally {
+      try {
+        await refreshSessions();
+        if (state.current) {
+          const bundle = await api(`/api/sessions/${encodeURIComponent(state.current)}`);
+          state.session = bundle.session;
+          state.events = bundle.events || [];
+          render();
+        }
+      } catch (_) { /* ignore */ } finally {
+        state.streaming = false;
+        state.controller = null;
+        updateControls();
+      }
+    }
+  }
+
+  async function stopTurn() {
+    if (!state.current) return;
+    try {
+      await api(`/api/sessions/${encodeURIComponent(state.current)}/cancel`, { method: 'POST', body: '{}' });
+    } catch (err) { toast(err.message); }
+  }
+
+  async function compactSession() {
+    if (!state.current) return;
+    try {
+      await api(`/api/sessions/${encodeURIComponent(state.current)}/compact`, { method: 'POST', body: '{}' });
+      await openSession(state.current, { keepScroll: true });
+    } catch (err) { toast(err.message); }
+  }
+
+  async function forkSession() {
+    if (!state.current) return;
+    try {
+      const data = await api(`/api/sessions/${encodeURIComponent(state.current)}/fork`, { method: 'POST', body: '{}' });
+      await refreshSessions();
+      await openSession(data.session.id);
+      toast('已创建分支会话');
+    } catch (err) { toast(err.message); }
+  }
+
+  function autoGrow(textarea) {
+    textarea.style.height = 'auto';
+    textarea.style.height = `${Math.min(160, textarea.scrollHeight)}px`;
+  }
+
+  // ── wiring ──
+  $('map-fit-btn').addEventListener('click', fitMap);
+  $('map-expand-btn').addEventListener('click', togglePanel);
+  $('theme-btn').addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('ah-theme', next); } catch (_) { /* ignore */ }
+    applyMapTheme();
+  });
+  $('new-session-btn').addEventListener('click', createSession);
+  $('send-btn').addEventListener('click', sendMessage);
+  $('stop-btn').addEventListener('click', stopTurn);
+  $('compact-btn').addEventListener('click', compactSession);
+  $('fork-btn').addEventListener('click', forkSession);
+  $('message-input').addEventListener('input', () => { autoGrow($('message-input')); updateControls(); });
+  $('message-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  });
+  $('model-select').addEventListener('change', (e) => { state.modelTouched = true; patchSession({ model: e.target.value }); });
+  $('mode-select').addEventListener('change', (e) => patchSession({ permission_mode: e.target.value }));
+  $('pin-btn').addEventListener('click', () => patchSession({ pinned: !state.session?.pinned }));
+  $('archive-btn').addEventListener('click', () => patchSession({ archived: !state.session?.archived }));
+  $('session-title').addEventListener('click', () => {
+    if (!state.session) return;
+    const next = prompt('重命名会话', state.session.title || '');
+    if (next && next.trim()) patchSession({ title: next.trim().slice(0, 120) });
+  });
+  let searchTimer = null;
+  $('session-search').addEventListener('input', (e) => {
+    state.search = e.target.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(refreshSessions, 200);
+  });
+  $('show-archived').addEventListener('change', (e) => {
+    state.showArchived = e.target.checked;
+    refreshSessions();
+  });
+
+  async function loadHealth() {
+    try {
+      const data = await api('/api/health');
+      state.defaultModel = data?.pi_available ? (data.default_model || 'pi/glm-5.3') : 'mock-gis-1';
+    } catch (_) {
+      state.defaultModel = 'mock-gis-1';
+    }
+    if (!state.session) $('model-select').value = state.defaultModel;
+    updateHeader();
+  }
+
+  initDesktopBridge();
+  initLayout();
+  initMap();
+  loadHealth().finally(() => {
+    refreshSessions().then(() => {
+      const main = state.sessions.find((s) => s.metadata?.kind !== 'subagent');
+      if (main) openSession(main.id);
+      else render();
+    });
+  });
+})();
+</script>
+</body>
+</html>
