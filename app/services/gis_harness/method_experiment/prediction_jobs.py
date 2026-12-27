@@ -11,6 +11,7 @@ in parallel with ``prediction.py``.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import math
 import re
@@ -131,6 +132,25 @@ def _validate_submission(
     return _plan_fingerprint(plan)
 
 
+def _validate_colormap(colormap: Any) -> None:
+    """F318: reject an unknown palette before any layer (incl. companions) is committed.
+
+    ``commit_expression`` only canonicalises the colormap when the primary
+    prediction layer is committed -- i.e. after the companion layers have
+    already been upserted.  Validating here keeps an invalid palette from
+    ever reaching the MapSpec; ``resolve_expression`` remains authoritative.
+    """
+    from app.services.raster_authoring.palettes import canonical_colormap, colormap_lut
+
+    name = str(colormap or "viridis")[:64]
+    canonical = canonical_colormap(name)
+    if canonical is None or colormap_lut(canonical, 8) is None:
+        raise PredictionJobError(
+            "PREDICTION_JOB_INVALID_COLORMAP",
+            f"unknown colormap {name!r}",
+        )
+
+
 def _plan_payload(plan: Any) -> dict[str, Any]:
     """Serialize a plan without mutually-exclusive derived grid fields."""
     payload = plan.model_dump(mode="json")
@@ -188,6 +208,10 @@ async def submit_prediction_job(
                 "PREDICTION_JOB_INVALID_STRETCH",
                 "stretch_min must be finite and smaller than stretch_max",
             )
+    if commit_layer:
+        # F318: the palette is only checked inside commit_expression, after the
+        # companion layers were written; refuse it before a job even exists.
+        _validate_colormap(colormap)
     await _require_session_owner(session_id, owner_token, trusted_dispatch)
 
     from app.services.jobs.submit import submit_durable_job
@@ -432,8 +456,12 @@ async def _execute_prediction_async(
     stretch_min: Optional[float] = None,
     stretch_max: Optional[float] = None,
     cancel_token: Any,
-) -> tuple[Any, dict[str, Any]]:
-    """Execute scientific work, then optionally publish through raster authoring."""
+) -> tuple[Any, dict[str, Any], dict[str, dict[str, Any]]]:
+    """Execute scientific work, then optionally publish through raster authoring.
+
+    Returns the product, the commit receipts keyed by role, and the pre-existing
+    layer definitions each committed layer id overwrote (F318 rollback input).
+    """
     from app.lib.cancellation import OperationCancelled
     from app.services.gis_harness.method_experiment.prediction import (
         PredictionError,
@@ -457,6 +485,7 @@ async def _execute_prediction_async(
         raise OperationCancelled("prediction cancelled", job_id=getattr(cancel_token, "job_id", None))
 
     committed: dict[str, Any] = {}
+    snapshots: dict[str, dict[str, Any]] = {}
     try:
         if commit_layer:
             from app.services.raster_authoring.service import (
@@ -486,11 +515,20 @@ async def _execute_prediction_async(
             # the companion layer needs compensation; a visible prediction
             # layer is never left behind by a failed multi-layer publication.
             targets.append(("prediction", product.prediction, layer_id, colormap))
+            # F318: every palette of this publication is proven before the first
+            # write, so a bad colormap can never leave companions to unwind.
+            for _role, _artifact, _target_layer_id, target_colormap in targets:
+                _validate_colormap(target_colormap)
             for role, artifact, target_layer_id, target_colormap in targets:
                 if bool(getattr(cancel_token, "cancelled", False)):
                     raise OperationCancelled(
                         "prediction cancelled", job_id=getattr(cancel_token, "job_id", None)
                     )
+                # F318: remember what this commit is about to overwrite so the
+                # rollback restores it instead of deleting the user's layer.
+                snapshots[target_layer_id] = await _snapshot_layer_family(
+                    session_id, target_layer_id
+                )
                 receipt = await commit_expression(
                     session_id,
                     artifact.ref,
@@ -524,11 +562,11 @@ async def _execute_prediction_async(
             raise OperationCancelled(
                 "prediction cancelled", job_id=getattr(cancel_token, "job_id", None)
             )
-        return product, committed
+        return product, committed, snapshots
     except BaseException:
         if committed:
             try:
-                await _rollback_committed_layers(session_id, plan, committed)
+                await _rollback_committed_layers(session_id, plan, committed, snapshots)
             except BaseException as rollback_exc:
                 raise PredictionJobError(
                     "PREDICTION_JOB_PARTIAL_COMMIT",
@@ -540,16 +578,70 @@ async def _execute_prediction_async(
         raise
 
 
+async def _snapshot_layer_family(session_id: str, layer_id: str) -> dict[str, Any]:
+    """F318: copy the layer(s) a commit of ``layer_id`` would overwrite.
+
+    Same family predicate as ``RemoveLayerIntent`` (exact id, ``-label``
+    companion, ``__`` sublayers) so the rollback restores exactly what a
+    remove would have deleted.  The layers' source entries are copied too: a
+    re-publication of the same ref replaces the source under the same id.
+    Returns ``{"layers": [...], "sources": {source_id: entry}}``.
+    """
+    from app.services.mapspec.store import _should_remove_layer
+    from app.services.raster_authoring.service import _read_mapspec
+
+    empty: dict[str, Any] = {"layers": [], "sources": {}}
+    try:
+        mapspec = await _read_mapspec(session_id)
+    except Exception:
+        logger.debug("prediction layer snapshot unavailable", exc_info=True)
+        return empty
+    layers = mapspec.get("layers") if isinstance(mapspec, Mapping) else None
+    if not isinstance(layers, list):
+        return empty
+    sources = mapspec.get("sources") if isinstance(mapspec, Mapping) else None
+    family = [
+        copy.deepcopy(dict(layer))
+        for layer in layers
+        if isinstance(layer, Mapping) and _should_remove_layer(dict(layer), layer_id)
+    ]
+    source_copies: dict[str, Any] = {}
+    if family and isinstance(sources, Mapping):
+        for layer in family:
+            source_id = str(layer.get("source") or "")
+            entry = sources.get(source_id) if source_id else None
+            if isinstance(entry, Mapping):
+                source_copies[source_id] = copy.deepcopy(dict(entry))
+    return {"layers": family, "sources": source_copies}
+
+
+def _restorable_source(entry: Any) -> Optional[dict[str, Any]]:
+    """numeric_raster entries are a typed passthrough and can be replayed as-is."""
+    if (
+        isinstance(entry, Mapping)
+        and entry.get("type") == "numeric_raster"
+        and isinstance(entry.get("refId"), str)
+    ):
+        return dict(entry)
+    return None
+
+
 async def _rollback_committed_layers(
     session_id: str,
     plan: Any,
     committed: Mapping[str, Any],
+    snapshots: Optional[Mapping[str, dict[str, Any]]] = None,
 ) -> None:
-    """Remove layers created by this publication through the MapSpec lifecycle."""
+    """Undo this publication through the MapSpec lifecycle.
+
+    F318: a layer id that already existed before the publication is restored
+    from its snapshot; only layers this job created are removed.
+    """
     from app.services.gis_world_state.mutation import apply_gis_mutation
-    from app.services.mapspec.intents import RemoveLayerIntent
+    from app.services.mapspec.intents import RemoveLayerIntent, UpsertLayerIntent
     from app.services.raster_authoring.service import current_revision
 
+    prior = snapshots or {}
     for role, receipt in reversed(list(committed.items())):
         layer_id = str(receipt.get("layer_id") or "")
         if not layer_id:
@@ -558,22 +650,54 @@ async def _rollback_committed_layers(
                 "Committed prediction layer has no removable identity",
                 status_code=502,
             )
-        result = await apply_gis_mutation(
-            session_id,
-            RemoveLayerIntent(layer_id=layer_id),
-            origin="user",
-            actor="prediction_surface",
-            expected_revision=await current_revision(session_id),
-            mutation_id=f"prediction-rollback:{plan.fingerprint()[:16]}:{role}",
-        )
-        if bool(getattr(result, "is_error", False)) or bool(
-            getattr(result, "superseded", False)
-        ):
-            raise PredictionJobError(
-                "PREDICTION_JOB_PARTIAL_COMMIT",
-                "MapSpec refused prediction layer rollback",
-                status_code=502,
+        snapshot = prior.get(layer_id) or {}
+        family = [
+            dict(layer)
+            for layer in (snapshot.get("layers") or [])
+            if isinstance(layer, Mapping)
+        ]
+        intents: list[tuple[Any, str]] = []
+        if family:
+            # Exact-id layer first so it keeps the bare rollback mutation id.
+            family.sort(key=lambda layer: layer.get("id") != layer_id)
+            snap_sources = snapshot.get("sources") or {}
+            for index, layer in enumerate(family):
+                intents.append(
+                    (
+                        UpsertLayerIntent(  # type: ignore[arg-type]
+                            layer=layer,
+                            source_data=_restorable_source(
+                                snap_sources.get(str(layer.get("source") or ""))
+                            ),
+                        ),
+                        f"prediction-rollback:{plan.fingerprint()[:16]}:{role}"
+                        + ("" if index == 0 else f":{index}"),
+                    )
+                )
+        else:
+            intents.append(
+                (
+                    RemoveLayerIntent(layer_id=layer_id),
+                    f"prediction-rollback:{plan.fingerprint()[:16]}:{role}",
+                )
             )
+        for intent, mutation_id in intents:
+            result = await apply_gis_mutation(
+                session_id,
+                intent,
+                origin="user",
+                actor="prediction_surface",
+                expected_revision=await current_revision(session_id),
+                mutation_id=mutation_id,
+            )
+            if bool(getattr(result, "is_error", False)) or bool(
+                getattr(result, "superseded", False)
+            ):
+                raise PredictionJobError(
+                    "PREDICTION_JOB_PARTIAL_COMMIT",
+                    "MapSpec refused prediction layer rollback",
+                    status_code=502,
+                )
 
 
 async def _cleanup_product(session_id: str, product: Any) -> None:
@@ -644,12 +768,13 @@ def run_prediction_surface(
         product = None
         prediction_plan = None
         committed: dict[str, Any] = {}
+        snapshots: dict[str, dict[str, Any]] = {}
         try:
             job.progress(5, "Validating adopted prediction plan", phase="validate", force=True)
             prediction_plan = PredictionPlan.model_validate(plan)
             _verify_task_session(job_id, prediction_plan.session_id)
             job.progress(20, "Executing prediction and verifying artifacts", phase="execute")
-            product, committed = asyncio.run(
+            product, committed, snapshots = asyncio.run(
                 _execute_prediction_async(
                     prediction_plan.session_id,
                     prediction_plan,
@@ -684,7 +809,7 @@ def run_prediction_surface(
                 if committed:
                     try:
                         asyncio.run(_rollback_committed_layers(
-                            prediction_plan.session_id, prediction_plan, committed,
+                            prediction_plan.session_id, prediction_plan, committed, snapshots,
                         ))
                     except BaseException as rollback_exc:
                         raise PredictionJobError(

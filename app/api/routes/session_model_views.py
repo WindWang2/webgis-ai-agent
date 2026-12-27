@@ -37,6 +37,11 @@ from app.services.auth_history_bridge import (
     require_owned_session,
     verify_session_owner,
 )
+from app.services.distributed_lock import (
+    LockContentionError,
+    LockDegradedError,
+    LockLostError,
+)
 from app.schemas.session_context_views_schema import (
     PiObservabilityResponse,
     PortableSessionExportResponse,
@@ -430,6 +435,11 @@ async def fork_session_endpoint(
             status_code=422,
             detail={"code": "fork_invalid", "message": str(exc)[:200]},
         ) from exc
+    except (LockContentionError, LockDegradedError, LockLostError) as exc:
+        # F335：分叉在 source 的 mutation_session_lock 内判重/建行/落索引；
+        # 锁争用/丢失不降级为无锁执行（否则幂等失效）—— 503 让调用方重试，
+        # 重试经幂等判重返回既有分叉。
+        raise HTTPException(status_code=503, detail=f"Session busy: {exc}")
     return SessionForkResponse(**result)
 
 

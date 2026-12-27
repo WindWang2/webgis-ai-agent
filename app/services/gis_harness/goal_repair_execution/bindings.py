@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.services.gis_harness.goal_satisfaction.requirements import (
     DATA_DELIVERY_FORMATS,
@@ -101,8 +101,49 @@ def _requirement_rows(stored_goal: Optional[Dict[str, Any]]) -> Dict[str, Dict[s
     return rows
 
 
+def _done_refs(chapter: Optional[Dict[str, Any]], section: str) -> List[str]:
+    """章节某段内已完成行的 bound_ref（去重、保持行序；有界）。"""
+    if not isinstance(chapter, dict):
+        return []
+    refs: List[str] = []
+    for row in (chapter.get(section) or [])[:48]:
+        if not isinstance(row, dict):
+            continue
+        ref = str(row.get("bound_ref") or "").strip()
+        status = str(row.get("status") or "").strip().lower()
+        if ref.startswith("ref:") and status in ("done", "complete", "completed"):
+            if ref not in refs:
+                refs.append(ref[:256])
+    return refs[:8]
+
+
+def _analysis_ref_for_capability(
+    chapter: Optional[Dict[str, Any]], capability: str,
+) -> List[str]:
+    """需求显式关联的 capability → 对应已完成分析行的 bound_ref（可空/多行）。"""
+    if not isinstance(chapter, dict) or not capability:
+        return []
+    refs: List[str] = []
+    for row in (chapter.get("analysis_steps") or [])[:48]:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("capability") or "").strip() != capability:
+            continue
+        ref = str(row.get("bound_ref") or "").strip()
+        status = str(row.get("status") or "").strip().lower()
+        if ref.startswith("ref:") and status in ("done", "complete", "completed"):
+            if ref not in refs:
+                refs.append(ref[:256])
+    return refs[:8]
+
+
 def _latest_done_ref(chapter: Optional[Dict[str, Any]]) -> str:
-    """章节内最新完成行的 bound_ref（交付源派生；缺席 = ""）。"""
+    """章节内最新完成行的 bound_ref（向后兼容的「最后完成」投影）。
+
+    F330：**不再**作为交付源选择口径 —— 交付绑定改用 ``select_delivery_source``
+    （唯一候选或需求显式指定；多候选拒绝静默选择）。本函数仅供既有
+    调用方/测试读取「最后完成」事实。
+    """
     if not isinstance(chapter, dict):
         return ""
     best_ref, best_idx = "", -1
@@ -118,6 +159,39 @@ def _latest_done_ref(chapter: Optional[Dict[str, Any]]) -> str:
                 if rank > best_idx:
                     best_ref, best_idx = ref[:256], rank
     return best_ref
+
+
+def select_delivery_source(
+    chapter: Optional[Dict[str, Any]], requirement: Optional[Dict[str, Any]] = None,
+) -> Tuple[str, List[str], str]:
+    """F330：交付源选择 —— ``(source_ref, candidates, reason_code)``。
+
+    - 需求显式指定（``capability`` 关联分析行 / ``export_source_ref``）→ 只在
+      该范围内选；范围内无完成行 → ``("," [], "target_missing")``；
+    - 未指定：analysis_steps 的完成 ref 去重后**唯一** → 选它（``"sole_ref"``）；
+      无分析行时退回 map_layers 同口径；
+    - 多个不同候选 → ``("", candidates, "ambiguous")``：多分析结果会话里
+      「最后完成」不等于「用户要的那一个」，拒绝静默选择（预览/提交都会
+      通过校验却交付错误数据集）。
+    """
+    req = requirement if isinstance(requirement, dict) else {}
+    explicit = str(req.get("export_source_ref") or "").strip()
+    capability = str(req.get("capability") or "").strip()
+    if explicit.startswith("ref:"):
+        return explicit[:256], [explicit[:256]], "explicit_ref"
+    if capability:
+        refs = _analysis_ref_for_capability(chapter, capability)
+        if len(refs) == 1:
+            return refs[0], refs, "capability"
+        if not refs:
+            return "", [], "target_missing"
+        return "", refs, "ambiguous"
+    refs = _done_refs(chapter, "analysis_steps") or _done_refs(chapter, "map_layers")
+    if not refs:
+        return "", [], "none"
+    if len(refs) == 1:
+        return refs[0], refs, "sole_ref"
+    return "", refs, "ambiguous"
 
 
 def adjudicate_actions(
@@ -167,7 +241,7 @@ def adjudicate_actions(
         _adjudicate_one(
             binding, action=action, rid=rid, fmt=fmt,
             delivery_expected=delivery_expected, chapter=chapter,
-            mapspec_revision=mapspec_revision)
+            mapspec_revision=mapspec_revision, requirement=req)
         out.append(binding)
     return out
 
@@ -175,7 +249,7 @@ def adjudicate_actions(
 def _adjudicate_one(
     binding: Dict[str, Any], *, action: str, rid: str, fmt: str,
     delivery_expected: bool, chapter: Optional[Dict[str, Any]],
-    mapspec_revision: int,
+    mapspec_revision: int, requirement: Optional[Dict[str, Any]] = None,
 ) -> None:
     if action == "reobserve":
         binding.update(
@@ -218,14 +292,16 @@ def _adjudicate_one(
                         "expected_revision": int(mapspec_revision or 0)},
             )
         elif delivery_expected or fmt in DATA_DELIVERY_FORMATS:
-            _bind_delivery(binding, fmt=fmt, chapter=chapter)
+            _bind_delivery(binding, fmt=fmt, chapter=chapter,
+                          requirement=requirement)
         else:
             binding["reason"] = f"格式 {fmt} 不在地图导出或数据交付支持集内"
     elif action == "run_delivery":
         if not fmt:
             binding["reason"] = "需求未携带交付格式 —— 无法派生参数源"
         else:
-            _bind_delivery(binding, fmt=fmt, chapter=chapter)
+            _bind_delivery(binding, fmt=fmt, chapter=chapter,
+                          requirement=requirement)
     elif action in ("retry_step", "rerun_complete"):
         # 章节行不携带完整工具实参 → 无法建立「明确输入/资格/幂等」保证；
         # 既有恢复面（[GIS Recovery] 指令行）已负责把失败步骤路由回 agent。
@@ -239,6 +315,7 @@ def _adjudicate_one(
 
 def _bind_delivery(
     binding: Dict[str, Any], *, fmt: str, chapter: Optional[Dict[str, Any]],
+    requirement: Optional[Dict[str, Any]] = None,
 ) -> None:
     normalized = normalize_delivery_format(fmt)
     if not normalized:
@@ -247,20 +324,40 @@ def _bind_delivery(
             reason=f"交付格式 {fmt} 不在数据交付支持集（G18 词表）内",
         )
         return
-    ref = _latest_done_ref(chapter)
+    # F330：交付源不再取「全章节最后完成 ref」—— 需求显式指定或唯一候选才
+    # 绑定；多候选时拒绝静默选择（预览/提交均能通过却交付错误数据集）。
+    ref, candidates, code = select_delivery_source(chapter, requirement)
     if not ref:
-        binding.update(
-            disposition=DISPOSITION_NEEDS_USER,
-            reason="会话内无可交付的完成数据引用（bound_ref）—— 需先补数据/分析",
-        )
+        if code == "ambiguous":
+            binding.update(
+                disposition=DISPOSITION_NEEDS_USER,
+                reason=(f"会话内有 {len(candidates)} 个已完成分析结果，无法确定"
+                        f"要交付的数据集 —— 需用户指定（候选按完成顺序："
+                        f"{', '.join(c[:32] for c in candidates[:3])}）"),
+                params={"format": normalized,
+                        "candidates": [c[:64] for c in candidates[:4]]},
+            )
+        elif code == "target_missing":
+            binding.update(
+                disposition=DISPOSITION_NEEDS_USER,
+                reason="需求指定的分析结果尚无完成的 bound_ref —— 需先补分析",
+                params={"format": normalized},
+            )
+        else:
+            binding.update(
+                disposition=DISPOSITION_NEEDS_USER,
+                reason="会话内无可交付的完成数据引用（bound_ref）—— 需先补数据/分析",
+            )
         return
     binding.update(
         # 损失确认义务在 preview/动作时经 preview_delivery 复核（真实词表）；
         # 绑定期不预判 —— 未确认前零提交（R09）。
         disposition=DISPOSITION_NEEDS_ACK,
         entry=ENTRY_DATA_DELIVERY,
-        reason="数据成果交付（预览复检 + 损失确认 + durable job 既有链）",
-        params={"format": normalized, "source_ref": ref[:256]},
+        reason=(f"数据成果交付（预览复检 + 损失确认 + durable job 既有链；"
+                f"源={code}: {ref[:48]}）"),
+        params={"format": normalized, "source_ref": ref[:256],
+                "source_selection": code[:16]},
     )
 
 
@@ -298,5 +395,5 @@ __all__ = [
     "ENTRY_RUNTIME_REPAIR", "ENTRY_REOBSERVE", "ENTRY_REREAD",
     "ENTRY_REQUALIFY",
     "plan_version_for", "adjudicate_actions", "executable_selection",
-    "delivery_ack_codes", "delivery_blocking_issues",
+    "select_delivery_source", "delivery_ack_codes", "delivery_blocking_issues",
 ]

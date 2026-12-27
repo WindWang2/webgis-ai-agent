@@ -98,17 +98,22 @@ async def run_attempt_job(job_id: int) -> None:
         await run_async_job(job_id, _execute_attempt)
     except Exception:  # noqa: BLE001 — run_async_job 已落 failed 终态
         logger.warning("[goal-repair] attempt %s failed", job_id, exc_info=True)
+    finally:
+        store.release_attempt_credential(job_id)
 
 
 async def _execute_attempt(handle: Any) -> Dict[str, Any]:
     spec = store.read_dispatch_spec(int(handle.job_id)) or {}
     owner_raw = spec.get("owner") or {}
+    # F329：dispatch_spec 不落原始 token；匿名 attempt 由进程内句柄取回
+    # （未知/过期 → None，交付面按既有授权 fail-closed，不伪造凭据）。
+    owner_token = store.resolve_owner_credential(owner_raw.get("owner_credential"))
     ctx = RepairOwnerContext(
         session_id=str(owner_raw.get("session_id") or ""),
         user_id=owner_raw.get("user_id") or None,
         org_id=owner_raw.get("org_id") or None,
         project_id=owner_raw.get("project_id") or None,
-        owner_token=owner_raw.get("owner_token") or None,
+        owner_token=owner_token,
         turn_id=str(owner_raw.get("turn_id") or ""),
         tool_call_id=str(owner_raw.get("tool_call_id") or ""),
     )

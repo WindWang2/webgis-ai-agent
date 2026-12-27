@@ -736,7 +736,8 @@
     "tests/unit/gis_harness/test_profile_resolver_seam_v4.py",
     "tests/unit/lib/test_backend_dispatch_v5.py",
     "tests/unit/lib/test_interpolation_science_vnext.py",
-    "tests/unit/lib/test_kriging_interpolation.py"
+    "tests/unit/lib/test_kriging_interpolation.py",
+    "tests/unit/test_r6_p2_goal_session_fixes.py"
    ],
    "uncertainty_outputs": [
     "validation_metrics"
@@ -7104,6 +7105,7 @@
     "tests/unit/project_exchange/test_security.py",
     "tests/unit/test_issues_2141_2143_2201_2208_20261119.py",
     "tests/unit/test_quality_cleanup_regressions.py",
+    "tests/unit/test_r6_p2_goal_session_fixes.py",
     "tests/unit/test_review_p3_api_routes_00.py"
    ]
   },
@@ -7856,6 +7858,7 @@
     "tests/unit/test_plan_orchestrator.py",
     "tests/unit/test_planning_foundation.py",
     "tests/unit/test_planning_v3_scenarios.py",
+    "tests/unit/test_r6_p2_goal_session_fixes.py",
     "tests/unit/test_spatial_analyzer_module.py",
     "tests/unit/test_spatial_stats.py",
     "tests/unit/test_tool_catalog.py"
@@ -10588,7 +10591,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "0683b4b2a601e6cc787650a2ff954703bc9569398e6072637fa2501d618c5458",
+ "fingerprint": "2a31bb5e01460957081b8bbd092aea6142ff7ac06ef4e351ab2edde492231e05",
  "gate": {
   "fields": {
    "capabilities": {
@@ -15929,7 +15932,8 @@
     "tests/unit/gis_harness/test_profile_resolver_seam_v4.py",
     "tests/unit/lib/test_geo_analysis_pro.py",
     "tests/unit/lib/test_idw_interpolation.py",
-    "tests/unit/lib/test_interpolation_science_vnext.py"
+    "tests/unit/lib/test_interpolation_science_vnext.py",
+    "tests/unit/test_r6_p2_goal_session_fixes.py"
    ],
    "tier": 2
   },
@@ -22476,7 +22480,8 @@
     "tests/delivery/test_routes_tools.py",
     "tests/integration/test_pi_g42_goal_repair_journey.py",
     "tests/unit/gis_harness/goal_repair_execution/test_bindings.py",
-    "tests/unit/gis_harness/goal_repair_execution/test_runner_loop.py"
+    "tests/unit/gis_harness/goal_repair_execution/test_runner_loop.py",
+    "tests/unit/test_r6_p2_goal_session_fixes.py"
    ],
    "tier": 2
   },

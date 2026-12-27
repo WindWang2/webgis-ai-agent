@@ -467,102 +467,113 @@ async def fork_session_from_turn(
             FORK_REFUSAL_TURN_NOT_FOUND, "turn_id is required")
     source_session_id = str(source_session_id or "")
 
-    # 幂等：同 (source, turn) 已有分叉且会话仍存在 → 原样返回。
-    index = await _load_fork_index(source_session_id)
-    prior = next((e for e in index
-                  if str(e.get("turn_id") or "") == turn_id), None)
-    if prior is not None:
-        prior_sid = str(prior.get("fork_session_id") or "")
-        if prior_sid:
-            from sqlalchemy import select
+    # F335：「幂等判重 → 建 Conversation → 追加分叉索引」在 source 的
+    # mutation_session_lock 内完成（与合并索引 _record_merge_entry 同一把
+    # 锁）。此前三步都在锁外：同一属主并发对同一 source 分叉（同/不同
+    # turn）时双方都通过判重各建一个会话，且无锁的「读—改—写 alias」让
+    # 后写者覆盖前者的索引条目 —— 幂等失效 + 分叉谱系丢失。
+    from app.services.distributed_lock import mutation_session_lock
 
-            from app.models.db_model import Conversation
+    async with mutation_session_lock(
+            source_session_id, fail_on_degraded=False):
+        # 幂等：同 (source, turn) 已有分叉且会话仍存在 → 原样返回。
+        index = await _load_fork_index(source_session_id)
+        prior = next((e for e in index
+                      if str(e.get("turn_id") or "") == turn_id), None)
+        if prior is not None:
+            prior_sid = str(prior.get("fork_session_id") or "")
+            if prior_sid:
+                from sqlalchemy import select
 
-            row = (await db.execute(
-                select(Conversation.id).where(Conversation.id == prior_sid)
-            )).first()
-            if row is not None:
-                meta = await _load_fork_meta(prior_sid) or {}
-                return {
-                    "forked": True,
-                    "idempotent": True,
-                    "session_id": prior_sid,
-                    "source_session_id": source_session_id,
-                    "turn_id": turn_id,
-                    "continuation": {
-                        "restore_vocabulary": list(RESTORE_OUTCOMES),
-                        "restore": str(meta.get("restore") or "absent"),
-                        "checkpoint_found": bool(
-                            meta.get("checkpoint_found")),
-                        "checkpoint_id": str(meta.get("checkpoint_id") or ""),
-                    },
-                    "usage_baseline": {
-                        "inherited": False,
-                        "cost_not_inherited": True,
-                        "source_at_fork": {
-                            "available": False,
-                            "note": "existing fork — see original response",
+                from app.models.db_model import Conversation
+
+                row = (await db.execute(
+                    select(Conversation.id).where(Conversation.id == prior_sid)
+                )).first()
+                if row is not None:
+                    meta = await _load_fork_meta(prior_sid) or {}
+                    return {
+                        "forked": True,
+                        "idempotent": True,
+                        "session_id": prior_sid,
+                        "source_session_id": source_session_id,
+                        "turn_id": turn_id,
+                        "continuation": {
+                            "restore_vocabulary": list(RESTORE_OUTCOMES),
+                            "restore": str(meta.get("restore") or "absent"),
+                            "checkpoint_found": bool(
+                                meta.get("checkpoint_found")),
+                            "checkpoint_id": str(meta.get("checkpoint_id") or ""),
                         },
-                    },
-                }
+                        "usage_baseline": {
+                            "inherited": False,
+                            "cost_not_inherited": True,
+                            "source_at_fork": {
+                                "available": False,
+                                "note": "existing fork — see original response",
+                            },
+                        },
+                    }
 
-    if not await _turn_exists(db, source_session_id, turn_id):
-        raise SessionForkRefused(
-            FORK_REFUSAL_TURN_NOT_FOUND,
-            f"turn {turn_id[:64]!r} does not exist in source session")
+        if not await _turn_exists(db, source_session_id, turn_id):
+            raise SessionForkRefused(
+                FORK_REFUSAL_TURN_NOT_FOUND,
+                f"turn {turn_id[:64]!r} does not exist in source session")
 
-    # 新会话归属调用者（与 portable import 同款：行立即落库；匿名 caller
-    # 必须携带 owner_token —— SEC-08，不造 legacy NULL/NULL 行）。
-    effective_user = (
-        user_id if user_id and str(user_id).strip()
-        and str(user_id).lower() != "anonymous" else None
-    )
-    if effective_user is None and not owner_token:
-        raise ValueError("fork requires caller identity (user or owner_token)")
-
-    from app.models.db_model import Conversation
-
-    fork_sid = _new_fork_session_id()
-    db.add(Conversation(
-        id=fork_sid,
-        user_id=effective_user,
-        owner_token=owner_token if not effective_user else None,
-        title=f"Fork of {source_session_id[:24]} (turn {turn_id[:8]})",
-    ))
-    await db.commit()
-
-    # 检查点继承（ADR-0344 WP1 逐 turn 别名保留最近 8 个 —— 保留期内
-    # 任意 turn 都有真实恢复点；超出保留上限或早于功能上线的 turn 如实
-    # absent，不伪造恢复点）。
-    checkpoint = await load_continuation_checkpoint_at_turn(
-        source_session_id, turn_id)
-    if isinstance(checkpoint, dict) and checkpoint \
-            and not checkpoint.get("_unavailable") \
-            and not checkpoint.get("_unknown_version"):
-        checkpoint = _fork_inherited_payload(
-            checkpoint, fork_sid,
-            source_session_id=source_session_id, turn_id=turn_id,
+        # 新会话归属调用者（与 portable import 同款：行立即落库；匿名 caller
+        # 必须携带 owner_token —— SEC-08，不造 legacy NULL/NULL 行）。
+        effective_user = (
+            user_id if user_id and str(user_id).strip()
+            and str(user_id).lower() != "anonymous" else None
         )
-    continuation = await _restore_block(
-        fork_sid, checkpoint, source_session_id=source_session_id)
-    # fork meta（对比族判定 + 幂等披露的事实源）。
-    meta = {
-        "source_session_id": source_session_id,
-        "forked_from_turn": turn_id,
-        "created_at": time.time(),
-        "family_root": source_session_id,
-        "restore": continuation.get("restore") or "absent",
-        "checkpoint_found": bool(continuation.get("checkpoint_found")),
-        "checkpoint_id": str(continuation.get("checkpoint_id") or ""),
-    }
-    ref_id = await _store_put(fork_sid, meta, prefix=FORK_REF_PREFIX)
-    if ref_id:
-        await _alias_set(fork_sid, ref_id, FORK_META_ALIAS)
-    await _append_fork_index(source_session_id, {
-        "fork_session_id": fork_sid,
-        "turn_id": turn_id,
-        "created_at": meta["created_at"],
-    })
+        if effective_user is None and not owner_token:
+            raise ValueError("fork requires caller identity (user or owner_token)")
+
+        from app.models.db_model import Conversation
+
+        fork_sid = _new_fork_session_id()
+        created_at = time.time()
+        db.add(Conversation(
+            id=fork_sid,
+            user_id=effective_user,
+            owner_token=owner_token if not effective_user else None,
+            title=f"Fork of {source_session_id[:24]} (turn {turn_id[:8]})",
+        ))
+        await db.commit()
+
+        # 检查点继承（ADR-0344 WP1 逐 turn 别名保留最近 8 个 —— 保留期内
+        # 任意 turn 都有真实恢复点；超出保留上限或早于功能上线的 turn 如实
+        # absent，不伪造恢复点）。
+        checkpoint = await load_continuation_checkpoint_at_turn(
+            source_session_id, turn_id)
+        if isinstance(checkpoint, dict) and checkpoint \
+                and not checkpoint.get("_unavailable") \
+                and not checkpoint.get("_unknown_version"):
+            checkpoint = _fork_inherited_payload(
+                checkpoint, fork_sid,
+                source_session_id=source_session_id, turn_id=turn_id,
+            )
+        continuation = await _restore_block(
+            fork_sid, checkpoint, source_session_id=source_session_id)
+        # fork meta（对比族判定 + 幂等披露的事实源）。
+        meta = {
+            "source_session_id": source_session_id,
+            "forked_from_turn": turn_id,
+            "created_at": created_at,
+            "family_root": source_session_id,
+            "restore": continuation.get("restore") or "absent",
+            "checkpoint_found": bool(continuation.get("checkpoint_found")),
+            "checkpoint_id": str(continuation.get("checkpoint_id") or ""),
+        }
+        ref_id = await _store_put(fork_sid, meta, prefix=FORK_REF_PREFIX)
+        if ref_id:
+            await _alias_set(fork_sid, ref_id, FORK_META_ALIAS)
+        # 索引最后落账且在锁内：它同时是幂等判重的事实源。
+        await _append_fork_index(source_session_id, {
+            "fork_session_id": fork_sid,
+            "turn_id": turn_id,
+            "created_at": created_at,
+        })
 
     # 决策日志：分叉点 + 来源会话（同步写 —— 分叉是低频 mutating 事件，
     # 与 provider_switch 的后台通道不同；测试面确定性优先）。
