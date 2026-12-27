@@ -119,9 +119,43 @@ export function PublicationReaderView({ code }: { code: string }) {
   const webglUnavailable = useReaderStore((s) => s.webglUnavailable);
   const setWebglUnavailable = useReaderStore((s) => s.setWebglUnavailable);
 
+  // F362：表格请求代次 + 中止器 —— 切 code/筛选/翻页时旧响应不得回写。
+  const tableGenRef = useRef(0);
+  const tableAbortRef = useRef<AbortController | null>(null);
+
+  /** F362：清空上一出版物的全部数据态并作废在途表格请求。 */
+  const resetReaderData = useCallback(() => {
+    setDoc(null);
+    setMapPayload(null);
+    setMapStyle(null);
+    setCompiledLayerIds([]);
+    setLegendDefs([]);
+    setTablePage({ cursor: null, rows: [], pageNo: 1 });
+    setTableLoading(false);
+    setSummary(null);
+    setSummaryField('');
+    setErrorText('');
+    setUseExtent(false);
+    setExtentBbox(null);
+    setActiveTab('legend');
+    tableGenRef.current += 1;
+    tableAbortRef.current?.abort();
+    tableAbortRef.current = null;
+  }, []);
+
+  // 卸载：中止在途表格请求。
+  useEffect(() => () => tableAbortRef.current?.abort(), []);
+
   // 初始加载：reader doc + map spec。
+  // F362：切换 code 时清空上一出版物的全部数据态（地图/表格/统计/筛选/选择），
+  // 并作废在途的表格请求 —— 此前旧 mapStyle 会保留到新地图返回，A 的地图/
+  // 表格/统计可与 B 的标题并存。
   useEffect(() => {
     const controller = new AbortController();
+    resetReaderData();
+    setPredicates([]);
+    setSelection(null);
+    setVisibleLayers({});
     setStatus('loading');
     (async () => {
       try {
@@ -130,6 +164,7 @@ export function PublicationReaderView({ code }: { code: string }) {
         setStatus('ready');
         try {
           const payload = await fetchReaderMap(code, controller.signal);
+          if (controller.signal.aborted) return;
           setMapPayload(payload);
           const result = compileMapSpec(payload.spec as never);
           if (result.report.success && result.style) {
@@ -140,6 +175,7 @@ export function PublicationReaderView({ code }: { code: string }) {
             setStatus('degraded', result.report.errors[0]?.message ?? t('error'));
           }
         } catch (mapErr) {
+          if (controller.signal.aborted) return;
           // map spec 失败不阻断等价信息视图（表/统计/说明仍可用）。
           if (!isApiError(mapErr) || mapErr.status !== 404) {
             setStatus('degraded', describeApiError(mapErr, 'map spec unavailable'));
@@ -149,8 +185,10 @@ export function PublicationReaderView({ code }: { code: string }) {
         }
       } catch (err) {
         if (isApiError(err) && err.status === 404) {
+          if (controller.signal.aborted) return;
           setStatus('unavailable');
         } else if (isApiError(err) && err.status === 503) {
+          if (controller.signal.aborted) return;
           setStatus('error', t('notReady'));
           setErrorText(t('notReady'));
         } else if (!controller.signal.aborted) {
@@ -160,7 +198,7 @@ export function PublicationReaderView({ code }: { code: string }) {
       }
     })();
     return () => controller.abort();
-  }, [code, setStatus, t]);
+  }, [code, setStatus, t, resetReaderData, setPredicates, setSelection, setVisibleLayers]);
 
   useEffect(() => {
     if (!detectWebGl()) setWebglUnavailable(true);
@@ -183,10 +221,16 @@ export function PublicationReaderView({ code }: { code: string }) {
   const whereAst = useMemo(() => predicatesToWhere(predicates), [predicates]);
 
   // 数据表分页（服务端 where + 白名单投影）。
+  // F362：请求携带 AbortSignal + 代次；只有最新一次（当前 code/筛选/页）的
+  // 响应可写 tablePage，迟到响应直接丢弃（此前 A 出版物的行会混入 B）。
   const loadTable = useCallback(
     async (cursor?: string | null, pageNo: number = 1) => {
       if (!doc || doc.layers.length === 0) return;
       const layer = doc.layers[0];
+      const gen = ++tableGenRef.current;
+      tableAbortRef.current?.abort();
+      const controller = new AbortController();
+      tableAbortRef.current = controller;
       setTableLoading(true);
       try {
         const page = await fetchReaderFeatures(code, layer.layer_id, {
@@ -194,7 +238,9 @@ export function PublicationReaderView({ code }: { code: string }) {
           cursor: cursor ?? undefined,
           where: whereAst ?? undefined,
           fields: layer.field_whitelist,
+          signal: controller.signal,
         });
+        if (gen !== tableGenRef.current || controller.signal.aborted) return;
         setTablePage((prev) => ({
           cursor: page.cursor ?? null,
           pageNo,
@@ -203,9 +249,10 @@ export function PublicationReaderView({ code }: { code: string }) {
             : [...prev.rows, ...page.features.map((f) => ({ properties: f.properties, id: f.id }))],
         }));
       } catch (err) {
+        if (gen !== tableGenRef.current || controller.signal.aborted) return;
         setErrorText(describeApiError(err, t('error')));
       } finally {
-        setTableLoading(false);
+        if (gen === tableGenRef.current) setTableLoading(false);
       }
     },
     [code, doc, whereAst, t],
@@ -216,6 +263,7 @@ export function PublicationReaderView({ code }: { code: string }) {
   }, [activeTab, doc, loadTable]);
 
   // 统计（显式分母；服务端同谓词）。
+  // F362：请求携带 AbortSignal，effect 清理即中止；写回前复核未中止。
   useEffect(() => {
     if (activeTab !== 'stats' || !doc || doc.layers.length === 0) return;
     const layer = doc.layers[0];
@@ -228,17 +276,24 @@ export function PublicationReaderView({ code }: { code: string }) {
       : numericFields[0] ?? layer.field_whitelist[0];
     if (!field) return;
     setSummaryField(field);
+    const controller = new AbortController();
+    // 新请求发出即清旧统计：筛选/范围变更期间不显示上一组条件的数字。
+    setSummary(null);
     (async () => {
       try {
         const result = await fetchReaderSummary(code, layer.layer_id, field, {
           where: whereAst ?? undefined,
           bbox: useExtent ? extentBbox : null,
+          signal: controller.signal,
         });
+        if (controller.signal.aborted) return;
         setSummary(result);
       } catch (err) {
+        if (controller.signal.aborted) return;
         setErrorText(describeApiError(err, t('error')));
       }
     })();
+    return () => controller.abort();
   }, [activeTab, doc, code, whereAst, useExtent, extentBbox, summaryField, tablePage.rows, t]);
 
   const applyPredicates = useCallback(

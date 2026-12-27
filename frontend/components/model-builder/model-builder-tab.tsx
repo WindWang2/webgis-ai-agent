@@ -191,6 +191,24 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
   const [notice, setNotice] = useState<{ variant: 'error' | 'info' | 'success' | 'warning'; text: string; refresh?: boolean } | null>(null);
   const revisionRef = useRef(0);
   revisionRef.current = revision;
+  /**
+   * F367（F04#4）：本地编辑代次 —— 任何图编辑（加/删节点、连线、参数、
+   * 拖动）递增。验证/保存/刷新的回包只在代次未变时才覆盖 doc 或清除 dirty，
+   * 否则服务端旧文档会丢弃保存/验证期间的新编辑并清掉未保存标记。
+   */
+  const editEpochRef = useRef(0);
+  /**
+   * F367（D01#3）：当前 (项目, 草稿) 作用域的同步 ref。组件未按项目重挂时，
+   * A 项目的异步回包（验证刷新/保存/发布/运行）写回前必须复核身份，否则
+   * A 的草稿会灌进 B 并随 B 的保存覆盖 B。
+   */
+  const scopeRef = useRef<{ projectId: string | null; activeSlug: string | null }>({ projectId, activeSlug });
+  scopeRef.current = { projectId, activeSlug };
+  const isCurrentScope = useCallback(
+    (scopeProjectId: string | null, scopeActiveSlug: string | null) =>
+      scopeRef.current.projectId === scopeProjectId && scopeRef.current.activeSlug === scopeActiveSlug,
+    [],
+  );
 
   useEffect(() => {
     if (!projectId || !activeSlug) {
@@ -244,10 +262,13 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
     setValidating(true);
     try {
       const out = await validateModel(projectId, activeSlug);
+      // F367（D01#3）：回包属于发起时的项目/草稿；已切换则丢弃。
+      if (!isCurrentScope(projectId, activeSlug)) return;
       setFindings(out.findings);
       setValid(out.valid);
       setFingerprint(out.document_fingerprint);
     } catch (err) {
+      if (!isCurrentScope(projectId, activeSlug)) return;
       setNotice({
         variant: 'error',
         text: t('errors.loadFailed', { detail: err instanceof ModelAuthoringApiError ? err.code : err instanceof Error ? err.message : String(err) }),
@@ -263,9 +284,11 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
     setPublishError(null);
     try {
       const out = await publishModel(projectId, activeSlug, change);
+      if (!isCurrentScope(projectId, activeSlug)) return;
       setPublishedVersion(out.version);
       setFindings(out.findings);
     } catch (err) {
+      if (!isCurrentScope(projectId, activeSlug)) return;
       if (err instanceof ModelAuthoringApiError && err.findings.length > 0) {
         // 发布 422 MODEL_INVALID：findings 直接落本面板。
         setFindings(err.findings);
@@ -298,6 +321,9 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
     }
     setExecutionValidating(true);
     setExecutionValidationError(null);
+    // F367（F04#4）：记下发起时的本地编辑代次 —— 验证/刷新回包不得丢弃
+    // 验证期间的新编辑（此前 refreshDraft 无条件 setDoc + setDirty(false)）。
+    const epoch = editEpochRef.current;
     try {
       const input_bindings = JSON.parse(bindingText) as Record<string, string>;
       const param_values = JSON.parse(validationParamText) as Record<string, unknown>;
@@ -307,9 +333,12 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
         { session_id: sessionId, level: validationLevel, input_bindings, param_values },
         { ownerToken },
       );
+      // F367（D01#3）：等待期间切换了项目/草稿 → 回包不属于当前作用域。
+      if (!isCurrentScope(projectId, activeSlug)) return;
       setExecutionValidation(out);
-      if (out.ok) await refreshDraft();
+      if (out.ok) await refreshDraft({ editEpoch: epoch });
     } catch (err) {
+      if (!isCurrentScope(projectId, activeSlug)) return;
       setExecutionValidationError(
         t('promotion.validationFailed', {
           code: err instanceof ModelAuthoringApiError ? err.code : err instanceof Error ? err.message : String(err),
@@ -352,15 +381,19 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
     setRunPhase('instantiating');
     try {
       const out = await instantiateModel(projectId, activeSlug, {});
+      // F367（D01#3）：实例化期间切换了项目/草稿 → 运行态不写入新作用域。
+      if (!isCurrentScope(projectId, activeSlug)) return;
       setRunBindings(out.bindings);
       setPkg({ package_id: out.package.package_id, version: out.package.version });
       setRunPhase('starting');
       await runModelInstance(out.instance.instance_id, { projectId });
+      if (!isCurrentScope(projectId, activeSlug)) return;
       pollStatus.current.status = null;
       setInstanceId(out.instance.instance_id);
       setRunPhase('idle');
     } catch (err) {
       setRunPhase('idle');
+      if (!isCurrentScope(projectId, activeSlug)) return;
       setRunError(
         t('run.runFailed', {
           code: err instanceof ModelAuthoringApiError ? err.code : err instanceof Error ? err.message : String(err),
@@ -377,6 +410,7 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
 
   const applyCommand = useCallback(
     (label: string, kind: 'add' | 'remove' | 'style', before: ModelDocument, after: ModelDocument) => {
+      editEpochRef.current += 1; // F367（F04#4）：本地编辑代次
       setDoc(after);
       setDirty(true);
       recordCommand({
@@ -384,10 +418,12 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
         kind,
         actor: 'user',
         undo: () => {
+          editEpochRef.current += 1; // 撤销/重做同样是一次本地编辑
           setDoc(before);
           setDirty(true);
         },
         redo: () => {
+          editEpochRef.current += 1;
           setDoc(after);
           setDirty(true);
         },
@@ -399,6 +435,9 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
   /* ── 保存（CAS PUT）── */
   const doSave = useCallback(async () => {
     if (!projectId || !activeSlug || !doc) return;
+    // F367（F04#4）：本次提交的本地快照代次 —— 回包只推进 revision/指纹；
+    // 保存期间若有新编辑（代次已变）则保留未保存标记，不清 dirty。
+    const epoch = editEpochRef.current;
     setSaveBusy(true);
     setNotice(null);
     try {
@@ -406,11 +445,14 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
         document: doc,
         expected_revision: revisionRef.current,
       });
+      // F367（D01#3）：保存期间切换了项目/草稿 → 回包不属于当前作用域。
+      if (!isCurrentScope(projectId, activeSlug)) return;
       setRevision(draft.revision_no);
       setFingerprint(draft.document_fingerprint);
-      setDirty(false);
+      if (epoch === editEpochRef.current) setDirty(false);
       setNotice({ variant: 'success', text: t('toolbar.saved') });
     } catch (err) {
+      if (!isCurrentScope(projectId, activeSlug)) return;
       if (err instanceof ModelAuthoringApiError && err.code === 'REVISION_CONFLICT') {
         setNotice({ variant: 'error', text: t('errors.conflict'), refresh: true });
       } else {
@@ -424,20 +466,31 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
     } finally {
       setSaveBusy(false);
     }
-  }, [projectId, activeSlug, doc, t]);
+  }, [projectId, activeSlug, doc, t, isCurrentScope]);
 
-  const refreshDraft = useCallback(() => {
+  /**
+   * 重拉服务端草稿。`editEpoch` 在场时（验证后的自动刷新）只在本地编辑代次
+   * 未变才替换 doc —— 否则丢弃验证期间的新编辑（F367 F04#4）；冲突后的手动
+   * 「刷新」不带代次（用户明确要服务端版本）。
+   */
+  const refreshDraft = useCallback((opts?: { editEpoch?: number }) => {
     if (!projectId || !activeSlug) return;
     getModel(projectId, activeSlug)
       .then((d) => {
+        // F367（D01#3）：回包属于发起时的项目/草稿；已切换则丢弃。
+        if (!isCurrentScope(projectId, activeSlug)) return;
+        if (opts?.editEpoch !== undefined && opts.editEpoch !== editEpochRef.current) return;
         setDoc(d.document);
         setRevision(d.revision_no);
         setFingerprint(d.document_fingerprint);
         setDirty(false);
         setNotice(null);
       })
-      .catch(() => setNotice({ variant: 'error', text: t('errors.loadFailed', { detail: '' }) }));
-  }, [projectId, activeSlug, t]);
+      .catch(() => {
+        if (!isCurrentScope(projectId, activeSlug)) return;
+        setNotice({ variant: 'error', text: t('errors.loadFailed', { detail: '' }) });
+      });
+  }, [projectId, activeSlug, t, isCurrentScope]);
 
   /* ── 图编辑动作 ── */
   const addNode = useCallback(
@@ -507,6 +560,7 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
   /** 参数/属性修改命令（kind=style；拖动 layout 不走这里 —— UI 坐标不进栈）。 */
   const applyEditCommand = useCallback(
     (label: string, before: ModelDocument, after: ModelDocument) => {
+      editEpochRef.current += 1; // F367（F04#4）：本地编辑代次
       setDoc(after);
       setDirty(true);
       recordCommand({
@@ -514,10 +568,12 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
         kind: 'style',
         actor: 'user',
         undo: () => {
+          editEpochRef.current += 1; // 撤销/重做同样是一次本地编辑
           setDoc(before);
           setDirty(true);
         },
         redo: () => {
+          editEpochRef.current += 1;
           setDoc(after);
           setDirty(true);
         },
@@ -529,6 +585,7 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
   /** 拖动提交：只写 layout（UI 坐标），不进 undo 栈、不触发任何请求。 */
   const moveNode = useCallback(
     (nodeId: string, pos: ModelLayoutPos) => {
+      editEpochRef.current += 1; // F367（F04#4）：本地编辑代次
       setDoc((prev) => (prev ? { ...prev, layout: { ...(prev.layout ?? {}), [nodeId]: pos } } : prev));
       setDirty(true);
     },
@@ -593,11 +650,14 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
         model_slug: newSlug.trim(),
         document: emptyDocument(newSlug.trim()),
       });
+      // F367（D01#3）：创建期间切换了项目 → 回包不写进新项目的草稿列表。
+      if (scopeRef.current.projectId !== projectId) return;
       setDrafts((prev) => [draft, ...prev]);
       setActiveSlug(draft.model_slug);
       setCreating(false);
       setNewSlug('');
     } catch (err) {
+      if (scopeRef.current.projectId !== projectId) return;
       setNotice({
         variant: 'error',
         text: t('errors.createFailed', {
@@ -614,9 +674,12 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
     setBusy('deleting');
     try {
       await deleteModel(projectId, activeSlug, revisionRef.current);
+      // F367（D01#3）：删除期间切换了项目/草稿 → 不得清掉新作用域的选中草稿。
+      if (!isCurrentScope(projectId, activeSlug)) return;
       setDrafts((prev) => prev.filter((d) => d.model_slug !== activeSlug));
       setActiveSlug(null);
     } catch (err) {
+      if (!isCurrentScope(projectId, activeSlug)) return;
       setNotice({
         variant: 'error',
         text: t('errors.deleteFailed', {
@@ -626,7 +689,7 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
     } finally {
       setBusy('');
     }
-  }, [projectId, activeSlug, t]);
+  }, [projectId, activeSlug, t, isCurrentScope]);
 
   /* ── 运行 overlay 投影 ── */
   const nodeStates = useMemo(
@@ -745,7 +808,7 @@ export function ModelBuilderTab({ ownerToken }: { ownerToken?: string | null }) 
               <button
                 type="button"
                 data-testid="refresh-draft-btn"
-                onClick={refreshDraft}
+                onClick={() => refreshDraft()}
                 className="ml-1 underline"
               >
                 {t('errors.refresh')}

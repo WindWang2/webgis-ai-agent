@@ -91,17 +91,23 @@ export async function commitLayerOverrideForFrame(
           label: 'G25 frame layer override',
         },
       );
+      outcome = 'routed';
+      // F367（F06a#1）：await 后会话复核（与 component-mutation 同款）——
+      // 用户已切到另一会话时，A 的 spec/revision 不得写进 B 的游标（否则
+      // 后续基于污染 spec 的编辑可能把 A 的 frames 整表写入 B）。
+      if (getMapSpecSessionCursor().sessionId !== sessionId) return;
       if (typeof data.mutation_revision === 'number') {
         setMapSpecRevision(data.mutation_revision);
       }
       if (data.mapspec) {
         commitMapSpecDocument(data.mapspec as never, data.mutation_revision ?? revision);
       }
-      outcome = 'routed';
     } catch (err) {
       const superseded = supersededBody(err);
       if (superseded) {
         outcome = 'superseded';
+        // F367（F06a#1）：409 回灌同样只写回发起时的会话。
+        if (getMapSpecSessionCursor().sessionId !== sessionId) return; // 静默收敛（G15 语义）
         if (typeof superseded.mutation_revision === 'number') {
           setMapSpecRevision(superseded.mutation_revision);
         }

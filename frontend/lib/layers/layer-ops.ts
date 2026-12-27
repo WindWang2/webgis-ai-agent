@@ -25,15 +25,26 @@ function isLocked(layerId: string): boolean {
 }
 
 /**
+ * F367（F05b#3）：隔离代次。进入新隔离与每次退出都递增；退出后的恢复循环
+ * 在每个 await 之后复核——用户已开始隔离 B 时，A 的旧循环不得把 B 刚隐藏
+ * 的层重新显示（clearIsolate 会立即把目标置空，单查 isolatedLayerId 挡不住
+ * 「退出后立刻进入新隔离」的窗口）。
+ */
+let isolateEpoch = 0;
+
+/**
  * 隔离（solo）：目标层保持可见，其余层按既有 toggle 通道隐藏（逐层落 CAS）；
  * 进入时在 workbench slice 记录可见性快照，clearIsolateAndCommit 恢复。
- * 锁定层跳过隐藏；切换新隔离目标前先退出上一个（快照不叠加）。
+ * 锁定层跳过隐藏；切换新目标前先退出上一个（快照不叠加）。
  */
 export async function isolateLayerAndCommit(layerId: string): Promise<void> {
   const { layers, beginIsolate, isolatedLayerId } = useHudStore.getState();
   if (!layers.some((l) => l.id === layerId)) return;
   if (isolatedLayerId === layerId) return;
   if (isolatedLayerId != null) await clearIsolateAndCommit();
+  // F367（F05b#3）：等待退出期间用户又开始了新的隔离 → 以新目标为准。
+  if (useHudStore.getState().isolatedLayerId != null) return;
+  isolateEpoch += 1;
 
   const snapshot: Record<string, boolean> = {};
   // 切换目标时 clearIsolateAndCommit 已恢复可见性：快照必须读最新数组，
@@ -63,7 +74,12 @@ export async function clearIsolateAndCommit(): Promise<void> {
   if (isolatedLayerId == null) return;
   const snapshot = isolatedFrom ?? {};
   clearIsolate();
+  // F367（F05b#3）：本次恢复的代次；await 期间代次变化（用户开始了新的隔离）
+  // 或已有新的隔离目标 → 停止恢复，不得破坏新隔离。
+  const epoch = ++isolateEpoch;
+  const stale = () => isolateEpoch !== epoch || useHudStore.getState().isolatedLayerId != null;
   for (const id of Object.keys(snapshot)) {
+    if (stale()) return;
     if (isLocked(id)) continue;
     const layer = useHudStore.getState().layers.find((l) => l.id === id);
     if (!layer || layer.visible) continue; // 已被并发操作恢复/删除

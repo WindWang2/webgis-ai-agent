@@ -67,27 +67,44 @@ export function LabelEditor({ mapRef }: { mapRef: React.RefObject<MapRef | null>
       .filter((id) => id.endsWith('-label') || id.endsWith('-label-pinned'));
   }, [mapRef]);
 
-  /** 提交一组 ops（一笔 revision；原子拒绝 → toast）。 */
+  /** 提交一组 ops（一笔 revision；原子拒绝 → toast）。
+   *
+   *  F366：撤销项只在服务端 mutation **成功之后**入栈 —— 此前先 recordCommand
+   *  再提交、提交失败被吞掉，撤销栈里留着一条"未生效"的命令，用户随后的
+   *  撤销会把该要素**既有的**文字/固定位置/隐藏状态一并 reset(all) 清空。
+   *  撤销反向也改为按提交前的真实值逐字段回写（见 inverseLabelOps），不再
+   *  一刀切 reset(scope=all)。 */
   const commit = useCallback(
     async (specLayerId: string, ops: Array<Record<string, unknown>>, undoLabel: string) => {
       if (ops.length === 0) return;
+      // 提交前快照各目标的既有覆写（inverse 的数据源；必须在 await 之前读 ——
+      // commitLabelAuthoring resolve 时 committed spec 已被替换）。
+      const before = new Map<string, Record<string, unknown> | null>();
+      for (const op of ops) {
+        const fid = String(op.featureId ?? '');
+        if (fid && !before.has(fid)) before.set(fid, readOverride(specLayerId, fid));
+      }
+      const inverse = inverseLabelOps(ops, (fid) => before.get(fid) ?? null);
       setCommitting(true);
       try {
-        // 撤销面：反向重放 reset(scope=all)（用户最新意图可再覆盖）；
-        // redo 重放同 ops（CAS 保护并发）。均为 fire-and-forget 写路径。
-        recordCommand({
-          label: undoLabel,
-          kind: 'label_authoring',
-          actor: 'user',
-          layerIds: [specLayerId],
-          undo: () => {
-            void commitLabelAuthoring(specLayerId, inverseReset(ops));
-          },
-          redo: () => {
-            void commitLabelAuthoring(specLayerId, ops);
-          },
-        } as never);
         await commitLabelAuthoring(specLayerId, ops);
+        // 只有服务端已生效（且确有可恢复的旧值）的命令才进撤销栈。
+        if (inverse.length > 0) {
+          // 撤销面：按提交前的真实值逐字段回写（CAS 保护并发）；redo 重放同 ops。
+          // 均为 fire-and-forget 写路径。
+          recordCommand({
+            label: undoLabel,
+            kind: 'label_authoring',
+            actor: 'user',
+            layerIds: [specLayerId],
+            undo: () => {
+              void commitLabelAuthoring(specLayerId, inverse);
+            },
+            redo: () => {
+              void commitLabelAuthoring(specLayerId, ops);
+            },
+          } as never);
+        }
         // 提交后刷新 override 基准：否则 target.override 停留提交前的旧值，
         // 后续 Enter 以陈旧 offset 计算并覆盖，刚提交的拖动/微调结果被静默
         // 回退（commitLabelAuthoring resolve 时 committed spec 已同步）。
@@ -95,7 +112,7 @@ export function LabelEditor({ mapRef }: { mapRef: React.RefObject<MapRef | null>
           ? { ...prev, override: readOverride(prev.specLayerId, prev.featureId) }
           : prev));
       } catch {
-        /* toast 已由 mutation 客户端发出（原子拒绝/网络） */
+        /* toast 已由 mutation 客户端发出（原子拒绝/网络）；未生效 → 不入撤销栈 */
       } finally {
         setCommitting(false);
       }
@@ -451,9 +468,45 @@ function readOverride(specLayerId: string, featureId: string): Record<string, un
 }
 
 
-/** 撤销反向：set → reset(all)（保守粒度 —— 用户最新意图恒可再覆盖）。 */
-function inverseReset(ops: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
-  return ops
-    .filter((op) => op.op === 'set')
-    .map((op) => ({ featureId: op.featureId, op: 'reset', scope: 'all' }));
+/** reset 作用域 → 覆写字段（与后端 label_authoring._SCOPE_FIELDS 同源镜像）。 */
+const RESET_SCOPE_FIELDS: Record<string, string[]> = {
+  visibility: ['hidden'],
+  position: ['pinned', 'offset', 'callout'],
+  text: ['text'],
+  all: ['hidden', 'pinned', 'offset', 'text', 'callout', 'priority'],
+};
+
+/**
+ * 撤销反向（F366）：按提交前的真实覆写值逐字段回写，而不是 reset(all)。
+ * - set{...} → set{同字段: 旧值}（旧值缺席 → 显式 null = 清除该字段，与后端
+ *   merge_override_patch 的"显式 None = 清除"语义一致）；
+ * - reset(scope) → set{scope 内原有非空字段: 旧值}。
+ * 没有任何可恢复旧值时返回空数组（该命令没有可撤销的内容，不入栈）。
+ */
+function inverseLabelOps(
+  ops: Array<Record<string, unknown>>,
+  readBefore: (featureId: string) => Record<string, unknown> | null,
+): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = [];
+  for (const op of ops) {
+    const featureId = String(op.featureId ?? '');
+    if (!featureId) continue;
+    const prev = readBefore(featureId);
+    let fields: string[] = [];
+    if (op.op === 'set') {
+      fields = Object.keys((op.set ?? {}) as Record<string, unknown>);
+    } else if (op.op === 'reset') {
+      const scope = String(op.scope ?? 'all');
+      fields = RESET_SCOPE_FIELDS[scope] ?? RESET_SCOPE_FIELDS.all;
+    }
+    const restore: Record<string, unknown> = {};
+    for (const key of fields) {
+      if (key === 'featureId' || key === 'idKey' || key === 'origin' || key === 'sourceRevision' || key === 'frameId') continue;
+      const oldValue = prev ? prev[key] : undefined;
+      if (oldValue !== undefined && oldValue !== null) restore[key] = oldValue;
+      else if (op.op === 'set') restore[key] = null; // 提交前该字段缺席 → 撤销即清除
+    }
+    if (Object.keys(restore).length > 0) out.push({ featureId, op: 'set', set: restore });
+  }
+  return out;
 }

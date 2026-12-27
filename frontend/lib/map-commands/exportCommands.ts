@@ -1,6 +1,6 @@
 import type { CommandEntry, MapCommandResult } from './types';
 import type { ExportDeps, ExportRequest } from '@/lib/map-kit/exporter';
-import { idleTimeoutWithinWatchdog } from '@/lib/export/highdpi';
+import { ExportDpiError, idleTimeoutWithinWatchdog, resolveExportDpi } from '@/lib/export/highdpi';
 import { devOnly } from '@/lib/utils/logger';
 
 /**
@@ -34,6 +34,21 @@ const EXPORT_RENDER_TIMEOUT_MS = 30_000;
  * lib/export/highdpi 仅类型依赖外部模块，无运行时代价。
  */
 const ENGINE_IDLE_TIMEOUT_MS = idleTimeoutWithinWatchdog(EXPORT_RENDER_TIMEOUT_MS);
+
+/**
+ * F320：export_map 命令参数的 dpi 预检。返回拒绝原因（字符串）；dpi 未给
+ * 或合法时返回 null。区间与引擎 resolveExportDpi 同源（72–600，与后端
+ * MixedMapExportRequest.target_dpi 钳制一致）。
+ */
+export function rejectExportDpi(dpi: unknown): string | null {
+  if (dpi === undefined || dpi === null) return null;
+  try {
+    resolveExportDpi(dpi);
+    return null;
+  } catch (err) {
+    return err instanceof ExportDpiError ? err.message : `导出 dpi 非法：${String(err)}`;
+  }
+}
 
 export const exportCommands: Record<string, CommandEntry> = {
   /**
@@ -77,6 +92,21 @@ export const exportCommands: Record<string, CommandEntry> = {
     requiredParams: () => true,
     run(ctx): Promise<MapCommandResult> {
       const { map, params, getHudState } = ctx;
+
+      // F320：命令入口的第一道闸 —— 显式 dpi 必须是有限数且落在允许区间内
+      // （引擎侧还有第二道）。超限直接结构化失败：不冻结画布、不等 render、
+      // 不进引擎（此前原始 params 直通，提示注入 dpi=1e6 可耗尽标签页内存）。
+      const dpiRejection = rejectExportDpi(params?.dpi);
+      if (dpiRejection) {
+        try {
+          getHudState().setPendingSystemMessage(
+            `[系统通知] 专题地图导出被拒绝。错误原因: ${dpiRejection}。请向用户说明并结束流程。`, 'error',
+          );
+        } catch {
+          /* defensive */
+        }
+        return Promise.resolve({ status: 'failed', error: dpiRejection });
+      }
 
       return new Promise<MapCommandResult>((resolve) => {
         let settled = false;

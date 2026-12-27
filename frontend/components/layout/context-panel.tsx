@@ -224,6 +224,9 @@ export function ContextPanel({
   const editingLayerId = useHudStore((s) => s.editingLayerId);
   const exportCount = useHudStore((s) => s.exports.length);
   const resultCount = useHudStore((s) => s.results.length);
+  // F367（D01#3）：模型构建器按项目 key 重挂 —— 组件复用时 A 项目的异步回包
+  // （验证刷新/保存）会把 A 草稿灌进 B 并随 B 的保存覆盖 B 草稿。
+  const activeProjectId = useHudStore((s) => s.activeProjectId);
   // HUD 展开时面板整体上移避让（与 nav rail / floating legend 一致），
   // 否则 composer 与 tab 底部内容被 210px HUD 遮住。
 
@@ -548,7 +551,7 @@ export function ContextPanel({
         )}
 {activeTab === 'model' && (
           <PanelErrorBoundary label={t('panel.boundary.model')}>
-            <ModelBuilderTab ownerToken={ownerToken} />
+            <ModelBuilderTab key={activeProjectId ?? 'none'} ownerToken={ownerToken} />
           </PanelErrorBoundary>
         )}
         </div>
@@ -726,7 +729,7 @@ export function ContextPanel({
         {/* 可视化 GIS 模型构建器（画布 + 验证/发布/运行）。 */}
         {activeTab === 'model' && (
           <PanelErrorBoundary label={t('panel.boundary.model')}>
-            <ModelBuilderTab ownerToken={ownerToken} />
+            <ModelBuilderTab key={activeProjectId ?? 'none'} ownerToken={ownerToken} />
           </PanelErrorBoundary>
         )}
         {/* 概率抽样调查与精度核查工作台（建框→设计→创建→核查→估计）。 */}

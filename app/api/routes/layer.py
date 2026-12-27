@@ -80,6 +80,10 @@ async def _layer_data_budget(session_id: str) -> None:
         )
 
 
+#: F360：``limit`` 自身的服务端上限（防止客户端借 limit 索要无界要素）。
+LAYER_DATA_FEATURE_LIMIT_MAX = 50_000
+
+
 @router.get("/layers/data/{ref_id}", tags=["图层数据"])
 async def get_session_layer_data(
     ref_id: str,
@@ -87,8 +91,25 @@ async def get_session_layer_data(
     owner_token: Optional[str] = Header(None, alias="X-Session-Token"),
     _conv: Conversation = Depends(require_owned_session),
     request: Request = None,
+    limit: Optional[int] = Query(
+        None,
+        ge=1,
+        le=LAYER_DATA_FEATURE_LIMIT_MAX,
+        description=(
+            "要素数上限（F360）：在场时整包 FeatureCollection 只序列化前 N 个要素"
+            "（超限截断，响应头 X-Feature-Truncated/X-Feature-Total 披露）；缺省整包。"
+        ),
+    ),
 ) -> Response:
-    """通过引用 ID 或别名获取会话缓存中的大数据对象（如分析产生的 GeoJSON）。"""
+    """通过引用 ID 或别名获取会话缓存中的大数据对象（如分析产生的 GeoJSON）。
+
+    F360：整包端点此前对要素数/字节数没有任何上限 —— MapSpec 自报
+    ``profile.featureCount`` 可伪造/省略，浏览器侧 ref 解析器会被动拉取并解析
+    数十 MB 级载荷。带 ``limit`` 的请求在**序列化之前**截断要素（服务端不
+    物化超限字节），并以 ``X-Feature-Truncated`` / ``X-Feature-Total`` 如实披露；
+    缺省（不带 limit）保持既有整包语义 —— Agent fetch-on-demand 等全量消费方
+    不受影响。
+    """
     if not ref_id or len(ref_id) > 128 or any(c.isspace() for c in ref_id):
         raise HTTPException(status_code=400, detail="非法 ref_id")
     await _layer_data_budget(session_id)
@@ -97,19 +118,30 @@ async def get_session_layer_data(
     if not res.success:
         status_code = 403 if res.error_type == "PermissionDenied" else 404
         raise HTTPException(status_code=status_code, detail=res.error or "数据不可用")
+    # F360：限数请求先截断再序列化（截断在 worker 线程做浅拷贝，O(1) 切片）。
+    # 直接调用（非 HTTP，见 test_event_loop_offload_590_592）时 limit 是
+    # fastapi.Query 默认对象而非 int —— 按缺省（不限数）处理。
+    limit_n = limit if type(limit) is int else None
+    disclosure: Dict[str, str] = {}
+    payload = res.data
+    if limit_n is not None:
+        payload, total, truncated = await asyncio.to_thread(_truncate_fc_payload, res.data, limit_n)
+        disclosure["X-Feature-Truncated"] = "true" if truncated else "false"
+        if total is not None:
+            disclosure["X-Feature-Total"] = str(total)
     # #590：数据面响应侧序列化（多 MB GeoJSON）不能由默认 JSONResponse 在
     # 事件循环上整包编码 —— 与 #427/#499 同族，走分块 + to_thread 序列化
     #（C 编码器分批持有 GIL，事件循环间隙保持毫秒级），再以 bytes 响应返回。
     # P-7（#880）：compact 序列化（pretty 对 50k 要素层放大 ~1.8x）+ 客户端
     # 声明 gzip 时端点级压缩（dev/直连 uvicorn 无 nginx gzip 兜底）。
-    body = await serialize_geojson(res.data, pretty=False)
+    body = await serialize_geojson(payload, pretty=False)
     # extreme-scale v2（网络预算）：ETag（返回字节 sha256，内容寻址）+
     # If-None-Match 304 —— 与 MVT/PNG 瓦片端点同款纪律。gzip 分支必须
     # mtime=0：gzip 默认把当前时间嵌进头部，ETag 会逐秒漂移，304 在生产
     # 永不命中（同内容恒同 ETag，逐出后重算不漂移）。会话重放/重复挂载/
     # 调度器条件再验证不再整包重拉；内容变化 → ETag 失效为完整 200，
     # 绝不吞真更新。
-    vary = {"Vary": "Accept-Encoding", "X-Content-Type-Options": "nosniff"}
+    vary = {"Vary": "Accept-Encoding", "X-Content-Type-Options": "nosniff", **disclosure}
     if_none_match = request.headers.get("if-none-match") if request is not None else None
     if request is not None and "gzip" in (request.headers.get("accept-encoding") or ""):
         gz = await asyncio.to_thread(gzip.compress, body, 6, mtime=0)
@@ -125,6 +157,28 @@ async def get_session_layer_data(
     if _etag_matches(if_none_match, etag):
         return Response(status_code=304, headers={"ETag": etag, **vary})
     return Response(content=body, media_type="application/json", headers={"ETag": etag, **vary})
+
+
+def _truncate_fc_payload(data: Any, limit: int) -> tuple[Any, Optional[int], bool]:
+    """F360：把整包载荷中的 FeatureCollection 截断到前 ``limit`` 个要素。
+
+    兼容三种存储形状（裸 FC / ``{"geojson": FC}`` / ``{"type":..., "geojson": FC}``，
+    与 ``_extract_fc`` 同口径）；非 FC 载荷原样返回 ``(data, None, False)``。
+    只做浅拷贝 + 列表切片，不复制要素对象。
+    """
+    fc = _extract_fc(data) if isinstance(data, dict) else None
+    if fc is None or not isinstance(fc.get("features"), list):
+        return data, None, False
+    features = fc["features"]
+    total = len(features)
+    if total <= limit:
+        return data, total, False
+    truncated_fc = {**fc, "features": features[:limit]}
+    if data is fc:
+        return truncated_fc, total, True
+    trimmed = dict(data)
+    trimmed["geojson"] = truncated_fc
+    return trimmed, total, True
 
 
 @router.get(

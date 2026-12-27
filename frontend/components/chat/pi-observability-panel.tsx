@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api/transport';
 import { useT } from '@/lib/i18n/useT';
 
@@ -191,17 +191,28 @@ export function PiObservabilityPanel({ sessionId, ownerToken }: Props) {
   const [view, setView] = useState<PiObservabilityView | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  /**
+   * F367（F03#3）：加载代次 + 当前会话引用。手动刷新的回包此前只与「发起时
+   * 的 target」比较，用户刷新 A 后切到 B，A 的迟到回包仍能通过并涂到 B 的
+   * 面板上；初始请求的 cancelled 只保护 effect 自己发的那一次。
+   */
+  const loadGenRef = useRef(0);
+  const sessionRef = useRef(sessionId);
+  sessionRef.current = sessionId;
 
   const load = useCallback(
     async (target: string) => {
+      const gen = ++loadGenRef.current;
       setRefreshing(true);
       try {
         const data = await fetchPiObservability(target, ownerToken);
+        // 期间切换了会话，或有更新的加载 → 丢弃。
+        if (gen !== loadGenRef.current || sessionRef.current !== target) return;
         if (data && data.session_id === target) setView(data);
       } catch {
         // 降级：保留既有视图，不弹错误阻断聊天面。
       } finally {
-        setRefreshing(false);
+        if (gen === loadGenRef.current) setRefreshing(false);
       }
     },
     [ownerToken],
@@ -210,15 +221,21 @@ export function PiObservabilityPanel({ sessionId, ownerToken }: Props) {
   useEffect(() => {
     if (!sessionId) {
       setView(null);
+      // F367（F03#3）：在飞的手动刷新作废，刷新态复位。
+      loadGenRef.current += 1;
+      setRefreshing(false);
       return;
     }
     let cancelled = false;
     // 会话切换先清空：陈旧会话的运行态绝不涂到新会话的面板上。
     setView(null);
     setExpanded(false);
+    // F367（F03#3）：新会话 = 新代次；旧会话在飞的手动刷新随之作废。
+    const gen = ++loadGenRef.current;
+    setRefreshing(false);
     fetchPiObservability(sessionId, ownerToken)
       .then((data) => {
-        if (!cancelled && data && data.session_id === sessionId) setView(data);
+        if (!cancelled && gen === loadGenRef.current && data && data.session_id === sessionId) setView(data);
       })
       .catch(() => {
         if (!cancelled) setView(null); // 降级：隐藏而非报错
@@ -229,7 +246,8 @@ export function PiObservabilityPanel({ sessionId, ownerToken }: Props) {
   }, [sessionId, ownerToken]);
 
   // 诚实缺席：无会话 / 拉取失败 / 响应无会话标识 → 整卡隐藏。
-  if (!sessionId || !view || !view.session_id) return null;
+  // F367（F03#3）：视图必须属于当前会话（会话切换后的首个渲染帧也不能露出旧会话数据）。
+  if (!sessionId || !view || !view.session_id || view.session_id !== sessionId) return null;
 
   const cache = view.cache_hit_rate ?? {};
   const cacheKnown = cache.state === 'measured' && typeof cache.rate === 'number';

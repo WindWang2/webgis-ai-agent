@@ -8732,6 +8732,7 @@
     "tests/unit/test_pi_h01_surface_disclosure.py",
     "tests/unit/test_pi_surface_budget.py",
     "tests/unit/test_pi_turn_context.py",
+    "tests/unit/test_r6_p2_frontend_fixes.py",
     "tests/unit/test_reproducible_gis_runtime.py",
     "tests/unit/test_runtime_v2_manifest.py",
     "tests/unit/test_session_fork_merge.py",
@@ -10591,7 +10592,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "683ce8df77f05894908464a8cf986a1d6c97d04d2a1ba234f2b021c630aad8e9",
+ "fingerprint": "a5e8d1cb1c6503f6e8a2be8db7e88734a6510bbefcabcf779fa32d960cf7972b",
  "gate": {
   "fields": {
    "capabilities": {

@@ -68,12 +68,26 @@ export function AttributeEditDialog(props: AttributeEditDialogProps) {
   const [error, setError] = useState<string | null>(null);
   const [fallback, setFallback] = useState<'readonly' | null>(null);
   const [busy, setBusy] = useState<'' | 'preview' | 'commit' | 'proposal' | 'copy'>('');
+  /**
+   * F367（F04#3）：预览请求代次 —— 修改字段/数值即递增并清空预览；迟到的
+   * 旧预览（用户已改成另一份值）不得重新出现并获得批准（服务端 CAS 只校验
+   * 数据 revision，识别不了 UI 输入代次）。
+   */
+  const previewGenRef = useRef(0);
+  const invalidatePreview = () => {
+    previewGenRef.current += 1;
+    setPreview(null);
+    setFallback(null);
+    // 在飞的旧预览请求不再结算 busy（见 doPreview 的代次守卫）→ 此处复位。
+    setBusy((b) => (b === 'preview' ? '' : b));
+  };
 
   const field = editable.find((f) => f.name === fieldName) ?? null;
   const parsed = field ? parseCellValue(rawValue, field.type) : null;
 
   const doPreview = async () => {
     if (!field || !parsed?.ok) return;
+    const gen = ++previewGenRef.current;
     setBusy('preview');
     setError(null);
     setDecision(null);
@@ -82,14 +96,17 @@ export function AttributeEditDialog(props: AttributeEditDialogProps) {
         sessionId, ownerToken, refId, wfids,
         fields: { [field.name]: parsed.value },
       });
+      // F367：输入已变（或已有更新的预览请求）→ 丢弃旧预览。
+      if (gen !== previewGenRef.current) return;
       setPreview(summary);
       // 只读源：G14 typed finding → 提供回退动作（不自造权限判定）。
       const codes = (summary.validation ?? []).map((v) => v.code);
       if (codes.includes('dataset_read_only_source')) setFallback('readonly');
     } catch {
+      if (gen !== previewGenRef.current) return;
       setError(t('edit.previewFailed'));
     } finally {
-      setBusy('');
+      if (gen === previewGenRef.current) setBusy('');
     }
   };
 
@@ -171,7 +188,7 @@ export function AttributeEditDialog(props: AttributeEditDialogProps) {
         ) : (
           <>
             <div className="flex items-center gap-1 pb-1.5">
-              <select aria-label={t('edit.fieldAria')} value={fieldName} onChange={(e) => { setFieldName(e.target.value); setPreview(null); setFallback(null); }} className="h-7 min-w-0 flex-1 rounded-xs border border-edge-subtle bg-surface-panel px-1 text-micro text-ink">
+              <select aria-label={t('edit.fieldAria')} value={fieldName} onChange={(e) => { setFieldName(e.target.value); invalidatePreview(); }} className="h-7 min-w-0 flex-1 rounded-xs border border-edge-subtle bg-surface-panel px-1 text-micro text-ink">
                 <option value="">{t('edit.fieldPh')}</option>
                 {editable.map((f) => (
                   <option key={f.name} value={f.name}>{f.label ?? f.name}{f.unit ? ` [${f.unit}]` : ''}</option>
@@ -179,7 +196,7 @@ export function AttributeEditDialog(props: AttributeEditDialogProps) {
               </select>
               {field ? (
                 field.type === 'boolean' ? (
-                  <select aria-label={t('edit.valueAria')} value={rawValue} onChange={(e) => { setRawValue(e.target.value); setPreview(null); }} className={inputCls}>
+                  <select aria-label={t('edit.valueAria')} value={rawValue} onChange={(e) => { setRawValue(e.target.value); invalidatePreview(); }} className={inputCls}>
                     <option value="">{t('edit.valuePh')}</option>
                     <option value="true">{t('colMenu.boolTrue')}</option>
                     <option value="false">{t('colMenu.boolFalse')}</option>
@@ -191,7 +208,7 @@ export function AttributeEditDialog(props: AttributeEditDialogProps) {
                     value={rawValue}
                     inputMode={field.type === 'number' ? 'decimal' : undefined}
                     placeholder={field.nullable === false ? t('edit.requiredHint') : t('edit.valuePh')}
-                    onChange={(e) => { setRawValue(e.target.value); setPreview(null); }}
+                    onChange={(e) => { setRawValue(e.target.value); invalidatePreview(); }}
                   />
                 )
               ) : (
@@ -249,7 +266,7 @@ export function AttributeEditDialog(props: AttributeEditDialogProps) {
                   <button type="button" disabled={busy !== '' || !preview.committable} data-testid="attribute-edit-approve" className="rounded-xs bg-status-accent-soft px-2 py-1 text-micro text-status-accent disabled:opacity-50" onClick={() => void doCommit()}>
                     {busy === 'commit' ? t('edit.committing') : t('edit.approve')}
                   </button>
-                  <button type="button" disabled={busy !== ''} className="rounded-xs px-2 py-1 text-micro text-ink-secondary hover:bg-surface-hover" onClick={() => { setPreview(null); }}>
+                  <button type="button" disabled={busy !== ''} className="rounded-xs px-2 py-1 text-micro text-ink-secondary hover:bg-surface-hover" onClick={() => { invalidatePreview(); }}>
                     {t('edit.cancel')}
                   </button>
                 </>

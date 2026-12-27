@@ -20,7 +20,9 @@ export default async function PublicationReaderPage({
         </div>
       }
     >
-      <PublicationReaderView code={code} />
+      {/* F362：按 share_code 重挂 —— 客户端从出版物 A 导航到 B 时全部本地态
+          （地图/表格/统计/筛选）随实例重置，不残留 A 的数据。 */}
+      <PublicationReaderView key={code} code={code} />
     </Suspense>
   );
 }
