@@ -147,6 +147,12 @@ function canonicalLegendSvg(spec: LegendSpec | undefined, ink: string): string |
     const str = String(value ?? '');
     return str.length <= limit ? str : `${str.slice(0, Math.max(1, limit - 1))}…`;
   };
+  // F361：count/valid_pairs/class_index/output 来自不可信 MapSpec（TS 类型运行时无效），
+  // 一律归一为有限数值字符串再插入 SVG 属性或 <text>，杜绝存储型标记/脚本注入。
+  const num = (value: unknown, fallback = 0): string => {
+    const n = typeof value === 'number' ? value : Number(value);
+    return Number.isFinite(n) ? String(n) : String(fallback);
+  };
   const fullRow = String(s.axes?.row?.label ?? s.label_b ?? '');
   const fullCol = String(s.axes?.col?.label ?? s.label_a ?? '');
   const fullMeasureNote = String(s.measure?.unit_note ?? '');
@@ -170,16 +176,16 @@ function canonicalLegendSvg(spec: LegendSpec | undefined, ink: string): string |
       const sc = i % n;
       const x = 34 + sc * cell;
       const y = 20 + sr * cell;
-      const tip = `#${c.class_index} · ${c.col_interval?.label ?? ''} / ${c.row_interval?.label ?? ''} · n=${c.count}${c.empty ? ' · empty' : ''}`;
+      const tip = `#${num(c.class_index, i)} · ${c.col_interval?.label ?? ''} / ${c.row_interval?.label ?? ''} · n=${num(c.count)}${c.empty ? ' · empty' : ''}`;
       parts.push(
         `<rect x="${x}" y="${y}" width="${cell - 1}" height="${cell - 1}" fill="${escapeSvgText(c.color)}" ` +
-        `data-g41-cell="${c.class_index}" data-g41-count="${c.count}" data-g41-empty="${c.empty ? 'true' : 'false'}">` +
+        `data-g41-cell="${num(c.class_index, i)}" data-g41-count="${num(c.count)}" data-g41-empty="${c.empty ? 'true' : 'false'}">` +
         `<title>${escapeSvgText(tip)}</title></rect>`,
       );
-      parts.push(`<text x="${x + 2}" y="${y + cell - 4}" font-size="7" fill="#1e293b">${c.count}</text>`);
+      parts.push(`<text x="${x + 2}" y="${y + cell - 4}" font-size="7" fill="#1e293b">${num(c.count)}</text>`);
     });
     parts.push(`<text x="34" y="${20 + grid + 12}" font-size="9" fill="${escapeSvgText(ink)}"><title>${escapeSvgText(fullCol)}</title>→${escapeSvgText(short(fullCol, 20))}</text>`);
-    parts.push(`<text x="0" y="${20 + grid + 26}" font-size="8" fill="${escapeSvgText(ink)}">pairs=${s.counts?.valid_pairs ?? 0} · ${escapeSvgText(s.missing?.label ?? 'no data')}:${s.missing?.count ?? 0} · ${escapeSvgText(s.axes?.col?.unit ?? '—')}/${escapeSvgText(s.axes?.row?.unit ?? '—')} · ${escapeSvgText(s.boundary_rule ?? '')}</text>`);
+    parts.push(`<text x="0" y="${20 + grid + 26}" font-size="8" fill="${escapeSvgText(ink)}">pairs=${num(s.counts?.valid_pairs)} · ${escapeSvgText(s.missing?.label ?? 'no data')}:${num(s.missing?.count)} · ${escapeSvgText(s.axes?.col?.unit ?? '—')}/${escapeSvgText(s.axes?.row?.unit ?? '—')} · ${escapeSvgText(s.boundary_rule ?? '')}</text>`);
     parts.push('</g>');
     return parts.join('');
   }
@@ -203,7 +209,9 @@ function canonicalLegendSvg(spec: LegendSpec | undefined, ink: string): string |
       parts.push(`<text x="0" y="${44 + i * 13}" font-size="8" fill="${escapeSvgText(ink)}">${escapeSvgText(line)}</text>`);
     });
     (s.buckets ?? []).slice(0, 10).forEach((b, i) => {
-      parts.push(`<rect x="${i * 15}" y="${44 + lines.length * 13 + 4}" width="14" height="11" fill="#64748b" fill-opacity="${Math.min(1, Math.max(0.05, b.output))}" data-g41-bucket="${escapeSvgText(b.key)}" data-g41-bucket-count="${b.count}" />`);
+      const op = Number(b.output);
+      const fillOpacity = Number.isFinite(op) ? Math.min(1, Math.max(0.05, op)) : 0.5;
+      parts.push(`<rect x="${i * 15}" y="${44 + lines.length * 13 + 4}" width="14" height="11" fill="#64748b" fill-opacity="${num(fillOpacity, 0.5)}" data-g41-bucket="${escapeSvgText(String(b.key))}" data-g41-bucket-count="${num(b.count)}" />`);
     });
     parts.push('</g>');
     return parts.join('');

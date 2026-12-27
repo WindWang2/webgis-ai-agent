@@ -20,6 +20,15 @@ from app.tools.worldbank_tools import (
     shared_legend,
 )
 
+
+@pytest.fixture(autouse=True)
+def _no_ambient_boundary_proxy(monkeypatch):
+    """隔离本机环境代理配置（F364 后代理存在会启用国界白名单，测试默认直连语义）。"""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "HTTPS_PROXY", None, raising=False)
+    monkeypatch.setattr(settings, "HTTP_PROXY", None, raising=False)
+
 _PAYLOAD = [
     {"page": 1, "pages": 1, "per_page": 400, "total": 3},
     [

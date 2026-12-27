@@ -20,8 +20,8 @@
 set -eu
 
 # 生产凭据落盘必须 0600：默认 umask 022 会把 .env.Priv 写成 0644（runner
-# 上任意本地用户可读 DB/Redis/JWT 口令）。远端主机侧由 workflow 在 scp 后
-# 显式 chmod 600 收紧。
+# 上任意本地用户可读 DB/Redis/JWT 口令）。远端主机侧由 workflow 经 SSH
+# stdin + 远端 umask 077 + mktemp 私有临时文件原子 mv 落盘（F321），不经 scp。
 umask 077
 
 printf 'DB_PWD=%s\nREDIS_PASSWORD=%s\nJWT_SECRET_KEY=%s\nLLM_API_KEY=%s\nCORS_ORIGINS=%s\nMETRICS_TOKEN=%s\n' \

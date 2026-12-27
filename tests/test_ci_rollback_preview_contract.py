@@ -74,27 +74,29 @@ def test_env_priv_example_exposes_webgis_image_template():
 
 
 def test_deploy_steps_chmod_env_priv_on_host():
-    """生产 .env.Priv 传输全程不得出现 0644 中间态 —— scp（不带 -p）远端
-    按 umask 022 落成 0644，主机任意本地用户可读全部生产凭据。deploy-prod
-    与 rollback 都必须走 .incoming + 0600 + 原子替换（TOCTOU 收紧，
-    pre-landing review）。"""
+    """生产 .env.Priv 传输全程不得出现 0644 中间态（F321 契约）。
+
+    旧方案 `scp .env.Priv` 不带 `-p`，远端按 umask 022 把 `.incoming` 落为 0644，
+    下一次独立 SSH 握手才 chmod 600 —— 中间留秒级 0644 窗口。
+    新契约：deploy-prod 与 rollback 都禁止 scp `.env.Priv`，改为单条 SSH 标准输入
+    写入：远端先 `umask 077`，再 `mktemp` 建私有 0600 临时文件、原子 `mv -f` 到
+    `~/.env.Priv`。
+    """
     for job, step_name in (
         ("deploy-prod", "Deploy to Server via SSH"),
         ("rollback", "Deploy Rollback via SSH"),
     ):
         run = _step(job, step_name)["run"]
-        scp_at = run.find("scp .env.Priv")
-        assert scp_at != -1, f"{job} 必须传输 .env.Priv 到生产主机"
-        # 直落 ~/.env.Priv（0644 中间态）被禁止：必须先落 .incoming
-        assert "scp .env.Priv ${{ vars.SSH_HOST }}:~/\n" not in run, (
-            f"{job} 不得把 .env.Priv 直 scp 到 ~/（0644 中间态窗口）"
-        )
-        tighten = "chmod 600 ~/.env.Priv.incoming && mv -f ~/.env.Priv.incoming ~/.env.Priv"
-        tighten_at = run.find(tighten)
-        assert tighten_at != -1, (
-            f"{job} 必须在远端收紧 .incoming 为 0600 后原子替换 ~/.env.Priv"
-        )
-        assert tighten_at > scp_at, f"{job} 的收紧替换必须在 scp .env.Priv 之后"
+        assert "scp .env.Priv" not in run, f"{job} 不得用 scp 落 .env.Priv（远端 umask 0644 窗口）"
+        assert ".env.Priv.incoming" not in run, f"{job} 不得遗留共享名 .incoming 文件"
+        assert "umask 077" in run, f"{job} 远端写入前必须先 umask 077"
+        umask_at = run.find("umask 077")
+        mktemp_at = run.find("mktemp ~/.env.Priv.")
+        cat_at = run.find('cat > "$t"')
+        mv_at = run.find('mv -f "$t" ~/.env.Priv')
+        assert -1 not in (mktemp_at, cat_at, mv_at), f"{job} 缺少 mktemp/cat/mv 原子落盘链"
+        assert umask_at < mktemp_at < cat_at < mv_at, f"{job} 顺序必须为 umask→mktemp→cat→mv"
+        assert "< .env.Priv" in run, f"{job} 必须经本地 stdin 重定向传 .env.Priv 内容"
 
 
 def test_rollback_requires_explicit_master_dispatch_input():
