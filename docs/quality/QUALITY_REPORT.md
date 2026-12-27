@@ -6,11 +6,13 @@
 
 ## Capability Coverage（QualityManifest）
 
-- tools 699 · algorithms 276 · capabilities 238 · artifact_types 24 · recipes 166
-- 描述符富化闸：**PASS**（可执行工具 699）
+- tools 711 · algorithms 276 · capabilities 238 · artifact_types 24 · recipes 166
+- 描述符富化闸：**PASS**（可执行工具 711）
 
 | finding code | count |
 |---|---|
+| TOOL_DESCRIPTOR_INCOMPLETE | 9 |
+| TOOL_UNTESTED | 1 |
 
 ## Contract Drift
 

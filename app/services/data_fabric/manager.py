@@ -181,14 +181,24 @@ class DataFabricManager:
 
     @classmethod
     def probe_profile(cls, profile: ConnectionProfile) -> DataFabricHealth:
-        """Lightweight probe for a ConnectionProfile."""
+        """Lightweight probe for a ConnectionProfile.
+
+        F297：probe 出口对所有适配器 health 集中做脱敏兜底（details 递归 URL/敏感键
+        脱敏；message 中内嵌 URL 的 userinfo / 敏感 query 值打码），防新适配器漏脱敏。
+        """
         try:
             adapter = cls.get_adapter(profile)
-            return adapter.health()
+            health = adapter.health()
+            clean = health.model_copy(update={
+                "details": DataFabricSecurity.sanitize_metadata(health.details or {}),
+                "message": DataFabricSecurity.redact_urls_in_text(health.message or ""),
+            })
+            return clean
         except Exception as e:
+            safe_msg = DataFabricSecurity.redact_urls_in_text(f"Adapter creation failed: {e}")
             return DataFabricHealth(
                 status="unreachable",
-                message=f"Adapter creation failed: {e}",
+                message=safe_msg or "Adapter creation failed",
             )
 
     @classmethod
@@ -501,10 +511,13 @@ class DataFabricManager:
         # ADR-0352 WP1（P2-F-1 遗留收口）：cursor 分页查询强制
         # 「has_more=True ⇒ next_cursor 非空」；不能产游标的适配器诚实降级。
         result = apply_cursor_page_invariant(result, query_spec)
-        if result.metadata:
+        if result.metadata or result.data is not None:
             # F219：adapter metadata 出口递归脱敏（URL query 凭证/userinfo）。
+            # F298：result.data 同样递归脱敏兜底（适配器出口自报字段不能绕过）。
             result = result.model_copy(update={
-                "metadata": DataFabricSecurity.sanitize_metadata(result.metadata)
+                "metadata": DataFabricSecurity.sanitize_metadata(result.metadata or {}),
+                "data": (DataFabricSecurity.sanitize_metadata(result.data)
+                         if result.data is not None else None),
             })
         return result
 
@@ -598,10 +611,11 @@ class DataFabricManager:
         enforce_result_bounds(result.features)
         # ADR-0352 WP1：cursor 分页不变量与 sync 查询漏斗同口径（两面统一）。
         result = apply_cursor_page_invariant(result, query_spec)
-        if result.metadata:
-            # F219：adapter metadata 出口递归脱敏（URL query 凭证/userinfo）。
+        if result.metadata or result.data is not None:
             result = result.model_copy(update={
-                "metadata": DataFabricSecurity.sanitize_metadata(result.metadata)
+                "metadata": DataFabricSecurity.sanitize_metadata(result.metadata or {}),
+                "data": (DataFabricSecurity.sanitize_metadata(result.data)
+                         if result.data is not None else None),
             })
         return result
 

@@ -476,6 +476,17 @@ class DataFabricSecurity:
         return DataFabricSecurity._redact_query_values(
             match.group(1) + hostport + url[match.end():])
 
+    @staticmethod
+    def redact_urls_in_text(text: Optional[str]) -> Optional[str]:
+        """F297：脱敏散文消息中内嵌的 URL（redact_url 只处理整串为 URL 的情况）。"""
+        if not text or not isinstance(text, str):
+            return text
+        return re.sub(
+            r"[a-zA-Z][a-zA-Z0-9+.\-]*://[^\s'\"<>]+",
+            lambda m: DataFabricSecurity.redact_url(m.group(0)) or m.group(0),
+            text,
+        )
+
     # F219：查询结果 metadata 可携带嵌套 URL；出口递归脱敏（URL 凭证/敏感键）。
     _METADATA_SENSITIVE_KEY_RE = re.compile(
         r"(?i)(token|secret|passw|signature|credential|authorization|"

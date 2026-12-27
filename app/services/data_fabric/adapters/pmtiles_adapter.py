@@ -1057,7 +1057,9 @@ class PMTilesAdapter(GeospatialDataSourceAdapter):
             target_zoom = query_spec.zoom if query_spec.zoom is not None else meta.get("min_zoom", 0)
             query_bbox = query_spec.bbox or descriptor.bbox
             data = {
-                "tile_source": self.endpoint or f"pmtiles://{dataset_id}",
+                # F298：tile_source 回显 endpoint 必须脱敏（userinfo + 敏感 query 值）
+                "tile_source": (DataFabricSecurity.redact_url(self.endpoint)
+                                if self.endpoint else f"pmtiles://{dataset_id}"),
                 "target_zoom": target_zoom,
                 "query_bbox": query_bbox,
                 "bounds": descriptor.bbox,

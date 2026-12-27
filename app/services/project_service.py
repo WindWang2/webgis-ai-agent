@@ -764,6 +764,11 @@ class ProjectService:
         ).scalar_one_or_none()
         if not workflow:
             return None
+        # F296：普通编辑器 PUT 不得绕过模板发布角色与会签审批直接改已发布模板图
+        # （与 workflow_templates.py 条件修订保存 is_template -> 404 守卫对称）。
+        from app.services.workflow_runtime.templates import is_template
+        if is_template(workflow):
+            return None
 
         prev_fp = compute_graph_fingerprint(workflow.graph_spec or {})
         if name is not None:

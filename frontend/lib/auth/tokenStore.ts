@@ -26,6 +26,7 @@ const STORAGE_KEY = 'webgis_auth';
 const AUTH_BYPASS =
   process.env.NODE_ENV !== 'production' &&
   process.env.NEXT_PUBLIC_AUTH_DISABLED === 'true';
+const DESKTOP_LOCAL_USER_ID = 'desktop-local';
 const AUTH_BYPASS_USER: AuthUser = {
   id: 'test-admin',
   username: 'test-admin',
@@ -209,9 +210,22 @@ function persist(next: StoredAuth | null): void {
   });
 }
 
+/** F292：桌面壳一次性本地令牌（仅 Electron preload 可见；非桌面环境恒 null）。 */
+function getDesktopLocalToken(): string | null {
+  if (!isBrowser()) return null;
+  const bridge = (window as unknown as { agentDesktop?: { getLocalToken?: () => unknown } }).agentDesktop;
+  if (!bridge || typeof bridge.getLocalToken !== 'function') return null;
+  try {
+    const v = bridge.getLocalToken();
+    return typeof v === 'string' && v ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Current access token, or null when signed out. */
 export function getAccessToken(): string | null {
-  return load()?.accessToken ?? null;
+  return load()?.accessToken ?? getDesktopLocalToken();
 }
 
 /** Current refresh token (null for anonymous sessions). */
@@ -223,6 +237,15 @@ export function getRefreshToken(): string | null {
 export function getAuthUser(): AuthUser | null {
   const stored = load()?.user ?? null;
   if (stored) return stored;
+  if (getDesktopLocalToken()) {
+    return {
+      id: DESKTOP_LOCAL_USER_ID,
+      username: 'desktop-local',
+      email: 'desktop-local@local.test',
+      full_name: '桌面本地访问',
+      role: 'admin',
+    };
+  }
   return AUTH_BYPASS ? AUTH_BYPASS_USER : null;
 }
 

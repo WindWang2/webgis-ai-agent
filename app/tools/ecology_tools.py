@@ -169,7 +169,7 @@ def register_ecology_tools(registry: ToolRegistry):
 
         try:
             with rasterio_env():
-                with rasterio.open(path) as src:
+                with rasterio.open(path, driver="GTiff") as src:
                     RasterResourceGuard.check_grid(
                         src.width, src.height, num_bands=src.count)
                     estimated = (int(src.width) * int(src.height)

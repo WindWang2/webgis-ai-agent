@@ -1488,7 +1488,8 @@
     "tests/unit/test_network_accessibility_v2.py",
     "tests/unit/test_network_analyst.py",
     "tests/unit/test_network_mclp.py",
-    "tests/unit/test_network_science_vnext.py"
+    "tests/unit/test_network_science_vnext.py",
+    "tests/unit/test_r4_network_fixes.py"
    ],
    "uncertainty_outputs": []
   },
@@ -6404,6 +6405,7 @@
     "tests/unit/test_network_issue540_perf_fixes.py",
     "tests/unit/test_network_issue582_trim_cap.py",
     "tests/unit/test_network_science_vnext.py",
+    "tests/unit/test_r4_network_fixes.py",
     "tests/unit/test_runtime_v2_manifest.py",
     "tests/unit/test_service_area_correctness.py",
     "tests/unit/test_service_area_unit.py"
@@ -6447,9 +6449,9 @@
   }
  ],
  "behavioral": {
-  "dispatch": 355,
-  "mention": 344,
-  "none": 0
+  "dispatch": 356,
+  "mention": 354,
+  "none": 1
  },
  "capabilities": [
   {
@@ -6494,6 +6496,7 @@
     "tests/unit/test_network_mclp.py",
     "tests/unit/test_network_science_vnext.py",
     "tests/unit/test_pi_decision_wiring.py",
+    "tests/unit/test_r4_network_fixes.py",
     "tests/unit/test_runtime_v2_manifest.py",
     "tests/unit/test_semantic_gis_intelligence.py",
     "tests/unit/test_temporal_accessibility.py",
@@ -6977,7 +6980,10 @@
     "tests/unit/lib/test_geometry_ops.py",
     "tests/unit/lib/test_geometry_ops_hardening.py",
     "tests/unit/lib/test_geometry_science_vnext.py",
+    "tests/unit/lib/test_idw_contours.py",
+    "tests/unit/test_analysis_rerun_route.py",
     "tests/unit/test_network_hardening.py",
+    "tests/unit/test_r4_network_fixes.py",
     "tests/unit/test_spatial_analyzer_module.py"
    ]
   },
@@ -8791,7 +8797,8 @@
     "tests/unit/project_exchange/test_untrusted_zip.py",
     "tests/unit/project_exchange/test_verify.py",
     "tests/unit/project_exchange/test_writer.py",
-    "tests/unit/test_project_exchange_session_owner.py"
+    "tests/unit/test_project_exchange_session_owner.py",
+    "tests/unit/test_r5_review_fixes_batch_auth_workflow.py"
    ]
   },
   {
@@ -9408,6 +9415,7 @@
     "tests/unit/test_network_issue540_perf_fixes.py",
     "tests/unit/test_network_issue582_trim_cap.py",
     "tests/unit/test_network_science_vnext.py",
+    "tests/unit/test_r4_network_fixes.py",
     "tests/unit/test_runtime_v2_manifest.py",
     "tests/unit/test_service_area_correctness.py",
     "tests/unit/test_service_area_unit.py"
@@ -9811,7 +9819,9 @@
    "producer_algorithms": [],
    "status": "planned",
    "supports_large_data": true,
-   "tests": []
+   "tests": [
+    "tests/unit/test_solar_shadow.py"
+   ]
   },
   {
    "category": "analysis",
@@ -10412,6 +10422,7 @@
    "status": "native",
    "supports_large_data": true,
    "tests": [
+    "tests/unit/python_exec/test_r4_sandbox_hardening.py",
     "tests/unit/test_python_exec_adversarial.py",
     "tests/unit/test_python_exec_sandbox.py"
    ]
@@ -10464,27 +10475,129 @@
   "algorithms": 276,
   "artifact_types": 24,
   "capabilities": 238,
-  "findings": 0,
+  "findings": 10,
   "recipes": 166,
-  "tools": 699
+  "tools": 711
  },
- "findings": [],
+ "findings": [
+  {
+   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
+   "detail": "missing descriptor fields: capabilities",
+   "domain": "tools",
+   "severity": "low",
+   "subject": "building_solar_shadow",
+   "surface": "tools"
+  },
+  {
+   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
+   "detail": "missing descriptor fields: capabilities",
+   "domain": "tools",
+   "severity": "low",
+   "subject": "concave_hull",
+   "surface": "tools"
+  },
+  {
+   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
+   "detail": "missing descriptor fields: capabilities",
+   "domain": "tools",
+   "severity": "low",
+   "subject": "dorling_cartogram",
+   "surface": "tools"
+  },
+  {
+   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
+   "detail": "missing descriptor fields: capabilities",
+   "domain": "tools",
+   "severity": "low",
+   "subject": "fetch_external_table",
+   "surface": "tools"
+  },
+  {
+   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
+   "detail": "missing descriptor fields: capabilities",
+   "domain": "tools",
+   "severity": "low",
+   "subject": "idw_contours",
+   "surface": "tools"
+  },
+  {
+   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
+   "detail": "missing descriptor fields: capabilities",
+   "domain": "tools",
+   "severity": "low",
+   "subject": "lorenz_gini",
+   "surface": "tools"
+  },
+  {
+   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
+   "detail": "missing descriptor fields: capabilities",
+   "domain": "tools",
+   "severity": "low",
+   "subject": "nearest_distance_to_lines",
+   "surface": "tools"
+  },
+  {
+   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
+   "detail": "missing descriptor fields: capabilities",
+   "domain": "tools",
+   "severity": "low",
+   "subject": "stac_imagery_search",
+   "surface": "tools"
+  },
+  {
+   "code": "TOOL_DESCRIPTOR_INCOMPLETE",
+   "detail": "missing descriptor fields: capabilities",
+   "domain": "tools",
+   "severity": "low",
+   "subject": "suitability_grid",
+   "surface": "tools"
+  },
+  {
+   "code": "TOOL_UNTESTED",
+   "detail": "registered tool without any static test reference",
+   "domain": "tools",
+   "severity": "medium",
+   "subject": "osrm_trip",
+   "surface": "tools"
+  }
+ ],
  "findings_ratchet": {
-  "behavioral_dispatch": 355,
+  "behavioral_dispatch": 356,
   "expired_waivers": [],
   "min_behavioral_dispatch": 347,
-  "pass": true,
-  "violations": [],
+  "pass": false,
+  "violations": [
+   {
+    "baseline": 0,
+    "code": "TOOL_DESCRIPTOR_INCOMPLETE",
+    "current": 9
+   },
+   {
+    "baseline": 0,
+    "code": "TOOL_UNTESTED",
+    "current": 1
+   }
+  ],
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "b67b49a1e6d5319dd52bc375c47c1f663dadd06f589199b892019e22cd9dc143",
+ "fingerprint": "5e94be2f8fdd67b192df840eaa5366a0480631f58e396b88503d46522eb7e054",
  "gate": {
   "fields": {
    "capabilities": {
-    "coverage": 100,
-    "missing": [],
-    "missing_count": 0,
+    "coverage": 99,
+    "missing": [
+     "building_solar_shadow",
+     "concave_hull",
+     "dorling_cartogram",
+     "fetch_external_table",
+     "idw_contours",
+     "lorenz_gini",
+     "nearest_distance_to_lines",
+     "stac_imagery_search",
+     "suitability_grid"
+    ],
+    "missing_count": 9,
     "pass": true,
     "threshold": 95
    },
@@ -10518,7 +10631,7 @@
    }
   },
   "pass": true,
-  "total": 699
+  "total": 711
  },
  "manifest_version": 2,
  "recipes": {
@@ -10951,6 +11064,38 @@
    "tier": 2
   },
   {
+   "behavior": "mention",
+   "capabilities": [
+    "thematic_cartography"
+   ],
+   "deterministic": true,
+   "execution_policy": "thread",
+   "latency_class": "medium",
+   "memory_class": "medium",
+   "name": "bivariate_choropleth",
+   "requires_confirmation": false,
+   "scale_class": "medium",
+   "side_effect": "deterministic_compute",
+   "status": "stable",
+   "tags": [
+    "双变量",
+    "bivariate",
+    "choropleth",
+    "分级设色",
+    "矩阵图例",
+    "3x3"
+   ],
+   "tests": [
+    "tests/cartography/golden_corpus/corpus.py",
+    "tests/cartography/test_carto_ir_corpus_v1.py",
+    "tests/cartography/test_v4_cartography_libs.py",
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
+    "tests/unit/lib/test_bivariate_choropleth_tool.py",
+    "tests/unit/lib/test_bivariate_display_integration.py"
+   ],
+   "tier": 2
+  },
+  {
    "behavior": "dispatch",
    "capabilities": [
     "join_count_statistics"
@@ -11316,6 +11461,35 @@
    "tier": 2
   },
   {
+   "behavior": "mention",
+   "capabilities": [],
+   "deterministic": true,
+   "execution_policy": "async",
+   "flags": [
+    "descriptor_incomplete"
+   ],
+   "latency_class": "medium",
+   "memory_class": "medium",
+   "name": "building_solar_shadow",
+   "requires_confirmation": false,
+   "scale_class": "medium",
+   "side_effect": "state_mutation",
+   "status": "stable",
+   "tags": [
+    "阴影",
+    "日照",
+    "shadow",
+    "solar",
+    "3d",
+    "建筑",
+    "太阳"
+   ],
+   "tests": [
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py"
+   ],
+   "tier": 2
+  },
+  {
    "behavior": "dispatch",
    "capabilities": [
     "plan_workflow_orchestration"
@@ -11504,6 +11678,7 @@
     "tests/unit/gis/test_algo_conformance_v2.py",
     "tests/unit/lib/test_geo_analysis_vector.py",
     "tests/unit/test_advanced_spatial_crs_1110.py",
+    "tests/unit/test_analysis_rerun_route.py",
     "tests/unit/test_spatial_tools_crs_passthrough_review.py",
     "tests/unit/test_v5_acceptance_scenarios.py"
    ],
@@ -11929,6 +12104,33 @@
    "tier": 2
   },
   {
+   "behavior": "mention",
+   "capabilities": [],
+   "deterministic": true,
+   "execution_policy": "thread",
+   "flags": [
+    "descriptor_incomplete"
+   ],
+   "latency_class": "fast",
+   "memory_class": "medium",
+   "name": "concave_hull",
+   "requires_confirmation": false,
+   "scale_class": "medium",
+   "side_effect": "deterministic_compute",
+   "status": "stable",
+   "tags": [
+    "凹包",
+    "concave hull",
+    "商圈边界",
+    "簇边界",
+    "包络"
+   ],
+   "tests": [
+    "tests/unit/test_analysis_rerun_route.py"
+   ],
+   "tier": 2
+  },
+  {
    "behavior": "dispatch",
    "capabilities": [
     "zonal_statistics"
@@ -12072,7 +12274,10 @@
     "tests/unit/lib/test_geometry_ops.py",
     "tests/unit/lib/test_geometry_ops_hardening.py",
     "tests/unit/lib/test_geometry_science_vnext.py",
+    "tests/unit/lib/test_idw_contours.py",
+    "tests/unit/test_analysis_rerun_route.py",
     "tests/unit/test_network_hardening.py",
+    "tests/unit/test_r4_network_fixes.py",
     "tests/unit/test_spatial_analyzer_module.py"
    ],
    "tier": 2
@@ -12207,6 +12412,7 @@
     "tests/unit/gis_harness/test_skill_job_prepare_v1.py",
     "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
     "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
+    "tests/unit/lib/test_idw_contours_display_contract.py",
     "tests/unit/test_argument_normalization.py",
     "tests/unit/test_cartography.py",
     "tests/unit/test_geojson_envelope_unwrap.py",
@@ -12803,6 +13009,35 @@
    "tier": 2
   },
   {
+   "behavior": "mention",
+   "capabilities": [],
+   "deterministic": true,
+   "execution_policy": "async",
+   "flags": [
+    "descriptor_incomplete"
+   ],
+   "latency_class": "medium",
+   "memory_class": "medium",
+   "name": "dorling_cartogram",
+   "requires_confirmation": false,
+   "scale_class": "medium",
+   "side_effect": "state_mutation",
+   "status": "stable",
+   "tags": [
+    "dorling",
+    "cartogram",
+    "变形",
+    "圆",
+    "人口",
+    "力导向"
+   ],
+   "tests": [
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
+    "tests/unit/test_dorling_tools.py"
+   ],
+   "tier": 2
+  },
+  {
    "behavior": "dispatch",
    "capabilities": [
     "emerging_hotspot_analysis"
@@ -12973,9 +13208,12 @@
     "tests/test_prompt_tool_name_integrity_438.py",
     "tests/unit/extensions_platform/test_worker_projection_v3.py",
     "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
+    "tests/unit/python_exec/test_r4_flow_save_fixes.py",
+    "tests/unit/python_exec/test_r4_tool_run_lock_env.py",
     "tests/unit/python_exec/test_runs_orchestration.py",
     "tests/unit/python_exec/test_runs_sandbox_e2e.py",
     "tests/unit/python_exec/test_to_workflow.py",
+    "tests/unit/test_analysis_rerun_route.py",
     "tests/unit/test_geodesy_overlay_tool.py",
     "tests/unit/test_python_exec_adversarial.py",
     "tests/unit/test_python_exec_sandbox.py",
@@ -13224,8 +13462,37 @@
     "tests/unit/test_fetch_json_content_type.py",
     "tests/unit/test_public_fetch_boundary.py",
     "tests/unit/test_public_fetch_tools.py",
+    "tests/unit/test_r4_platform_fixes.py",
     "tests/unit/test_ssrf_resolver_fake_ip.py",
     "tests/unit/test_tool_description_guardrail.py"
+   ],
+   "tier": 2
+  },
+  {
+   "behavior": "mention",
+   "capabilities": [],
+   "deterministic": false,
+   "execution_policy": "async",
+   "flags": [
+    "descriptor_incomplete"
+   ],
+   "latency_class": "medium",
+   "memory_class": "light",
+   "name": "fetch_external_table",
+   "requires_confirmation": false,
+   "scale_class": "small",
+   "side_effect": "cacheable_read",
+   "status": "stable",
+   "tags": [
+    "公开API",
+    "fetch",
+    "csv",
+    "dat",
+    "表格",
+    "外部数据"
+   ],
+   "tests": [
+    "tests/unit/test_public_fetch_tools.py"
    ],
    "tier": 2
   },
@@ -13497,7 +13764,7 @@
    "tier": 2
   },
   {
-   "behavior": "mention",
+   "behavior": "dispatch",
    "capabilities": [
     "terrain_hydrology"
    ],
@@ -13519,7 +13786,8 @@
    ],
    "tests": [
     "tests/unit/lib/test_terrain_science_vnext.py",
-    "tests/unit/lib/test_terrain_v3.py"
+    "tests/unit/lib/test_terrain_v3.py",
+    "tests/unit/test_r4_terrain_fixes.py"
    ],
    "tier": 2
   },
@@ -13795,6 +14063,7 @@
     "biodiversity"
    ],
    "tests": [
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
     "tests/unit/test_biodiversity_tools.py"
    ],
    "tier": 2
@@ -15592,6 +15861,36 @@
    "tier": 2
   },
   {
+   "behavior": "mention",
+   "capabilities": [],
+   "deterministic": true,
+   "execution_policy": "thread",
+   "flags": [
+    "descriptor_incomplete"
+   ],
+   "latency_class": "slow",
+   "memory_class": "heavy",
+   "name": "idw_contours",
+   "requires_confirmation": false,
+   "scale_class": "large",
+   "side_effect": "deterministic_compute",
+   "status": "stable",
+   "tags": [
+    "等值线",
+    "等值面",
+    "idw",
+    "插值",
+    "contour",
+    "isolines",
+    "isobands"
+   ],
+   "tests": [
+    "tests/unit/lib/test_idw_contours.py",
+    "tests/unit/lib/test_idw_contours_display_contract.py"
+   ],
+   "tier": 2
+  },
+  {
    "behavior": "dispatch",
    "capabilities": [
     "spatial_interpolation"
@@ -16206,6 +16505,7 @@
     "tests/unit/lib/test_density.py",
     "tests/unit/lib/test_density_hardening.py",
     "tests/unit/lib/test_density_isotropy_cap.py",
+    "tests/unit/lib/test_idw_contours_display_contract.py",
     "tests/unit/test_isoline_contour_cartography.py",
     "tests/unit/test_spatial_analyzer_module.py",
     "tests/unit/test_strict_annotation_dispatch_probes.py"
@@ -16818,6 +17118,34 @@
   },
   {
    "behavior": "mention",
+   "capabilities": [],
+   "deterministic": true,
+   "execution_policy": "thread",
+   "flags": [
+    "descriptor_incomplete"
+   ],
+   "latency_class": "fast",
+   "memory_class": "light",
+   "name": "lorenz_gini",
+   "requires_confirmation": false,
+   "scale_class": "small",
+   "side_effect": "deterministic_compute",
+   "status": "stable",
+   "tags": [
+    "洛伦兹",
+    "基尼",
+    "gini",
+    "lorenz",
+    "公平性",
+    "inequality"
+   ],
+   "tests": [
+    "tests/test_geo_primitives_v2.py"
+   ],
+   "tier": 2
+  },
+  {
+   "behavior": "mention",
    "capabilities": [
     "terrain_wetness_indices"
    ],
@@ -16838,7 +17166,8 @@
     "侵蚀制图"
    ],
    "tests": [
-    "tests/unit/lib/test_terrain_hydrology_v2.py"
+    "tests/unit/lib/test_terrain_hydrology_v2.py",
+    "tests/unit/test_r4_terrain_fixes.py"
    ],
    "tier": 2
   },
@@ -17619,6 +17948,33 @@
    "tier": 2
   },
   {
+   "behavior": "mention",
+   "capabilities": [],
+   "deterministic": true,
+   "execution_policy": "thread",
+   "flags": [
+    "descriptor_incomplete"
+   ],
+   "latency_class": "fast",
+   "memory_class": "medium",
+   "name": "nearest_distance_to_lines",
+   "requires_confirmation": false,
+   "scale_class": "medium",
+   "side_effect": "deterministic_compute",
+   "status": "stable",
+   "tags": [
+    "near",
+    "最近邻",
+    "距离",
+    "邻域分析",
+    "proximity"
+   ],
+   "tests": [
+    "tests/test_geo_primitives_v2.py"
+   ],
+   "tier": 2
+  },
+  {
    "behavior": "dispatch",
    "capabilities": [
     "closest_facility"
@@ -17757,6 +18113,7 @@
     "tests/unit/test_network_analyst.py",
     "tests/unit/test_network_mclp.py",
     "tests/unit/test_network_science_vnext.py",
+    "tests/unit/test_r4_network_fixes.py",
     "tests/unit/test_runtime_v2_manifest.py",
     "tests/unit/test_semantic_gis_intelligence.py",
     "tests/unit/test_strict_annotation_dispatch_probes.py"
@@ -17932,6 +18289,7 @@
     "tests/unit/test_network_science_vnext.py",
     "tests/unit/test_od_matrix_correctness.py",
     "tests/unit/test_quality_dedup.py",
+    "tests/unit/test_r4_network_fixes.py",
     "tests/unit/test_runtime_v2_manifest.py",
     "tests/unit/test_strict_annotation_dispatch_probes.py"
    ],
@@ -17974,6 +18332,7 @@
     "tests/unit/test_network_issue540_perf_fixes.py",
     "tests/unit/test_network_issue582_trim_cap.py",
     "tests/unit/test_network_science_vnext.py",
+    "tests/unit/test_r4_network_fixes.py",
     "tests/unit/test_runtime_v2_manifest.py",
     "tests/unit/test_service_area_correctness.py",
     "tests/unit/test_service_area_unit.py"
@@ -18259,6 +18618,35 @@
     "tests/unit/test_geodesy_overlay_tool.py",
     "tests/unit/test_osrm_routing.py"
    ],
+   "tier": 2
+  },
+  {
+   "behavior": "none",
+   "capabilities": [
+    "external_route_planning"
+   ],
+   "deterministic": false,
+   "execution_policy": "async",
+   "flags": [
+    "untested"
+   ],
+   "latency_class": "medium",
+   "memory_class": "light",
+   "name": "osrm_trip",
+   "requires_confirmation": false,
+   "scale_class": "small",
+   "side_effect": "cacheable_read",
+   "status": "stable",
+   "tags": [
+    "tsp",
+    "旅行商",
+    "配送",
+    "闭环",
+    "路线优化",
+    "osrm",
+    "trip"
+   ],
+   "tests": [],
    "tier": 2
   },
   {
@@ -18920,6 +19308,7 @@
    "tests": [
     "tests/integration/test_python_code_execution_e2e.py",
     "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
+    "tests/unit/python_exec/test_r4_tool_run_lock_env.py",
     "tests/unit/test_python_tools_contract.py"
    ],
    "tier": 2
@@ -19398,6 +19787,7 @@
     "tests/unit/test_geocompute_v8_fabric.py",
     "tests/unit/test_geocompute_v8_partition.py",
     "tests/unit/test_partition_exact_semantics.py",
+    "tests/unit/test_r4_raster_math_fixes.py",
     "tests/unit/test_raster_calculator_windowed.py",
     "tests/unit/test_raster_large_windowed.py",
     "tests/unit/test_raster_math_hardening.py",
@@ -20159,6 +20549,7 @@
     "route with poi"
    ],
    "tests": [
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
     "tests/unit/test_trip_planning.py"
    ],
    "tier": 2
@@ -21546,6 +21937,7 @@
    "tests": [
     "frontend/test/results/normalize.test.ts",
     "tests/unit/lib/test_cluster_value_weight.py",
+    "tests/unit/test_analysis_rerun_route.py",
     "tests/unit/test_spatial_stats.py",
     "tests/unit/test_spatial_tools_crs_passthrough_review.py"
    ],
@@ -21735,9 +22127,11 @@
     "tests/unit/gis/test_scientific_contracts_vnext.py",
     "tests/unit/gis_harness/test_model_injection.py",
     "tests/unit/gis_harness/test_v2_runner_tiers.py",
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
     "tests/unit/gis_tool_conformance/test_ripley_dispatch.py",
     "tests/unit/lib/test_density.py",
     "tests/unit/lib/test_spatial_stats_tool_evidence.py",
+    "tests/unit/lib/test_suitability_widget_emission.py",
     "tests/unit/test_argument_normalization.py",
     "tests/unit/test_federated_costing.py",
     "tests/unit/test_federated_spatial_stats.py",
@@ -21929,6 +22323,37 @@
    "tier": 2
   },
   {
+   "behavior": "mention",
+   "capabilities": [],
+   "deterministic": false,
+   "execution_policy": "async",
+   "flags": [
+    "descriptor_incomplete"
+   ],
+   "latency_class": "medium",
+   "memory_class": "medium",
+   "name": "stac_imagery_search",
+   "requires_confirmation": false,
+   "scale_class": "small",
+   "side_effect": "state_mutation",
+   "status": "stable",
+   "tags": [
+    "stac",
+    "遥感",
+    "sentinel",
+    "卫星",
+    "影像",
+    "快视",
+    "云量",
+    "目录"
+   ],
+   "tests": [
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
+    "tests/unit/test_stac_imagery_tools.py"
+   ],
+   "tier": 2
+  },
+  {
    "behavior": "dispatch",
    "capabilities": [
     "directional_distribution_analysis"
@@ -22066,6 +22491,38 @@
    "tests": [
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/test_reproducible_gis_runtime.py"
+   ],
+   "tier": 2
+  },
+  {
+   "behavior": "mention",
+   "capabilities": [],
+   "deterministic": true,
+   "execution_policy": "thread",
+   "flags": [
+    "descriptor_incomplete"
+   ],
+   "latency_class": "slow",
+   "memory_class": "heavy",
+   "name": "suitability_grid",
+   "requires_confirmation": false,
+   "scale_class": "large",
+   "side_effect": "deterministic_compute",
+   "status": "stable",
+   "tags": [
+    "选址",
+    "适宜性",
+    "mcda",
+    "weighted overlay",
+    "加权叠加",
+    "suitability",
+    "网格评价"
+   ],
+   "tests": [
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
+    "tests/unit/lib/test_suitability_widget_emission.py",
+    "tests/unit/test_pi_event_mapper.py",
+    "tests/unit/test_ui_actions_channel.py"
    ],
    "tier": 2
   },
@@ -22834,7 +23291,8 @@
     "bind"
    ],
    "tests": [
-    "tests/unit/gis_harness/temporal_products/test_ir_and_tools.py"
+    "tests/unit/gis_harness/temporal_products/test_ir_and_tools.py",
+    "tests/unit/test_solar_shadow.py"
    ],
    "tier": 2
   },
@@ -23017,8 +23475,10 @@
     "tests/unit/gis_harness/scene3d/test_analysis_orchestration_staleness.py",
     "tests/unit/gis_harness/test_harness_tools.py",
     "tests/unit/lib/test_terrain_measurements.py",
+    "tests/unit/test_analysis_rerun_route.py",
     "tests/unit/test_measurement_mapspec_wiring.py",
     "tests/unit/test_profile_artifact_seam.py",
+    "tests/unit/test_r4_terrain_fixes.py",
     "tests/unit/test_stac_s3_href.py",
     "tests/unit/test_terrain_measurement_tools.py",
     "tests/unit/test_terrain_profile_windowed_read.py",
@@ -23473,6 +23933,35 @@
     "tests/unit/test_webgis_tools_none_string_args.py"
    ],
    "tier": 1
+  },
+  {
+   "behavior": "mention",
+   "capabilities": [
+    "service_area",
+    "accessibility"
+   ],
+   "deterministic": false,
+   "execution_policy": "async",
+   "latency_class": "medium",
+   "memory_class": "medium",
+   "name": "valhalla_isochrone",
+   "requires_confirmation": false,
+   "scale_class": "small",
+   "side_effect": "state_mutation",
+   "status": "stable",
+   "tags": [
+    "等时圈",
+    "isochrone",
+    "valhalla",
+    "路网",
+    "可达性",
+    "15分钟生活圈"
+   ],
+   "tests": [
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
+    "tests/unit/test_valhalla_tools.py"
+   ],
+   "tier": 2
   },
   {
    "behavior": "dispatch",
@@ -24822,6 +25311,7 @@
     "tests/unit/gis_harness/test_component_tools_v2.py",
     "tests/unit/gis_harness/test_golden_cases_v2.py",
     "tests/unit/gis_harness/test_harness_tools.py",
+    "tests/unit/gis_harness/test_r4_component_elevation_profile.py",
     "tests/unit/gis_harness/test_runtime_v4_scenarios.py",
     "tests/unit/gis_harness/test_tool_surface.py",
     "tests/unit/test_composition_tools_v1.py",
@@ -27086,6 +27576,7 @@
     "tests/unit/gis_harness/test_map_completion.py",
     "tests/unit/gis_harness/test_skill_job_prepare_v1.py",
     "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
+    "tests/unit/test_analysis_rerun_route.py",
     "tests/unit/test_cartography_tools_evidence.py",
     "tests/unit/test_eval_evidence_api.py",
     "tests/unit/test_fail_closed_cartography_review.py",
@@ -27095,6 +27586,7 @@
     "tests/unit/test_harness_interaction_v3.py",
     "tests/unit/test_history_store.py",
     "tests/unit/test_inline_source_type_preservation.py",
+    "tests/unit/test_layer_upsert_paint_coercion.py",
     "tests/unit/test_llm_result_formatter.py",
     "tests/unit/test_metrics_api.py",
     "tests/unit/test_pi_harness.py",

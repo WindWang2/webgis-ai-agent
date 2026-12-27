@@ -5,7 +5,7 @@
 > cancellable）；行为认证：tests/quality/
 > test_cancellation_resource_certification.py。
 
-- 覆盖：**30/84** 个重计算文件含取消检查点。
+- 覆盖：**30/89** 个重计算文件含取消检查点。
 
 | file | cancellation sites | loop sites（粗计） | status |
 |---|---|---|---|
@@ -13,6 +13,7 @@
 | app/lib/geo_analysis/_scaffold.py | 1 | 0 | certified |
 | app/lib/geo_analysis/_vector.py | 0 | 6 | no-checkpoints |
 | app/lib/geo_analysis/aggregation.py | 2 | 35 | certified |
+| app/lib/geo_analysis/bivariate_choropleth.py | 0 | 5 | no-checkpoints |
 | app/lib/geo_analysis/cokriging_lmc.py | 1 | 10 | certified |
 | app/lib/geo_analysis/context.py | 0 | 6 | no-checkpoints |
 | app/lib/geo_analysis/cost_surface.py | 1 | 4 | certified |
@@ -26,14 +27,17 @@
 | app/lib/geo_analysis/glcm.py | 0 | 14 | no-checkpoints |
 | app/lib/geo_analysis/gwr.py | 1 | 55 | certified |
 | app/lib/geo_analysis/heatmap_grid.py | 1 | 6 | certified |
-| app/lib/geo_analysis/interpolation.py | 2 | 23 | certified |
+| app/lib/geo_analysis/hull_ops.py | 0 | 3 | no-checkpoints |
+| app/lib/geo_analysis/inequality.py | 0 | 5 | no-checkpoints |
+| app/lib/geo_analysis/interpolation.py | 2 | 47 | certified |
 | app/lib/geo_analysis/interpolation_compare.py | 0 | 4 | no-checkpoints |
 | app/lib/geo_analysis/kriging.py | 9 | 89 | certified |
 | app/lib/geo_analysis/kriging_simulation.py | 2 | 9 | certified |
 | app/lib/geo_analysis/kriging_st.py | 1 | 5 | certified |
 | app/lib/geo_analysis/measurement_types.py | 0 | 0 | no-checkpoints |
 | app/lib/geo_analysis/measurements.py | 3 | 14 | certified |
-| app/lib/geo_analysis/network.py | 3 | 32 | certified |
+| app/lib/geo_analysis/nearest.py | 0 | 5 | no-checkpoints |
+| app/lib/geo_analysis/network.py | 3 | 33 | certified |
 | app/lib/geo_analysis/phenology.py | 0 | 0 | no-checkpoints |
 | app/lib/geo_analysis/point_pattern.py | 6 | 76 | certified |
 | app/lib/geo_analysis/raster_change.py | 1 | 4 | certified |
@@ -63,8 +67,9 @@
 | app/lib/geo_analysis/spatial_weights.py | 0 | 5 | no-checkpoints |
 | app/lib/geo_analysis/spatiotemporal_eha.py | 2 | 18 | certified |
 | app/lib/geo_analysis/spectral.py | 0 | 8 | no-checkpoints |
-| app/lib/geo_analysis/statistics.py | 10 | 132 | certified |
+| app/lib/geo_analysis/statistics.py | 10 | 137 | certified |
 | app/lib/geo_analysis/statistics_v3_diag.py | 0 | 6 | no-checkpoints |
+| app/lib/geo_analysis/suitability.py | 0 | 23 | no-checkpoints |
 | app/lib/geo_analysis/support_transform.py | 0 | 50 | no-checkpoints |
 | app/lib/geo_analysis/tasseled_cap.py | 0 | 10 | no-checkpoints |
 | app/lib/geo_analysis/temporal_cube.py | 0 | 2 | no-checkpoints |
@@ -82,7 +87,7 @@
 | app/lib/geo_raster/env.py | 0 | 3 | no-checkpoints |
 | app/lib/geo_raster/fingerprint.py | 0 | 4 | no-checkpoints |
 | app/lib/geo_raster/reader.py | 0 | 11 | no-checkpoints |
-| app/lib/geo_raster/remote.py | 0 | 3 | no-checkpoints |
+| app/lib/geo_raster/remote.py | 0 | 5 | no-checkpoints |
 | app/lib/geo_raster/source.py | 0 | 2 | no-checkpoints |
 | app/lib/geo_raster/windowed.py | 1 | 12 | certified |
 | app/lib/geo_raster/zarr.py | 0 | 27 | no-checkpoints |

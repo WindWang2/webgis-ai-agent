@@ -305,7 +305,7 @@ def _read_terrain_window(
 
     try:
         with rasterio_env():
-            with (open_raster(path) if is_remote else rasterio.open(path)) as src:
+            with (open_raster(path) if is_remote else rasterio.open(path, driver="GTiff")) as src:
                 win = _windowed_read(src, xy_bbox) if xy_bbox is not None else None
                 # F159：预算以**实际读取面**为准。此前两道闸都在 `win is None`
                 # 分支内 —— 窗口路径完全不设防，差 2-3 px 的近全幅窗口可绕过

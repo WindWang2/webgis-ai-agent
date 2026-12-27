@@ -1120,6 +1120,27 @@ async def commit_run(
         raise DataFusionError(
             "receipt_missing", "匹配包缺失（终态但内容不可读）", status=410)
     plan = parse_plan(view_snapshot_plan(view))
+    # F295：向 project_id 作用域发布 DataObject 前必须在服务层校验项目写权限
+    # （仅校验会话归属不足以防跨项目注入 DataObject；viewer / 匿名一律拒绝）。
+    _target_pid = project_id or getattr(plan.source_a, "project_id", None)
+    if _target_pid:
+        from app.core.database import SessionLocal as _SessionLocal
+        from app.services.project_service import ProjectService
+
+        _actor_uid = str(actor.get("user_id") or "") or None
+        _actor_org = actor.get("org_id")
+        _actor_org = _actor_org if isinstance(_actor_org, int) else None
+        with _SessionLocal() as _db:
+            _proj = ProjectService.get_project_for_write(
+                _db, str(_target_pid), _actor_uid, _actor_org,
+            )
+        if _proj is None:
+            raise DataFusionError(
+                "not_owned",
+                "目标项目不可写或不属于当前用户（需要项目 owner/editor/admin 写权限）",
+                status=404,
+                run_id=run_id,
+            )
     # 计划漂移闸：run 冻结的 digest 与当前计划必须一致 —— 否则按新阈值
     # 重跑匹配会绕过既有审阅门（未审的新 auto-match 直接 merged）且
     # lineage 失真。改计划 → 必须重新 execute（决定按内容键继承）。

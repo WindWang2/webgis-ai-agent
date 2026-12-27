@@ -36,6 +36,7 @@ let backendPort = null;
 let backendStartPromise = null;
 let realStack = null;
 let realMode = false;
+let localDesktopToken = '';
 let logStream = null;
 let logTail = '';
 let isQuitting = false;
@@ -156,6 +157,7 @@ async function stopBackend() {
   if (realStack) {
     const stack = realStack;
     realStack = null;
+    localDesktopToken = '';
     const stream = logStream;
     logStream = null;
     try { await stack.stop(); } catch (_) { /* ignore */ }
@@ -229,6 +231,7 @@ async function doStartBackend(loadAfterStart) {
     realStack = stack;
     try {
       const info = await stack.start();
+      localDesktopToken = info.localToken || '';
       backendUrl = info.url;
       backendHealthUrl = `${info.backendUrl}/api/v1/health`;
       backendPort = Number(new URL(info.url).port) || null;
@@ -382,6 +385,16 @@ async function createWindow() {
   }
 
   mainWindow = new BrowserWindow(options);
+  mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
+    try {
+      const u = new URL(targetUrl);
+      if (u.protocol === 'file:') return;
+      if ((u.hostname === '127.0.0.1' || u.hostname === 'localhost') && Number(u.port) === Number(backendPort)) return;
+    } catch (_) { /* fall through */ }
+    // 桌面窗口只允许留在本地前端源（防止外部页面加载后通过 preload 取 token）。
+    event.preventDefault();
+    if (/^https?:\/\//i.test(targetUrl)) shell.openExternal(targetUrl);
+  });
   if (saved?.maximized) mainWindow.maximize();
   mainWindow.once('ready-to-show', () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
@@ -487,6 +500,15 @@ function buildMenu() {
 }
 
 function registerIpc() {
+  ipcMain.on('desktop:get-local-token', (event) => {
+    let ok = false;
+    try {
+      const frameUrl = (event.senderFrame && event.senderFrame.url) || '';
+      const u = new URL(frameUrl);
+      ok = u.protocol === 'file:' || u.hostname === '127.0.0.1' || u.hostname === 'localhost';
+    } catch (_) { ok = false; }
+    event.returnValue = ok ? (localDesktopToken || '') : '';
+  });
   ipcMain.handle('desktop:get-info', async () => ({
     ...getBackendInfo(realMode ? await fetchHealthUrl(backendHealthUrl) : await fetchHealth(backendUrl)),
   }));
