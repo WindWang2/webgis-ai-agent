@@ -254,6 +254,43 @@ class AgentHarness:
     async def stream_turn(
         self, session_id: str, user_input: str
     ) -> AsyncGenerator[dict[str, Any], None]:
+        """F322：带外层清理兜底的公开流式入口。
+
+        ``_stream_turn_impl`` 的首个事件 yield 位于其内部 try 之外；若调用方消费到
+        首个 ``turn.started`` / ``user.message`` 事件后立即 ``aclose()``（HTTP 客户端
+        收到首个 SSE chunk 即断开），GeneratorExit 落不到内部 finally。外层包装
+        保证无论关闭发生在哪个 yield 点，本次生成注册的 active turn 都被移除，
+        且未落终态的 DB turn 行落为 ``cancelled``（不会误删其它并发 turn 登记）。
+        """
+        before_active = self._active_turns.get(session_id)
+        gen = self._stream_turn_impl(session_id, user_input)
+        try:
+            async for event in gen:
+                yield event
+        finally:
+            try:
+                await gen.aclose()
+            except Exception:  # noqa: BLE001 — 清理阶段不掩盖原异常
+                pass
+            leaked = self._active_turns.get(session_id)
+            if leaked is not None and leaked is not before_active:
+                # 内部 try 的 finally 正常执行时会先移除登记；走到这里说明关闭发生在
+                # 内部首个 try 之外（前两个 yield 之一），由外层补做清理与落账。
+                self._active_turns.pop(session_id, None)
+                try:
+                    cancel_ev = self.store.append_event(
+                        session_id, leaked.turn_id, "turn.cancelled",
+                        {"turn_id": leaked.turn_id, "reason": "client_closed"},
+                    )
+                    self.store.update_turn(
+                        leaked.turn_id, status="cancelled", ended_at=cancel_ev.created_at
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+
+    async def _stream_turn_impl(
+        self, session_id: str, user_input: str
+    ) -> AsyncGenerator[dict[str, Any], None]:
         session = self.store.get_session(session_id)
         if session is None:
             raise KeyError(f"session not found: {session_id}")

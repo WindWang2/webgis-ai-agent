@@ -64,6 +64,28 @@ _POST_KILL_DRAIN_TIMEOUT_S = 2.0
 _POST_EXIT_PIPE_GRACE_S = 0.4
 
 
+def _read_meta_out_capped(
+    meta_out_path: Path, max_bytes: int = 1024 * 1024
+) -> dict[str, object]:
+    """F316：以 ``max_bytes`` 流式上限读取沙箱内 ``meta_out.json``。
+
+    文件位于沙箱可写 ``run_tmp`` 目录，恶意/异常用户代码可覆写为数百 MB。
+    超帽或读取/解析失败返回空 dict（宿主按进程退出码与 stderr 兜底），绝不
+    一次性把超大文件 ``read_text`` 进宿主内存。
+    """
+    try:
+        with open(meta_out_path, "rb") as mf:
+            buf = mf.read(max_bytes + 1)
+        if len(buf) > max_bytes:
+            logger.warning("[python_exec] meta_out.json exceeded %d byte cap; ignored", max_bytes)
+            return {}
+        parsed = json.loads(buf.decode("utf-8"))
+        return parsed if isinstance(parsed, dict) else {}
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        logger.warning("[python_exec] failed to read meta_out: %s", exc)
+        return {}
+
+
 def _build_sandbox_env(workspace_root: Path, run_tmp_dir: Path) -> dict[str, str]:
     """Build a minimal explicit allowlist environment for the sandboxed child."""
     _ = workspace_root
@@ -927,13 +949,7 @@ async def _run_python_locked(
 
         meta: dict[str, object] = {}
         if await asyncio.to_thread(meta_out_path.is_file):
-            try:
-                raw_meta = await asyncio.to_thread(meta_out_path.read_text, "utf-8")
-                parsed_meta = json.loads(raw_meta)
-                if isinstance(parsed_meta, dict):
-                    meta = parsed_meta
-            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-                logger.warning("[python_exec] failed to read meta_out: %s", exc)
+            meta = await asyncio.to_thread(_read_meta_out_capped, meta_out_path)
 
         proc_rc = int(proc.returncode if proc.returncode is not None else 1)
         meta_rc = meta.get("exit_code")

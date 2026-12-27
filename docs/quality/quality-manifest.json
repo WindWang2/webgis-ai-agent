@@ -6449,8 +6449,8 @@
   }
  ],
  "behavioral": {
-  "dispatch": 356,
-  "mention": 354,
+  "dispatch": 357,
+  "mention": 353,
   "none": 1
  },
  "capabilities": [
@@ -10564,7 +10564,7 @@
   }
  ],
  "findings_ratchet": {
-  "behavioral_dispatch": 356,
+  "behavioral_dispatch": 357,
   "expired_waivers": [],
   "min_behavioral_dispatch": 347,
   "pass": false,
@@ -10583,7 +10583,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "0f2267164b9eb0d94e82771b56bd31eeeb72dbacbe6037cd45496f36e78b0c47",
+ "fingerprint": "00aec314ceb492965a05e24a5ad3ed1b68063e3e8a4056022907dafdc6bf6c4e",
  "gate": {
   "fields": {
    "capabilities": {
@@ -16879,6 +16879,7 @@
     "tests/unit/test_ogc_adapters_753.py",
     "tests/unit/test_ogc_coverages_discovery_v1.py",
     "tests/unit/test_ogc_tiles_discovery_v1.py",
+    "tests/unit/test_r6_p2_tenant_fixes.py",
     "tests/unit/test_s3_truthfulness.py",
     "tests/unit/tools/test_behavioral_data_discovery.py"
    ],
@@ -24802,7 +24803,8 @@
    ],
    "tests": [
     "tests/unit/batch_production/test_tools.py",
-    "tests/unit/gis/test_platform_capabilities.py"
+    "tests/unit/gis/test_platform_capabilities.py",
+    "tests/unit/test_r6_p2_tenant_fixes.py"
    ],
    "tier": 2
   },
@@ -24905,7 +24907,8 @@
    ],
    "tests": [
     "tests/unit/batch_production/test_tools.py",
-    "tests/unit/gis/test_platform_capabilities.py"
+    "tests/unit/gis/test_platform_capabilities.py",
+    "tests/unit/test_r6_p2_tenant_fixes.py"
    ],
    "tier": 2
   },
@@ -27744,7 +27747,7 @@
    "tier": 2
   },
   {
-   "behavior": "mention",
+   "behavior": "dispatch",
    "capabilities": [
     "map_design"
    ],
@@ -27763,7 +27766,8 @@
     "可比性"
    ],
    "tests": [
-    "tests/unit/design_specs/test_design_spec_tools.py"
+    "tests/unit/design_specs/test_design_spec_tools.py",
+    "tests/unit/test_r6_p2_tenant_fixes.py"
    ],
    "tier": 2
   },

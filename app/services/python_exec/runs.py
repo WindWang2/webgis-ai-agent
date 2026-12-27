@@ -502,8 +502,9 @@ def _script_fingerprint(
                 resolve_workspace_path,
             )
 
+            ws_root = ensure_workspace(session_id)
             script_file = resolve_workspace_path(
-                ensure_workspace(session_id), script_path, allow_internal=False)
+                ws_root, script_path, allow_internal=False)
             if script_file.is_file():
                 limit = PythonExecLimits().max_code_bytes
                 size = script_file.stat().st_size
@@ -511,9 +512,9 @@ def _script_fingerprint(
                     raise ScriptTooLargeError(
                         script_path, size_bytes=size, limit_bytes=limit
                     )
-                # F01 止血：硬链接脚本的内容可能属于工作区外；不读取、不哈希、
-                # 不回显。执行入口会以 PermissionError 拒绝，指纹如实留空。
-                raw = read_single_link_bytes(script_file, limit=limit + 1)
+                # F01/F315 止血：硬链接或早于工作区根 birthtime 移入的外来脚本内容
+                # 不读取、不哈希、不回显（与沙箱执行入口同源守卫）。指纹如实留空。
+                raw = read_single_link_bytes(script_file, limit=limit + 1, workspace_root=ws_root)
                 if raw is None:
                     return "", 0
                 # review P2-12：按**字节**指纹 —— decode(errors="replace")

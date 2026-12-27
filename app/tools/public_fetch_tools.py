@@ -189,6 +189,26 @@ async def write_payload_to_workspace(
         root = await _ensure_workspace_async(session_id)
         rel = f"fetched/{filename}"
         dest = resolve_workspace_path(root, rel, allow_internal=False)
+        # F310：公开抓取写盘纳入工作区累计配额（文件数 + 字节数），防反复命中
+        # 缓存以不同 save_as 写满磁盘。覆盖已有文件只计增量字节、不增文件数。
+        import asyncio as _asyncio
+
+        from app.services.python_exec.models import PythonExecLimits
+        from app.services.python_exec.workspace import enforce_workspace_quota
+
+        existing_size = 0
+        try:
+            if dest.is_file():
+                existing_size = dest.stat().st_size
+        except OSError:
+            existing_size = 0
+        await _asyncio.to_thread(
+            enforce_workspace_quota,
+            root,
+            PythonExecLimits(),
+            incoming_bytes=max(0, len(payload_bytes) - existing_size),
+            incoming_files=0 if existing_size else 1,
+        )
         await _makedirs_async(dest.parent)
         # 同目录临时文件 + rename：读方（execute_python）绝不看到半写文件。
         fd, tmp_name = tempfile.mkstemp(dir=str(dest.parent), prefix=".fetch_", suffix=".tmp")
@@ -204,7 +224,8 @@ async def write_payload_to_workspace(
             raise
         return rel, None
     except WorkspaceError as exc:
-        return None, f"工作区写入失败：{exc}"
+        code = getattr(exc, "code", "") or ""
+        return None, f"工作区写入失败（{code}）：{exc}" if code else f"工作区写入失败：{exc}"
     except OSError as exc:
         return None, f"工作区写入 IO 失败：{exc}"
 

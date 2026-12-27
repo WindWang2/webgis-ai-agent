@@ -61,8 +61,9 @@ def build_replay_draft(row: PythonExecRun) -> dict[str, object]:
                 resolve_workspace_path,
             )
 
+            ws_root = ensure_workspace(str(row.session_id))
             script_file = resolve_workspace_path(
-                ensure_workspace(str(row.session_id)), script_path, allow_internal=False)
+                ws_root, script_path, allow_internal=False)
             if not script_file.is_file():
                 code_source = "workspace_script_missing"
             elif is_multi_link_file(script_file):
@@ -73,7 +74,8 @@ def build_replay_draft(row: PythonExecRun) -> dict[str, object]:
                 # 超帽：诚实缺席（不截断冒充原文）。
                 code_source = "workspace_script_too_large"
             else:
-                raw = read_single_link_bytes(script_file)
+                # F315：read_single_link_bytes 内强制出生时间（非外来移入）+ 单链接检查
+                raw = read_single_link_bytes(script_file, workspace_root=ws_root)
                 if raw is None:
                     # lstat 与 open 之间被换成硬链接 —— 打开后的 fstat 复核命中。
                     code_source = "workspace_script_hardlink"

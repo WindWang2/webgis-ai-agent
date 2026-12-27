@@ -420,7 +420,12 @@ class PiTurnLoopAdapter:
                             ),
                             "cost_usd": float(cost.get("total") or 0.0),
                         }
-                elif etype == "agent_end":
+                elif etype == "agent_settled":
+                    # F314：`agent_end`（含 willRetry=false）后仍可能有自动重试、
+                    # 上下文压缩或排队消息续跑；只有 `agent_settled` 才是轮次终态
+                    # （与生产 app/services/chat/pi_event_mapper.py #855 同口径）。
+                    # 旧 Pi 若只发 agent_end 后退出，stdout EOF 分支会抛「提前退出」
+                    # 而不把截断/空白输出伪装成 turn.completed。
                     finished = True
 
             if usage_payload:
