@@ -338,6 +338,12 @@ def bbox_filter_expression(covering: Dict[str, str], bbox: Sequence[float]) -> A
     pa, pc = _require_pa_ops()
     minx, miny, maxx, maxy = _check_bbox_4(bbox)
     xmin, ymin, xmax, ymax = (pc.field(covering[k]) for k in ("xmin", "ymin", "xmax", "ymax"))
+    if minx > maxx:
+        # 跨反子午线：拆成 [minx, 180] 与 [-180, maxx] 两段 OR（null covering 仍丢弃）
+        y_ok = (ymax >= miny) & (ymin <= maxy)
+        hit_west = (xmax >= minx) & (xmin <= 180.0) & y_ok
+        hit_east = (xmax >= -180.0) & (xmin <= maxx) & y_ok
+        return pc.or_kleene(hit_west, hit_east)
     disjoint = (xmax < minx) | (xmin > maxx) | (ymax < miny) | (ymin > maxy)
     return pc.invert(disjoint)
 
@@ -365,8 +371,10 @@ def arrow_bbox_filter(table: Any, bbox: Sequence[float]) -> Any:
             table_bbox = col.get("bbox") if isinstance(col, dict) else None
             if isinstance(table_bbox, (list, tuple)) and len(table_bbox) == 4:
                 b0, b1, b2, b3 = (float(c) for c in table_bbox)
+                from app.services.data_fabric.query.predicates import bbox_intersects_bounds
+
                 minx, miny, maxx, maxy = _check_bbox_4(bbox)
-                if b2 < minx or b0 > maxx or b3 < miny or b1 > maxy:
+                if not bbox_intersects_bounds([b0, b1, b2, b3], [minx, miny, maxx, maxy]):
                     return table.slice(0, 0)  # 表级不相交 → 确定空结果（诚实零行）
                 break
     raise ArrowPredicateUnsupported(

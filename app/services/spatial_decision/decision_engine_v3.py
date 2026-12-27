@@ -4,6 +4,7 @@ Coordinates Problem definition, Constraint checking, Normalization, MCDA (WSM/TO
 Pareto Frontier, Sensitivity, Robustness, Recommendation Admissibility, and GeoJSON synthesis.
 """
 import logging
+import math
 from typing import Any, Dict, List, Optional
 import numpy as np
 
@@ -80,13 +81,21 @@ class DecisionEngineV3:
                     # treat an unparseable value as missing evidence instead of
                     # letting float() bubble out of solve_problem().
                     try:
-                        raw_matrix[crit.id][alt.id] = float(val)
+                        fval = float(val)
                     except (TypeError, ValueError, OverflowError):
                         logger.warning(
                             "Criterion '%s' value %r for alternative '%s' is not numeric; treating as missing.",
                             crit.id, val, alt.id,
                         )
-                        raw_matrix[crit.id][alt.id] = None
+                        fval = None
+                    if fval is not None and not math.isfinite(fval):
+                        logger.warning(
+                            "Criterion '%s' value %r for alternative '%s' is non-finite (inf/nan); treating as missing.",
+                            crit.id, val, alt.id,
+                        )
+                        fval = None
+                    raw_matrix[crit.id][alt.id] = fval
+                    if fval is None:
                         missing_count += 1
 
             if missing_count == len(problem.alternatives) and crit.is_core:

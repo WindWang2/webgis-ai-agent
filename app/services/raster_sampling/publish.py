@@ -156,7 +156,17 @@ def build_station_layer(
     for st in station_set.stations:
         if len(features) >= MAX_STATION_LAYER_FEATURES:
             break
+        # 先铺用户父属性，再写服务端权威字段，杜绝同名键覆盖 sample_id 等身份列。
+        band_cols = {_col_name(k[0], k[1]) for k in sorted_band_keys}
+        authoritative_keys = {
+            "sample_id", "parent_locator", "part_id", "chainage_m",
+            "station_index", "invalid_cells",
+        }
         props: Dict[str, Any] = {
+            k: v for k, v in (st.parent_attrs or {}).items()
+            if k not in authoritative_keys and k not in band_cols
+        }
+        props.update({
             "sample_id": st.sample_id,
             "parent_locator": st.parent_locator,
             "part_id": st.part_id,
@@ -164,8 +174,7 @@ def build_station_layer(
                            if st.chainage_m is not None else None),
             "station_index": st.station_index,
             "invalid_cells": invalid_by_station.get(st.sample_id, 0),
-        }
-        props.update(st.parent_attrs)
+        })
         for key in sorted_band_keys:
             v = value_by_key.get((st.sample_id, key[0], key[1]))
             props[_col_name(key[0], key[1])] = v
@@ -271,6 +280,15 @@ def verify_readback(
             f"station layer has {len(fc_features) if isinstance(fc_features, list) else 0} "
             f"features, expected {station_count}",
             field="outputs", status_code=500)
+    long_sample_ids = set(sid_col)
+    for idx_f, feat in enumerate(fc_features):
+        fprops = feat.get("properties") if isinstance(feat, dict) else None
+        fsid = fprops.get("sample_id") if isinstance(fprops, dict) else None
+        if not fsid or fsid != feat.get("id") or fsid not in long_sample_ids:
+            raise RasterSamplingError(
+                "READBACK_FAILED",
+                f"station feature {idx_f} sample_id does not match id or long table",
+                field="outputs", status_code=500)
     return {
         "parquet_rows": int(meta.num_rows),
         "parquet_columns": int(meta.num_columns),

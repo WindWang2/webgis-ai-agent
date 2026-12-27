@@ -12,8 +12,9 @@
 - 查询：``history``（时间线）、``latest_metrics``（最近指标/评估摘要）、
   ``deployment_state``（由 promotion/retirement 事件推导；缺省 registered）。
 
-跨进程：追加经 ``registry`` 的跨进程锁语义（O_EXCL lockfile）串行；
-锁失效的最坏后果 = 交错行（JSONL 按行解析器可容忍），不产生文档损坏。
+跨进程：追加经专用 ``.lock`` 文件的跨进程排他锁（POSIX ``fcntl.flock`` /
+Windows ``msvcrt.locking``）串行，且 seq 在锁内从磁盘最新内容重算，杜绝多
+worker 并发晋升/退役产生重复 seq 或回退 seq。
 """
 from __future__ import annotations
 
@@ -21,7 +22,9 @@ from app.contracts.modelops import (
     LineageEvent,
 )
 
+import contextlib
 import json
+import os
 import re
 import threading
 import time
@@ -62,6 +65,79 @@ _SAFE_RE = re.compile(r"[^A-Za-z0-9_\-.]")
 
 def _safe(component: str) -> str:
     return _SAFE_RE.sub("_", component)[:160]
+
+
+@contextlib.contextmanager
+def _interprocess_file_lock(lock_path: Path, *, timeout_s: float = 30.0):
+    """跨进程排他文件锁（POSIX flock / Windows msvcrt.locking）。"""
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+    deadline = time.monotonic() + timeout_s
+    acquired = False
+    try:
+        while True:
+            try:
+                if os.name == "nt":  # pragma: no cover - 平台分支
+                    import msvcrt
+
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                acquired = True
+                break
+            except OSError as exc:
+                # 锁被其他进程占用（EAGAIN/EACCES 等）时退避重试至 deadline
+                if time.monotonic() >= deadline:
+                    raise DescriptorError(
+                        f"lineage lock acquisition timed out: {lock_path}"
+                    ) from exc
+                time.sleep(0.05)
+        yield
+    finally:
+        if acquired:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+        os.close(fd)
+
+
+def _max_seq_on_disk(path: Path) -> int:
+    """读取 JSONL 当前最大 seq（优先读末尾非空行，异常时全文件兜底）。"""
+    if not path.exists():
+        return 0
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return 0
+    non_empty = [ln for ln in text.splitlines() if ln.strip()]
+    if non_empty:
+        try:
+            parsed = json.loads(non_empty[-1])
+            if isinstance(parsed, dict) and isinstance(parsed.get("seq"), int):
+                return max(0, int(parsed["seq"]))
+        except (ValueError, TypeError):
+            pass
+    max_seq = 0
+    for line in non_empty:
+        try:
+            parsed = json.loads(line)
+            if isinstance(parsed, dict):
+                max_seq = max(max_seq, int(parsed.get("seq", 0)))
+        except (ValueError, TypeError):
+            continue
+    return max_seq
 
 
 def _scan_secret_keys(where: str, node: Any, depth: int = 0) -> None:
@@ -113,24 +189,13 @@ class ModelLineageStore:
             )
         _scan_secret_keys(f"lineage.{event_type}", payload)
         key = f"{model_id}@{model_version}"
-        with self._lock:
-            self._root.mkdir(parents=True, exist_ok=True)
-            if key not in self._seqs:
-                # 重启恢复：首 append 前扫盘取历史 max seq（防跨进程重启
-                # 后 seq 归零 → 排序碰撞 / 部署状态推导倒转）。
-                max_seq = 0
-                path = self._file(model_id, model_version)
-                if path.exists():
-                    for line in path.read_text(encoding="utf-8").splitlines():
-                        try:
-                            parsed = json.loads(line)
-                            if not isinstance(parsed, dict):
-                                continue
-                            max_seq = max(max_seq, int(parsed.get("seq", 0)))
-                        except (ValueError, TypeError):
-                            continue
-                self._seqs[key] = max_seq
-            seq = self._seqs.get(key, 0) + 1
+        path = self._file(model_id, model_version)
+        lock_path = self._root / f"{path.name}.lock"
+        with self._lock, _interprocess_file_lock(lock_path):
+            # 锁内每次从磁盘重读最新 max seq（其他 worker 可能已推进），
+            # 并与进程内记忆取 max，保证单调递增且跨进程不重复。
+            disk_max = _max_seq_on_disk(path)
+            seq = max(self._seqs.get(key, 0), disk_max) + 1
             event: LineageEvent = {
                 "schema_version": LINEAGE_SCHEMA_VERSION,
                 "seq": seq,
@@ -141,10 +206,14 @@ class ModelLineageStore:
                 "actor": actor[:128],
                 "payload": payload,
             }
-            path = self._file(model_id, model_version)
-            with path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(event, ensure_ascii=False) + "\n")
+            line_bytes = (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8")
+            fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            try:
+                os.write(fd, line_bytes)
+            finally:
+                os.close(fd)
             self._seqs[key] = seq
+            self._event_cache.pop(str(path), None)
             return event
 
     def load(self, model_id: str, model_version: str) -> list[LineageEvent]:

@@ -1347,7 +1347,9 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
             if b is None:
                 return False
             minx, miny, maxx, maxy = query_bbox
-            if not (b[0] <= maxx and b[2] >= minx and b[1] <= maxy and b[3] >= miny):
+            from app.services.data_fabric.query.predicates import bbox_intersects_bounds
+
+            if not bbox_intersects_bounds(b, (minx, miny, maxx, maxy)):
                 return False
         if v2.filter is not None and not evaluate_predicate(v2.filter, props):
             return False
@@ -1435,7 +1437,13 @@ class GeoParquetAdapter(GeospatialDataSourceAdapter):
                     # 行组包围盒 = xmin 列的最小值 / xmax 列的最大值（y 同理）
                     g_minx, g_maxx = parts["xmin"][0], parts["xmax"][1]
                     g_miny, g_maxy = parts["ymin"][0], parts["ymax"][1]
-                    if g_maxx < q_minx or g_minx > q_maxx or g_maxy < q_miny or g_miny > q_maxy:
+                    # 跨反子午线 bbox（q_minx > q_maxx）拆成两段后，只有同时不相交才剪枝
+                    x_disjoint = (
+                        (g_maxx < q_minx and g_minx > q_maxx)
+                        if q_minx > q_maxx
+                        else (g_maxx < q_minx or g_minx > q_maxx)
+                    )
+                    if x_disjoint or g_maxy < q_miny or g_miny > q_maxy:
                         pruned += 1
                     else:
                         keep.append(i)
