@@ -1722,11 +1722,11 @@ jobs:
           # receiver webhook URL 在 runner 侧渲染后送达（降级语义见脚本注释）。
           sh deploy/render-alertmanager-config.sh /tmp/alertmanager.yml
           scp /tmp/alertmanager.yml ${{ vars.SSH_HOST }}:~/deploy/alertmanager.yml
-          # 凭据落盘零 0644 中间态（pre-landing review TOCTOU 收紧）：scp
-          # （不带 -p）远端按 umask 022 落成 0644 —— 先落 .incoming、远端
-          # 收紧 0600 后原子替换，杜绝"落盘→chmod"秒级全局可读窗口。
-          scp .env.Priv ${{ vars.SSH_HOST }}:~/.env.Priv.incoming
-          ssh ${{ vars.SSH_HOST }} 'chmod 600 ~/.env.Priv.incoming && mv -f ~/.env.Priv.incoming ~/.env.Priv'
+          # 凭据落盘零 0644 中间态（F321 收紧）：不再经 scp 落 0644 .incoming
+          # 再跨 SSH 握手 chmod（runner umask 不传远端，曾留秒级 0644 窗口）。
+          # 改为单条 SSH 标准输入流式写入：远端先 umask 077 → mktemp（0600）
+          # → cat > 私有临时文件 → 原子 mv 到 ~/.env.Priv，首字节起即 0600。
+          ssh ${{ vars.SSH_HOST }} 'set -eu; umask 077; t=$(mktemp ~/.env.Priv.XXXXXX); if ! cat > "$t"; then rm -f "$t"; exit 1; fi; chmod 600 "$t"; mv -f "$t" ~/.env.Priv' < .env.Priv
           scp webgis-image.tar ${{ vars.SSH_HOST }}:~/
           scp deploy/maintenance-upgrade.sh ${{ vars.SSH_HOST }}:~/deploy/
 
@@ -1950,10 +1950,9 @@ jobs:
             sh deploy/render-alertmanager-config.sh /tmp/alertmanager.yml
             scp /tmp/alertmanager.yml ${{ vars.SSH_HOST }}:~/deploy/alertmanager.yml
           fi
-          # 同 deploy-prod 的 TOCTOU 收紧：.incoming + 0600 + 原子替换，
-          # 凭据落盘全程无 0644 中间态。
-          scp .env.Priv ${{ vars.SSH_HOST }}:~/.env.Priv.incoming
-          ssh ${{ vars.SSH_HOST }} 'chmod 600 ~/.env.Priv.incoming && mv -f ~/.env.Priv.incoming ~/.env.Priv'
+          # 同 deploy-prod 的 TOCTOU 收紧（F321）：SSH stdin + 远端 umask 077
+          # + mktemp(0600) + 原子 mv，不经 scp，全程无 0644 落盘字节。
+          ssh ${{ vars.SSH_HOST }} 'set -eu; umask 077; t=$(mktemp ~/.env.Priv.XXXXXX); if ! cat > "$t"; then rm -f "$t"; exit 1; fi; chmod 600 "$t"; mv -f "$t" ~/.env.Priv' < .env.Priv
           scp /tmp/rollback-image.tar ${{ vars.SSH_HOST }}:~/
 
           ssh ${{ vars.SSH_HOST }} << 'EOF'

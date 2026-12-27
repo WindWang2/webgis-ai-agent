@@ -634,6 +634,7 @@ def cancel_with_landing_check(
     run_status: Callable[[str, int], str] | None = None,
     sleep: Callable[[float], None] | None = None,
     verify_delays: tuple[float, ...] | None = None,
+    pre_cancel_check: Callable[[str, int], bool] | None = None,
 ) -> str:
     """常规取消 + 落地复核；未落地（状态仍活动/未知）时回退 force-cancel。
 
@@ -655,6 +656,14 @@ def cancel_with_landing_check(
         # 空串 = 未知 → 不算落地（保守：宁可多一次 force-cancel 复核）
         return bool(status) and status not in ACTIVE_STATUSES
 
+    # F365：快照与取消非原子——真正执行取消/强取消前重新拉取守卫状态，
+    # 若候选已进入 in_progress（如刚启动 deploy-prod）立即放弃取消。
+    if pre_cancel_check is not None and not pre_cancel_check(repo, run_id):
+        print(
+            f"[ci-queue-triage] run {run_id} 取消前复核命中在途作业保护，跳过取消",
+            file=sys.stderr,
+        )
+        return "skipped-protected"
     cancel_fn(repo, run_id)
     status = status_fn(repo, run_id).strip().lower()
     for delay in delays:
@@ -669,6 +678,13 @@ def cancel_with_landing_check(
         "回退 force-cancel",
         file=sys.stderr,
     )
+    if pre_cancel_check is not None and not pre_cancel_check(repo, run_id):
+        print(
+            f"[ci-queue-triage] run {run_id} force-cancel 前复核命中在途作业保护，"
+            "放弃强制取消（常规取消已下达，请人工复核）",
+            file=sys.stderr,
+        )
+        return "skipped-protected"
     force_fn(repo, run_id)
     confirm = status_fn(repo, run_id).strip().lower()
     if not confirm or confirm in ACTIVE_STATUSES:
@@ -804,10 +820,29 @@ def main(argv: list[str] | None = None) -> int:
         # 因此只可能发生在建议清单内的运行上。
         print(f"--apply：开始取消以上 {len(stale)} 条（不碰保留清单）…", file=sys.stderr)
         failures = 0
+        # F365：R2/R3 受守卫候选在实际取消瞬间重查 jobs（快照之后的 queued→in_progress
+        # 变化不得再被按旧清单取消）；查询失败保守跳过（fail-closed）。
+        guarded_ids = set(stale_run_ids_with_guard_candidates(verdicts))
         for verdict in stale:
             try:
-                outcome = cancel_with_landing_check(repo, verdict.run.run_id)
-                if outcome == "force-cancelled":
+                pre_check: Callable[[str, int], bool] | None = None
+                if verdict.run.run_id in guarded_ids:
+                    def pre_check(r: str, rid: int) -> bool:
+                        try:
+                            return not gh_run_has_in_progress_jobs(r, rid)
+                        except TriageError as exc:
+                            print(
+                                f"  run {rid} 取消前守卫查询失败（保守跳过）：{exc}",
+                                file=sys.stderr,
+                            )
+                            return False
+                outcome = cancel_with_landing_check(
+                    repo, verdict.run.run_id, pre_cancel_check=pre_check,
+                )
+                if outcome == "skipped-protected":
+                    print(f"  已跳过 run {verdict.run.run_id}（取消前复核命中在途作业保护）",
+                          file=sys.stderr)
+                elif outcome == "force-cancelled":
                     print(f"  已强制取消 run {verdict.run.run_id}（常规取消未落地）",
                           file=sys.stderr)
                 else:

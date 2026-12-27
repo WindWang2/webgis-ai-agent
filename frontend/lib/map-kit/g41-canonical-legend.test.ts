@@ -155,6 +155,36 @@ describe('G41 矢量 SVG 导出', () => {
     expect(result.degradations.some((d) => d.code === 'legend_entries_truncated'))
       .toBe(true);
   });
+
+  // F361：canonical 图例数值字段即使来自恶意 MapSpec（运行时为字符串）也绝不注入 SVG 标记。
+  it('F361 canonical 图例字符串型 count/valid_pairs/output 不注入 SVG 标记或事件属性', () => {
+    const payload = '</text><script>globalThis.__pwn=1</script><text>';
+    const evilBi = {
+      ...(BIVARIATE as unknown as Record<string, unknown>),
+      cells: (BIVARIATE as unknown as { cells: Array<Record<string, unknown>> }).cells.map((c, i) =>
+        i === 0 ? { ...c, count: payload, class_index: '0" onload="evil()"' } : c),
+      counts: { valid_pairs: '5" onmouseover="evil()"' },
+      missing: { label: 'missing', count: '<img src=x onerror=evil()>' },
+    } as unknown as LegendSpec;
+    const r1 = buildVectorSvgExport({ spec: SPEC, layout: layoutFor(evilBi) });
+    expect(r1.svg).not.toContain('<script');
+    expect(r1.svg).not.toContain('<img');
+    expect(r1.svg).not.toContain('onload=');
+    expect(r1.svg).not.toContain('onmouseover=');
+    expect(r1.svg).not.toContain('onerror=');
+    expect(r1.svg).not.toContain('globalThis.__pwn');
+
+    const evilRel = {
+      ...(RELIABILITY as unknown as Record<string, unknown>),
+      buckets: [
+        { key: 'b0', label: 'b0', output: '0.5" onload="evil()"', count: payload },
+      ],
+    } as unknown as LegendSpec;
+    const r2 = buildVectorSvgExport({ spec: SPEC, layout: layoutFor(evilRel) });
+    expect(r2.svg).not.toContain('<script');
+    expect(r2.svg).not.toContain('onload=');
+    expect(r2.svg).not.toContain('globalThis.__pwn');
+  });
 });
 
 // ── live DOM（chat 结果卡路径）──────────────────────────────────────────

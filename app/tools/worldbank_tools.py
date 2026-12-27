@@ -15,9 +15,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import os
 import re
 from typing import Any, List, MutableMapping, Optional, Sequence, Tuple
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from pydantic import BaseModel, Field
 
@@ -255,12 +256,49 @@ def _boundary_block_message(exc: DataFabricSecurityError) -> str:
     return f"国界数据不可用：{detail}"
 
 
-def _blocked_boundary_url(url: str) -> Optional[dict]:
-    """``validate_url(..., allow_private=False)``。拒绝时返回 api_unavailable，不发起请求。"""
+def _boundary_proxy_allowlist() -> frozenset[str]:
+    """显式代理下允许经代理解析的国界域名白名单（默认仅官方 Natural Earth 主机）。"""
+    default_host = (urlsplit(DEFAULT_BOUNDARIES_URL).hostname or "").strip().lower()
+    hosts = {default_host} if default_host else set()
+    for item in os.environ.get("WORLDBANK_BOUNDARIES_PROXY_ALLOWLIST", "").split(","):
+        h = item.strip().lower()
+        if h:
+            hosts.add(h)
+    return frozenset(hosts)
+
+
+def _boundary_block_reason(url: str) -> Optional[str]:
+    """返回 None=放行 / 用户可读拒绝原因（已脱敏，不回显带 userinfo URL）。"""
     try:
         DataFabricSecurity.validate_url(url, allow_private=False)
     except DataFabricSecurityError as exc:
-        return {"success": False, "code": "api_unavailable", "message": _boundary_block_message(exc)}
+        return _boundary_block_message(exc)
+    # F364：显式出站代理下目标域名由代理解析（SafeResolver 只能钉代理主机），
+    # 无法校验代理侧 DNS —— 与 data_fabric 拒绝代理侧未校验 DNS 的策略对齐，
+    # 仅允许显式白名单域名；未配置代理时维持逐跳 validate_url + redirect_gate。
+    from app.core.config import settings
+
+    proxy = getattr(settings, "HTTPS_PROXY", None) or getattr(settings, "HTTP_PROXY", None)
+    if proxy:
+        host = (urlsplit(url).hostname or "").strip().lower()
+        if not host or host not in _boundary_proxy_allowlist():
+            return (
+                "国界数据不可用：已配置出站代理（proxy-side DNS 不可由应用钉扎），"
+                "目标域名不在国界代理白名单内"
+            )
+    return None
+
+
+def _boundary_redirect_gate(target: str) -> Optional[str]:
+    """``tracked_provider_get`` 逐跳重定向门：每一跳重过 SSRF + 代理白名单。"""
+    return _boundary_block_reason(target)
+
+
+def _blocked_boundary_url(url: str) -> Optional[dict]:
+    """``validate_url(..., allow_private=False)`` + 代理白名单。拒绝时不发起请求。"""
+    reason = _boundary_block_reason(url)
+    if reason is not None:
+        return {"success": False, "code": "api_unavailable", "message": reason}
     return None
 
 
@@ -275,7 +313,10 @@ async def load_remote_boundaries(boundaries: Any = None) -> dict:
     blocked = _blocked_boundary_url(url)
     if blocked is not None:
         return blocked
-    raw = await cached_get_json("natural-earth", url, ttl_s=86400, timeout=60, json_content_type=None)
+    raw = await cached_get_json(
+        "natural-earth", url, ttl_s=86400, timeout=60, json_content_type=None,
+        redirect_gate=_boundary_redirect_gate,
+    )
     if isinstance(raw, dict) and isinstance(raw.get("features"), list):
         return {"success": True, "fc": raw, "boundaries_source": url}
     return {

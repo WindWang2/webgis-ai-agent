@@ -15,6 +15,7 @@ const http = require('http');
 const net = require('net');
 const os = require('os');
 const path = require('path');
+const { fileURLToPath } = require('url');
 const { startRealStack } = require('./real-stack.cjs');
 
 const APP_NAME = 'WebGIS Agent Workbench';
@@ -386,25 +387,38 @@ async function createWindow() {
 
   mainWindow = new BrowserWindow(options);
   mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
+    // F309：精确 origin / loading.html 白名单，拒绝 userinfo 与任意 file:// 导航。
+    if (isTrustedAppUrl(targetUrl)) return;
+    event.preventDefault();
     try {
       const u = new URL(targetUrl);
-      if (u.protocol === 'file:') return;
-      if ((u.hostname === '127.0.0.1' || u.hostname === 'localhost') && Number(u.port) === Number(backendPort)) return;
-    } catch (_) { /* fall through */ }
-    // 桌面窗口只允许留在本地前端源（防止外部页面加载后通过 preload 取 token）。
-    event.preventDefault();
-    if (/^https?:\/\//i.test(targetUrl)) shell.openExternal(targetUrl);
+      if ((u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password) {
+        shell.openExternal(targetUrl);
+      }
+    } catch (_) { /* ignore malformed */ }
   });
   if (saved?.maximized) mainWindow.maximize();
   mainWindow.once('ready-to-show', () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
   });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (backendUrl && url.startsWith(backendUrl)) return { action: 'allow' };
-    if (realMode && /^https?:\/\/(127\.0\.0\.1|localhost):\d+\//.test(url)) return { action: 'allow' };
-    if (/^https?:\/\//i.test(url)) {
-      shell.openExternal(url);
-    }
+    // F309：旧 `url.startsWith(backendUrl)` 可被 `http://127.0.0.1:<port>@evil/` 绕过，
+    // 且子窗口默认继承 preload。改为解析后精确 origin 比对；其余一律 deny 子窗口，
+    // 仅把合法 http(s) 交给系统浏览器（不暴露 agentDesktop 桥）。
+    let exactTrusted = false;
+    try {
+      const u = new URL(url);
+      if (!u.username && !u.password && u.protocol !== 'file:' && backendUrl) {
+        exactTrusted = u.origin === new URL(backendUrl).origin;
+      }
+    } catch (_) { exactTrusted = false; }
+    if (exactTrusted) return { action: 'allow' };
+    try {
+      const u = new URL(url);
+      if ((u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password) {
+        shell.openExternal(url);
+      }
+    } catch (_) { /* ignore */ }
     return { action: 'deny' };
   });
   mainWindow.on('close', saveWindowState);
@@ -499,34 +513,69 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+// F309：精确的应用内可信 URL（仅 loading.html 与当前后端/前端源 origin，
+// 且不允许 userinfo）；供 will-navigate 与全部 IPC sender 校验共用。
+function isTrustedAppUrl(targetUrl) {
+  try {
+    const u = new URL(targetUrl);
+    if (u.username || u.password) return false;
+    if (u.protocol === 'file:') {
+      return path.resolve(fileURLToPath(u)) === path.resolve(__dirname, 'loading.html');
+    }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    if (backendUrl && u.origin === new URL(backendUrl).origin) return true;
+    if ((u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]') && backendPort) {
+      const port = Number(u.port || (u.protocol === 'http:' ? 80 : 443));
+      return port === Number(backendPort);
+    }
+    return false;
+  } catch (_) {
+    return false;
+  }
+}
+
+function isTrustedIpcSender(event) {
+  try {
+    const frame = event && event.senderFrame;
+    if (!frame || !isTrustedAppUrl(frame.url || '')) return false;
+    // 必须是主 frame 发起（嵌入的 iframe 即便同源也不授予桌面特权）。
+    if (event.sender && event.sender.mainFrame && frame !== event.sender.mainFrame) return false;
+    if (mainWindow && !mainWindow.isDestroyed() && event.sender !== mainWindow.webContents) return false;
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 function registerIpc() {
   ipcMain.on('desktop:get-local-token', (event) => {
-    let ok = false;
-    try {
-      const frameUrl = (event.senderFrame && event.senderFrame.url) || '';
-      const u = new URL(frameUrl);
-      ok = u.protocol === 'file:' || u.hostname === '127.0.0.1' || u.hostname === 'localhost';
-    } catch (_) { ok = false; }
-    event.returnValue = ok ? (localDesktopToken || '') : '';
+    event.returnValue = isTrustedIpcSender(event) ? (localDesktopToken || '') : '';
   });
-  ipcMain.handle('desktop:get-info', async () => ({
-    ...getBackendInfo(realMode ? await fetchHealthUrl(backendHealthUrl) : await fetchHealth(backendUrl)),
-  }));
-  ipcMain.handle('desktop:restart-backend', async () => {
+  ipcMain.handle('desktop:get-info', async (event) => {
+    if (!isTrustedIpcSender(event)) throw new Error('untrusted IPC sender');
+    return {
+      ...getBackendInfo(realMode ? await fetchHealthUrl(backendHealthUrl) : await fetchHealth(backendUrl)),
+    };
+  });
+  ipcMain.handle('desktop:restart-backend', async (event) => {
+    if (!isTrustedIpcSender(event)) throw new Error('untrusted IPC sender');
     await stopBackend();
     return startBackend({ loadAfterStart: false });
   });
-  ipcMain.handle('desktop:retry-loading', async () => {
+  ipcMain.handle('desktop:retry-loading', async (event) => {
+    if (!isTrustedIpcSender(event)) throw new Error('untrusted IPC sender');
     await stopBackend();
     const info = await startBackend({ loadAfterStart: false });
     setTimeout(() => { navigateToBackend().catch(() => {}); }, 60);
     return info;
   });
-  ipcMain.handle('desktop:open-in-browser', async () => {
+  ipcMain.handle('desktop:open-in-browser', async (event) => {
+    if (!isTrustedIpcSender(event)) throw new Error('untrusted IPC sender');
     if (backendUrl) await shell.openExternal(backendUrl);
     return { ok: Boolean(backendUrl) };
   });
-  ipcMain.handle('desktop:open-backend-log', async () => {
+  ipcMain.handle('desktop:open-backend-log', async (event) => {
+    if (!isTrustedIpcSender(event)) throw new Error('untrusted IPC sender');
     await shell.openPath(logPath);
     return { ok: true };
   });

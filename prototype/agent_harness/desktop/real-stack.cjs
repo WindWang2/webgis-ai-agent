@@ -147,7 +147,7 @@ function resolveLlmConfig(userDataDir) {
       }
     } catch (_) { /* ignore */ }
   }
-  const envBase = process.env.LLM_BASE_URL;
+  const envBase = process.env.WEBGIS_LLM_BASE_URL || process.env.LLM_BASE_URL;
   const envKey = process.env.LLM_API_KEY;
   const envModel = process.env.LLM_MODEL;
   if (envKey && !envKey.includes('your-api-key')) {
@@ -157,18 +157,20 @@ function resolveLlmConfig(userDataDir) {
   try {
     if (fs.existsSync(authPath)) {
       const auth = JSON.parse(fs.readFileSync(authPath, 'utf8'));
-      const zai = auth['zai-coding-cn'];
-      if (zai && zai.key) {
+      // F307：只读取与目标 base URL 明确匹配的 provider 条目。旧兜底遍历
+      // Object.values(auth) 把任意厂商（OpenAI/DeepSeek 等）的 key 发给 BigModel；
+      // 反向也不能把 zai key 发给自定义非 BigModel 的 envBase。
+      const targetBase = envBase || 'https://open.bigmodel.cn/api/coding/paas/v4';
+      let targetHost = '';
+      try { targetHost = new URL(targetBase).hostname.toLowerCase(); } catch (_) { targetHost = ''; }
+      const isBigModel = targetHost === 'bigmodel.cn' || targetHost.endsWith('.bigmodel.cn');
+      const zai = auth && typeof auth === 'object' ? auth['zai-coding-cn'] : null;
+      if (isBigModel && zai && zai.key && (!zai.type || zai.type === 'api_key')) {
         return {
-          baseUrl: envBase || 'https://open.bigmodel.cn/api/coding/paas/v4',
+          baseUrl: targetBase,
           apiKey: zai.key,
           model: envModel || 'glm-5.3',
         };
-      }
-      for (const value of Object.values(auth)) {
-        if (value && value.type === 'api_key' && value.key) {
-          return { baseUrl: envBase || 'https://open.bigmodel.cn/api/coding/paas/v4', apiKey: value.key, model: envModel || 'glm-5.3' };
-        }
       }
     }
   } catch (_) { /* ignore */ }
@@ -346,4 +348,4 @@ function startRealStack({ userDataDir, log, progress }) {
   return { start, stop, repoRoot };
 }
 
-module.exports = { startRealStack, resolveRepoRoot };
+module.exports = { startRealStack, resolveRepoRoot, resolveLlmConfig };

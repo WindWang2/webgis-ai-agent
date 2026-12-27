@@ -7440,7 +7440,8 @@
    "status": "planned",
    "supports_large_data": true,
    "tests": [
-    "tests/unit/gis_harness/frame_products/test_tools.py"
+    "tests/unit/gis_harness/frame_products/test_tools.py",
+    "tests/unit/test_r6_p1_perf_fixes.py"
    ]
   },
   {
@@ -10582,7 +10583,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "f90756c827d67294a9428402278f2482d24f51d9d396beac25622ffe285d2064",
+ "fingerprint": "49a32efd036f1c3f256bff3bec009ee03cebdf49d5322af67904ee1e4a2ad387",
  "gate": {
   "fields": {
    "capabilities": {
@@ -13931,7 +13932,8 @@
     "small multiples"
    ],
    "tests": [
-    "tests/unit/gis_harness/frame_products/test_tools.py"
+    "tests/unit/gis_harness/frame_products/test_tools.py",
+    "tests/unit/test_r6_p1_perf_fixes.py"
    ],
    "tier": 2
   },
