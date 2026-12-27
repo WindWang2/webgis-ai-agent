@@ -79,7 +79,8 @@
     "submitted": "已提交批量运行：{jobId}",
     "idempotent": "命中幂等复用（同一计划未重复建单）",
     "submitFailed": "提交失败：{code}",
-    "loginRequired": "批量提交需要登录账号（请先登录后再提交，匿名会话凭据不足以提交）"
+    "loginRequired": "批量提交需要登录账号（请先登录后再提交，匿名会话凭据不足以提交）",
+    "planChanged": "预览已失效：模型包或输入在预览之后发生了变化（{code}），服务端未执行。请重新预览并再次确认。"
   },
   "monitor": {
     "title": "运行监控",

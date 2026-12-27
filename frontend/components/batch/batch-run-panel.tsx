@@ -11,6 +11,9 @@
  *   只在客户端 parse + 结构校验（parse-list.ts），绝不执行任何输入；
  * - **提交需确认**：submit 按钮在「预览成功 + 用户点确认」双条件满足前禁用；
  *   预览后任何表单改动都使预览与确认失效（签名比对，陈旧预览不可提交）；
+ * - **预览绑定提交**（F358）：提交体携带预览的 fingerprint 与 package.version，
+ *   服务端重算的计划若已漂移（模型包发新版 / 输入被替换）即 409 → 预览与确认
+ *   一并作废，须重新预览确认（绝不「确认 A 执行 B」）；
  * - **有界轮询**：监控走 useBoundedPoll（3s），job 到终态即停（与
  *   model-builder 运行链同一配方）；取消 / child 重试共用任务中心语义。
  */
@@ -54,6 +57,17 @@ function errorCode(err: unknown): string {
     return String(err.status);
   }
   return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * F358：服务端重算的计划与确认的预览不一致（预览到提交之间模型包发了新版 /
+ * 同名输入被替换）—— 后端 409 + 这两个码。提交体带回预览的 fingerprint 与
+ * package.version，服务端据此拒绝「确认 A 执行 B」；收到即作废预览与确认。
+ */
+const PLAN_BINDING_CODES = new Set(['PLAN_FINGERPRINT_MISMATCH', 'PACKAGE_VERSION_CHANGED']);
+
+function isPlanBindingConflict(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 409 && PLAN_BINDING_CODES.has(errorCode(err));
 }
 
 /** 轴取值：纯数字串转 number（API 契约 values: Array<string|number>）。 */
@@ -135,6 +149,8 @@ export function BatchRunPanel({ ownerToken, sessionId }: BatchRunPanelProps) {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitOut, setSubmitOut] = useState<BatchSubmitResponse | null>(null);
+  /** F358：提交被服务端以「计划漂移」拒绝时的错误码（非空 = 预览已作废，须重新预览确认）。 */
+  const [planStale, setPlanStale] = useState<string | null>(null);
 
   /* ── ④ 运行监控 ── */
   const [jobId, setJobId] = useState<string | null>(null);
@@ -207,6 +223,7 @@ export function BatchRunPanel({ ownerToken, sessionId }: BatchRunPanelProps) {
     setConfirmed(false);
     setSubmitOut(null);
     setSubmitError(null);
+    setPlanStale(null);
     try {
       const request = buildRequest();
       const out = await planBatchRun(request, { ownerToken });
@@ -220,7 +237,7 @@ export function BatchRunPanel({ ownerToken, sessionId }: BatchRunPanelProps) {
   };
 
   const doSubmit = async () => {
-    if (!planOk || !confirmed) return;
+    if (!planOk || !confirmed || !plan) return;
     // F306：登录会话不签发 owner_token，transport 会自动附带 Bearer；
     // 后端 /batch-runs/submit 强制要求已认证 user_id，匿名会话即使带
     // owner_token 也必返回 401 —— 本地明确提示需登录，不发必败请求。
@@ -231,7 +248,17 @@ export function BatchRunPanel({ ownerToken, sessionId }: BatchRunPanelProps) {
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const out = await submitBatchRun(buildRequest(), { ownerToken });
+      // F358：提交体绑定用户确认的那一份预览（planOk 已保证表单签名与预览一致）
+      // —— 服务端重算的计划若与 fingerprint / package.version 不一致即 409，
+      // 绝不「确认 A 执行 B」（预览后模型包发新版 / 同名输入被替换）。
+      const out = await submitBatchRun(
+        {
+          ...buildRequest(),
+          plan_fingerprint: plan.fingerprint,
+          package_version: plan.package.version,
+        },
+        { ownerToken },
+      );
       setSubmitOut(out);
       setDetail(null); // 新 job：上一份详情快照立即失效
       setJobId(out.job_id);
@@ -239,6 +266,14 @@ export function BatchRunPanel({ ownerToken, sessionId }: BatchRunPanelProps) {
       setActionError(null);
       setRetryNote(null);
     } catch (err) {
+      if (isPlanBindingConflict(err)) {
+        // 计划已漂移：预览与确认一并作废（陈旧确认不可重试），用户须重新预览。
+        planRef.current = null;
+        setPlan(null);
+        setConfirmed(false);
+        setPlanStale(errorCode(err));
+        return;
+      }
       setSubmitError(errorCode(err));
     } finally {
       setSubmitting(false);
@@ -708,6 +743,11 @@ export function BatchRunPanel({ ownerToken, sessionId }: BatchRunPanelProps) {
           {submitting ? t('submit.submitting') : t('submit.submit')}
         </button>
       </div>
+      {planStale && (
+        <div data-testid="batch-plan-stale">
+          <InlineNotice variant="warning">{t('submit.planChanged', { code: planStale })}</InlineNotice>
+        </div>
+      )}
       {submitError && (
         <InlineNotice variant="error">{t('submit.submitFailed', { code: submitError })}</InlineNotice>
       )}

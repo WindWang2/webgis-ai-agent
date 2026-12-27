@@ -211,6 +211,17 @@ class BatchRunRequest(BaseModel):
     region_disjoint: bool = Field(
         False, description="声明 child 区域互斥才允许跨 child 求和")
     display_name: str = Field("", max_length=120)
+    # F358：预览确认绑定（confirm A execute A）。两者都是「用户确认过的那一份
+    # 计划」的证据，**不参与** plan 指纹本身（指纹描述计划，绑定描述确认）；
+    # 非空时 submit 重算后逐一比对，不一致 typed 拒绝（HTTP 409）要求重新预览。
+    plan_fingerprint: str = Field(
+        "", max_length=64,
+        description="预览确认绑定：plan 响应的 fingerprint；非空时 submit 重算"
+                    "指纹不一致即拒绝（不携带 = 直接提交语义，沿用旧行为）")
+    package_version: str = Field(
+        "", max_length=16,
+        description="预览确认绑定：plan 解析出的 package.version；非空时 submit"
+                    "重解析版本不一致即拒绝")
 
     @field_validator("children")
     @classmethod

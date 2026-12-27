@@ -26,9 +26,9 @@ import { resetViewportSeq } from "@/lib/utils/viewport-seq";
 // ADR-0227 Interaction IR V1：会话切换前冲刷交互事件队列（事件入队时已
 // 捕获旧会话 id/token，冲刷不会误投新会话）。
 import { flushInteractionBus } from "@/lib/interaction/bus";
-// ADR-0227 C7：client_seq 是 per-(session, tab) 序 —— 切会话重置（服务端
-// ledger 按 session 作用域，新会话从 1 起才对齐契约）。
-import { resetClientSeq } from "@/lib/interaction/outbox";
+// ADR-0227 C7 / F359：client_seq 按 (session, tab) 分区铸造且切会话**不**重置 ——
+// 服务端按 per-(session, instance) 水印判重，A→B→A 切回后若从 1 起算会被整批
+// 判 stale_seq 静默丢弃。会话切换只冲刷队列，序号由 lib/interaction/outbox 维护。
 import {
   flushWorkbenchDoc,
   markWorkbenchHydrated,
@@ -250,10 +250,9 @@ export function useWorkspaceSession(dispatchAction: (action: MapActionPayload) =
       // session-scoped) — reset before the restore GET so the coalesce below
       // compares against a fresh counter, not the previous session's.
       resetViewportSeq();
-      // ADR-0227：旧会话的事件在切换前尽力冲刷（pagehide 之外的最佳时机），
-      // 冲刷后重置 per-(session, tab) seq。
+      // ADR-0227：旧会话的事件在切换前尽力冲刷（pagehide 之外的最佳时机）。
+      // F359：不再重置 client_seq —— 序号按会话分区续算，切回旧会话不得回卷。
       flushInteractionBus();
-      resetClientSeq();
       // 审计 F38：之前 setSessionId(sid) 在 fetch 完成后才调，期间 sessionIdRef
       // 仍是旧值 -> 若用户在窗口内点 send，消息会发到旧 session。改为同步先 set。
       // The file panel reads links from the transcript. Retire it together
@@ -518,9 +517,8 @@ export function useWorkspaceSession(dispatchAction: (action: MapActionPayload) =
       clearResults();
       // F4: per-session viewport seq tracker — fresh session, fresh counter.
       resetViewportSeq();
-      // ADR-0227：同上 —— 切换路径的事件冲刷 + seq 重置。
+      // ADR-0227：同上 —— 切换路径的事件冲刷（F359：seq 按会话续算，不重置）。
       flushInteractionBus();
-      resetClientSeq();
       // FE-15：移除死代码 localStorage.removeItem('webgis_session_id')
       // (session ID 从未写入 localStorage，此 removeItem 是 no-op)
       revokeAttachmentThumbUrls();

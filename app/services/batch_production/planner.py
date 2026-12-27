@@ -45,6 +45,44 @@ class BatchPlanError(Exception):
         self.detail = detail
 
 
+#: 预览确认绑定不一致的 typed 码（REST 面映射 409：状态冲突，重新预览即可恢复；
+#: 其余 BatchPlanError 仍是 400）。见 verify_plan_binding（F358）。
+PLAN_BINDING_CODES = ("PACKAGE_VERSION_CHANGED", "PLAN_FINGERPRINT_MISMATCH")
+
+
+def verify_plan_binding(request: BatchRunRequest, plan: Dict[str, Any]) -> None:
+    """F358：预览确认绑定 —— 请求携带的证据必须与**重算**的计划一致。
+
+    ``/plan`` 返回 fingerprint 与 package.version，用户确认的是那一份计划；
+    ``/submit``（面板与工具面同款）会重新 build_plan —— 预览到提交之间模型包
+    可能发布新版本、同名输入内容可能被替换，此前重算结果直接执行（confirm A
+    execute B）。请求携带 ``package_version`` / ``plan_fingerprint`` 时逐一比对：
+
+    - 版本先行：它给出可行动的原因（「包出了新版」而非笼统的「计划变了」）；
+    - 指纹兜底：版本相同但 children / 输入绑定 / 预算任一漂移同样拒绝；
+    - 不携带 → 直接提交语义（API 客户端不经预览），沿用旧行为。
+
+    绑定字段本身不进指纹（batch_plan_fingerprint 只取计划成分），所以携带与否
+    不改变计划身份 —— 幂等重提（同指纹）仍回同一 job。
+    """
+    package = plan.get("package") or {}
+    expected_version = str(getattr(request, "package_version", "") or "").strip()
+    if expected_version:
+        resolved_version = str(package.get("version") or "")
+        if expected_version != resolved_version:
+            raise BatchPlanError(
+                "PACKAGE_VERSION_CHANGED",
+                f"model package version changed since preview (confirmed "
+                f"{expected_version}, now {resolved_version or 'unknown'}); "
+                "re-run plan and confirm the new plan before submitting")
+    expected_fp = str(getattr(request, "plan_fingerprint", "") or "").strip()
+    if expected_fp and expected_fp != str(plan.get("fingerprint") or ""):
+        raise BatchPlanError(
+            "PLAN_FINGERPRINT_MISMATCH",
+            "plan changed since preview (package, inputs or parameters); "
+            "re-run plan and confirm the new plan before submitting")
+
+
 class BatchPlanner:
     """模型作者域 + runtime 之上的只读计划面（组合，不继承）。"""
 
@@ -212,7 +250,9 @@ class BatchPlanner:
         if request.version == "":
             warnings.append(
                 f"version pin absent: plan resolves latest published "
-                f"{row['version']}; submit re-resolves unless pinned")
+                f"{row['version']}; submit re-resolves unless pinned — bind this "
+                f"plan's fingerprint on submit to make a version swap a 409 "
+                f"instead of a silent re-resolve")
 
         preview = child_rows[:PREVIEW_DETAIL_LIMIT]
         return {
@@ -273,4 +313,5 @@ class BatchPlanner:
         return out
 
 
-__all__ = ["BatchPlanner", "BatchPlanError", "MAX_PLAN_CHILDREN_DEFAULT"]
+__all__ = ["BatchPlanner", "BatchPlanError", "MAX_PLAN_CHILDREN_DEFAULT",
+           "PLAN_BINDING_CODES", "verify_plan_binding"]

@@ -3,7 +3,10 @@
 - ``POST /api/v1/batch-runs/plan``：只读计划（**零写**）：发布包解析 +
   逐 child 参数裁决 + 输入 ref 可读性 + 需求态 + 预算/指纹。
 - ``POST /api/v1/batch-runs/submit``：计划 → durable job（幂等；重复提交
-  复用同一 job 行）。取消/重试复用既有 ``/tasks/jobs`` 端点（不重复造）。
+  复用同一 job 行）。请求携带预览的 ``plan_fingerprint`` / ``package_version``
+  时与重算计划比对，不一致 409（``PLAN_FINGERPRINT_MISMATCH`` /
+  ``PACKAGE_VERSION_CHANGED``）要求重新预览确认（F358）。取消/重试复用既有
+  ``/tasks/jobs`` 端点（不重复造）。
 - ``GET  /api/v1/batch-runs/{job_id}``：JobView + 有界 child 状态投影 +
   汇总预览（属主判定与 /tasks/jobs 同款；非属主 404 不泄露存在性）。
 - ``GET  /api/v1/batch-runs/{job_id}/children``：child 实例分页（权威 =
@@ -159,8 +162,10 @@ async def submit_batch_run_route(
         db, body.source_session_id, user_id=user_id, owner_token=owner_token)
 
     from app.services.batch_production.planner import (
+        PLAN_BINDING_CODES,
         BatchPlanError,
         BatchPlanner,
+        verify_plan_binding,
     )
 
     planner = BatchPlanner(
@@ -170,9 +175,13 @@ async def submit_batch_run_route(
     try:
         plan = await planner.build_plan(
             body, owner_scope=owner_scope, org_id=_org_id(user))
+        # F358：预览确认绑定 —— 用户确认的是预览那一份计划；这里重算的计划若与
+        # 请求携带的 plan_fingerprint / package_version 不一致（预览到提交之间
+        # 模型包发新版、同名输入被替换），409 要求重新预览，绝不确认 A 执行 B。
+        verify_plan_binding(body, plan)
     except BatchPlanError as exc:
         raise HTTPException(
-            status_code=400,
+            status_code=409 if exc.code in PLAN_BINDING_CODES else 400,
             detail={"code": exc.code, "message": exc.detail})
 
     from app.services.batch_production.submit import submit_batch_run

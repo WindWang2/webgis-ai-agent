@@ -269,7 +269,10 @@ def register_batch_production_tools(registry: ToolRegistry) -> None:
             "warnings": plan["warnings"],
             "summary_plan": plan["summary_plan"],
             "zero_write": True,
-            "submit_hint": "webgis_batch_submit（同参数 + confirm=true）",
+            # F358：提交时带回本指纹 → 重算计划漂移（模型包发新版 / 输入被替换）
+            # 即拒绝，保证「用户确认的计划」就是被执行的计划。
+            "submit_hint": "webgis_batch_submit（同参数 + confirm=true + "
+                           "plan_fingerprint=本返回值 —— 绑定预览，计划漂移即拒绝）",
         }
 
     @tool(
@@ -296,6 +299,9 @@ def register_batch_production_tools(registry: ToolRegistry) -> None:
             "version": "发布版本 pin（空=latest）",
             "summary_fields_json": "汇总度量声明 JSON",
             "region_disjoint": "区域互斥声明",
+            "plan_fingerprint": "预览确认绑定：webgis_batch_plan 返回的 "
+                                "plan_fingerprint（非空时与重算计划不一致即拒绝，"
+                                "须重新 plan 并经用户确认）",
         },
         side_effect="external_side_effect",
         deterministic=False,
@@ -309,7 +315,8 @@ def register_batch_production_tools(registry: ToolRegistry) -> None:
         data_mutations=("artifact_write",),
         tags=("批次", "批量生产", "提交", "batch"),
         failure_modes=("invalid_args", "model_not_published", "busy",
-                       "owner_required", "confirm_required"),
+                       "owner_required", "confirm_required",
+                       "plan_fingerprint_mismatch"),
     )
     def webgis_batch_submit(
         project_id: str, model_slug: str, source_session_id: str,
@@ -319,13 +326,14 @@ def register_batch_production_tools(registry: ToolRegistry) -> None:
         failure_policy: str = "continue_independent",
         max_concurrency: int = 2, deadline_per_child_s: int = 300,
         version: str = "", summary_fields_json: str = "[]",
-        region_disjoint: bool = False,
+        region_disjoint: bool = False, plan_fingerprint: str = "",
     ) -> dict:
         import asyncio
 
         from app.services.batch_production.planner import (
             BatchPlanError,
             BatchPlanner,
+            verify_plan_binding,
         )
 
         owner = _owner_required()
@@ -361,12 +369,16 @@ def register_batch_production_tools(registry: ToolRegistry) -> None:
                 "code": "project_forbidden",
             }
         request = BatchRunRequest(**kwargs)
+        # F358：预览确认绑定 —— 用户确认的是 webgis_batch_plan 那一份计划；携带
+        # 其指纹时与重算计划比对，漂移即拒绝（确认 A 执行 B 的工具面同款防线）。
+        request.plan_fingerprint = str(plan_fingerprint or "").strip()
         planner = BatchPlanner(
             authoring=_authoring(), runtime=_runtime())
         try:
             plan = asyncio.run(planner.build_plan(
                 request, owner_scope=_origin_owner_scope(),
                 org_id=_origin_org()))
+            verify_plan_binding(request, plan)
         except BatchPlanError as exc:
             return {"error": exc.detail or exc.code, "code": exc.code}
 

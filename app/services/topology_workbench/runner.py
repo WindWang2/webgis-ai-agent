@@ -50,6 +50,7 @@ from app.services.topology_workbench.geometry_core import (
     prepare_source,
     transform_source_in_place,
 )
+from app.services.topology_workbench.snapshots import normalize_crs_identity
 
 logger = logging.getLogger(__name__)
 
@@ -68,10 +69,16 @@ def compute_input_digest(
     ruleset_digest: str, role_fingerprints: Dict[str, str], scopes: Dict[str, object],
     role_refs: Optional[Dict[str, Dict[str, object]]] = None,
 ) -> str:
-    """复用键：全部源内容指纹 + 源绑定身份（kind/ref）+ 规则 digest + scope + 方法版本。
+    """复用键：全部源内容指纹 + 源绑定身份（kind/ref/crs）+ 规则 digest + scope + 方法版本。
 
     kind/ref 必须入键：同内容可能挂在不同 ref/产物上，复用会把旧运行的
     locators（含原 ref/revision）克隆到新运行 —— 修复桥随后打到错误数据源。
+
+    源 CRS 声明必须入键（F346）：它是源的元数据而非要素的函数 —— 同 ref、
+    同坐标数值仅把 CRS 从 EPSG:4326 改成 EPSG:3857，内容指纹不变但距离/面积/
+    重叠语义全变；此前新运行会按旧摘要命中并克隆旧坐标系下的结论与
+    ``computation_crs``。``fingerprint_full`` 与 ``role_refs["crs"]`` 双双携带
+    规范化 CRS 身份（snapshots.normalize_crs_identity）。
 
     computation_crs 不单独入键：它是源联合范围的纯函数
     （recommend_metric_crs，无随机性），已由内容指纹内蕴 —— 单列反而
@@ -215,7 +222,11 @@ async def _execute(
         role_snapshots[role] = snap
         role_fingerprints[role] = snap.fingerprint_full()
         role_scopes[role] = snap.scope
-        role_refs[role] = {"kind": snap.kind, "ref": snap.ref}
+        # F346：源身份含 CRS 声明 —— 仅改 CRS 元数据（坐标数值不变）不得命中旧结论。
+        role_refs[role] = {
+            "kind": snap.kind, "ref": snap.ref,
+            "crs": normalize_crs_identity(snap.crs),
+        }
 
     run.input_digest = compute_input_digest(
         run.ruleset_digest, role_fingerprints, role_scopes, role_refs

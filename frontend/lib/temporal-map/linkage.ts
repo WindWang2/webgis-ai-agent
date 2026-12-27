@@ -46,7 +46,9 @@ export function temporalWindowForRef(refId: string | undefined | null): Temporal
   if (!frame) return { where: undefined, key: '' };
   return {
     where: temporalWhereAst(config, frame),
-    key: temporalFingerprint(config, frame.id),
+    // F363：键必须覆盖 where 的全部输入（时区/粒度/格式提示/帧起止随 live 帧
+    // 或 committed 帧一并入指纹）—— key 不变 ⇒ where 不变，消费端 memo 才诚实。
+    key: temporalFingerprint(config, frame.id, frame),
   };
 }
 

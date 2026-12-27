@@ -6195,6 +6195,7 @@
     "tests/unit/test_flow_product_service.py",
     "tests/unit/test_map_comparison_scene_routes.py",
     "tests/unit/test_pi_dynamic_surface.py",
+    "tests/unit/test_r6_p2_wf_ext_fixes.py",
     "tests/unit/test_tool_dispatch_service.py",
     "tests/unit/workflow_runtime/test_fingerprints_binding.py",
     "tests/unit/workflow_runtime/test_r1_fixes.py"
@@ -6269,7 +6270,8 @@
     "tests/unit/test_flow_product_mapspec.py",
     "tests/unit/test_flow_product_node_names.py",
     "tests/unit/test_flow_product_service.py",
-    "tests/unit/test_od_flow_runtime.py"
+    "tests/unit/test_od_flow_runtime.py",
+    "tests/unit/test_r6_p2_cache_fixes.py"
    ]
   },
   {
@@ -8982,6 +8984,7 @@
     "tests/unit/test_change_detection_pixel.py",
     "tests/unit/test_compute_terrain_tool_surface.py",
     "tests/unit/test_mapspec_store.py",
+    "tests/unit/test_r6_p2_fake_success_fixes.py",
     "tests/unit/test_raster_cartography_converter.py",
     "tests/unit/test_raster_source_seam.py",
     "tests/unit/test_workflow_provenance.py"
@@ -10224,7 +10227,8 @@
     "tests/topology_workbench/test_evaluators_g31.py",
     "tests/topology_workbench/test_perf_curve_g31.py",
     "tests/topology_workbench/test_ruleset_repair_g31.py",
-    "tests/topology_workbench/test_tools_g31.py"
+    "tests/topology_workbench/test_tools_g31.py",
+    "tests/unit/test_r6_p2_cache_fixes.py"
    ]
   },
   {
@@ -10584,7 +10588,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "27faf9e2704417ffecab2706fe6ed1f08255fd322137f4ba1cd800b3f503f95c",
+ "fingerprint": "0683b4b2a601e6cc787650a2ff954703bc9569398e6072637fa2501d618c5458",
  "gate": {
   "fields": {
    "capabilities": {
@@ -13466,6 +13470,7 @@
     "tests/unit/test_public_fetch_boundary.py",
     "tests/unit/test_public_fetch_tools.py",
     "tests/unit/test_r4_platform_fixes.py",
+    "tests/unit/test_r6_p2_cache_fixes.py",
     "tests/unit/test_ssrf_resolver_fake_ip.py",
     "tests/unit/test_tool_description_guardrail.py"
    ],
@@ -13495,7 +13500,8 @@
     "外部数据"
    ],
    "tests": [
-    "tests/unit/test_public_fetch_tools.py"
+    "tests/unit/test_public_fetch_tools.py",
+    "tests/unit/test_r6_p2_cache_fixes.py"
    ],
    "tier": 2
   },
@@ -18012,6 +18018,7 @@
     "tests/unit/test_new_geo_tools.py",
     "tests/unit/test_pi_dynamic_surface.py",
     "tests/unit/test_pi_gis_usability_fixes.py",
+    "tests/unit/test_r6_p2_fake_success_fixes.py",
     "tests/unit/test_spatial_selection.py",
     "tests/unit/test_strict_annotation_dispatch_probes.py",
     "tests/unit/test_subagent_team_v4.py"
@@ -18196,6 +18203,7 @@
     "tests/unit/test_network_mclp.py",
     "tests/unit/test_network_science_vnext.py",
     "tests/unit/test_pi_gis_usability_fixes.py",
+    "tests/unit/test_r6_p2_fake_success_fixes.py",
     "tests/unit/test_runtime_v2_manifest.py",
     "tests/unit/test_strict_annotation_dispatch_probes.py"
    ],
@@ -24910,6 +24918,7 @@
    "tests": [
     "tests/unit/batch_production/test_tools.py",
     "tests/unit/gis/test_platform_capabilities.py",
+    "tests/unit/test_r6_p2_cache_fixes.py",
     "tests/unit/test_r6_p2_tenant_fixes.py"
    ],
    "tier": 2
@@ -28064,6 +28073,7 @@
     "tests/unit/test_pi_turn_closing_facts.py",
     "tests/unit/test_pi_turn_closing_window.py",
     "tests/unit/test_product_city_switch.py",
+    "tests/unit/test_r6_p2_fake_success_fixes.py",
     "tests/unit/test_registry_cursor_named_refs.py",
     "tests/unit/test_registry_list_coercion.py",
     "tests/unit/test_session_plan.py",

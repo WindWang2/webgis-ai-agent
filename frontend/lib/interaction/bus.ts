@@ -4,7 +4,7 @@
  * 生产接线面（UI hook 只调用这里的 emit* 函数，一行一条事实）：
  * - 会话/token 来源与用户 mutation 同源（getMapSpecSessionCursor）——
  *   事件与 mutation 走同一身份与归属面；
- * - event_id/client_seq 在此铸造（uuid + per-tab 单调计数）；
+ * - event_id/client_seq 在此铸造（uuid + per-(session, tab) 单调计数，F359）；
  * - 无会话（SSR / 会话未建立）时 emit 静默丢弃 —— 观察层绝不反向驱动
  *   会话生命周期。
  *
@@ -26,7 +26,7 @@ import {
 import {
   createInteractionOutbox,
   getClientInstanceId,
-  nextClientSeq,
+  nextSessionClientSeq,
   registerPageHideFlush,
   type InteractionOutbox,
 } from './outbox';
@@ -80,13 +80,15 @@ export function emitInteraction(
   refs?: InteractionEventRefs,
 ): void {
   try {
-    if (!getMapSpecSessionCursor().sessionId) return;
+    const sessionId = getMapSpecSessionCursor().sessionId;
+    if (!sessionId) return;
     const event: InteractionEventV1 = {
       schema_version: INTERACTION_SCHEMA_VERSION,
       event_id: mintEventId(),
       actor: 'user',
       client_instance_id: getClientInstanceId(),
-      client_seq: nextClientSeq(),
+      // F359：序号按会话铸造（切会话不回卷；以服务端 acked 水印为下界）。
+      client_seq: nextSessionClientSeq(sessionId),
       kind,
       payload,
       created_at: new Date().toISOString(),

@@ -74,12 +74,30 @@ class RoleSnapshot:
         }
 
     def fingerprint_full(self) -> str:
-        """完整内容指纹：载荷 canonical sha256（缓存复用键必须覆盖的内容身份）。"""
+        """完整内容指纹：载荷 canonical sha256（缓存复用键必须覆盖的内容身份）。
+
+        F346：坐标数值相同时，CRS 声明决定它们的含义（度 vs 米）—— 同 ref /
+        同要素仅把 CRS 从 EPSG:4326 改为 EPSG:3857，此前指纹不变，新运行会复用
+        旧坐标系下的结论与 computation_crs。规范化 CRS 身份随要素一并入指纹。
+        """
         canonical = json.dumps(
-            {"features": self.features, "scope": self.scope},
+            {"features": self.features, "scope": self.scope,
+             "crs": normalize_crs_identity(self.crs)},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str,
         )
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def normalize_crs_identity(crs: Optional[str]) -> str:
+    """复用键用的规范化 CRS 身份（F346）。
+
+    与 runner 实际采用的声明一致：``prepare_source(crs=snap.crs or "EPSG:4326")``
+    —— 未声明即按 WGS84 度计，这里同样落 ``EPSG:4326``；其余取 ``_normalize_crs``
+    的大写归一串（EPSG/SRID 字符串自带单位语义：4326=度、3857/UTM=米）。
+    不做跨别名折叠（如 WGS84 ↔ EPSG:4326）：折叠只提升命中率，而任何一处
+    折叠错误都会把两个被代码区别对待的 CRS 并成同一复用键。
+    """
+    return _normalize_crs(crs) or "EPSG:4326"
 
 
 def _fc_features(payload: Any) -> Tuple[List[Dict[str, Any]], Optional[str]]:
@@ -530,4 +548,5 @@ __all__ = [
     "SnapshotError", "RoleSnapshot", "resolve_role_snapshot",
     "resolve_session_ref", "apply_scope", "bbox_snapshot",
     "resolve_selection_handle_scope", "payload_fingerprint",
+    "normalize_crs_identity",
 ]

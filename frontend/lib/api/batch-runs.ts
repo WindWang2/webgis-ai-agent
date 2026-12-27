@@ -55,6 +55,13 @@ export interface BatchRunRequest {
   summary_fields?: BatchSummaryField[];
   /** 区域互斥声明：true 才允许跨 child 求和。 */
   region_disjoint: boolean;
+  /**
+   * 预览确认绑定（F358，仅 submit 携带）：plan 响应的 fingerprint 与解析出的
+   * package.version。服务端重算的计划与二者不一致即 409
+   * （PLAN_FINGERPRINT_MISMATCH / PACKAGE_VERSION_CHANGED），要求重新预览确认。
+   */
+  plan_fingerprint?: string;
+  package_version?: string;
 }
 
 export interface BatchPlanPackage {

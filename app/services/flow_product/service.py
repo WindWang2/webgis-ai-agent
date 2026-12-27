@@ -48,6 +48,24 @@ async def _load_product(session_id: str, product_ref: str) -> Dict[str, Any]:
     return product
 
 
+async def _assert_nodes_source_fresh(session_id: str, product: Dict[str, Any]) -> None:
+    """F340：节点表与 OD 表同为准据。
+
+    显式节点表决定节点几何与名称；此前新鲜度只比对 OD 源修订，节点表被覆盖后旧
+    ``product_ref`` 仍查询成功并可应用，节点几何与当前节点源不一致。产品未记录
+    节点表身份（无节点表 / 修复前的旧产品）时无从比对，沿用既有 OD 检查。
+    """
+    nodes_ref = str(product.get("nodes_source_ref") or "")
+    if not nodes_ref:
+        return
+    descriptor = await session_data_manager.get_ref_descriptor(session_id, nodes_ref)
+    current_revision = int((descriptor or {}).get("content_revision") or 0)
+    if descriptor is None or current_revision != int(product.get("nodes_source_revision") or 0):
+        raise FlowServiceError(
+            "FLOW_SOURCE_STALE", "Node table changed; clear the old focus and create a fresh preview"
+        )
+
+
 async def _cached_product(session_id: str, alias: str) -> Optional[Dict[str, Any]]:
     ref = await session_data_manager.resolve_alias(session_id, alias)
     if ref == alias:
@@ -171,6 +189,10 @@ async def preview_flow_product(session_id: str, config: FlowProductConfig) -> Di
         # 样式变体是独立产品：不得沿用分析缓存产品的 ref 覆盖写，
         # 否则先前 preview 的 ref 会被套上新样式（envelope 与 apply 不一致）。
         product.pop("product_ref", None)
+        # F340：分析缓存键已钉住节点载荷 + 节点修订，这里如实落节点表准据身份
+        # （旧缓存产品可能没有这两个字段）。
+        product["nodes_source_ref"] = node_ref
+        product["nodes_source_revision"] = node_revision
         product = await _store_product(session_id, product, edge_fc, node_fc, config)
         cache_hit = "analysis"
     else:
@@ -181,6 +203,8 @@ async def preview_flow_product(session_id: str, config: FlowProductConfig) -> Di
             source_scope=source_ref,
             source_revision=source_revision,
             node_payload=node_payload,
+            node_source_ref=node_ref,
+            node_source_revision=node_revision,
         )
         product = built.product
         product["fingerprint"] = full_key
@@ -320,6 +344,7 @@ async def query_flow_product(
     current_revision = int((descriptor or {}).get("content_revision") or 0)
     if current_revision != int(product["source_revision"]):
         raise FlowServiceError("FLOW_SOURCE_STALE", "OD source changed; clear the old focus and create a fresh preview")
+    await _assert_nodes_source_fresh(session_id, product)
     index = product.get("query_index") or {}
     if kind == "product":
         return {
