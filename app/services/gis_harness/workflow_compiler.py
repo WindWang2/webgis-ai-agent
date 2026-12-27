@@ -393,6 +393,41 @@ def compile_workflow(
             plan, profile, min_points_default=min_points_default,
             available_tools=available_tools,
         )
+    # F327：finalize 发生 recipe 级 fallback 后，planner 计划已属于新 recipe；
+    # 同步重绑 selected / wf_profile / role_resolutions / data_roles / 资格 /
+    # compilation.recipe_id，使下游义务、制图结论与回执 recipe_id 全部一致。
+    _final_recipe_id = str(getattr(plan, "recipe_id", "") or "")
+    if _final_recipe_id and _final_recipe_id != selected.id:
+        _fb_selected = registry.get(_final_recipe_id)
+        if _fb_selected is not None:
+            _origin_recipe = selected.id
+            selected = _fb_selected
+            compilation.recipe_id = selected.id
+            wf_profile = getattr(selected, "workflow", None)
+            role_resolutions = resolve_data_roles(
+                selected.id, wf_profile, resolver_profile=profile)
+            compilation.data_roles = [r.to_bounded_dict() for r in role_resolutions]
+            data_qualifications, states, qualify_stage = _run_qualify(
+                wf_profile, role_resolutions)
+            compilation.data_qualifications = [
+                q.to_bounded_dict() for q in data_qualifications
+            ]
+            roles_stage = _stage_record(
+                "resolve_data_roles",
+                status="skipped" if wf_profile is None else "ok",
+                reason_codes=["recipe_fallback_rebound"],
+                evidence={
+                    "from_recipe": _origin_recipe,
+                    "to_recipe": selected.id,
+                    "roles": {r.role: r.status for r in role_resolutions[:8]},
+                },
+            )
+            stages[:] = [
+                (roles_stage if s.stage == "resolve_data_roles"
+                 else qualify_stage if s.stage == "qualify_data"
+                 else s)
+                for s in stages
+            ]
     plan_dump = plan.model_dump(mode="json")
 
     # ── 8 compile_capability_dag ─────────────────────────────────────

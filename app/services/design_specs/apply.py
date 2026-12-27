@@ -438,7 +438,8 @@ async def apply_design_spec(
             })
 
     # 2) 组件轴：缺组件 upsert（一笔一个；共享 revision 链）
-    for ensure in plan["component_ensures"]:
+    _ensures = plan["component_ensures"]
+    for ensure_idx, ensure in enumerate(_ensures):
         try:
             result = await apply_gis_mutation(
                 str(session_id),
@@ -452,17 +453,41 @@ async def apply_design_spec(
                 origin=origin, actor=actor,
                 expected_revision=revision,
             )
-            new_revision = getattr(result, "revision", None)
-            ok = not getattr(result, "is_error", True)
+            # F345：权威修订字段是 mutation_revision（不是不存在的 result.revision），
+            # 且 superseded=True 时 is_error=False 但并未提交。
+            superseded = bool(getattr(result, "superseded", False))
+            ok = (not getattr(result, "is_error", True)) and not superseded
+            new_revision = getattr(result, "mutation_revision", None)
+            if not isinstance(new_revision, int) or new_revision <= 0:
+                _ms = getattr(result, "mapspec", None)
+                new_revision = (
+                    _ms.get("revision") if isinstance(_ms, dict) else None
+                )
+            err_text = (
+                str(getattr(result, "error_msg", "") or "")
+                or str(getattr(result, "error_code", "") or "")
+                or ("superseded by concurrent revision" if superseded else "apply failed")
+            )
             items.append({
                 "kind": "component",
                 "component_type": ensure["component_type"],
-                "status": "committed" if ok else "failed",
-                "revision": new_revision,
-                "error": None if ok else str(getattr(result, "error", "") or "")[:160],
+                "status": "superseded" if superseded else ("committed" if ok else "failed"),
+                "revision": new_revision if ok else None,
+                "error": None if ok else err_text[:160],
             })
-            if isinstance(new_revision, int) and ok:
+            if ok and isinstance(new_revision, int) and new_revision > 0:
                 revision = new_revision
+            if superseded:
+                # CAS 基线已被外部推进：中止剩余组件并如实记录未提交，避免连锁错误回执
+                for rest in _ensures[ensure_idx + 1:]:
+                    items.append({
+                        "kind": "component",
+                        "component_type": rest["component_type"],
+                        "status": "skipped",
+                        "revision": None,
+                        "error": "aborted after superseded component commit",
+                    })
+                break
         except Exception as exc:  # noqa: BLE001
             items.append({
                 "kind": "component",

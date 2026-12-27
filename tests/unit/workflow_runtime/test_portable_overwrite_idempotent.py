@@ -26,10 +26,12 @@ pytestmark = pytest.mark.unit
 
 _GRAPH = {
     "version": "1.0",
-    "nodes": [
-        {"id": "n1", "type": "tool", "tool": "buffer", "args": {"distance": 100}},
+    "steps": [
+        {
+            "step_id": "n1", "tool_name": "buffer",
+            "args_template": {"distance": 100}, "dependencies": [],
+        },
     ],
-    "edges": [],
 }
 
 

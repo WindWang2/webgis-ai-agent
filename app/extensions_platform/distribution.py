@@ -369,6 +369,19 @@ class ExtensionInstaller:
                 DiagnosticCode.REGISTRY_INVALID,
                 f"package {package_id!r} has no version {target_version!r}",
             )
+        # F323：安装入口直接拒绝 yanked/revoked 版本（不下载 blob、不依赖单一
+        # trust store 是否写入成功）。
+        if getattr(version_record, "yanked", False):
+            raise _dist_error(
+                DiagnosticCode.PACKAGE_REVOKED,
+                f"{package_id}=={target_version} is yanked/revoked in the registry",
+            )
+        trust = self._current_trust_store()
+        if trust is not None and trust.is_package_revoked(package_id, target_version):
+            raise _dist_error(
+                DiagnosticCode.PACKAGE_REVOKED,
+                f"{package_id}=={target_version} is revoked in the trust store",
+            )
         blob = store.read_blob(version_record.digest)
         staging = self._stage_from_blob(blob, version_record, package_id, target_version)
         try:
@@ -467,6 +480,13 @@ class ExtensionInstaller:
             raise _dist_error(
                 DiagnosticCode.PACKAGE_REVOKED,
                 f"{package_id}=={target_version} is revoked in the trust store",
+            )
+        # F323：registry yanked 也纳入 preflight（覆盖回滚/升级/换装路径）。
+        vr = (record.versions.get(target_version) if record is not None else None)
+        if vr is not None and getattr(vr, "yanked", False):
+            raise _dist_error(
+                DiagnosticCode.PACKAGE_REVOKED,
+                f"{package_id}=={target_version} is yanked/revoked in the registry",
             )
         # 2) 版本 pin。
         pinned = self._version_pins.get(package_id)

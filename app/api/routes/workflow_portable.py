@@ -47,7 +47,7 @@ class BundleWorkflowEntry(BaseModel):
     key: str
     name: str
     description: str = ""
-    graph_spec: Optional[Dict[str, Any]] = None
+    graph_spec: Dict[str, Any]
     inputs_schema: Optional[Dict[str, Any]] = None
     is_template: bool = False
     graph_fingerprint: Optional[str] = None

@@ -245,9 +245,13 @@ class RegistryService:
         级条目 + yank；包状态降为 deprecated——其余版本仍可安装，精确
         拦截发生在 preflight 的 is_package_revoked(id, version)）。
         """
-        # trust store 写与 registry 索引写同锁串行（Round-1 CR-2）：
-        # 吊销是安全控制，杜绝「registry 已标记、trust store 未落」窗口。
+        # trust store 写与 registry 索引写同锁串行（Round-1 CR-2）。
+        # F323：必须先写 trust store 成功后再提交 registry —— 若 trust store
+        # 不可写/替换失败直接抛错，registry 不会被部分提交；即使随后 registry
+        # 写失败，trust store 中的吊销条目也是 fail-closed 安全方向（拒绝安装）。
         with self._store.locked():
+            if self._trust_store is not None:
+                self._trust_store.revoke_package(package_id, version)
             if version is None:
                 state = self._store.mutate_package(
                     package_id,
@@ -281,8 +285,6 @@ class RegistryService:
                         }
                     ),
                 )
-            if self._trust_store is not None:
-                self._trust_store.revoke_package(package_id, version)
         return state
 
     def yank(self, package_id: str, version: str) -> RegistryState:

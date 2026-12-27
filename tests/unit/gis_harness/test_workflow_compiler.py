@@ -78,7 +78,8 @@ class TestCompilerRouting:
     def test_explicit_kriging_workflow_engages_obligations(self):
         from app.lib.gis.scientific_preconditions import evaluate_precondition
 
-        prof = {"featureCount": 5, "geometryTypes": ["Point"],
+        # F327：50 样本满足 recipe 不回退 → 编译 kriging 自身义务
+        prof = {"featureCount": 50, "geometryTypes": ["Point"],
                 "fields": {"pm25": {"type": "number"}},
                 "numericFields": ["pm25"], "crs": "EPSG:4326"}
         c = compile_workflow(
@@ -86,10 +87,25 @@ class TestCompilerRouting:
             recipe_id="kriging_interpolation_workflow", profile=prof,
         )
         statuses = {o["obligation_id"]: o["status"] for o in c.obligations}
-        assert statuses["kriging_min_samples"] in ("warning", "blocked", "degraded")
-        # 委托一致性：workflow 义务结论与算法层同源
+        assert statuses["kriging_min_samples"] == "satisfied"
+        assert c.recipe_id == "kriging_interpolation_workflow"
+        assert c.plan.get("recipe_id") == "kriging_interpolation_workflow"
+
+        # F327：5 样本触发 recipe fallback → 计划与 recipe_id/义务/制图结论一致，
+        # 不再出现「新 fallback 计划 + 旧 kriging 义务」的错配。
+        prof_low = {**prof, "featureCount": 5}
+        c_fb = compile_workflow(
+            "用克里金插值生成污染物浓度表面",
+            recipe_id="kriging_interpolation_workflow", profile=prof_low,
+        )
+        assert c_fb.plan.get("recipe_id") == c_fb.recipe_id
+        assert c_fb.recipe_id != "kriging_interpolation_workflow"
+        assert "kriging_min_samples" not in {
+            o["obligation_id"] for o in c_fb.obligations
+        }
+        # 算法层科学前置条件对 5 样本的独立判定不受编译器回退影响
         assert evaluate_precondition(
-            "min_numeric_samples:8", prof).verdict in (
+            "min_numeric_samples:8", prof_low).verdict in (
             "PASS_WITH_WARNINGS", "INSUFFICIENT_DATA")
 
     def test_stage_reason_codes_surfaced(self):

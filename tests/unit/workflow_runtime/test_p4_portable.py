@@ -35,16 +35,22 @@ fastapi_testclient = pytest.importorskip("fastapi.testclient")
 
 _GRAPH = {
     "version": "1.0",
-    "nodes": [
-        {"id": "n1", "type": "tool", "tool": "buffer", "args": {"distance": 100}},
-        {"id": "n2", "type": "tool", "tool": "intersect", "args": {}},
+    "steps": [
+        {
+            "step_id": "n1", "tool_name": "buffer",
+            "args_template": {"distance": 100}, "dependencies": [],
+        },
+        {
+            "step_id": "n2", "tool_name": "intersect",
+            "args_template": {}, "dependencies": ["n1"],
+        },
     ],
-    "edges": [{"from": "n1", "to": "n2"}],
 }
 _GRAPH_B = {
     "version": "1.0",
-    "nodes": [{"id": "n1", "type": "tool", "tool": "clip", "args": {}}],
-    "edges": [],
+    "steps": [
+        {"step_id": "n1", "tool_name": "clip", "args_template": {}, "dependencies": []},
+    ],
 }
 
 

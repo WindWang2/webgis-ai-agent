@@ -656,8 +656,13 @@ async def apply_paper_scale_generalization(
         UpsertLayerIntent(layer=layer),
     ]
 
-    chain_rev = int(expected_revision) if expected_revision is not None \
-        else default_chain_rev
+    # F332：partial 续链（resume_slots > 0）以当前服务端 revision（default_chain_rev）
+    # 作为剩余槽位 CAS 基线，不沿用首笔请求的旧 expected_revision。
+    chain_rev = (
+        default_chain_rev
+        if (partial is not None or resume_slots > 0)
+        else (int(expected_revision) if expected_revision is not None else default_chain_rev)
+    )
     last_res = None
     intents_run = intents[resume_slots:]
     if not intents_run:
