@@ -26,12 +26,20 @@ from app.services.project_runtime.contract import (
     RUNTIME_SNAPSHOT_SCHEMA_VERSION,
     ProjectRuntimeSnapshotV1,
 )
+from app.services.project_runtime.lease_file import acquire_lease_fd, reclaim_lease_file
 
 logger = logging.getLogger(__name__)
 
 #: 每项目 runtime snapshot 保留上限（runtime snapshot 语义上重于 workspace
 #: snapshot —— 每个都承诺一个可验证恢复面；25 与 workspace 50 相比更保守）。
 MAX_RUNTIME_SNAPSHOTS_PER_PROJECT = 25
+
+#: resume lease 文件名后缀（``<snapshot>.json`` + 本后缀）。
+_RESUME_LEASE_SUFFIX = ".resume-lease"
+
+#: manifest 已被 cap 轮转掉的 lease，超过这个时长且此刻无人持有才回收
+#: （F398 follow-up）。
+RESUME_LEASE_STALE_S = 3600.0
 
 #: project/snapshot id 白名单（与 workspace snapshot 同款 charset 纪律）。
 _PROJECT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -165,6 +173,20 @@ class ProjectRuntimeStore:
                     f.unlink()
                 except OSError:
                     continue
+            # F398 follow-up：release 不再 unlink lease（防同路径双持有者），而
+            # lease 按 snapshot 逐个生成 → manifest 被 cap 轮转掉之后它的
+            # ``.resume-lease`` 就是孤儿，不回收目录只增不减。只回收「manifest
+            # 已不存在、mtime 超过 1h 且此刻无人持有」的：回收方全程持锁并核对
+            # inode（lease_file.reclaim_lease_file），在途 resume 的令牌绝不会被删。
+            for lease in directory.glob(f"prs-*{_RESUME_LEASE_SUFFIX}"):
+                if (directory / lease.name[: -len(_RESUME_LEASE_SUFFIX)]).exists():
+                    continue
+                try:
+                    if now - lease.stat().st_mtime <= RESUME_LEASE_STALE_S:
+                        continue
+                except OSError:
+                    continue
+                reclaim_lease_file(str(lease))
 
         try:
             await asyncio.to_thread(_cap)
@@ -271,7 +293,7 @@ class ProjectRuntimeStore:
 
     def _lease_path(self, project_id: str, snapshot_id: str) -> Optional[Path]:
         path = _snapshot_path(project_id, snapshot_id)
-        return path.with_name(path.name + ".resume-lease") if path else None
+        return path.with_name(path.name + _RESUME_LEASE_SUFFIX) if path else None
 
     def acquire_resume_lease(
         self, project_id: str, snapshot_id: str
@@ -281,15 +303,14 @@ class ProjectRuntimeStore:
         if lease is None:
             return False, {"reason": "invalid ids"}
         try:
-            import fcntl
+            import fcntl  # noqa: F401 -- 平台可用性探测：无 fcntl 时先于 mkdir 返回
         except ImportError:
             return False, {"reason": "advisory file locks unavailable"}
         lease.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(lease), os.O_CREAT | os.O_RDWR, 0o600)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except (BlockingIOError, OSError):
-            os.close(fd)
+        # F398 follow-up：flock 成功后复核 inode（lease_file.acquire_lease_fd）——
+        # 与 cap 扫描的孤儿 lease 回收配套，否则回收会重新制造同路径双持有者。
+        fd = acquire_lease_fd(str(lease))
+        if fd is None:
             return False, {"reason": "resume already running", **(_read_json_sync(lease) or {})}
         try:
             os.ftruncate(fd, 0)

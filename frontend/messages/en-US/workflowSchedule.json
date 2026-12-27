@@ -79,6 +79,7 @@
     "empty": "No execution history yet — trigger a schedule first.",
     "status": {
       "pending": "Dispatched",
+      "running": "Running",
       "triggered": "Triggered",
       "failed": "Failed",
       "skipped": "Skipped"

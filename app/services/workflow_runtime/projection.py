@@ -16,6 +16,7 @@ from app.contracts.workflow import (
     NodeRecord,
     PackageRecord,
 )
+from app.services.workflow_runtime.contracts import InstanceStatus
 
 
 from typing import Dict, List
@@ -53,7 +54,10 @@ def instance_projection(
         "package_fingerprint": inst["package_fingerprint"][:64],
         "status": inst["status"],
         "revision": inst["revision"],
-        "cancel_requested": bool(inst.get("cancel_requested")),
+        # supersede 把 cancel_requested 当「叫停旧 driver」的内部旗标用（F373）：
+        # 被取代不是有人请求取消，用户面不透出。
+        "cancel_requested": bool(inst.get("cancel_requested"))
+        and inst["status"] != InstanceStatus.SUPERSEDED,
         "nodes": node_proj,
         "counts": _counts(node_proj),
         "decisions": list(inst.get("decisions") or [])[:16],

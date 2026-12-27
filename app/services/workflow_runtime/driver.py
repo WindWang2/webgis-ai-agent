@@ -1016,10 +1016,8 @@ class Driver:
                        "output_fingerprint": out_fp})
             # #1397: discard in-memory SUCCEEDED + reuse when CAS lost
             if not tr.ok:
-                fresh_row = await asyncio.to_thread(
-                    store.get_node, instance_id, node_id)
-                states[node_id] = (fresh_row or {}).get(
-                    "state", C.NodeState.FAILED)
+                states[node_id] = await self._converge_lost_success(
+                    instance_id, node_id, session_id, run_token, outcome)
                 return
             states[node_id] = C.NodeState.SUCCEEDED
             await self._record_reuse(
@@ -1034,6 +1032,46 @@ class Driver:
                 store.get_node, instance_id, node_id)
             states[node_id] = (fresh_row or {}).get(
                 "state", C.NodeState.FAILED)
+
+    async def _converge_lost_success(
+        self, instance_id: str, node_id: str, session_id: str, run_token: str,
+        outcome: GeoComputeNodeOutcome,
+    ) -> str:
+        """完成 CAS 落败后的收敛（F373 follow-up）；返回节点当前状态。
+
+        典型落败：``cancel_hit`` 读后父实例才被 supersede/cancel，
+        ``require_not_superseded`` 在 SQL 条件里拦下了这次 SUCCEEDED 写。
+        此时产物已 materialize、认领仍在本 worker 手里——按取消收敛（补偿
+        产物 + RUNNING→CANCELLED），而不是留一个等不到收尾的 RUNNING 节点和
+        一份没人对账的产物；若 ``_cancel_all`` 已抢先把它落成 CANCELLED，
+        产物同样要补偿。只在校验到取消/取代事实时才动——DB_BUSY 之类的
+        落败照旧原样返回节点状态。
+        """
+        store = self.store
+        fresh_row = await asyncio.to_thread(store.get_node, instance_id, node_id)
+        fresh_state = (fresh_row or {}).get("state", C.NodeState.FAILED)
+        if fresh_state not in (C.NodeState.RUNNING, C.NodeState.CANCELLED):
+            return fresh_state
+        inst_f = await asyncio.to_thread(
+            store.get_instance, instance_id, self.owner_scope)
+        cancel_fact = (
+            bool((inst_f or {}).get("cancel_requested"))
+            or (inst_f or {}).get("status") in (
+                C.InstanceStatus.SUPERSEDED, C.InstanceStatus.CANCELLED)
+            or bool((fresh_row or {}).get("cancel_requested")))
+        if cancel_fact:
+            await self._fail_or_cancel(
+                instance_id, node_id, session_id, run_token,
+                GeoComputeNodeOutcome(
+                    ok=False, error_code="CANCELLED",
+                    output_ref=outcome.output_ref,
+                    duration_ms=outcome.duration_ms),
+                cancelled=True)
+            fresh_row = await asyncio.to_thread(
+                store.get_node, instance_id, node_id)
+            fresh_state = (fresh_row or {}).get(
+                "state", C.NodeState.RUNNING)
+        return fresh_state
 
     async def _fail_or_cancel(
         self, instance_id: str, node_id: str, session_id: str,

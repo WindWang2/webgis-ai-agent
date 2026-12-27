@@ -110,9 +110,10 @@ def test_f372_retry_node_atomic_single_commit_and_rollback(monkeypatch):
     iid = _new_failed_instance(store)
 
     # 1) 节点 CAS 前置态不符 → 整个事务回滚，实例不得残留 RUNNING 半复位
+    # （是否复位由 retry_node_atomic 在锁定的实例行上判定，见 follow-up 测试）
     bad = store.retry_node_atomic(
         iid, "n1", owner_scope="u:conc",
-        need_instance_reset=True, expected_instance_revision=5,
+        expected_instance_revision=5,
         expected_from=C.NodeState.STALE, reason="NODE_RETRY", event="inspect",
     )
     assert bad["ok"] is False and bad["code"] == "NODE_NOT_RETRYABLE"
@@ -127,7 +128,7 @@ def test_f372_retry_node_atomic_single_commit_and_rollback(monkeypatch):
     # 2) CAS 匹配 → 实例复位 + 节点 READY + 取消旗标清理 + journal 一次提交完成
     ok = store.retry_node_atomic(
         iid, "n1", owner_scope="u:conc",
-        need_instance_reset=True, expected_instance_revision=5,
+        expected_instance_revision=5,
         expected_from=C.NodeState.FAILED, reason="MANUAL_RETRY", event="inspect",
     )
     assert ok["ok"] is True
@@ -738,7 +739,10 @@ def test_f398_resume_lease_release_keeps_inode_and_unlocks(tmp_path, monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_f398_refresh_lease_and_gc_never_unlink(tmp_path, monkeypatch):
+async def test_f398_refresh_lease_release_keeps_file_and_cap_reclaims_stale_lease(tmp_path, monkeypatch):
+    """release 绝不 unlink（F398）；但 lease 文件不能只增不减——过期的空闲 lease
+    由 cap 扫描交给 inode 安全的回收（F398 follow-up，回收本体见
+    test_r6_p3_conc_followup_fixes.py）。"""
     from app.services.project_runtime.refresh import store as rf_store_mod
 
     _install_fake_fcntl(monkeypatch)
@@ -753,10 +757,22 @@ async def test_f398_refresh_lease_and_gc_never_unlink(tmp_path, monkeypatch):
     store.release_lease("proj-f398", "exec-1")
     assert lease.exists(), "F398: refresh release 后锁文件常驻"
 
+    reclaimed: List[str] = []
+
+    def _reclaim(path: str) -> bool:
+        reclaimed.append(path)
+        os.unlink(path)
+        return True
+
+    monkeypatch.setattr(rf_store_mod, "reclaim_lease_file", _reclaim)
+    # 新鲜的空闲 lease：不回收
+    await store._enforce_cap("proj-f398")
+    assert reclaimed == [] and lease.exists(), "未过期的 lease 不得回收"
+
     old = time.time() - 7200
     os.utime(lease, (old, old))
     await store._enforce_cap("proj-f398")
-    assert lease.exists(), "F398: cap GC 不得 unlink 陈旧 lease 文件"
+    assert reclaimed == [str(lease)], "过期且空闲的 lease 必须交给回收"
 
     ok2, _ = store.acquire_lease("proj-f398", "exec-1")
     assert ok2 is True

@@ -79,6 +79,7 @@
     "empty": "暂无执行历史：触发一次调度后再来查看。",
     "status": {
       "pending": "已投递",
+      "running": "运行中",
       "triggered": "已触发",
       "failed": "失败",
       "skipped": "已跳过"

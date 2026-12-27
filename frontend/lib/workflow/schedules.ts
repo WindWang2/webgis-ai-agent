@@ -268,7 +268,8 @@ export interface ScheduleRunWire {
   /** 被认领的到期时刻（UTC ISO）；run_now 为其触发时刻。 */
   slot: string;
   run_id: string | null;
-  status: 'pending' | 'triggered' | 'failed' | 'skipped';
+  /** running = run_now 同步在途（不建 durable job）；pending = durable job 已认领待建/在途。 */
+  status: 'pending' | 'running' | 'triggered' | 'failed' | 'skipped';
   triggered_at: string | null;
   error_code: string | null;
 }

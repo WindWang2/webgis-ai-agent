@@ -606,10 +606,12 @@ class WorkflowScheduleRun(Base):
     （naive UTC ISO），``(schedule_id, slot)`` 唯一约束即 durable 投递的
     幂等锁（ADR-0334 D1/D3）——同一到期时刻重复投递只可能存在一行，
     第二次插入撞约束即视为重复投递并跳过。``status`` 生命周期：
-    pending（已认领、job 已投递）→ triggered（run 已创建）/ failed
-    （投递失败或重试耗尽）；``skipped`` = misfire 收敛的诚实披露
-    （ADR-0336 WP6 实装：status=skipped + error_code=misfire_skipped，
-    无 run_id）。
+    pending（tick 已认领、durable job 待建/在途）→ triggered（run 已创建）/
+    failed（投递失败或重试耗尽）；``running`` = run_now 同步在途（不建
+    durable job，也不参与 orphan pending 补偿扫描，F374）；``skipped`` =
+    misfire 收敛的诚实披露（ADR-0336 WP6 实装：status=skipped +
+    error_code=misfire_skipped，无 run_id）。词表由库级 CHECK
+    ``ck_workflow_schedule_run_status`` 约束（迁移 0131 加入 running）。
     """
 
     __tablename__ = "workflow_schedule_runs"
@@ -626,7 +628,7 @@ class WorkflowScheduleRun(Base):
         Index("uq_workflow_schedule_run_slot", "schedule_id", "slot", unique=True),
         Index("idx_workflow_schedule_run_history", "schedule_id", "triggered_at"),
         CheckConstraint(
-            "status IN ('pending', 'triggered', 'failed', 'skipped')",
+            "status IN ('pending', 'running', 'triggered', 'failed', 'skipped')",
             name="ck_workflow_schedule_run_status",
         ),
     )

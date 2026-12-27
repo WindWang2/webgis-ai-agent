@@ -440,17 +440,29 @@ async def _run_import_job(job_id: str, zip_path: Path, actor,
         from app.services.jobs.store import DurableJobStore, _utcnow
 
         with SessionLocal() as db:
-            DurableJobStore.transition_sync(
+            completed = DurableJobStore.transition_sync(
                 db, job_id, JobStatus.completed,
                 expected=[JobStatus.running], progress=100,
                 progress_message=(
                     f"导入完成: 新项目 {mapping.project_id}"),
                 completed_at=_utcnow())
             db.commit()
+        if not completed:
+            # F408：最后一次 cancel_check（会话引用恢复后）到这里的 90–100% 区间
+            # 收到取消时，job 已是 cancelling，completed 迁移被 expected=[running]
+            # 拦下并返回 False。忽略它就是「任务 cancelled、项目却留下」——
+            # 抛 OperationCancelled 走下面的补偿分支。
+            raise OperationCancelled("import cancelled")
         logger.info("[project-exchange] import %s -> project %s",
-                    import_id, mapping.project_id)
+            import_id, mapping.project_id)
     except OperationCancelled:
         shutil.rmtree(staging_root, ignore_errors=True)
+        # 回执若已落盘（completed 迁移被取消拦下的路径）一并删除：项目马上
+        # 被补偿删除，留着回执就是「任务 cancelled 却查得到成功回执」。
+        try:
+            (_imports_root() / import_id / "receipt.json").unlink(missing_ok=True)
+        except OSError:
+            pass
         # F408：越过 DB 提交点后取消同样补偿删除已创建的新项目、UploadRecord
         # 与上传文件 —— 任务 cancelled 绝不残留孤立项目与配额占用。
         try:

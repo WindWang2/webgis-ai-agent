@@ -215,19 +215,43 @@ def find_active_attempt(
 
 
 # F396：进程内 per-(session, goal) 准入锁 + PG 事务 advisory lock 的跨进程互斥。
+import contextlib as _contextlib
 import threading as _threading
 
-_ADMISSION_LOCKS: Dict[str, "_threading.RLock"] = {}
+
+class _AdmissionLock:
+    """per-key RLock + 在用计数（users）：归零即从注册表摘除。"""
+
+    __slots__ = ("lock", "users")
+
+    def __init__(self) -> None:
+        self.lock = _threading.RLock()
+        self.users = 0
+
+
+#: 只保留**正在使用**的键：键按 (session, goal) 逐个生成，只增不减就是
+#: 随会话数线性增长的内存泄漏。等待者先计数再抢锁，所以 users 归零时
+#: 没有任何线程还握着这个 entry，摘除是安全的。
+_ADMISSION_LOCKS: Dict[str, "_AdmissionLock"] = {}
 _ADMISSION_LOCKS_GUARD = _threading.Lock()
 
 
+@_contextlib.contextmanager
 def _admission_lock(key: str):
     with _ADMISSION_LOCKS_GUARD:
-        lock = _ADMISSION_LOCKS.get(key)
-        if lock is None:
-            lock = _threading.RLock()
-            _ADMISSION_LOCKS[key] = lock
-        return lock
+        entry = _ADMISSION_LOCKS.get(key)
+        if entry is None:
+            entry = _AdmissionLock()
+            _ADMISSION_LOCKS[key] = entry
+        entry.users += 1
+    try:
+        with entry.lock:
+            yield entry.lock
+    finally:
+        with _ADMISSION_LOCKS_GUARD:
+            entry.users -= 1
+            if entry.users == 0 and _ADMISSION_LOCKS.get(key) is entry:
+                del _ADMISSION_LOCKS[key]
 
 
 def admit_attempt(

@@ -576,12 +576,12 @@ class WorkflowRuntimeService:
         # CANCELLED/SUPERSEDED 已在入口吸收拒绝；仅 FAILED 需要显式复位
         # RUNNING（SUCCEEDED 由 run_instance 自己负责增量重驱复位）。
         # F372：实例复位与节点 CAS 重排放进同一 DB 事务一次提交，恢复清扫在
-        # 事务外看不到「实例已 RUNNING 但节点未重排」的中间态。
+        # 事务外看不到「实例已 RUNNING 但节点未重排」的中间态。是否复位以
+        # retry_node_atomic 锁定的实例行为准（这里的预读只提供 revision 期望）。
         res = await asyncio.to_thread(
             self.store.retry_node_atomic,
             instance_id, node_id,
             owner_scope=owner_scope,
-            need_instance_reset=inst["status"] == C.InstanceStatus.FAILED,
             expected_instance_revision=inst["revision"],
             expected_from=state,
             reason="MANUAL_RETRY" if force else "NODE_RETRY",
