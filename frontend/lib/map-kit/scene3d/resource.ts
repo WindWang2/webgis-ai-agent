@@ -33,16 +33,36 @@ export class Scene3dResourceFailure extends Error {
   }
 }
 
-/** URL 白名单：https 绝对地址或同源相对路径（协议相对 `//` 拒绝）。 */
+/**
+ * URL 白名单：https 绝对地址、**同源** http 绝对地址，或同源相对路径（协议相对 `//` 拒绝）。
+ *
+ * F417 follow-up：`resolveUri` 会把 glTF 外部 buffer / 3D Tiles 的相对 URI 解析成
+ * 绝对地址；本地开发、桌面端（http://127.0.0.1）与内网 http 部署下这些地址是 http:，
+ * 与相对路径同源、不构成跨站盲 GET，必须放行（否则这些部署的外部 buffer 与瓦片
+ * 全部 `url_rejected`）。同源判定只在浏览器给出 location 且页面自身是 http: 时成立；
+ * https 页面下的任何 http 地址都是跨源/混合内容，照旧拒绝。
+ */
 export function isAllowedUrl(raw: string): boolean {
   if (typeof raw !== 'string' || raw.length === 0) return false;
   if (raw.includes('\\') || /[\u0000-\u001f]/.test(raw)) return false;
   if (raw.startsWith('//')) return false;
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
-    return raw.toLowerCase().startsWith('https:');
+    const lower = raw.toLowerCase();
+    if (lower.startsWith('https:')) return true;
+    if (lower.startsWith('http:')) return isSameOriginHttp(raw);
+    return false;
   }
   // 相对路径（含 /path、./path、../path —— 同源）
   return true;
+}
+
+function isSameOriginHttp(raw: string): boolean {
+  if (typeof location === 'undefined' || location.protocol !== 'http:') return false;
+  try {
+    return new URL(raw).origin === location.origin;
+  } catch {
+    return false;
+  }
 }
 
 /** 基 URL 解析（tile 相对 URI 消费）；非法输入 → null（不抛）。 */

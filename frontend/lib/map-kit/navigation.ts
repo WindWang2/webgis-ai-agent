@@ -101,6 +101,29 @@ export function jumpTo(map: Map, params: ViewportParams): void {
   });
 }
 
+type BBox = [number, number, number, number];
+
+function asFiniteBbox(value: unknown): BBox | null {
+  if (!Array.isArray(value) || value.length !== 4) return null;
+  const [w, s, e, n] = value as number[];
+  return Number.isFinite(w) && Number.isFinite(s) && Number.isFinite(e) && Number.isFinite(n)
+    ? [w, s, e, n]
+    : null;
+}
+
+/**
+ * F419：预计算 bbox（descriptor / 已提交 MapSpec / 内联 geojson.bbox）能否直接使用。
+ *
+ * 「非跨线且跨度 > 180°」的宽框可能掩盖 ±180° 两侧的跨反子午线聚簇（min/max 算法
+ * 把 [179, -179] 算成 358° 宽）—— 这类框必须回退到按坐标最小经度弧判定；其余
+ * （窄框、以及 west > east 的 RFC 7946 跨线框）直接使用，让大图层不必为自动聚焦
+ * 做 O(n) 坐标扫描。
+ */
+export function isPrecomputedBboxSafe(value: unknown): value is BBox {
+  const bbox = asFiniteBbox(value);
+  return bbox !== null && !(bbox[0] <= bbox[2] && bbox[2] - bbox[0] > 180);
+}
+
 /**
  * Calculates the bounding box of a GeoJSON object.
  * Returns [minLng, minLat, maxLng, maxLat] or null.
@@ -110,23 +133,18 @@ export function jumpTo(map: Map, params: ViewportParams): void {
  * same object), and an identity-keyed cache has no invalidation hook — it
  * would serve a stale bbox for the mutated object.
  */
-export function calculateBBox(geojson: any): [number, number, number, number] | null {
+export function calculateBBox(geojson: any): BBox | null {
   if (!geojson || typeof geojson !== 'object') return null;
 
   // Fast path: check precomputed bbox if valid。
   // F419：若预计算 bbox 非跨线（w <= e）且跨度 >180°，可能掩盖跨反子午线聚簇
   // （坐标实际在 ±180° 两侧各 1°），此时继续扫描坐标用最小经度弧判定；其余
   // 情况保持显式声明 bbox 原样返回。
-  let wideNonCrossingBbox: [number, number, number, number] | null = null;
-  if (Array.isArray(geojson.bbox) && geojson.bbox.length === 4) {
-    const [w, s, e, n] = geojson.bbox;
-    if (Number.isFinite(w) && Number.isFinite(s) && Number.isFinite(e) && Number.isFinite(n)) {
-      if (!(w <= e && e - w > 180)) {
-        const validBBox: [number, number, number, number] = [w, s, e, n];
-        return validBBox;
-      }
-      wideNonCrossingBbox = [w, s, e, n];
-    }
+  let wideNonCrossingBbox: BBox | null = null;
+  const declared = asFiniteBbox(geojson.bbox);
+  if (declared) {
+    if (isPrecomputedBboxSafe(declared)) return [declared[0], declared[1], declared[2], declared[3]];
+    wideNonCrossingBbox = declared;
   }
 
   let minLng = Infinity;

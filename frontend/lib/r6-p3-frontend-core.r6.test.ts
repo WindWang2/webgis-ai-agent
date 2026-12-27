@@ -206,13 +206,31 @@ describe('F425: iso_string 时间边界保留微秒（不经 JS Date 毫秒截�
     ).toBe('2023-01-01T00:00:00.500000Z');
   });
 
-  it('空 hint 但 instant 带非零小数秒时不丢小数位；offset 形状一致', () => {
+  it('小数位宽度与偏移形状逐位镜像后端 render_iso_like（地图过滤与聚合/分页同窗同界）', () => {
+    // 后端权威输出（app/services/gis_harness/temporal_products/time_filter.py）：
+    // frac_width 只由 hint 决定 —— 空 hint / 无小数位 hint → 不带小数位；最长 6 位。
     expect(
       normalizeBoundaryValue('2023-01-01T00:00:00.123456Z', 'iso_string', 'second'),
+    ).toBe('2023-01-01T00:00:00Z');
+    expect(
+      normalizeBoundaryValue('2023-01-01T00:00:00.123456Z', 'iso_string', 'second', 'UTC', '2023-01-01T00:00:00Z'),
+    ).toBe('2023-01-01T00:00:00Z');
+    expect(
+      normalizeBoundaryValue('2023-01-01T00:00:00.123456789Z', 'iso_string', 'second', 'UTC', '2023-01-01T00:00:00.123456789Z'),
     ).toBe('2023-01-01T00:00:00.123456Z');
+    expect(
+      normalizeBoundaryValue('2023-01-01T00:00:00.123456Z', 'iso_string', 'second', 'UTC', '2023-01-01T00:00:00.123Z'),
+    ).toBe('2023-01-01T00:00:00.123Z');
+    expect(
+      normalizeBoundaryValue('2023-01-01T00:00:00Z', 'iso_string', 'second', 'UTC', '2023-01-01T00:00:00.000000Z'),
+    ).toBe('2023-01-01T00:00:00.000000Z');
+    // offset 形状一致（含无冒号 ±HHMM）。
     expect(
       normalizeBoundaryValue('2023-01-01T08:00:00.123456+08:00', 'iso_string', 'second', 'UTC', '2023-01-01T00:00:00.000000+08:00'),
     ).toBe('2023-01-01T08:00:00.123456+08:00');
+    expect(
+      normalizeBoundaryValue('2023-01-01T08:00:00.123456+08:00', 'iso_string', 'second', 'UTC', '2023-01-01T00:00:00.000000+0800'),
+    ).toBe('2023-01-01T08:00:00.123456+0800');
   });
 
   it('temporalFilterExpression / temporalWhereAst 边界值与后端语义一致', async () => {

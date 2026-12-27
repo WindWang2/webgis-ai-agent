@@ -87,6 +87,27 @@ def _json_body(data: Any) -> str:
     )
 
 
+def _selection_projection(snapshot: Dict[str, Any]) -> Dict[str, Any]:
+    """草稿/版本「已规划内容」的紧凑投影：可发布层 id + 逐层字段白名单。
+
+    R6 F418 follow-up：客户端发布前用它核对「最新一次预览的内容 == 草稿内容」。
+    只比对当前勾选与预览指纹，挡不住「改勾选 → 重新预览 → 发布旧草稿」——
+    旧草稿仍含未在该次预览里展示的字段。白名单本就是发布面数据（读者可见），
+    这里只是把已落快照的内容投影给作者自己。
+    """
+    layer_ids: List[str] = []
+    whitelists: Dict[str, List[str]] = {}
+    for layer in snapshot.get("layers") or []:
+        if not isinstance(layer, dict):
+            continue
+        layer_id = str(layer.get("layer_id") or "")
+        if not layer_id:
+            continue
+        layer_ids.append(layer_id)
+        whitelists[layer_id] = [str(field) for field in (layer.get("field_whitelist") or [])]
+    return {"layer_ids": layer_ids, "field_whitelists": whitelists}
+
+
 def _publication_view(publication: MapPublication, *, include_snapshot: bool = False) -> Dict[str, Any]:
     view: Dict[str, Any] = {
         "id": publication.id,
@@ -110,6 +131,7 @@ def _publication_view(publication: MapPublication, *, include_snapshot: bool = F
     view["blockers"] = snapshot.get("blockers") or []
     view["qa"] = snapshot.get("qa") or {}
     view["snapshot_fingerprint"] = snapshot.get("snapshot_fingerprint")
+    view["selection"] = _selection_projection(snapshot)
     if include_snapshot:
         view["snapshot"] = snapshot
     return view

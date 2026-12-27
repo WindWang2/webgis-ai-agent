@@ -34,8 +34,8 @@
       "unsupported": "Unsupported version",
       "not_in_session": "Not in this session"
     },
-    "features": "{count} features",
-    "fields": "{count} fields",
+    "featureCountLabel": "Feature count",
+    "fieldCountLabel": "Field count",
     "time": "Time field",
     "noTime": "No temporal evidence",
     "quality": "Quality: {gate} ({count} issues)",

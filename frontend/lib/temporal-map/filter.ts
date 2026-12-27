@@ -56,13 +56,22 @@ export function normalizeBoundaryValue(
 const _ISO_SHAPE_RE = /^(.*?)(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$/;
 const _INSTANT_FRAC_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}\.(\d+)/;
 
-/** 按数据形状样例渲染 ISO 边界（镜像后端 render_iso_like，保留完整小数秒精度）。 */
+/**
+ * 按数据形状样例渲染 ISO 边界（镜像后端 render_iso_like，保留完整小数秒精度）。
+ *
+ * 与后端逐位对齐的规则（F425 follow-up）：
+ * - 小数位宽度**只**由 format_hint 决定：hint 无小数位 → 边界不带小数位（后端
+ *   `frac_width = 0`）；有 → `min(hint 位数, 6)`（后端是 `f"{microsecond:06d}"[:width]`，
+ *   最长 6 位）。此前按 instant 自带的小数位补宽度 / 把 9 位 hint 补到 9 位，都会让
+ *   地图过滤（前端）与聚合/分页（后端）对同一窗口给出不同的边界串。
+ * - 小数位的**数值**取 instant 原始十进制位（不经 JS Date 毫秒截断 —— 这才是 F425 的
+ *   修复点）：右补零到 6 位后按目标宽度截断。
+ */
 function renderIsoLike(dt: Date, formatHint: string, instant: string): string {
   const m = _ISO_SHAPE_RE.exec(formatHint);
-  const frac = m?.[2] ?? '';
+  const fracWidth = Math.min(m?.[2]?.length ?? 0, 6);
   const offset = m?.[3] ?? (formatHint ? '' : 'Z');
   const instantFrac = _INSTANT_FRAC_RE.exec(instant)?.[1] ?? '';
-  const fracWidth = frac ? frac.length : instantFrac.length;
   let local = dt;
   let base: string;
   if (offset && offset !== 'Z') {
@@ -84,10 +93,9 @@ function renderIsoLike(dt: Date, formatHint: string, instant: string): string {
     ).padStart(2, '0')}:${String(local.getUTCSeconds()).padStart(2, '0')}`;
   }
   if (fracWidth > 0) {
-    // F425：取 instant 原始小数位右补零后按目标宽度截断（与后端
-    // f"{microsecond:06d}"[:width] 截断同语义，且不把第 4–6 位微秒截成 000；
-    // hint 无小数位但 instant 有非零小数秒时也不丢精度）。
-    const padded = (instantFrac + '000000000').slice(0, Math.max(fracWidth, 9));
+    // F425：instant 原始小数位右补零到 6 位，再按 hint 宽度截断（与后端
+    // f"{microsecond:06d}"[:width] 同语义，不把第 4–6 位微秒截成 000）。
+    const padded = (instantFrac + '000000').slice(0, 6);
     base += `.${padded.slice(0, fracWidth)}`;
   }
   return offset === 'Z' ? `${base}Z` : base + offset;

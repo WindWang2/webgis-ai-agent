@@ -104,6 +104,8 @@
     "revoked": "发布已撤销",
     "revokeFailed": "撤销失败",
     "repreviewRequired": "图层或字段勾选已变化，当前预览计划已失效；请重新生成发布预览后再创建草稿或发布。",
+    "previewBeforePublish": "发布前请先生成发布预览；预览内容必须覆盖当前草稿。",
+    "draftNotCovered": "当前草稿含有最新预览未展示的图层或字段。请按最新预览重新创建草稿后再发布。",
     "copy": "复制"
   }
 }

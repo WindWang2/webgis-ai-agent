@@ -92,7 +92,6 @@ describe('F423: 预取在途与显式 requestNow 并发', () => {
       fetchOpen: fetchOpen as never,
     });
     const bbox: [number, number, number, number] = [100, 40, 108, 50];
-    client.prefetchTime; // 预热引用（首次需先设视口供预取使用）
     client.requestNow(bbox, { timeLabels: ['2024-01'] });
     pending.shift()!.resolve(receipt(1, '2024-01', bbox));
     await vi.advanceTimersByTimeAsync(0);
