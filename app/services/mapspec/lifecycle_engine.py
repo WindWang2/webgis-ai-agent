@@ -680,6 +680,18 @@ class MapSpecLifecycleEngine:
                 # W15 状态三分类（§32）：transient 瞬态交互态永不持久 ——
                 # 提交边界剥离（无瞬态键时零拷贝原样返回）。
                 mapspec = strip_transient_state(mapspec)
+                # F313：rollback 静态 lock_targets 为空，必须在拿到 checkpoint
+                # 恢复结果后、提交前对比当前锁列表与被锁图层内容（锁内裁决无 TOCTOU）。
+                if is_rollback and origin != "user":
+                    from app.services.mapspec.mutation_primitives import (
+                        guard_rollback_locks,
+                    )
+
+                    rb_lock_refusal = guard_rollback_locks(
+                        loaded, mapspec, origin=origin,
+                    )
+                    if rb_lock_refusal is not None:
+                        return rb_lock_refusal
                 # 3. Review the immutable desired state and apply only bounded,
                 # presentation-only AUTO_SAFE repairs. This is deliberately
                 # before structural validation/commit so the persisted MapSpec
@@ -821,7 +833,8 @@ class MapSpecLifecycleEngine:
                 commit_extra: Dict[str, Any] = dict(dedup_fields or {})
                 if extra_state_fields:
                     commit_extra.update(extra_state_fields)
-                if origin == "agent" and not is_rollback and not session_was_fresh:
+                # F313：agent rollback 也登记撤销点（回滚本身是可逆的 Agent 提交）
+                if origin == "agent" and not session_was_fresh:
                     undo_fields = await self._agent_undo_point_fields(
                         session_id,
                         pre_state=pre_state,

@@ -70,6 +70,95 @@ def _owner_required() -> Optional[dict]:
     return {"owner_id": origin.owner_id, "owner_token": origin.owner_token}
 
 
+def _verify_source_session_owner(source_session_id: str) -> bool:
+    """F311：`source_session_id` 与 `session_id` 不同名、不会被 registry 覆盖。
+
+    只允许：① 当前服务端绑定/可信 origin 会话本身；或 ② 经 `verify_session_owner`
+    用当前 origin 的 owner_id/owner_token 在 DB 中证明归属。绝不凭 LLM 字符串直查 ref。
+    """
+    if not source_session_id:
+        return False
+    from app.services.jobs.context import current_origin
+
+    origin = current_origin()
+    bound = {s for s in (getattr(origin, "session_id", None),) if s}
+    try:
+        from app.lib.runtime.context import current_runtime_context
+
+        ctx = current_runtime_context()
+        cs = getattr(ctx, "session_id", None) if ctx else None
+        if cs:
+            bound.add(cs)
+    except Exception:  # noqa: BLE001 — context 不可得时不阻塞后续 DB 归属证明
+        pass
+    if source_session_id in bound:
+        return True
+
+    owner_id = getattr(origin, "owner_id", None) if origin else None
+    owner_token = getattr(origin, "owner_token", None) if origin else None
+    if not owner_id and not owner_token:
+        return False
+
+    from app.core.database import AsyncSessionLocal
+    if AsyncSessionLocal is None:
+        return False
+
+    async def _check() -> bool:
+        from fastapi import HTTPException
+        from app.services.auth_history_bridge import verify_session_owner
+
+        try:
+            async with AsyncSessionLocal() as adb:
+                await verify_session_owner(
+                    adb, source_session_id,
+                    user_id=str(owner_id) if owner_id else None,
+                    owner_token=owner_token,
+                )
+            return True
+        except HTTPException:
+            return False
+        except Exception:  # noqa: BLE001 — DB 异常 fail-closed
+            return False
+
+    import asyncio
+    try:
+        return asyncio.run(_check())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _verify_project_write_access(project_id: str) -> bool:
+    """F311：已认证调用方的 `project_id` 必须经 `get_project_for_write` 鉴权。
+
+    匿名 plan 预览没有 owner_id（submit 已由 `_owner_required` 强制登录）；
+    有 owner_id 时必须对该 project 具写权限（防跨用户往他人项目模型提交批次）。
+    """
+    if not project_id:
+        return False
+    from app.services.jobs.context import current_origin
+
+    origin = current_origin()
+    owner_id = getattr(origin, "owner_id", None) if origin else None
+    if not owner_id:
+        return True  # 匿名预览（submit 路径已在 _owner_required 处拦截匿名）
+    org_raw = getattr(origin, "org_id", None)
+    try:
+        org_id = int(org_raw) if org_raw is not None else None
+    except (TypeError, ValueError):
+        org_id = None
+
+    from app.core.database import SessionLocal
+    from app.services.project_service import ProjectService
+
+    try:
+        with SessionLocal() as db:
+            return ProjectService.get_project_for_write(
+                db, str(project_id), str(owner_id), org_id,
+            ) is not None
+    except Exception:  # noqa: BLE001 — DB 异常 fail-closed
+        return False
+
+
 def register_batch_production_tools(registry: ToolRegistry) -> None:
     """注册批次生产工具族。"""
 
@@ -148,6 +237,18 @@ def register_batch_production_tools(registry: ToolRegistry) -> None:
             return {"error": str(exc), "code": "invalid_args"}
         from app.schemas.batch_production_schema import BatchRunRequest
 
+        # F311：source_session_id 与 project_id 先做归属/写权限守卫（在 build_plan
+        # 读 ref 之前拦截跨会话探测/越权）。
+        if not _verify_source_session_owner(source_session_id):
+            return {
+                "error": "来源会话不属于当前调用者或不可访问",
+                "code": "session_forbidden",
+            }
+        if not _verify_project_write_access(project_id):
+            return {
+                "error": "项目不存在或无写权限",
+                "code": "project_forbidden",
+            }
         request = BatchRunRequest(**kwargs)
         planner = BatchPlanner(
             authoring=_authoring(), runtime=_runtime())
@@ -249,6 +350,16 @@ def register_batch_production_tools(registry: ToolRegistry) -> None:
             return {"error": str(exc), "code": "invalid_args"}
         from app.schemas.batch_production_schema import BatchRunRequest
 
+        if not _verify_source_session_owner(source_session_id):
+            return {
+                "error": "来源会话不属于当前调用者或不可访问",
+                "code": "session_forbidden",
+            }
+        if not _verify_project_write_access(project_id):
+            return {
+                "error": "项目不存在或无写权限",
+                "code": "project_forbidden",
+            }
         request = BatchRunRequest(**kwargs)
         planner = BatchPlanner(
             authoring=_authoring(), runtime=_runtime())

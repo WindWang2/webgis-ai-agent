@@ -572,6 +572,26 @@ def _default_trigger(claim: ScheduleTriggerClaim) -> Optional[str]:
         from app.services.workflow_engine import WorkflowEngine
 
         with SessionLocal() as db:
+            # F339：触发时重核创建者仍 active 且具有该项目写权限 —— 创建后被停用
+            # 或降为 viewer 的用户不得继续驱动定时 run 消耗 worker/工具额度。
+            from app.models.project import WorkflowSchedule
+            from app.services.project_service import ProjectService
+
+            creator_id = claim.get("created_by")
+            if not creator_id and claim.get("schedule_id"):
+                sched_row = db.get(WorkflowSchedule, str(claim["schedule_id"]))
+                creator_id = getattr(sched_row, "created_by", None) if sched_row else None
+            if creator_id:
+                proj = ProjectService.get_project_for_write(
+                    db, str(claim.get("project_id") or ""), str(creator_id),
+                )
+                if proj is None:
+                    logger.warning(
+                        "[workflow-schedule] skip trigger %s: creator %s no longer active "
+                        "or lacks write permission on project %s",
+                        claim.get("schedule_id"), creator_id, claim.get("project_id"),
+                    )
+                    return ""
             run = run_sync(WorkflowEngine.execute_workflow_run(
                 db,
                 claim["workflow_id"],
@@ -802,6 +822,7 @@ def tick(
                     "project_id": row.project_id,
                     "inputs_json": dict(row.inputs_json or {}),
                     "slot": slot,
+                    "created_by": row.created_by,
                 },
                 will_run,
                 applied,

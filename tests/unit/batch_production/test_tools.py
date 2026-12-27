@@ -45,6 +45,24 @@ def tool_env(monkeypatch):
     monkeypatch.setattr(MAS, "_service", authoring, raising=False)
     monkeypatch.setattr(WRS, "_service", runtime, raising=False)
 
+    # F311：batch plan/submit 的 project_id 经 get_project_for_write 走
+    # app.core.database.SessionLocal 鉴权 —— 在测试库种入真实属主用户/项目并绑定 SessionLocal。
+    from app.models.db_model import Organization, User
+    from app.models.project import Project
+
+    with fac() as sdb:
+        org = Organization(name="org-tool-test", slug="org-tool-test")
+        sdb.add(org)
+        sdb.flush()
+        u = User(id="tester", username="tester-bp", email="tester-bp@example.com",
+                 role="editor", is_active=True, org_id=org.id)
+        sdb.add(u)
+        sdb.flush()
+        sdb.add(Project(id="proj-1", name="bp-proj", owner_id="tester",
+                        org_id=org.id, status="active"))
+        sdb.commit()
+    monkeypatch.setattr("app.core.database.SessionLocal", fac)
+
     registry = ToolRegistry()
     from app.tools.batch_production_tools import (
         register_batch_production_tools,

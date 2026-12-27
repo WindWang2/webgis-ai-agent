@@ -968,10 +968,16 @@ class MapSpecStore:
     async def rollback(
         self, session_id: str, checkpoint_id: str,
         *, origin: str = "agent", actor: str = "mapspec_adapter",
+        expected_revision: Optional[int] = None,
     ) -> dict[str, object]:
-        res = await self._apply(session_id, RollbackIntent(checkpoint_id=checkpoint_id), origin=origin, actor=actor)
+        res = await self._apply(
+            session_id, RollbackIntent(checkpoint_id=checkpoint_id),
+            origin=origin, actor=actor, expected_revision=expected_revision,
+        )
+        superseded = bool(getattr(res, "superseded", False))
         return _with_evidence(res, {
-            "success": not res.is_error,
+            "success": (not res.is_error) and not superseded,
+            "superseded": superseded,
             "checkpoint_id": checkpoint_id,
             "mapspec": res.mapspec,
             "summary": f"Rolled back to checkpoint '{checkpoint_id}'",

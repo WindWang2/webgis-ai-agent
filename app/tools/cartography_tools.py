@@ -316,6 +316,8 @@ class WebgisCheckpointArgs(BaseModel):
 
 class WebgisRollbackArgs(BaseModel):
   checkpoint_id: str = Field(..., description="要回滚到的快照 ID")
+  confirm: bool = Field(False, description="必须显式 true（回滚整份覆盖当前 MapSpec 与图层，需用户确认）")
+  expected_revision: Optional[int] = Field(None, description="可选 CAS 基线（不匹配则 superseded 拒绝）")
 
 
 class WebgisRuntimeValidateArgs(BaseModel):
@@ -1023,10 +1025,22 @@ def register_mapspec_cartography_tools(registry: ToolRegistry) -> None:
   async def webgis_rollback(
       checkpoint_id: str,
       session_id: Optional[str] = None,
+      confirm: bool = False,
+      expected_revision: Optional[int] = None,
   ) -> dict:
     if not session_id:
       return {"success": False, "message": "Missing session_id"}
-    return await mapspec_store.rollback(session_id, checkpoint_id)
+    # F313：整份覆盖 MapSpec/运行时图层的高危操作需显式确认 + 可选 CAS。
+    if not confirm:
+      return {
+          "success": False,
+          "code": "confirm_required",
+          "message": "回滚将整份覆盖当前 MapSpec 与运行时图层；请先向用户确认并以 confirm=true 重试",
+      }
+    return await mapspec_store.rollback(
+        session_id, checkpoint_id, origin="agent",
+        actor="webgis_rollback", expected_revision=expected_revision,
+    )
 
   @tool(
       registry,
