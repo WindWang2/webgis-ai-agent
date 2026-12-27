@@ -135,7 +135,8 @@
         "cumulative",
         "heat_matrix",
         "kpi_card",
-        "ranking_list"
+        "ranking_list",
+        "parallel_coordinates"
       ],
       "defaultVariant": "default",
       "defaultPosition": "top-left",
@@ -1981,6 +1982,11 @@
       "code": "layer_ref_unavailable",
       "severity": "warning",
       "message": "图层引用的数据在矢量导出时不可用（未水合 inline 数据），该层未进入导出件（layer: {detail}）"
+    },
+    {
+      "code": "layer_render_failed",
+      "severity": "error",
+      "message": "图层渲染异常，该图层未进入导出件（{detail}）"
     },
     {
       "code": "layer_representation_hidden",

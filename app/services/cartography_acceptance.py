@@ -653,7 +653,7 @@ def verify_artifact_bytes(
             f"artifact exceeds {MAX_ARTIFACT_BYTES} bytes budget",
             status_code=413, details={"size": len(data)})
 
-    verification = verify_export_artifact(fmt, bytes(data))
+    verification = verify_export_artifact(fmt, bytes(data), require_nonblank=True)
     return {
         "session_id": session_id,
         "expected_revision": int(revision or 0),
@@ -720,7 +720,7 @@ async def verify_server_export_artifact(
             status_code=409,
             details={"filename": name, "format": fmt, "revision": rev})
     verification = await asyncio.to_thread(
-        verify_export_artifact, fmt, server["data"])
+        verify_export_artifact, fmt, server["data"], require_nonblank=True)
     server_cs = "sha256:" + hashlib.sha256(server["data"]).hexdigest()
     binding = reconcile_export_artifact_receipt(
         verification, format_=fmt, revision=rev, fingerprint=fp,

@@ -359,6 +359,7 @@ async def webgis_map_product(
     # 该 run 非 satisfied（或科学终局 blocked）→ 不作为成品层（外科式
     # 降级 + 警告，不中断组装）。GIS_AWF_PRODUCT_GATE=0 bit 级回退
     # master 行为；非工作流来源的 ref 不归本门管辖。
+    spec = await mapspec_store.get_mapspec(session_id) or {}
     gate_findings: List[RefEligibility] = []
     try:
         from app.core.config import settings as _settings
@@ -368,8 +369,27 @@ async def webgis_map_product(
                 load_workflow_states,
             )
             _wf_states = await load_workflow_states(session_id)
+            # F326：layer_ids 也要回溯其图层 source 的 ref 送入门裁决，
+            # 否则只传 partial/failed 工作流产物的图层 ID 即可绕过产品门。
+            layer_source_refs: Dict[str, str] = {}
+            _src_map = spec.get("sources") if isinstance(spec.get("sources"), dict) else {}
+            _lyr_list = spec.get("layers") if isinstance(spec.get("layers"), list) else []
+            for _lid in layer_ids:
+                _ly = next(
+                    (ly for ly in _lyr_list
+                     if isinstance(ly, dict) and ly.get("id") == _lid),
+                    None,
+                )
+                if not _ly:
+                    continue
+                _src = _src_map.get(_ly.get("source") or "")
+                if isinstance(_src, dict):
+                    _r = _src.get("ref_id") or _src.get("ref") or _src.get("source_ref")
+                    if isinstance(_r, str) and _r:
+                        layer_source_refs[_lid] = _r
             gate_findings = assess_refs_eligibility(
-                _wf_states, [primary_ref, *(overlay_refs or [])])
+                _wf_states,
+                [primary_ref, *(overlay_refs or []), *layer_source_refs.values()])
             _blocked_refs = {
                 f["ref"] for f in gate_findings if not f["eligible"]}
             if _blocked_refs:
@@ -377,6 +397,9 @@ async def webgis_map_product(
                     r for r in overlay_refs if r not in _blocked_refs]
                 if primary_ref in _blocked_refs:
                     primary_ref = None
+                layer_ids = [
+                    lid for lid in layer_ids
+                    if layer_source_refs.get(lid) not in _blocked_refs]
     except Exception:  # noqa: BLE001 — 门是披露面，失败不阻断产品组装
         gate_findings = []
 
@@ -439,7 +462,6 @@ async def webgis_map_product(
             primary_descriptor = descriptor
             profile = profile_from_descriptor(descriptor)
 
-    spec = await mapspec_store.get_mapspec(session_id) or {}
     if profile is None:
         for layer_id in layer_ids:
             layer = next(

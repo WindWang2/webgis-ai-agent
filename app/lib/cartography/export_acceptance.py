@@ -305,7 +305,7 @@ def _verify_png(data: bytes, *, require_nonblank: bool = False) -> Tuple[Artifac
         rows.append(ArtifactCheckRow(
             "png_content", False,
             {"reason": "pixel_budget", "pixels": width * height},
-            severity="error" if require_nonblank else "warning"))
+            severity="error"))
         return tuple(rows)
     try:
         import io
@@ -329,9 +329,10 @@ def _verify_png(data: bytes, *, require_nonblank: bool = False) -> Tuple[Artifac
                 {"sampled_extrema": extrema},
                 severity="error" if require_nonblank else "warning"))
     except Exception as exc:  # noqa: BLE001 — 内容无法验证时披露，不伪造通过
+        # F355：解码器无法完整打开（截断/损坏）是结构内容失败，任何模式均为 error。
         rows.append(ArtifactCheckRow(
             "png_content", False, {"error": str(exc)[:160]},
-            severity="error" if require_nonblank else "warning"))
+            severity="error"))
     return tuple(rows)
 
 
@@ -361,6 +362,13 @@ def _verify_svg(data: bytes, *, require_nonblank: bool = False) -> Tuple[Artifac
     rows.append(ArtifactCheckRow(
         "svg_dimensions", bool((width and height) or view_box),
         {"width": width, "height": height, "viewBox": view_box}))
+
+    # 单层渲染异常/降级缺层的 SVG 不得判为完整有效导出件（F344）。
+    rows.append(ArtifactCheckRow(
+        "svg_not_degraded",
+        root.get("data-export-degraded") != "true",
+        {"degraded": root.get("data-export-degraded") == "true",
+         "reason": str(root.get("data-export-degraded-reason") or "")[:80]}))
 
     # 结构安全：禁脚本、事件处理器、外部引用（data: 允许）。
     scripts = root.findall(".//{http://www.w3.org/2000/svg}script") + \

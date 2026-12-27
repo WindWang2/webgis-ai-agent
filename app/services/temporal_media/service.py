@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
+from pathlib import Path
 from typing import Any, Dict, Optional
 
 from .capabilities import probe_capabilities
@@ -24,6 +26,34 @@ from .store import (
 )
 
 _TASK_TYPE = "temporal_media"
+logger = logging.getLogger(__name__)
+
+
+def _published_artifacts_available(artifacts: Dict[str, Any]) -> bool:
+    """F350：completed 记录声明的发布文件必须在 exports 根真实存在且字节数相符。"""
+    if not isinstance(artifacts, dict) or not artifacts:
+        return False
+    from app.services import export_paths
+
+    root = Path(export_paths.ensure_exports_root())
+    checked = 0
+    for item in artifacts.values():
+        if not isinstance(item, dict):
+            continue
+        fn = str(item.get("filename") or "")
+        if not fn or "/" in fn or "\\" in fn:
+            return False
+        p = root / fn
+        try:
+            if not p.is_file():
+                return False
+            expected = item.get("bytes")
+            if isinstance(expected, int) and expected > 0 and p.stat().st_size != expected:
+                return False
+        except OSError:
+            return False
+        checked += 1
+    return checked > 0
 
 
 def _principal(user_id: Optional[str], session_id: str,
@@ -184,6 +214,19 @@ async def submit(args: SubmitArgs, principal: str) -> Dict[str, Any]:
                 continue
             # 同一计划的重复提交（双击 / SSE 重连 / Pi 重试）必须复用同一逻辑
             # 任务；durable job 只入队一次，不能留下永不执行的第二个 pending 域任务。
+            if existing_status == "completed" and not _published_artifacts_available(
+                existing.get("artifacts") or {}
+            ):
+                # F350：历史伪 completed（发布文件缺失）不复用，释放到下一 attempt 重跑。
+                logger.warning(
+                    "temporal media %s marked completed but published files missing; "
+                    "advancing to attempt %d", job_id, attempt + 1)
+                attempt += 1
+                if attempt > 8:
+                    raise TemporalMediaError("TOO_MANY_ATTEMPTS",
+                                             "too many historical attempts for this plan",
+                                             status_code=409)
+                continue
             if existing_status in ("pending", "running", "completed"):
                 return {
                     "success": True,
@@ -353,6 +396,12 @@ async def result(args: ResultArgs, principal: str) -> Dict[str, Any]:
             f"phase={state.get('phase')}); pending/tool-returned is not completion",
             status_code=409,
             details={"status": state.get("status"), "phase": state.get("phase")})
+    if not _published_artifacts_available(artifacts):
+        raise TemporalMediaError(
+            "RESULT_ARTIFACT_MISSING",
+            "media state claims completed but published artifact files are missing on disk",
+            status_code=409,
+            details={"job_id": args.job_id})
     if args.refresh_urls:
         for item in artifacts.values():
             if isinstance(item, dict) and item.get("filename"):

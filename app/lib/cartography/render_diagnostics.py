@@ -68,6 +68,10 @@ RENDER_DIAGNOSTICS: Dict[str, RenderDiagnosticSpec] = {
             "layer_coordinates_invalid", "warning",
             "图层包含超出经纬度合法范围的坐标，已跳过无效几何",
         ),
+        RenderDiagnosticSpec(
+            "layer_render_failed", "error",
+            "图层渲染异常，该图层未进入导出件（{detail}）",
+        ),
         # —— G40：符号资产绑定链（缺资产/预算 —— 不画不伪装）——
         RenderDiagnosticSpec(
             "symbol_asset_unavailable", "warning",
@@ -507,6 +511,7 @@ EMITTER_REGISTRY: Dict[str, Tuple[str, ...]] = {
     "label_pinned_conflict": ("app.services.mapspec_to_svg",),
     "label_obstacles_budget": ("app.services.mapspec_to_svg",),
     "layer_coordinates_invalid": ("app.services.mapspec_to_svg",),
+    "layer_render_failed": ("app.services.mapspec_to_svg",),
     # G40：符号资产绑定链（Python 导出 + TS 孪生双发射点）。
     "symbol_asset_unavailable": (
         "app.services.mapspec_to_svg",

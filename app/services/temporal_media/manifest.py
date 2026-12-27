@@ -173,8 +173,8 @@ def stage_manifest_exports(plan: Dict[str, Any], principal: str, job_id: str,
                            evidence_zip: bytes) -> tuple[Dict[str, Any], List[Dict[str, Any]]]:
     """核验通过后调用：只写隐藏 staging 文件，不注册 owner/下载。
 
-    返回 ``(artifacts, staged)``。调用方必须先在领域状态机完成终态 CAS，
-    成功后才 ``commit_staged_exports``；取消/失败时 ``discard_staged_exports``。
+    返回 ``(artifacts, staged)``。调用方先 ``commit_staged_exports`` 发布并核验
+    落盘文件，最后才写 ``completed`` 终态；取消/失败时清理已发布与暂存文件。
     """
     animation = new_artifact_name(job_id, "animation", media["extension"])
     evidence = new_artifact_name(job_id, "frames", ".zip")

@@ -23,6 +23,7 @@
 | map_border | ✓ | ✓ | ✓ | ✓ | — | P6：全链路落地 —— live CSS 图框渲染器（map-border.tsx）+ 导出 strokeRect（drawChromeMapBorder），三变体两侧同语义（native） |
 | methodology_note | ✓ | ✓ | ✓ | ✓ | — | V3：方法论披露随产品渲染（稳定警告码 + 文案）（native） |
 | north_arrow | ✓ | ✓ | ✓ | ✓ | — | exporter 读取 enabled 开关（native） |
+| param_slider | ✓ | — | — | — | — | （native） |
 | scale_bar | ✓ | ✓ | ✓ | ✓ | — | 同 north_arrow（enabled 开关）（native） |
 | scene_disclosure | ✓ | ✓ | ✓ | ✓ | — | G3D05：三维场景诚实披露卡 —— mode/exaggeration/垂直基准/比例尺可信度随 pitch 派生（native） |
 | statistics_panel | ✓ | ✓ | ✓ | ✓ | — | ADR-0081：canvas 导出绘制统计卡（placement 感知（native） |
