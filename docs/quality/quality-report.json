@@ -22,15 +22,18 @@
     "algorithms": 276,
     "artifact_types": 24,
     "capabilities": 238,
-    "findings": 0,
+    "findings": 10,
     "recipes": 166,
-    "tools": 699
+    "tools": 711
    },
-   "findings_by_code": {},
-   "fingerprint": "b67b49a1e6d5319dd52bc375c47c1f663dadd06f589199b892019e22cd9dc143",
+   "findings_by_code": {
+    "TOOL_DESCRIPTOR_INCOMPLETE": 9,
+    "TOOL_UNTESTED": 1
+   },
+   "fingerprint": "5e94be2f8fdd67b192df840eaa5366a0480631f58e396b88503d46522eb7e054",
    "gate": {
     "pass": true,
-    "total": 699
+    "total": 711
    }
   },
   "scenario_corpus": {

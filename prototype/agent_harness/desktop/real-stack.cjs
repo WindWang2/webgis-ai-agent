@@ -13,6 +13,7 @@
  * The desktop window then loads the real web app; no demo data/panels.
  */
 const { spawn } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const net = require('net');
@@ -232,7 +233,13 @@ function startRealStack({ userDataDir, log, progress }) {
     const shim = preparePiVendorShim(repoRoot, userDataDir);
     const llm = resolveLlmConfig(userDataDir);
     if (!llm) log('警告：未找到 LLM 配置（llm-config.json / Pi auth 或 WEBGIS_LLM_API_KEY），真实 Agent 可能无法调用模型');
-    else log(`[real-stack] LLM model=${llm.model} base=${llm.baseUrl}`);
+    else {
+      let safeBase = String(llm.baseUrl || '');
+      try { const u = new URL(safeBase); safeBase = `${u.protocol}//${u.host}${u.pathname}`; } catch (_) { safeBase = '<url>'; }
+      log(`[real-stack] LLM model=${llm.model} base=${safeBase}`);
+    }
+    // F292：一次性本地访问令牌（只存内存并经 preload 安全通道给窗口，绝不写日志）。
+    const localToken = crypto.randomBytes(32).toString('hex');
 
     progress({ step: 'redis', percent: 8, message: '启动本地 Redis…' });
     const redisCode = [
@@ -263,7 +270,8 @@ function startRealStack({ userDataDir, log, progress }) {
       ...process.env,
       PYTHONDONTWRITEBYTECODE: '1',
       DATABASE_URL: `sqlite:///${dbPath}`,
-      AUTH_DISABLED: 'true',
+      AUTH_DISABLED: 'false',
+      DESKTOP_LOCAL_TOKEN: localToken,
       PI_AUTOSTART: 'true',
       REDIS_URL: redisUrl,
       CELERY_BROKER_URL: `redis://127.0.0.1:${redisPort}/0`,
@@ -304,7 +312,7 @@ function startRealStack({ userDataDir, log, progress }) {
       ...process.env,
       NEXT_PUBLIC_API_URL: `http://127.0.0.1:${backendPort}`,
       NEXT_PUBLIC_WS_URL: `ws://127.0.0.1:${backendPort}`,
-      NEXT_PUBLIC_AUTH_DISABLED: 'true',
+      NEXT_PUBLIC_AUTH_DISABLED: 'false',
     };
     const frontend = spawn(process.env.WEBGIS_NODE || 'node', [nextBin, 'dev', '-p', String(frontendPort), '-H', '127.0.0.1'], {
       cwd: frontendDir,
@@ -330,6 +338,7 @@ function startRealStack({ userDataDir, log, progress }) {
     return {
       url: frontendUrl,
       backendUrl: `http://127.0.0.1:${backendPort}`,
+      localToken,
       stop,
     };
   };

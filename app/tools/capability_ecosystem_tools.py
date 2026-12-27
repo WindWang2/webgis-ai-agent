@@ -320,16 +320,28 @@ def _conditional_quantile_zonal_stats_impl(
             "使用 ./data 或 ./tmp 下的本地栅格路径")
     try:
         from app.utils.path import validate_data_path
+        from app.services.spatial_analyzer import enforce_scoped_raster_path
 
         safe_path = validate_data_path(raster_path)
+        # F293：与 zonal_stats 同口径，会话/项目作用域内必须落在归属根内
+        # （否则他人 1 像素小分区即可逐像素读出私有栅格）。
+        safe_path = enforce_scoped_raster_path(safe_path)
     except ValueError as exc:
         return _error("RASTER_PATH_FORBIDDEN", str(exc),
-                      "把栅格放到 ./data 或 ./tmp 允许目录内")
+                      "使用当前会话/项目栅格归属目录内的本地 GeoTIFF 路径")
 
     # F-03（独立冷审）：先读 metadata 判界，再分配整幅波段，避免超大栅格
     # 在 read() 时就 OOM；同时用既有 RasterResourceGuard 的输出预算口径。
+    # F299：本地文件强制 driver='GTiff' 并复核 ds.driver —— 防 VRT/XML 内嵌
+    # /vsicurl/ 由 GDAL libcurl 发起绕过 Python 审计钩子的 SSRF；包 rasterio_env()。
     try:
-        with rasterio.open(safe_path) as ds:
+        from app.lib.geo_raster.env import rasterio_env
+
+        with rasterio_env(), rasterio.open(safe_path, driver="GTiff") as ds:
+            if ds.driver != "GTiff":
+                return _error(
+                    "RASTER_DRIVER_FORBIDDEN",
+                    "仅允许 GeoTIFF 栅格驱动，拒绝 VRT/XML 外部引用格式")
             width, height = int(ds.width), int(ds.height)
             cells = width * height
             if cells > MAX_RASTER_CELLS:
@@ -351,7 +363,9 @@ def _conditional_quantile_zonal_stats_impl(
             band = ds.read(1).astype("float64")
             ds_nodata = ds.nodata
     except Exception as exc:  # noqa: BLE001 — 路径/栅格错误是 typed 失败
-        return _error("RASTER_UNREADABLE", f"cannot open raster: {exc}")
+        # F299：错误文本不回显底层 GDAL/URL 异常（内网探测 oracle 与凭证外泄面），
+        # 仅暴露异常类型名。
+        return _error("RASTER_UNREADABLE", f"cannot open raster ({type(exc).__name__})")
     # 经纬度 CRS 不得按米解释面积/长度（CAP-O06）。
     # G13（G06 冷审 N-07）：去掉恒被 "4326" in source_crs 覆盖的死分支。
     crs_text = str(source_crs or "").lower()

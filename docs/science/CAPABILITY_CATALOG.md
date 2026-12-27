@@ -15,8 +15,8 @@
 ## 总览
 
 - capability 词表：238 条（图内 238 节点）
-- 图节点 1460 / 边 3723 / graph fingerprint `2c9fd0b886c45f30`
-- provider 面：algorithm 274，component 24，model 10，provider(adapters) 18，template 8，tool 689，workflow(recipes) 166
+- 图节点 1466 / 边 3730 / graph fingerprint `dbfa654a020121f4`
+- provider 面：algorithm 276，component 25，model 0，provider(adapters) 18，template 8，tool 711，workflow(recipes) 166
 - 域分布：`cartography` 6，`data_access` 4，`general` 106，`geometry` 3，`modelops` 1，`network` 17，`platform` 35，`raster` 61，`statistics` 2，`temporal` 3
 
 ## Capability 词表
@@ -266,11 +266,10 @@
 
 | orphan_capability | cycle_detected | unreachable_tool | artifact_no_consumer | exposes_deprecated_tool |
 | --- | --- | --- | --- | --- |
-| 67 | 1 | 351 | 11 | 0 |
+| 67 | 1 | 364 | 11 | 0 |
 
 ### orphan_capability（67）
 
-- capability accessibility has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability areal_interpolation has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability band_statistics has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability bivariate_local_moran has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -301,6 +300,7 @@
 - capability local_join_count has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability mantel_test has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability mnf_transform has no algorithm/tool provider and is not referenced by any workflow/template/fallback
+- capability model_temporal_classification has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability nearest_neighbor_functions has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability network_centrality has no algorithm/tool provider and is not referenced by any workflow/template/fallback
 - capability pair_correlation_function has no algorithm/tool provider and is not referenced by any workflow/template/fallback
@@ -340,10 +340,12 @@
 ### cycle_detected（1）
 
 - capability:density_surface -> capability:grid_binning -> capability:density_surface (via capability)
-### unreachable_tool（351）
+### unreachable_tool（364）
 
 - tool add_tile_service_layer is not exposed by any algorithm and has no capability/deprecation link
 - tool analyze_vegetation_index is not exposed by any algorithm and has no capability/deprecation link
+- tool bivariate_choropleth is not exposed by any algorithm and has no capability/deprecation link
+- tool building_solar_shadow is not exposed by any algorithm and has no capability/deprecation link
 - tool cancel_supply_plan is not exposed by any algorithm and has no capability/deprecation link
 - tool capability_runtime_status is not exposed by any algorithm and has no capability/deprecation link
 - tool catalog_conformance is not exposed by any algorithm and has no capability/deprecation link
@@ -353,13 +355,16 @@
 - tool cluster_stability is not exposed by any algorithm and has no capability/deprecation link
 - tool compare_task_coverage is not exposed by any algorithm and has no capability/deprecation link
 - tool compile_workflow_semantics is not exposed by any algorithm and has no capability/deprecation link
+- tool concave_hull is not exposed by any algorithm and has no capability/deprecation link
 - tool delivery_capabilities is not exposed by any algorithm and has no capability/deprecation link
 - tool density_edge_diagnostic is not exposed by any algorithm and has no capability/deprecation link
 - tool detect_vegetation_change is not exposed by any algorithm and has no capability/deprecation link
 - tool discover_task_data is not exposed by any algorithm and has no capability/deprecation link
+- tool dorling_cartogram is not exposed by any algorithm and has no capability/deprecation link
 - tool execute_python is not exposed by any algorithm and has no capability/deprecation link
 - tool execute_supply_plan is not exposed by any algorithm and has no capability/deprecation link
 - tool export_atlas is not exposed by any algorithm and has no capability/deprecation link
+- tool fetch_external_table is not exposed by any algorithm and has no capability/deprecation link
 - tool fetch_sentinel is not exposed by any algorithm and has no capability/deprecation link
 - tool field_compute_apply is not exposed by any algorithm and has no capability/deprecation link
 - tool field_compute_catalog is not exposed by any algorithm and has no capability/deprecation link
@@ -373,6 +378,7 @@
 - tool frame_product_update is not exposed by any algorithm and has no capability/deprecation link
 - tool geoai_prompt_artifact_inspect is not exposed by any algorithm and has no capability/deprecation link
 - tool geoai_semantic_zero_shot is not exposed by any algorithm and has no capability/deprecation link
+- tool geodesy_overlay is not exposed by any algorithm and has no capability/deprecation link
 - tool get_child_districts is not exposed by any algorithm and has no capability/deprecation link
 - tool get_data_delivery is not exposed by any algorithm and has no capability/deprecation link
 - tool get_district is not exposed by any algorithm and has no capability/deprecation link
@@ -396,6 +402,7 @@
 - tool gis_skill_search is not exposed by any algorithm and has no capability/deprecation link
 - tool gis_task_classify is not exposed by any algorithm and has no capability/deprecation link
 - tool gis_template_plan is not exposed by any algorithm and has no capability/deprecation link
+- tool idw_contours is not exposed by any algorithm and has no capability/deprecation link
 - tool import_batch_commit is not exposed by any algorithm and has no capability/deprecation link
 - tool import_batch_inspect is not exposed by any algorithm and has no capability/deprecation link
 - tool import_batch_preview is not exposed by any algorithm and has no capability/deprecation link
@@ -409,8 +416,7 @@
 - tool inventory_layers is not exposed by any algorithm and has no capability/deprecation link
 - tool list_generated_files is not exposed by any algorithm and has no capability/deprecation link
 - tool list_uploaded_data is not exposed by any algorithm and has no capability/deprecation link
-- tool materialize_dataset is not exposed by any algorithm and has no capability/deprecation link
-- tool materialize_remote_raster_asset is not exposed by any algorithm and has no capability/deprecation link
+- tool lorenz_gini is not exposed by any algorithm and has no capability/deprecation link
 - tool modelops_cancel_inference is not exposed by any algorithm and has no capability/deprecation link
 - tool modelops_check_compatibility is not exposed by any algorithm and has no capability/deprecation link
 - tool modelops_compare_results is not exposed by any algorithm and has no capability/deprecation link
@@ -422,7 +428,9 @@
 - tool modelops_model_history is not exposed by any algorithm and has no capability/deprecation link
 - tool modelops_publish_layers is not exposed by any algorithm and has no capability/deprecation link
 - tool modelops_record_metrics is not exposed by any algorithm and has no capability/deprecation link
+- tool nearest_distance_to_lines is not exposed by any algorithm and has no capability/deprecation link
 - tool nearest_facility is not exposed by any algorithm and has no capability/deprecation link
+- tool osrm_trip is not exposed by any algorithm and has no capability/deprecation link
 - tool plan_map_scene is not exposed by any algorithm and has no capability/deprecation link
 - tool plan_task_supply is not exposed by any algorithm and has no capability/deprecation link
 - tool preview_data_delivery is not exposed by any algorithm and has no capability/deprecation link
@@ -437,9 +445,9 @@
 - tool publication_prepare is not exposed by any algorithm and has no capability/deprecation link
 - tool publication_validate is not exposed by any algorithm and has no capability/deprecation link
 - tool python_workspace is not exposed by any algorithm and has no capability/deprecation link
+- tool query_dataset is not exposed by any algorithm and has no capability/deprecation link
 - tool query_federated_data is not exposed by any algorithm and has no capability/deprecation link
 - tool query_osm_boundary is not exposed by any algorithm and has no capability/deprecation link
-- tool read_coverage_subset is not exposed by any algorithm and has no capability/deprecation link
 - tool refresh_data_source is not exposed by any algorithm and has no capability/deprecation link
 - tool resolve_field_semantics is not exposed by any algorithm and has no capability/deprecation link
 - tool return_supply_to_analysis is not exposed by any algorithm and has no capability/deprecation link
@@ -450,7 +458,10 @@
 - tool search_spatial_catalog is not exposed by any algorithm and has no capability/deprecation link
 - tool set_map_scene is not exposed by any algorithm and has no capability/deprecation link
 - tool set_scene_assets is not exposed by any algorithm and has no capability/deprecation link
+- tool stac_imagery_search is not exposed by any algorithm and has no capability/deprecation link
+- tool storymap_author is not exposed by any algorithm and has no capability/deprecation link
 - tool submit_data_delivery is not exposed by any algorithm and has no capability/deprecation link
+- tool suitability_grid is not exposed by any algorithm and has no capability/deprecation link
 - tool survey_create_design is not exposed by any algorithm and has no capability/deprecation link
 - tool survey_get_estimate is not exposed by any algorithm and has no capability/deprecation link
 - tool survey_progress is not exposed by any algorithm and has no capability/deprecation link
@@ -470,6 +481,7 @@
 - tool trajectory_apply is not exposed by any algorithm and has no capability/deprecation link
 - tool trajectory_query is not exposed by any algorithm and has no capability/deprecation link
 - tool update_layer_appearance is not exposed by any algorithm and has no capability/deprecation link
+- tool valhalla_isochrone is not exposed by any algorithm and has no capability/deprecation link
 - tool validate_execution_plan is not exposed by any algorithm and has no capability/deprecation link
 - tool vector_change_proposal_create is not exposed by any algorithm and has no capability/deprecation link
 - tool vector_change_proposal_diff is not exposed by any algorithm and has no capability/deprecation link
@@ -693,6 +705,7 @@
 - tool webgis_view_scope is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_visual_evidence_read is not exposed by any algorithm and has no capability/deprecation link
 - tool webgis_world_state is not exposed by any algorithm and has no capability/deprecation link
+- tool worldbank_choropleth is not exposed by any algorithm and has no capability/deprecation link
 ### artifact_no_consumer（11）
 
 - artifact type artifact is produced but never accepted/bound/consumed by any node

@@ -613,6 +613,7 @@ def test_r1_f03_large_raster_rejected_before_read(monkeypatch):
     allowed.write_bytes(b"placeholder")
 
     fake_ds = MagicMock()
+    fake_ds.driver = "GTiff"
     fake_ds.width = 10_000
     fake_ds.height = 10_000       # 100M cells > MAX_RASTER_CELLS(40M)
     fake_ds.crs = "EPSG:3857"

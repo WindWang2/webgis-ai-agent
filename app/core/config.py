@@ -72,6 +72,10 @@ class Settings(BaseSettings):
     # 放行，无需 Bearer token。仅限本地/测试环境；生产启动会打警告。
     AUTH_DISABLED: bool = False
 
+    # F292：桌面 real 模式本地一次性访问令牌。非空时启用 Host/Origin 门禁
+    # 并作为 Bearer 身份（仅 loopback 请求可用）；不影响普通 JWT 登录。
+    DESKTOP_LOCAL_TOKEN: str = ""
+
     # 本地地理数据根目录：行政区 SHP（ChinaAdminDivisonSHP/）与 OSM 预处理
     # 产物（osm_gpkg/）从这里解析。空串回退仓库内 data/ 旧布局。
     LOCAL_GEODATA_DIR: str = ""
@@ -622,6 +626,11 @@ class Settings(BaseSettings):
                 "AUTH_DISABLED=true is not allowed in production or staging — it "
                 "disables all authentication including admin endpoints. Remove it "
                 "from the environment."
+            )
+        if self.DESKTOP_LOCAL_TOKEN and len(self.DESKTOP_LOCAL_TOKEN) < 32:
+            raise RuntimeError(
+                "DESKTOP_LOCAL_TOKEN must be at least 32 characters when set "
+                "(use a cryptographically random per-launch token)."
             )
         return self
 

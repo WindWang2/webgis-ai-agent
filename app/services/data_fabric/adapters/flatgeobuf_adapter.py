@@ -1005,12 +1005,13 @@ class FlatGeobufAdapter(GeospatialDataSourceAdapter):
                 adapter="flatgeobuf",
                 message="FlatGeobuf binary data source verified",
                 latency_ms=latency,
-                details={"endpoint": self.endpoint or "synthetic_fixture_mode"},
+                details={"endpoint": DataFabricSecurity.redact_url(self.endpoint) or "synthetic_fixture_mode"},
             )
         return DataFabricHealth(
             status="unreachable",
             adapter="flatgeobuf",
-            message=f"FlatGeobuf source inaccessible at {self.endpoint}",
+            # F297：message 中不拼原始含凭证 URL；details.endpoint 走 redact_url。
+            message="FlatGeobuf source inaccessible",
             latency_ms=latency,
-            details={"endpoint": self.endpoint},
+            details={"endpoint": DataFabricSecurity.redact_url(self.endpoint)},
         )

@@ -1315,6 +1315,12 @@ app.add_middleware(TraceContextMiddleware)
 from app.lib.observability.metrics import InflightGaugeMiddleware
 app.add_middleware(InflightGaugeMiddleware)
 
+# F292：桌面 real 模式本地令牌模式启用 loopback Host / Origin 门禁
+# （默认空令牌 = 普通部署/开发完全不启用，零行为变化）。
+if getattr(settings, "DESKTOP_LOCAL_TOKEN", ""):
+    from app.core.desktop_local_guard import DesktopLocalGuardMiddleware
+    app.add_middleware(DesktopLocalGuardMiddleware)
+
 app.include_router(auth_routes.router, prefix="/api/v1", tags=["认证"])
 app.include_router(health.router, prefix="/api/v1", tags=["健康检查"])
 # Platform V4（ADR-0131 D7）：构建身份端点（公开、极简）。

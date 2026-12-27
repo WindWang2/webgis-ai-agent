@@ -147,7 +147,10 @@ def _create_win32_job_for_pid(pid: int, memory_bytes: int = 0) -> Optional[int]:
 
         info = _ExtendedLimitInfo()
         # KILL_ON_JOB_CLOSE, plus process and job memory when a byte cap is set.
-        limit_flags = 0x2000
+        # JOB_OBJECT_LIMIT_ACTIVE_PROCESS（F292）：限制沙箱进程数上限，
+        # 阻断 fork 炸弹式进程耗尽；不影响正常少量子进程用法。
+        limit_flags = 0x2000 | 0x8
+        info.BasicLimitInformation.ActiveProcessLimit = 64
         if memory_bytes > 0:
             limit_flags |= 0x100 | 0x200  # PROCESS_MEMORY | JOB_MEMORY
             info.ProcessMemoryLimit = int(memory_bytes)

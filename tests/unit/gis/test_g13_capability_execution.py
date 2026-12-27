@@ -72,6 +72,18 @@ def _write_raster(path: Path) -> np.ndarray:
     return data
 
 
+@pytest.fixture(autouse=True)
+def _g13_scoped_raster_roots(monkeypatch):
+    """F293 后 quantile 与 zonal_stats 同闸：为绑定 session_id 的 dispatch 测试
+    显式声明本文件的测试栅格目录为允许归属根（生产走 scoped_raster_roots）。"""
+    root = (Path.cwd() / "tmp" / "g13_capability_tests").resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(
+        "app.services.scoped_raster_paths.scoped_raster_roots",
+        lambda **kw: [root],
+    )
+
+
 @pytest.fixture(scope="module")
 def registry() -> ToolRegistry:
     reg = ToolRegistry()

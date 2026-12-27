@@ -1054,7 +1054,9 @@ def register_project_tools(registry: ToolRegistry) -> None:
 
                 with SessionLocal() as db:
 
-                    project = ProjectService.get_project_with_auth(
+                    # F294：写入修复产物与血缘必须要求项目写权限（拒绝 viewer 读权限写），
+                    # 与 project_service.get_project_for_write 谓词一致。
+                    project = ProjectService.get_project_for_write(
 
                         db=db, project_id=project_id, user_id=user_id, org_id=org_id
 

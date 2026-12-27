@@ -71,6 +71,30 @@ def auth_bypass_enabled() -> bool:
     return bool(getattr(settings, "AUTH_DISABLED", False))
 
 
+def _desktop_local_token_matches(
+    credentials: Optional[HTTPAuthorizationCredentials],
+) -> bool:
+    """F292：桌面 real 模式一次性本地 Bearer 令牌比对（恒定时间）。"""
+    expected = str(getattr(settings, "DESKTOP_LOCAL_TOKEN", "") or "")
+    if not expected or credentials is None:
+        return False
+    supplied = str(credentials.credentials or "")
+    return hmac.compare_digest(
+        supplied.encode("utf-8"), expected.encode("utf-8"),
+    )
+
+
+async def _desktop_local_profile(db: Optional[AsyncSession] = None) -> dict:
+    """本地桌面令牌的 admin 身份（复用 test-admin 实体行以满足 with_version/ORM 契约）。"""
+    profile = dict(AUTH_BYPASS_PROFILE)
+    profile["scopes"] = scopes_from_payload(None, role_override="admin")
+    if db is not None:
+        user = await _get_or_create_bypass_user(db)
+        if user is not None:
+            profile["user"] = user
+    return profile
+
+
 async def _get_or_create_bypass_user(db: AsyncSession) -> Optional[User]:
     """惰性确保 test-admin 用户行存在（with_version 路径的 ver/ORM 契约）。
 
@@ -523,6 +547,9 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
     if auth_bypass_enabled():
         return dict(AUTH_BYPASS_PROFILE)
 
+    if _desktop_local_token_matches(credentials):
+        return await _desktop_local_profile()
+
     if credentials is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -584,6 +611,9 @@ async def get_current_user_optional(credentials: HTTPAuthorizationCredentials = 
         # bypass 身份而非匿名哨兵：会话归属/所有权守卫与受保护端点一致，
         # 避免"同一请求在 A 端点是 test-admin、在 B 端点是 anonymous"。
         return dict(AUTH_BYPASS_PROFILE)
+
+    if _desktop_local_token_matches(credentials):
+        return await _desktop_local_profile()
 
     def _anon() -> dict:
         # ADR-0139 P3：匿名携带隐式最小 scope 集（公开读 + 自有会话）
@@ -669,10 +699,14 @@ async def get_current_user_with_version(
     """
     if auth_bypass_enabled():
         profile = dict(AUTH_BYPASS_PROFILE)
+        profile["scopes"] = scopes_from_payload(None, role_override="admin")
         user = await _get_or_create_bypass_user(db)
         if user is not None:
             profile["user"] = user
         return profile
+
+    if _desktop_local_token_matches(credentials):
+        return await _desktop_local_profile(db)
 
     if credentials is None:
         raise HTTPException(
