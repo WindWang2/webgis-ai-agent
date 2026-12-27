@@ -465,7 +465,7 @@ export function ContextPanel({
           )}
           {activeTab === 'project' && (
             <PanelErrorBoundary label={t('panel.boundary.project')}>
-              <ProjectTab sessionId={sessionId} />
+              <ProjectTab sessionId={sessionId} ownerToken={ownerToken} />
             </PanelErrorBoundary>
           )}
           {activeTab === 'layers' && (
@@ -635,7 +635,7 @@ export function ContextPanel({
         )}
         {activeTab === 'project' && (
           <PanelErrorBoundary label={t('panel.boundary.project')}>
-            <ProjectTab sessionId={sessionId} />
+            <ProjectTab sessionId={sessionId} ownerToken={ownerToken} />
           </PanelErrorBoundary>
         )}
         {activeTab === 'layers' && (

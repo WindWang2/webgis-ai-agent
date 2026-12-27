@@ -132,6 +132,11 @@ async function fetchWithBudget(
   kind: 'json' | 'binary',
   opts: FetchOptions = {},
 ): Promise<{ res: Response; body: () => Promise<ArrayBuffer> }> {
+  // F417：入口先过 URL 白名单 —— 顶层 source.url 与 glTF 外部 buffer 都不得
+  // 绕过 https:/同源白名单直接向任意 http:/file:/data:/协议相对地址盲 GET。
+  if (!isAllowedUrl(url)) {
+    throw new Scene3dResourceFailure('url_rejected', url);
+  }
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxBytes = opts.maxBytes ?? (kind === 'json' ? MAX_JSON_BYTES : MAX_BINARY_BYTES);
   const controller = new AbortController();
@@ -189,4 +194,21 @@ export async function fetchJson<T = unknown>(url: string, opts: FetchOptions = {
 export async function fetchBinary(url: string, opts: FetchOptions = {}): Promise<ArrayBuffer> {
   const { body } = await fetchWithBudget(url, 'binary', opts);
   return body();
+}
+
+/**
+ * F417：glTF 外部 buffer 加载 —— 先相对 glTF 模型 URL resolve，再过 URL 白名单，
+ * 最后走带预算 fetch。非法 URI（http:/file:/data:/协议相对 `//` 等）typed
+ * 拒绝为 `url_rejected`，绝不发出盲 GET。
+ */
+export async function fetchExternalGltfBuffer(
+  gltfUrl: string,
+  uri: string,
+  opts: FetchOptions = {},
+): Promise<ArrayBuffer> {
+  const resolved = resolveUri(gltfUrl, uri);
+  if (!resolved || !isAllowedUrl(resolved)) {
+    throw new Scene3dResourceFailure('url_rejected', uri);
+  }
+  return fetchBinary(resolved, opts);
 }

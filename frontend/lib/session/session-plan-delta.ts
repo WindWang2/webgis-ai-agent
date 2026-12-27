@@ -139,9 +139,12 @@ function applySuperseded(state: SessionPlanViewState, d: Record<string, unknown>
         query,
         user_goal: query,
         // 新信封的配方/行由紧随的 updated / progress 补全，旧行绝不过账。
+        // F421：kernel steps 同样属于旧信封，必须同步清空（与 progress 一致），
+        // 否则 superseded 迁移后会短暂展示上一目标的 running/依赖行。
         plan_id: null,
         recipe_id: null,
         progress: [],
+        steps: [],
         updated_at: Date.now() / 1000,
       }
     : freshPlan(str(d.session_id), envelopeId, query, true);

@@ -178,8 +178,11 @@ export function groupedChildCount(calls: ToolCallEntry[], parentStepId: string):
 }
 
 /**
- * V7（review MAJOR-3）两段式匹配：stepId 在场且能精确命中时**只用**
- * 精确命中集；无精确命中才整体回落工具名匹配（无 id 载荷兼容）。
+ * V7（review MAJOR-3）匹配纪律（F422 收口）：
+ * - stepId 在场：先用精确 stepId 命中集；无精确命中时，只回落匹配**自身未带
+ *   stepId** 的同工具 legacy 行（无法按 id 排除的旧行），**绝不**匹配携带其它
+ *   stepId 的同名运行中行（迟到/缺失行 A 的终态事件不得误杀正在运行的 B）。
+ * - stepId 缺席：按工具名匹配 running 行（兼容无 id 载荷）。
  * 只匹配 running 行（终态不回退）。
  */
 export function matchRunningToolCallIds(
@@ -188,10 +191,15 @@ export function matchRunningToolCallIds(
   stepId?: string,
 ): Set<string> {
   const running = calls.filter((c) => c.status === 'running');
-  const exact = stepId ? running.filter((c) => c.stepId === stepId) : [];
-  const matched = exact.length > 0
-    ? exact
-    : running.filter((c) => c.tool === tool);
+  let matched: ToolCallEntry[];
+  if (stepId) {
+    const exact = running.filter((c) => c.stepId === stepId);
+    matched = exact.length > 0
+      ? exact
+      : running.filter((c) => c.tool === tool && !c.stepId);
+  } else {
+    matched = running.filter((c) => c.tool === tool);
+  }
   return new Set(matched.map((c) => c.id));
 }
 

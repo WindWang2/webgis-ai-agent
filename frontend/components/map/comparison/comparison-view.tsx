@@ -413,16 +413,19 @@ export function ComparisonView({
   const leftDetached = paneNeedsDetachedHost(leftBinding);
   const leftReviewOnly = isReviewOnlySource(leftBinding?.source ?? { kind: 'current' });
   const rightReviewOnly = isReviewOnlySource(rightBinding?.source ?? { kind: 'current' });
+  // F424：读取缓存与触发 ensureExternalPane 使用同一凭证身份（含 sessionTokenRef
+  // 迟到补上的 token），否则 ensure 写新键而 getSnapshot 仍读无 token 旧键。
+  const externalOwnerToken = ownerToken ?? sessionTokenRef?.current ?? null;
   const leftExternalState = useSyncExternalStore(
     subscribeExternalPanes,
-    () => getExternalPane(sessionId, leftExternalSource),
-    () => getExternalPane(sessionId, leftExternalSource),
+    () => getExternalPane(sessionId, leftExternalSource, externalOwnerToken),
+    () => getExternalPane(sessionId, leftExternalSource, externalOwnerToken),
   );
   const externalSource = rightExternalSource;
   const externalState = useSyncExternalStore(
     subscribeExternalPanes,
-    () => getExternalPane(sessionId, externalSource),
-    () => getExternalPane(sessionId, externalSource),
+    () => getExternalPane(sessionId, externalSource, externalOwnerToken),
+    () => getExternalPane(sessionId, externalSource, externalOwnerToken),
   );
   const primaryHostRef = leftDetached ? leftMapRef : primaryMapRef;
   const primaryReady = leftDetached ? leftReady : mapLoaded;
@@ -446,12 +449,12 @@ export function ComparisonView({
   }, [sessionId]);
   useEffect(() => {
     if (!active || !leftExternalSource || leftExternalSource.kind === 'current') return;
-    ensureExternalPane(sessionId, leftExternalSource, ownerToken ?? sessionTokenRef?.current ?? null);
-  }, [active, sessionId, leftExternalSource, ownerToken, sessionTokenRef]);
+    ensureExternalPane(sessionId, leftExternalSource, externalOwnerToken);
+  }, [active, sessionId, leftExternalSource, externalOwnerToken]);
   useEffect(() => {
     if (!active || !externalSource || externalSource.kind === 'current') return;
-    ensureExternalPane(sessionId, externalSource, ownerToken ?? sessionTokenRef?.current ?? null);
-  }, [active, sessionId, externalSource, ownerToken, sessionTokenRef]);
+    ensureExternalPane(sessionId, externalSource, externalOwnerToken);
+  }, [active, sessionId, externalSource, externalOwnerToken]);
 
   const rightResolution = useMemo<PaneResolution | null>((): PaneResolution | null => {
     if (!active) return null;

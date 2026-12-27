@@ -48,17 +48,21 @@ export function normalizeBoundaryValue(
     default:
       // iso_string：按数据字面形状同构渲染（R2-N1：naive/偏移/小数秒 ——
       // 边界串与数据串同构，字典序 = 时间序）。空 hint 缺省 Z。
-      return renderIsoLike(parseIso(instant), formatHint);
+      // F425：小数位直接取 instant 原始十进制位，不经 JS Date 毫秒截断。
+      return renderIsoLike(dt, formatHint, instant);
   }
 }
 
 const _ISO_SHAPE_RE = /^(.*?)(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$/;
+const _INSTANT_FRAC_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}\.(\d+)/;
 
-/** 按数据形状样例渲染 ISO 边界（镜像后端 render_iso_like）。 */
-function renderIsoLike(dt: Date, formatHint: string): string {
+/** 按数据形状样例渲染 ISO 边界（镜像后端 render_iso_like，保留完整小数秒精度）。 */
+function renderIsoLike(dt: Date, formatHint: string, instant: string): string {
   const m = _ISO_SHAPE_RE.exec(formatHint);
   const frac = m?.[2] ?? '';
   const offset = m?.[3] ?? (formatHint ? '' : 'Z');
+  const instantFrac = _INSTANT_FRAC_RE.exec(instant)?.[1] ?? '';
+  const fracWidth = frac ? frac.length : instantFrac.length;
   let local = dt;
   let base: string;
   if (offset && offset !== 'Z') {
@@ -79,10 +83,12 @@ function renderIsoLike(dt: Date, formatHint: string): string {
       local.getUTCMinutes(),
     ).padStart(2, '0')}:${String(local.getUTCSeconds()).padStart(2, '0')}`;
   }
-  if (frac) {
-    // 毫秒左补零后按数据小数宽度截断（与后端 %06d 截断同语义）。
-    const micro = String(local.getUTCMilliseconds()).padStart(3, '0');
-    base += `.${(micro + '000').slice(0, frac.length)}`;
+  if (fracWidth > 0) {
+    // F425：取 instant 原始小数位右补零后按目标宽度截断（与后端
+    // f"{microsecond:06d}"[:width] 截断同语义，且不把第 4–6 位微秒截成 000；
+    // hint 无小数位但 instant 有非零小数秒时也不丢精度）。
+    const padded = (instantFrac + '000000000').slice(0, Math.max(fracWidth, 9));
+    base += `.${padded.slice(0, fracWidth)}`;
   }
   return offset === 'Z' ? `${base}Z` : base + offset;
 }

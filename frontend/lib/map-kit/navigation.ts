@@ -1,5 +1,8 @@
 import type { Map, FlyToOptions, FitBoundsOptions } from 'maplibre-gl';
 import type { ViewportParams, GeoAnalysisResult } from './types';
+import { longitudeArcToBboxX, minimalLongitudeArc } from './longitude-arc';
+
+export { minimalLongitudeArc } from './longitude-arc';
 
 /**
  * Validates a coordinate pair [lng, lat].
@@ -110,12 +113,19 @@ export function jumpTo(map: Map, params: ViewportParams): void {
 export function calculateBBox(geojson: any): [number, number, number, number] | null {
   if (!geojson || typeof geojson !== 'object') return null;
 
-  // Fast path: check precomputed bbox if valid
+  // Fast path: check precomputed bbox if valid。
+  // F419：若预计算 bbox 非跨线（w <= e）且跨度 >180°，可能掩盖跨反子午线聚簇
+  // （坐标实际在 ±180° 两侧各 1°），此时继续扫描坐标用最小经度弧判定；其余
+  // 情况保持显式声明 bbox 原样返回。
+  let wideNonCrossingBbox: [number, number, number, number] | null = null;
   if (Array.isArray(geojson.bbox) && geojson.bbox.length === 4) {
     const [w, s, e, n] = geojson.bbox;
     if (Number.isFinite(w) && Number.isFinite(s) && Number.isFinite(e) && Number.isFinite(n)) {
-      const validBBox: [number, number, number, number] = [w, s, e, n];
-      return validBBox;
+      if (!(w <= e && e - w > 180)) {
+        const validBBox: [number, number, number, number] = [w, s, e, n];
+        return validBBox;
+      }
+      wideNonCrossingBbox = [w, s, e, n];
     }
   }
 
@@ -124,6 +134,7 @@ export function calculateBBox(geojson: any): [number, number, number, number] | 
   let maxLng = -Infinity;
   let maxLat = -Infinity;
   let count = 0;
+  const longitudes: number[] = [];
 
   function updateBounds(lng: unknown, lat: unknown) {
     if (typeof lng === 'number' && typeof lat === 'number' && Number.isFinite(lng) && Number.isFinite(lat)) {
@@ -131,6 +142,7 @@ export function calculateBBox(geojson: any): [number, number, number, number] | 
       if (lat < minLat) minLat = lat;
       if (lng > maxLng) maxLng = lng;
       if (lat > maxLat) maxLat = lat;
+      longitudes.push(lng);
       count++;
     }
   }
@@ -167,8 +179,16 @@ export function calculateBBox(geojson: any): [number, number, number, number] | 
 
   extract(geojson);
 
-  if (count === 0) return null;
-  const result: [number, number, number, number] = [minLng, minLat, maxLng, maxLat];
+  if (count === 0) return wideNonCrossingBbox ?? null;
+  // F419：最小经度弧 —— 若数据在 ±180° 两侧紧密分布（如 [-179, 179]），
+  // 返回 RFC 7946 跨线 bbox（west > east，如 [179, s, -179, n]），让
+  // fitBounds 已有的 west > east 展开分支按窄弧聚焦而非近全球。
+  const arc = minimalLongitudeArc(longitudes);
+  if (wideNonCrossingBbox && !(arc && arc.crossesAntimeridian)) {
+    return wideNonCrossingBbox;
+  }
+  const [west, east] = arc ? longitudeArcToBboxX(arc) : [minLng, maxLng];
+  const result: [number, number, number, number] = [west, minLat, east, maxLat];
   return result;
 }
 

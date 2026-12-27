@@ -103,6 +103,7 @@
     "linkRevoked": "链接已撤销",
     "revoked": "发布已撤销",
     "revokeFailed": "撤销失败",
+    "repreviewRequired": "图层或字段勾选已变化，当前预览计划已失效；请重新生成发布预览后再创建草稿或发布。",
     "copy": "复制"
   }
 }
