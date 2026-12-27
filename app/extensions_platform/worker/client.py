@@ -526,8 +526,9 @@ class WorkerProcess:
         """流式调用：yield 事件 payload；返回生成器（消费方驱动）。
 
         - 有效结果事件重置 idle timeout（broker/无关帧不重置；**不**用整 call deadline，C-3）；
-        - idle 超时 / 流控取消 → typed STREAM_FLOW_CONTROL，**不**进入
-          worker 崩溃计数（由调用方显式决定处置）；
+        - idle 超时 / 流控取消 → typed STREAM_FLOW_CONTROL；超时不直接累加
+          宿主崩溃计数，但会终止并原地重启 worker 子进程（F324：防非协作的
+          阻塞生成器永久占死 worker 导致后续流式调用全部失败）；
         - host 收帧处检查每帧序列化尺寸 ≤ per_frame_max_bytes（M-5）；
         - 事件数上界 max_events（结构性防无界流）；
         - 消费方提前 close（生成器 GC/break）→ 发 stream_cancel 并 drain。
@@ -573,6 +574,7 @@ class WorkerProcess:
         stream_id = f"s{time.monotonic_ns()}"
         cancelled_sent = False
         ended_normally = False
+        stream_idle_timed_out = False
         consumed = 0
         credits_to_replenish = 0
         try:
@@ -654,7 +656,15 @@ class WorkerProcess:
             events = 0
             try:
                 while True:
-                    frame = self._next_stream_frame(deadline)
+                    try:
+                        frame = self._next_stream_frame(deadline)
+                    except ExtensionPlatformError as _exc:
+                        if (
+                            _exc.diagnostic is not None
+                            and _exc.diagnostic.code == DiagnosticCode.STREAM_FLOW_CONTROL.value
+                        ):
+                            stream_idle_timed_out = True
+                        raise
                     parsed = _consume_frame(frame)
                     if parsed is None:
                         continue
@@ -718,18 +728,49 @@ class WorkerProcess:
                         )
                 except (ProtocolError, BrokenPipeError, OSError):
                     logger.debug("suppressed non-fatal error (best-effort path)", exc_info=True)
+            if stream_idle_timed_out and self._proc is not None:
+                # F324：worker 单线程同步执行生成器，阻塞时读不到 stream_cancel
+                # —— 必须杀进程并原地重启，否则旧流永久占住 provider worker。
+                self._recover_after_stream_timeout()
             self.in_flight = False
+
+    def _recover_after_stream_timeout(self) -> None:
+        """终止并原地重启当前 worker 进程（复用同一 WorkerProcess 实例）。
+
+        复用实例保证 ``projection_v3`` 等闭包中捕获的 ``worker_ref`` 自动指向新
+        子进程，无需替换宿主 ``record.worker``。不抛异常，避免在 ``finally`` 中
+        掩盖原始 ``STREAM_FLOW_CONTROL`` 错误。
+        """
+        try:
+            self.kill()
+        except Exception:  # noqa: BLE001
+            logger.debug("best-effort kill after stream idle timeout failed", exc_info=True)
+        try:
+            self.start()
+            logger.info(
+                "restarted worker after stream idle timeout (extension=%s)",
+                self._extension_id,
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "worker restart after stream idle timeout failed (extension=%s)",
+                self._extension_id, exc_info=True,
+            )
+            try:
+                self.kill()
+            except Exception:  # noqa: BLE001
+                pass
 
     def _next_stream_frame(
         self,
         deadline: float,
         timeout_code: DiagnosticCode = DiagnosticCode.STREAM_FLOW_CONTROL,
     ) -> dict[str, Any]:
-        """流式读帧：逐帧 idle timeout；**超时不入崩溃计数**（C-3）。
+        """流式读帧：逐帧 idle timeout；idle 超时后由 ``_stream_generator`` 重启 worker。
 
-        与 `_next_frame` 的差异：超时抛 typed STREAM_FLOW_CONTROL（或指定
-        码）而不是 WORKER_CALL_TIMEOUT——调用方（proxy 层）据此不触发
-        `_on_worker_death`。
+        超时错误码为 ``STREAM_FLOW_CONTROL``（区别于 ``WORKER_CALL_TIMEOUT``，
+        宿主 ``_on_worker_death`` 不直接计崩溃配额，避免合法慢流累计触发隔离）；
+        但底层子进程会被终止并重启，防止阻塞生成器永久占用 worker。
         """
         while True:
             remaining = deadline - time.monotonic()
@@ -911,7 +952,7 @@ class WorkerProcess:
 
     def _release(self) -> None:
         proc = self._proc
-        if self._stderr_capture is not None:
+        if getattr(self, "_stderr_capture", None) is not None:
             self._stderr_capture.finish()
         if proc is not None:
             for stream in (proc.stdin, proc.stdout, proc.stderr):

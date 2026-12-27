@@ -674,7 +674,8 @@ class ProjectService:
 
     @staticmethod
     def _publish_revision(
-        db: Session, workflow: Workflow, user_id: Optional[str]
+        db: Session, workflow: Workflow, user_id: Optional[str],
+        *, commit: bool = True,
     ) -> WorkflowRevision:
         """Append an immutable revision for the workflow's current graph.
 
@@ -716,11 +717,16 @@ class ProjectService:
             workflow.current_revision_id = revision.id
             workflow.version = max(workflow.version or 1, revision.revision_no)
             workflow.updated_at = datetime.now(timezone.utc)
-            db.commit()
+            if commit:
+                db.commit()
+            else:
+                db.flush()
             db.refresh(workflow)
             db.refresh(revision)
             return revision
         except IntegrityError:
+            if not commit:
+                raise
             db.rollback()
             # A concurrent publish won the race: reuse its revision if the graph
             # matches, otherwise publish the next number.
@@ -749,6 +755,7 @@ class ProjectService:
         inputs_schema: Optional[Dict[str, Any]] = None,
         user_id: Optional[str] = None,
         org_id: Optional[int] = None,
+        commit: bool = True,
     ) -> Optional[Workflow]:
         """Edit a workflow's mutable fields and publish a new revision if the
         graph changed (INV-REV2). Prior revisions stay immutable, so historical
@@ -788,12 +795,16 @@ class ProjectService:
         try:
             new_fp = compute_graph_fingerprint(workflow.graph_spec or {})
             if new_fp != prev_fp:
-                ProjectService._publish_revision(db, workflow, user_id)
-            else:
+                ProjectService._publish_revision(db, workflow, user_id, commit=commit)
+            elif commit:
                 db.commit()
+            else:
+                db.flush()
+            if commit:
                 db.refresh(workflow)
         except Exception:
-            db.rollback()
+            if commit:
+                db.rollback()
             raise
         # Every update bumps ``updated_at`` and therefore the
         # workflow_max_updated aggregate; the cache will miss on the

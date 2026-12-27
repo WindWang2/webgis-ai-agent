@@ -151,9 +151,16 @@ class TestCompilerIntegration:
         assert cc.get("fallback_tier") in FALLBACK_TIERS
         assert cc.get("fallback_downgrade_class") in DOWNGRADE_CLASSES
 
-    def test_blocked_contract_carries_blocked_tier(self):
+    def test_blocked_contract_carries_blocked_tier(self, monkeypatch):
         from app.services.gis_harness.workflow_compiler import compile_workflow
+        from app.services.gis_harness.planner_runtime import get_planner_runtime
 
+        # F327 后 5 样本会触发 recipe fallback；本用例专测 kriging 契约的
+        # blocked fallback_tier，固定 finalize 不替换计划 recipe。
+        planner = get_planner_runtime()
+        monkeypatch.setattr(
+            planner, "finalize_with_profile", lambda plan, *a, **kw: plan
+        )
         prof = {"featureCount": 5, "geometryTypes": ["Point"],
                 "fields": {"pm25": {"type": "number"}},
                 "numericFields": ["pm25"], "crs": "EPSG:4326"}

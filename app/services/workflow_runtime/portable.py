@@ -189,6 +189,37 @@ def export_bundle(
 # ── 导入 ────────────────────────────────────────────────────────────────
 
 
+def _validate_graph_spec(key: str, graph_spec: Any) -> None:
+    """F338：graph_spec 必须含非空 steps，且通过 WorkflowStepSpec + validate_dag。
+
+    与 ``WorkflowCreate`` 的 ``WorkflowGraphSpec`` 口径一致，拒绝 null/空 steps
+    被静默归一成零步骤工作流，也拒绝非法 steps 在运行期才抛 TypeError/500。
+    """
+    from pydantic import ValidationError
+
+    from app.schemas.project_schema import WorkflowGraphSpec
+    from app.services.workflow_engine import WorkflowEngine
+
+    if not isinstance(graph_spec, dict) or not graph_spec:
+        raise PortableError("BUNDLE_INVALID", f"workflow {key} 的 graph_spec 必须是非空对象")
+    raw_steps = graph_spec.get("steps")
+    if not isinstance(raw_steps, list) or not raw_steps:
+        raise PortableError(
+            "BUNDLE_INVALID", f"workflow {key} 的 graph_spec.steps 必须是非空数组")
+    if len(raw_steps) > 200:
+        raise PortableError("BUNDLE_INVALID", f"workflow {key} 的 steps 超过 200 上限")
+    try:
+        parsed = WorkflowGraphSpec.model_validate(graph_spec)
+        for st in parsed.steps:
+            if not st.step_id.strip() or not st.tool_name.strip():
+                raise ValueError("step_id / tool_name 不能为空")
+        WorkflowEngine.validate_dag(parsed.steps)
+    except (ValidationError, ValueError, TypeError) as exc:
+        raise PortableError(
+            "BUNDLE_INVALID", f"workflow {key} 的 graph_spec 校验失败: {str(exc)[:200]}"
+        ) from exc
+
+
 def _validate_bundle(bundle: Any) -> Dict[str, object]:
     if not isinstance(bundle, dict):
         raise PortableError("BUNDLE_INVALID", "bundle 必须是对象")
@@ -214,8 +245,7 @@ def _validate_bundle(bundle: Any) -> Dict[str, object]:
         seen_keys.add(key)
         if not isinstance(name, str) or not name.strip() or len(name) > _MAX_NAME:
             raise PortableError("BUNDLE_INVALID", f"workflow {key} 的 name 非法")
-        if entry.get("graph_spec") is not None and not isinstance(entry["graph_spec"], dict):
-            raise PortableError("BUNDLE_INVALID", f"workflow {key} 的 graph_spec 必须是对象或 null")
+        _validate_graph_spec(key, entry.get("graph_spec"))
     if not isinstance(bundle.get("workflows"), list):
         raise PortableError("BUNDLE_INVALID", "workflows 必须是数组")
     for entry in bundle["workflows"]:
@@ -298,11 +328,29 @@ def import_bundle(
                 name = _renamed_free(db, project_id, name)
                 existing = None
                 action = "renamed"
-            else:  # overwrite：原位改写，保留 id 与既有调度/钩子
-                existing.graph_spec = entry.get("graph_spec")
-                existing.inputs_schema = entry.get("inputs_schema")
-                existing.description = entry.get("description") or ""
-                existing.updated_at = _utcnow()
+            else:  # overwrite：经 update_workflow / _publish_revision 发布修订，保留 id 与既有调度/钩子
+                from app.services.workflow_runtime.templates import is_template as _is_tpl
+
+                gs = entry.get("graph_spec")
+                if not _is_tpl(existing):
+                    updated_row = ProjectService.update_workflow(
+                        db, project_id, existing.id,
+                        description=entry.get("description") or "",
+                        graph_spec=gs,
+                        inputs_schema=entry.get("inputs_schema") or {},
+                        user_id=user_id, org_id=org_id,
+                        commit=False,  # 导入全程单事务一次 commit（包级原子性）
+                    )
+                    if updated_row is None:
+                        raise PortableError(
+                            "WORKFLOW_NOT_FOUND", f"workflow {existing.id} 覆盖更新失败")
+                    existing = updated_row
+                else:
+                    existing.graph_spec = gs
+                    existing.inputs_schema = entry.get("inputs_schema") or {}
+                    existing.description = entry.get("description") or ""
+                    existing.updated_at = _utcnow()
+                    ProjectService._publish_revision(db, existing, user_id, commit=False)
                 imported.append({
                     "key": key, "id": existing.id, "name": name,
                     "action": "overwritten", "existing_id": existing.id,
@@ -325,6 +373,8 @@ def import_bundle(
         )
         db.add(row)
         db.flush()  # 取 id（调度/钩子段引用）
+        # 新建导入同样落不可变修订谱系（与 overwrite 同口径，避免 current_revision_id 悬空）
+        ProjectService._publish_revision(db, row, user_id, commit=False)
         imported.append({"key": key, "id": row.id, "name": name, "action": action})
         id_by_key[key] = row.id
         fingerprint_checks.append(_fingerprint_check(key, entry, row.graph_spec))

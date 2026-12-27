@@ -593,14 +593,13 @@ async def apply_scale_representation(
         _legend_breaks_fingerprint(ctx["layer"]))
     intents.append(UpsertLayerIntent(layer=new_layer))
 
-    # CAS 基线（R2 新发现 1 修正）：显式 expected_revision 恒优先；断点
-    # 续链未给基线时**重读当前 revision**（断点前 slot 已持久，重读即下一
-    # intent 的正确 CAS 对照 —— 既不被存量 0 的 falsy 吞掉、也不被过期
-    # 存量值永久压制；外部写者若已推进，首个续链 intent 诚实 superseded）。
-    if expected_revision is not None:
-        chain_rev: Optional[int] = int(expected_revision)
-    elif partial is not None:
-        chain_rev = await _current_revision(session_id)
+    # CAS 基线：partial 续链优先以**当前服务端 revision** 为基线（F332：
+    # 首笔已把 revision 从 N 推进到 N+k，原样重放调用方旧 expected_revision=N
+    # 会让剩余 slot 永久 superseded 卡死）；非续链路径显式 expected_revision 优先。
+    if partial is not None:
+        chain_rev: Optional[int] = await _current_revision(session_id)
+    elif expected_revision is not None:
+        chain_rev = int(expected_revision)
     else:
         chain_rev = None
     last_res = None

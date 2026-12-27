@@ -397,20 +397,25 @@ def test_credit_wait_accepts_late_broker_response(tmp_path):
     assert end["cancelled"] is False
 
 
-def test_stream_idle_timeout_not_counted_as_crash(tmp_path):
-    """C-3：流 idle 超时 → typed STREAM_FLOW_CONTROL；crash_count 不变。"""
+def test_stream_idle_timeout_not_counted_as_crash(tmp_path, monkeypatch):
+    """C-3：流 idle 超时 → typed STREAM_FLOW_CONTROL；不直接计 crash 但重启进程。"""
     pack = _make_pack(tmp_path, STREAM_TOOL_MAIN)
     frames = [
         {"type": "stream_start", "id": "s1"},
         # 之后无帧 → idle 超时。
     ]
     wp = _fake_worker_process(pack, frames)
+    recovered: list[int] = []
+    monkeypatch.setattr(
+        wp, "_recover_after_stream_timeout", lambda: recovered.append(1)
+    )
     gen = wp.call_stream("x", {}, idle_timeout_s=0.05, max_events=10)
     with pytest.raises(ExtensionPlatformError) as excinfo:
         list(gen)
     assert excinfo.value.diagnostic.code == DiagnosticCode.STREAM_FLOW_CONTROL
-    # worker「进程」仍存活（fake poll 返回 None）且 in_flight 已释放。
+    # in_flight 已释放；F324 起 idle 超时会触发 worker 重启（此处 fake 进程打桩验证调用）
     assert wp.in_flight is False
+    assert len(recovered) == 1
 
 
 # ── 真实子进程冒烟 ────────────────────────────────────────────────────

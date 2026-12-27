@@ -261,13 +261,15 @@ class TestCompilerQualifyStage:
     def test_remediation_materialized_into_transformations(self):
         from app.services.gis_harness.workflow_compiler import compile_workflow
 
-        prof = {"featureCount": 5, "geometryTypes": ["Point"],
+        # 50 样本不触发 recipe fallback，直接验证 kriging 的 CRS 资格修复物化
+        prof = {"featureCount": 50, "geometryTypes": ["Point"],
                 "crs": "EPSG:4326", "numericFields": ["pm25"],
                 "fields": {"pm25": {"type": "number"}}}
         c = compile_workflow(
             "用克里金插值生成污染物浓度表面",
             recipe_id="kriging_interpolation_workflow", profile=prof,
         )
+        assert c.recipe_id == "kriging_interpolation_workflow"
         qual_sources = [t for t in c.transformations
                         if t.get("source") == "data_qualification"]
         assert qual_sources
@@ -275,15 +277,23 @@ class TestCompilerQualifyStage:
         # 自动可修复的 remediation 才进入 transform（带角色与操作）
         assert all(t["target"] for t in qual_sources)
 
-    def test_blocked_qualification_blocks_stage(self):
+    def test_blocked_qualification_blocks_stage(self, monkeypatch):
         from app.services.gis_harness.workflow_compiler import compile_workflow
+        from app.services.gis_harness.planner_runtime import get_planner_runtime
 
+        # F327 后 recipe fallback 会切换 recipe；本用例专测 kriging 自身的资格阻断阶段，
+        # 固定 finalize 不做 recipe 替换。
+        planner = get_planner_runtime()
+        monkeypatch.setattr(
+            planner, "finalize_with_profile", lambda plan, *a, **kw: plan
+        )
         c = compile_workflow(
             "用克里金插值生成污染物浓度表面",
             recipe_id="kriging_interpolation_workflow",
             profile={"featureCount": 0, "geometryTypes": ["Point"],
                      "fields": {"pm25": {"type": "number"}}},
         )
+        assert c.recipe_id == "kriging_interpolation_workflow"
         # 空数据集：结构性不可能 → 阶段 blocked
         stage = c.stage("qualify_data")
         assert stage is not None

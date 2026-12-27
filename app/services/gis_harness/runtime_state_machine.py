@@ -767,11 +767,7 @@ async def commit_runtime_context(
     # F1 回退折叠：旧块可能无显式 task_complete 键 —— 与派生器同语义。
     if not isinstance(product, dict) or not _task_complete(chapter):
         return None
-    try:
-        map_state = await session_data_manager.get_map_state(session_id)
-    except Exception:  # noqa: BLE001 — 观察缺席按 0
-        map_state = None
-    render_seq = observation_sequence(await load_render_observation(session_id, map_state))
+    # F328：不在锁前快照 render_seq；观察序号在持锁临界区内重读并与当前修订配对。
     stored = chapter.get(RUNTIME_STATE_KEY)
     block = _parse_stored(stored if isinstance(stored, dict) else None)
     checked = int(product.get("checked_revision") or 0)
@@ -796,10 +792,27 @@ async def commit_runtime_context(
             if not isinstance(fresh_product, dict) or not _task_complete(
                     fresh.gis_chapter):
                 return None
+            # F328：锁内重读当前观察序号与成品 checked_revision，并要求
+            # checked_revision 与锁前快照一致（并发 finalizer 推进了新修订则
+            # 放弃本次陈旧提交，交由下一次 finalizer 配对提交）。
+            fresh_checked = int(fresh_product.get("checked_revision") or 0)
+            try:
+                fresh_map_state = await session_data_manager.get_map_state(session_id)
+            except Exception:  # noqa: BLE001
+                fresh_map_state = None
+            fresh_render_seq = observation_sequence(
+                await load_render_observation(session_id, fresh_map_state))
+            if fresh_checked <= 0 or fresh_checked != checked:
+                return None
             stored_now = _parse_stored(fresh.gis_chapter.get(RUNTIME_STATE_KEY))
+            if (
+                stored_now.context_commit.product_checked_revision == fresh_checked
+                and not _plan_replan_pending(fresh.gis_chapter)
+            ):
+                return None
             stored_now.context_commit = RuntimeContextCommit(
-                product_checked_revision=int(fresh_product.get("checked_revision") or 0),
-                render_observation_seq=int(render_seq),
+                product_checked_revision=fresh_checked,
+                render_observation_seq=int(fresh_render_seq),
                 domains_digest=str(domains_digest)[:32],
                 anchor_saved=bool(anchor_saved),
             )

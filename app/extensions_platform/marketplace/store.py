@@ -232,11 +232,31 @@ class RegistryStore:
             self._fd: Optional[int] = None
 
         def __enter__(self):
-            import fcntl
-
             self._path.parent.mkdir(parents=True, exist_ok=True)
             deadline = time.monotonic() + self._timeout_s
             self._fd = os.open(str(self._path), os.O_CREAT | os.O_RDWR, 0o600)
+            if os.name == "nt":  # Windows：msvcrt 字节锁替代 fcntl
+                import errno
+                import msvcrt
+
+                while True:
+                    try:
+                        os.lseek(self._fd, 0, os.SEEK_SET)
+                        msvcrt.locking(self._fd, msvcrt.LK_NBLCK, 1)
+                        return self
+                    except OSError as exc:
+                        if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK, errno.EWOULDBLOCK):
+                            os.close(self._fd)
+                            self._fd = None
+                            raise _store_error(f"registry lock unavailable: {exc}") from exc
+                        if time.monotonic() >= deadline:
+                            os.close(self._fd)
+                            self._fd = None
+                            raise _store_error("registry lock held by another publisher (timeout)")
+                        time.sleep(0.05)
+
+            import fcntl
+
             while True:
                 try:
                     fcntl.flock(self._fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -254,8 +274,20 @@ class RegistryStore:
 
         def __exit__(self, *exc) -> None:
             if self._fd is not None:
-                os.close(self._fd)
+                fd = self._fd
                 self._fd = None
+                if os.name == "nt":
+                    import msvcrt
+
+                    try:
+                        os.lseek(fd, 0, os.SEEK_SET)
+                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                    except OSError:
+                        pass
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
 
     def locked(self):
         return self._FileLock(self._lock_path)
