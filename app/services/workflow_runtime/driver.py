@@ -259,7 +259,10 @@ class Driver:
                 return {"status": "not_found", "states": {}}
             states = await asyncio.to_thread(
                 self.store.get_node_states, instance_id)
-            if inst.get("cancel_requested"):
+            # F373：supersede 既写 cancel_requested 也把实例置 SUPERSEDED，
+            # 任一在场即取消在飞节点并退出驱动（双保险）。
+            if inst.get("cancel_requested") or inst.get("status") in (
+                    C.InstanceStatus.SUPERSEDED, C.InstanceStatus.CANCELLED):
                 await self._cancel_all(instance_id, states, cancel_token)
                 break
             # 孤儿复位（崩溃恢复语义；attempts 保留）
@@ -981,6 +984,8 @@ class Driver:
                 store.get_node, instance_id, node_id)
             cancel_hit = (
                 (inst_now or {}).get("cancel_requested")
+                or (inst_now or {}).get("status") in (
+                    C.InstanceStatus.SUPERSEDED, C.InstanceStatus.CANCELLED)
                 or (node_row_c or {}).get("cancel_requested"))
             if cancel_hit:
                 await self._fail_or_cancel(
@@ -998,6 +1003,7 @@ class Driver:
                 store.transition_node,
                 instance_id, node_id, C.NodeState.SUCCEEDED,
                 require_claim=True, claimed_by=run_token, complete=True,
+                require_not_superseded=True,
                 reason="EXEC_OK", event="driver",
                 patch={"output_ref": outcome.output_ref,
                        "attempts_increment": True,

@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import shutil
+import threading
 import time
 import uuid
 import logging
@@ -95,6 +96,10 @@ class RefSpillStore:
         self._ttl_s = ttl_s
         self._max_session_bytes = max_session_bytes
         self._max_single_bytes = max_single_bytes
+        # F375：spill 经 asyncio.to_thread 在任意多 worker 线程并发执行 ——
+        # 配额检查 + 临时文件写入 + 原子替换必须在同一把锁内串行，防止并发
+        # 各自读到旧总量把会话磁盘 spill 超配。
+        self._spill_lock = threading.RLock()
 
     # -- paths ------------------------------------------------------------
     def root_dir(self) -> Path:
@@ -150,12 +155,14 @@ class RefSpillStore:
         sdir = self._session_dir(session_id)
         tmp = None
         try:
-            sdir.mkdir(parents=True, exist_ok=True)
-            self._enforce_session_cap(sdir, incoming=len(blob))
-            final = self._ref_path(session_id, ref_id)
-            tmp = final.with_name(final.name + f".tmp{os.getpid()}")
-            tmp.write_bytes(blob)
-            os.replace(tmp, final)
+            with self._spill_lock:
+                sdir.mkdir(parents=True, exist_ok=True)
+                self._enforce_session_cap(sdir, incoming=len(blob))
+                final = self._ref_path(session_id, ref_id)
+                tmp = final.with_name(
+                    final.name + f".tmp{os.getpid()}.{threading.get_ident()}")
+                tmp.write_bytes(blob)
+                os.replace(tmp, final)
             return True
         except Exception as e:  # noqa: BLE001 — spill 永不阻断淘汰主路径
             if tmp is not None:

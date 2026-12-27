@@ -295,11 +295,13 @@ class RefreshStore:
         with self._lease_guard:
             fd = self._lease_fds.pop(lease, None)
         if fd is not None:
-            # 释放即删除令牌：lease 文件不是账本，不应永久残留（proposal
-            # 被 GC 后仍累积）。仍持锁时 unlink，再关闭 fd。
+            # F398：不在释放路径 unlink 锁文件（unlink 后 close 之间同名路径可被
+            # 第三方以新 inode 重新加锁 → 双持有租约）。flock(LOCK_UN) + close，
+            # 锁文件常驻（占用磁盘极小，进程退出内核自动释放 flock）。
             try:
-                os.unlink(lease)
-            except OSError:
+                import fcntl as _fcntl
+                _fcntl.flock(fd, _fcntl.LOCK_UN)
+            except Exception:
                 pass
             os.close(fd)
 
@@ -322,28 +324,9 @@ class RefreshStore:
             # lease 令牌不是账本：崩溃/未走 release 的残留文件在此回收。
             # 只处理旧文件，且必须能非阻塞加锁成功（证明无人持有）才删，
             # 避免误删仍在 execute/adopt 的互斥令牌。
-            try:
-                import fcntl
-            except ImportError:
-                fcntl = None  # type: ignore[assignment]
-            if fcntl is not None:
-                for lease in d.glob("*.lease"):
-                    try:
-                        if now - lease.stat().st_mtime <= 3600:
-                            continue
-                        if str(lease) in self._lease_fds:
-                            continue
-                        fd = os.open(str(lease), os.O_RDWR)
-                        try:
-                            try:
-                                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                            except OSError:
-                                continue
-                            lease.unlink()
-                        finally:
-                            os.close(fd)
-                    except OSError:
-                        continue
+            # F398：不再由 GC unlink ``*.lease`` —— 即使 unlink 前短暂抢到 flock，
+            # 他进程仍可在 unlink 与 close 窗口对已打开旧 inode 的 fd 等待锁，或
+            # open(O_CREAT) 新建 inode 并发加锁，造成同路径双持有者。锁文件常驻。
             # R2-P2：glob 会同时匹配隔离基线 doc（*.doc.json）。它们不是
             # proposal manifest，既不能计入配额，也不能被当作可回收项删除。
             # F337：proposal 是 owner 私有资源（service._require_proposal / list_proposals

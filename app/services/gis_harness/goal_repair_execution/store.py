@@ -23,6 +23,7 @@ from .contracts import (
     TASK_TYPE,
     GoalRepairErrorCode,
     ERROR_ATTEMPT_NOT_FOUND,
+    ERROR_NO_PROGRESS,
 )
 
 logger = logging.getLogger(__name__)
@@ -211,6 +212,99 @@ def find_active_attempt(
     for view in find_attempts(session_id, goal_id, active_only=True, limit=8):
         return view
     return None
+
+
+# F396：进程内 per-(session, goal) 准入锁 + PG 事务 advisory lock 的跨进程互斥。
+import threading as _threading
+
+_ADMISSION_LOCKS: Dict[str, "_threading.RLock"] = {}
+_ADMISSION_LOCKS_GUARD = _threading.Lock()
+
+
+def _admission_lock(key: str):
+    with _ADMISSION_LOCKS_GUARD:
+        lock = _ADMISSION_LOCKS.get(key)
+        if lock is None:
+            lock = _threading.RLock()
+            _ADMISSION_LOCKS[key] = lock
+        return lock
+
+
+def admit_attempt(
+    *,
+    session_id: str,
+    goal_id: str,
+    plan_version: str,
+    evidence_signature: str,
+    plan: Dict[str, Any],
+    bindings: List[Dict[str, Any]],
+    prerequisites: Dict[str, Any],
+    selected_action_ids: List[str],
+    acknowledged_losses: List[str],
+    owner: Dict[str, Any],
+    parent_attempt_id: str = "",
+) -> Dict[str, Any]:
+    """F396：把 active 检查、no_progress 复核与 attempt 创建放进同一串行临界区。
+
+    进程内 per-(session, goal) RLock + PostgreSQL ``pg_advisory_xact_lock``（事务
+    全程不提交，临界区结束 rollback 释放）。第二个并发请求在拿到锁后重新查询
+    最新已提交状态：若前序 attempt 仍在跑 → 返回同一活跃 attempt（reused=True，
+    不启新 runner）；若已终态且证据签名相同 → 抛 ``ERROR_NO_PROGRESS`` typed 拒绝，
+    绝不重复执行导出/交付副作用。同步函数（经 ``asyncio.to_thread`` 调用）。
+    """
+    import contextlib
+    from sqlalchemy import text as sa_text
+
+    lock_key = f"{session_id}:{goal_id}"
+    advisory_name = f"goal_repair_admit:{lock_key}"[:128]
+    with _admission_lock(lock_key):
+        from app.core.database import SessionLocal
+
+        with contextlib.closing(SessionLocal()) as db:
+            try:
+                dialect = getattr(getattr(db.get_bind(), "dialect", None), "name", "")
+                if dialect == "postgresql":
+                    db.execute(
+                        sa_text("SELECT pg_advisory_xact_lock(hashtext(:n))"),
+                        {"n": advisory_name},
+                    )
+                active = find_active_attempt(session_id, goal_id)
+                if active:
+                    view = dict(active)
+                    view["already_running"] = True
+                    view["idempotent_reuse"] = True
+                    return {
+                        "view": view, "reused": True,
+                        "job_id": int(active["attempt_id"]), "already_running": True,
+                    }
+                if evidence_signature:
+                    for prev in find_attempts(session_id, goal_id, active_only=False, limit=32):
+                        summary = read_summary(int(prev["attempt_id"]))
+                        prev_sig = str(summary.get("evidence_signature") or "")
+                        if prev_sig and prev_sig == evidence_signature:
+                            raise GoalRepairErrorCode(
+                                ERROR_NO_PROGRESS,
+                                "同一修复计划在相同证据下已执行过 —— 无新证据不重复执行",
+                                detail={"previous_attempt": prev["attempt_id"],
+                                        "evidence_signature": evidence_signature})
+                created = submit_attempt_row(
+                    session_id=session_id,
+                    goal_id=goal_id,
+                    plan_version=plan_version,
+                    plan=plan,
+                    bindings=bindings,
+                    prerequisites=prerequisites,
+                    selected_action_ids=selected_action_ids,
+                    acknowledged_losses=acknowledged_losses,
+                    owner=owner,
+                    parent_attempt_id=parent_attempt_id,
+                )
+                created["already_running"] = False
+                return created
+            finally:
+                # 事务只读 + advisory lock：rollback 释放 xact 级 advisory lock，
+                # 本连接的后续归还绝不残留锁。
+                db.rollback()
 
 
 def _next_retry_no(session_id: str, goal_id: str, plan_version: str) -> int:
