@@ -104,6 +104,9 @@ export function useProjectDatasets(projectId: string): UseProjectDatasetsResult 
   /** 当前列表快照（attach 去重判定用；避免把 datasets 放进回调依赖）。 */
   const datasetsRef = useRef<ProjectDataset[]>([]);
   datasetsRef.current = datasets;
+  /** F367（F05a#2）：当前项目引用 —— attach/detach 回包只写回发起时的项目作用域。 */
+  const projectRef = useRef(projectId);
+  projectRef.current = projectId;
   const pageSize = 50;
 
   const applyPage = useCallback((page: Page<ProjectDataset>, append: boolean) => {
@@ -179,7 +182,8 @@ export function useProjectDatasets(projectId: string): UseProjectDatasetsResult 
       setBusyId('attach');
       try {
         const attached = await attachDataset(projectId, req);
-        if (!mounted.current) return attached;
+        // F367（F05a#2）：期间切换了项目 → 数据集与 schema 属于 A，不写进 B 的列表。
+        if (!mounted.current || projectRef.current !== projectId) return attached;
         setSchemaByDataset((prev) => ({
           ...prev,
           [attached.id]: attached.schema_profile ?? {},
@@ -190,7 +194,9 @@ export function useProjectDatasets(projectId: string): UseProjectDatasetsResult 
         if (!alreadyListed) setTotal((t) => t + 1);
         return attached;
       } catch (err: unknown) {
-        if (mounted.current) setError(parseApiErrorDetail(err, t('project.errAttachDataset')));
+        if (mounted.current && projectRef.current === projectId) {
+          setError(parseApiErrorDetail(err, t('project.errAttachDataset')));
+        }
         return null;
       } finally {
         if (mounted.current) setBusyId('');
@@ -205,12 +211,15 @@ export function useProjectDatasets(projectId: string): UseProjectDatasetsResult 
       setBusyId(datasetId);
       try {
         await detachDataset(projectId, datasetId);
-        if (!mounted.current) return true;
+        // F367（F05a#2）：同 attach —— 不改动其他项目的列表/计数。
+        if (!mounted.current || projectRef.current !== projectId) return true;
         setDatasets((prev) => prev.filter((d) => d.id !== datasetId));
         setTotal((t) => Math.max(0, t - 1));
         return true;
       } catch (err: unknown) {
-        if (mounted.current) setError(parseApiErrorDetail(err, t('project.errDetachDataset')));
+        if (mounted.current && projectRef.current === projectId) {
+          setError(parseApiErrorDetail(err, t('project.errDetachDataset')));
+        }
         return false;
       } finally {
         if (mounted.current) setBusyId('');
@@ -296,6 +305,9 @@ export function useProjectArtifacts(projectId: string): UseProjectArtifactsResul
   // 中止（违背本模块「unmount aborts everything」契约；对照下方 lineageAbort）。
   const reloadAbort = useRef<AbortController | null>(null);
   const mounted = useRef(true);
+  /** F367（F05a#2）：当前项目引用 —— clone 回包只写回发起时的项目作用域。 */
+  const projectRef = useRef(projectId);
+  projectRef.current = projectId;
 
   const reload = useCallback(
     async (opts?: FetchOpts) => {
@@ -412,13 +424,17 @@ export function useProjectArtifacts(projectId: string): UseProjectArtifactsResul
       setBusyId(artifactId);
       try {
         const result = await cloneArtifact(artifactId, projectId);
-        if (mounted.current) {
+        // F367（F05a#2）：期间切换了项目 → 克隆结果属于 A；且不得用 A 的 reload
+        // 闭包去中止/覆盖 B 的在途列表加载。
+        if (mounted.current && projectRef.current === projectId) {
           setCloneResult(result);
           void reload({ forceRefresh: true });
         }
         return result;
       } catch (err: unknown) {
-        if (mounted.current) setError(parseApiErrorDetail(err, t('project.errCloneArtifact')));
+        if (mounted.current && projectRef.current === projectId) {
+          setError(parseApiErrorDetail(err, t('project.errCloneArtifact')));
+        }
         return null;
       } finally {
         if (mounted.current) setBusyId('');
@@ -695,13 +711,17 @@ export function useProjectSnapshots(
   const save = useCallback(
     async (req: Omit<SnapshotSaveRequest, 'session_id'>) => {
       if (!projectId || !sessionId || busyId) return null;
+      const scope = scopeRef.current;
       setBusyId('save');
       try {
         const saved = await saveWorkspaceSnapshot(projectId, { ...req, session_id: sessionId });
-        if (mounted.current) void reload({ forceRefresh: true });
+        // F367（F05a#2）：作用域已切换 → 不用旧闭包的 reload 覆盖新作用域的列表。
+        if (mounted.current && scopeRef.current === scope) void reload({ forceRefresh: true });
         return saved;
       } catch (err: unknown) {
-        if (mounted.current) setError(parseApiErrorDetail(err, t('project.errSaveSnapshot')));
+        if (mounted.current && scopeRef.current === scope) {
+          setError(parseApiErrorDetail(err, t('project.errSaveSnapshot')));
+        }
         return null;
       } finally {
         if (mounted.current) setBusyId('');
@@ -748,18 +768,22 @@ export function useProjectSnapshots(
   const restore = useCallback(
     async (snapshotId: string, mode: 'verify' | 'register') => {
       if (!projectId || !sessionId || busyId) return null;
+      const scope = scopeRef.current;
       setBusyId(snapshotId);
       try {
         const result = await restoreWorkspaceSnapshot(projectId, snapshotId, {
           session_id: sessionId,
           mode,
         });
-        if (mounted.current) {
+        // F367（F05a#2）：期间切换了项目/会话 → 验证报告属于旧作用域，不写进新作用域。
+        if (mounted.current && scopeRef.current === scope) {
           setVerifications((prev) => ({ ...prev, [snapshotId]: result.verification }));
         }
         return result;
       } catch (err: unknown) {
-        if (mounted.current) setError(parseApiErrorDetail(err, t('project.errRestoreSnapshot')));
+        if (mounted.current && scopeRef.current === scope) {
+          setError(parseApiErrorDetail(err, t('project.errRestoreSnapshot')));
+        }
         return null;
       } finally {
         if (mounted.current) setBusyId('');
@@ -772,16 +796,20 @@ export function useProjectSnapshots(
   const clone = useCallback(
     async (snapshotId: string, targetSessionId: string) => {
       if (!projectId || !sessionId || busyId || !targetSessionId.trim()) return false;
+      const scope = scopeRef.current;
       setBusyId(snapshotId);
       try {
         await cloneWorkspaceSnapshot(projectId, snapshotId, {
           source_session_id: sessionId,
           target_session_id: targetSessionId.trim(),
         });
-        if (mounted.current) void reload({ forceRefresh: true });
+        // F367（F05a#2）：同 save —— 作用域切换后不用旧 reload 覆盖新列表。
+        if (mounted.current && scopeRef.current === scope) void reload({ forceRefresh: true });
         return true;
       } catch (err: unknown) {
-        if (mounted.current) setError(parseApiErrorDetail(err, t('project.errCloneSnapshot')));
+        if (mounted.current && scopeRef.current === scope) {
+          setError(parseApiErrorDetail(err, t('project.errCloneSnapshot')));
+        }
         return false;
       } finally {
         if (mounted.current) setBusyId('');
@@ -793,10 +821,12 @@ export function useProjectSnapshots(
   const remove = useCallback(
     async (snapshotId: string) => {
       if (!projectId || !sessionId || busyId) return false;
+      const scope = scopeRef.current;
       setBusyId(snapshotId);
       try {
         await deleteWorkspaceSnapshot(projectId, snapshotId, sessionId);
-        if (!mounted.current) return true;
+        // F367（F05a#2）：期间切换了作用域 → 不改动新作用域的列表/计数。
+        if (!mounted.current || scopeRef.current !== scope) return true;
         setList((prev) =>
           prev
             ? {
@@ -808,7 +838,9 @@ export function useProjectSnapshots(
         );
         return true;
       } catch (err: unknown) {
-        if (mounted.current) setError(parseApiErrorDetail(err, t('project.errDeleteSnapshot')));
+        if (mounted.current && scopeRef.current === scope) {
+          setError(parseApiErrorDetail(err, t('project.errDeleteSnapshot')));
+        }
         return false;
       } finally {
         if (mounted.current) setBusyId('');

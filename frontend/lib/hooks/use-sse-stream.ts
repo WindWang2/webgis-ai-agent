@@ -1411,6 +1411,10 @@ export function useSSEStream(options: UseSSEStreamOptions) {
             ? drafts.map((d) => ({ evidence_id: d.evidenceId }))
             : null,
         );
+        const accepted = result.accepted === true;
+        // F367（F05a#3）：REST 等待期间切换了会话 → A 的附件回执属于 A 的转录，
+        // 不追加到 B（相邻路径同款会话守卫）。
+        if (sessionIdRef.current !== sid) return accepted;
         // review P2#8：回执披露进转录（含拒绝原因），accepted !== true 同样
         // 回滚草稿（附件已保存、指令未送达 —— 用户可重试）。
         const resultRec = result as unknown as Record<string, unknown>;
@@ -1436,7 +1440,6 @@ export function useSSEStream(options: UseSSEStreamOptions) {
             } as import('@/lib/chat/message-reducer').ChatStreamMessage,
           ]);
         }
-        const accepted = result.accepted === true;
         if (!accepted && drafts.length
             && useVisualAttachStore.getState().sessionId === sid) {
           const still = useVisualAttachStore.getState().drafts;

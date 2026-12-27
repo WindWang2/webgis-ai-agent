@@ -565,6 +565,8 @@ export function SketchEditor({ mapRef }: { mapRef: React.RefObject<MapRef | null
       geometry: f.geometry,
       properties: f.properties ?? {},
     }));
+    // F367（F01#2）：记住本次提交的要素 id —— 回包时只移除这些要素。
+    const submittedIds = new Set(getSketchState().features.map((f) => f.id));
     const { sessionId } = getSessionIdentity();
     if (!sessionId || !features.length) {
       // 保存按钮可达但前提缺失时不得静默无反应：进入失败态给出可见反馈。
@@ -583,9 +585,19 @@ export function SketchEditor({ mapRef }: { mapRef: React.RefObject<MapRef | null
         setSketchSaving('failed');
         return;
       }
-      resetSketchStore();
+      // F367（F01#2）：升格是写操作，无法用 abort 作废；回包时会话已切换
+      // （A → B）则 A 的数据集已在服务端建成，但不得清空 B 的草图与脏
+      // 标记，也不得把编辑目标指向 A 的图层。
+      if (getSessionIdentity().sessionId !== sessionId) {
+        setSketchSaving('idle');
+        return;
+      }
+      // 只移除本次提交的要素：请求在飞期间新绘制的要素保留（仍未保存）。
+      const remaining = getSketchState().features.filter((f) => !submittedIds.has(f.id));
+      if (remaining.length === 0) resetSketchStore();
+      else replaceSketchFeatures(remaining);
       setSketchSelected(null);
-      setSketchDirty(false);
+      setSketchDirty(remaining.length > 0);
       useHudStore.getState().pushOpLog({
         id: `op-${Date.now()}`,
         type: 'add',
@@ -597,7 +609,8 @@ export function SketchEditor({ mapRef }: { mapRef: React.RefObject<MapRef | null
       useHudStore.getState().setEditTarget({ layerId: result.layer_id, refId: result.ref_id });
       setSketchSaving('idle');
     } catch {
-      setSketchSaving('failed');
+      // F367（F01#2）：旧会话的失败不显示到新会话的保存条上。
+      setSketchSaving(getSessionIdentity().sessionId === sessionId ? 'failed' : 'idle');
     }
   }, [setSketchDirty]);
 

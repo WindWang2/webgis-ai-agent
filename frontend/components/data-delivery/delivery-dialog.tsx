@@ -106,6 +106,19 @@ export function DataDeliveryDialog({
   const epochRef = useRef(0);
   /** 提交后轮询的中止器：关闭/卸载/换源即 abort，pollJob 循环随之退出。 */
   const pollAbortRef = useRef<AbortController | null>(null);
+  /**
+   * F367（F04#6）：对话框「打开代次」。调用方常驻挂载本组件，关闭只是把
+   * source 置空，重开复用同一实例——在飞的提交（submitDataDelivery）无法
+   * 作废，其回包只在与发起时同一代次才可启动轮询与回执；否则旧源 A 的迟到
+   * 响应会在新源 B 的界面显示 A 的任务状态与下载入口。任务确已提交到服务
+   * 端，提交成功的 toast 仍照常提示（可去历史/任务中心查看）。
+   */
+  const openEpochRef = useRef(0);
+  /** 源的稳定键：按值而非对象身份识别「换源」（调用方可能每次渲染传新对象）。 */
+  const sourceKey = source
+    ? [source.kind, source.session_id ?? '', source.ref ?? '', source.project_id ?? '',
+      source.artifact_id ?? '', source.revision_no ?? '', source.table_ref ?? ''].join('|')
+    : null;
 
   const spec: DeliverySpec | null = source
     ? {
@@ -169,11 +182,15 @@ export function DataDeliveryDialog({
 
   const submit = useCallback(async () => {
     if (!spec || !preview) return;
+    // F367（F04#6）：记住提交发起时的打开代次；回包只在同一代次内续作。
+    const myEpoch = openEpochRef.current;
     setSubmitting(true);
     try {
       const res = await submitDataDelivery(
         spec, preview.required_acknowledgments, projectId ?? undefined);
       addToast(res.message || t('submitted'));
+      // 提交期间关闭/换源：任务已在服务端，但不再进入当前（新源）对话框。
+      if (myEpoch !== openEpochRef.current) return;
       // R2 #2187：新任务换新的中止器；旧轮询（若还挂着）立即作废。
       pollAbortRef.current?.abort();
       const controller = new AbortController();
@@ -187,18 +204,20 @@ export function DataDeliveryDialog({
       const msg = e instanceof Error ? e.message : String(e);
       addToast(`${t('submitFailed')}: ${msg}`, 'error');
     } finally {
-      setSubmitting(false);
+      if (myEpoch === openEpochRef.current) setSubmitting(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spec, preview, projectId]);
 
   // R2 #2187：对话框关闭/卸载/换源时中止在飞轮询（原循环最长 12 分钟无人收）。
+  // F367（F04#6）：关闭或换源都进入新的打开代次——作废在飞轮询、重置提交态，
+  // 并让在飞提交的回包因代次不匹配而不再写回。
   useEffect(() => {
-    if (!open || !source) {
-      pollAbortRef.current?.abort();
-      pollAbortRef.current = null;
-    }
-  }, [open, source]);
+    openEpochRef.current += 1;
+    pollAbortRef.current?.abort();
+    pollAbortRef.current = null;
+    setSubmitting(false);
+  }, [open, sourceKey]);
 
   useEffect(() => () => {
     pollAbortRef.current?.abort();

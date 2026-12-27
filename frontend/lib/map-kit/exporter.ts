@@ -48,8 +48,12 @@ import {
   specFramesToExportFrames,
 } from './spec-frames';
 import {
+  assertExportCanvasBudget,
   enterHighDpiRender,
+  ExportBudgetError,
+  ExportDpiError,
   MapIdleTimeoutError,
+  resolveExportDpi,
   waitForMapIdle,
 } from '../export/highdpi';
 import {
@@ -289,6 +293,9 @@ export function prepareExportCanvas(
   const dpiMultiplier = dpi / 96;
   const targetW = Math.round(srcW * dpiMultiplier);
   const targetH = Math.round(srcH * dpiMultiplier);
+  // F320：画布分配之前判定像素边长/字节预算（直接调用方传入超大 dpi 时
+  // 不先物化再崩溃）。
+  assertExportCanvasBudget(targetW, targetH);
 
   const exportCanvas = document.createElement("canvas");
   exportCanvas.width = targetW;
@@ -1643,6 +1650,14 @@ export {
   waitForMapIdle,
   enterHighDpiRender,
   detectRasterSourceIds,
+  // F320：单帧 dpi 区间与像素/字节预算（命令入口与引擎共用单源）。
+  ExportDpiError,
+  ExportBudgetError,
+  resolveExportDpi,
+  assertExportCanvasBudget,
+  EXPORT_DPI_MIN,
+  EXPORT_DPI_MAX,
+  MAX_SINGLE_FRAME_BYTES,
 } from '../export/highdpi';
 export type { HighDpiRenderMode, HighDpiRenderResult } from '../export/highdpi';
 
@@ -2197,9 +2212,22 @@ async function runExportInternal(
   const orientation = (req.orientation ??
     (typeof layoutOpts['orientation'] === 'string' ? layoutOpts['orientation'] : undefined) ??
     'landscape') as 'landscape' | 'portrait';
-  const dpi = (req.dpi ??
-    (typeof layoutOpts['dpi'] === 'number' && layoutOpts['dpi'] > 0 ? layoutOpts['dpi'] : undefined) ??
-    96) as number;
+  // F320：生效 dpi（显式请求 > export_layout.options.dpi > 96）必须在任何
+  // 渲染之前落在有限区间内 —— 超限给明确错误并直接失败，绝不带着非法 dpi
+  // 进入 setPixelRatio / 画布分配（提示注入可用 dpi=1e6 耗尽标签页内存）。
+  let dpi: number;
+  try {
+    dpi = resolveExportDpi(req.dpi, layoutOpts['dpi']);
+  } catch (err) {
+    if (!(err instanceof ExportDpiError)) throw err;
+    const detail = err.message;
+    try {
+      getHudState().setPendingSystemMessage(`${tNow('map.export.failed')}：${detail}`, 'error');
+    } catch {
+      /* defensive */
+    }
+    return { ok: false, format: String(format).toLowerCase(), error: detail };
+  }
 
   try {
     getHudState().setPendingSystemMessage(
@@ -2831,10 +2859,13 @@ async function runExportInternal(
     // #527：idle 超时是类型化错误 —— 给出如实的失败原因（而不是把超时淹在
     // 泛化的"排版合成失败"里），并说明像素比已恢复。
     const idleTimeout = e instanceof MapIdleTimeoutError;
+    // F320：dpi 非法 / 像素预算超限是类型化错误 —— 失败消息直接给出原因与
+    // 处置建议（降低 dpi / 缩小窗口），不淹在泛化的「导出失败」里。
+    const budgetRejected = e instanceof ExportDpiError || e instanceof ExportBudgetError;
     // #469：上传接口需要认证 —— 会话过期/token 失效时给出明确的登录指引，
     // 而不是把 401 淹没在通用失败文案里（匿名路径已由导出按钮门控）。
     const authRequired = isApiError(e) && (e.status === 401 || e.status === 403);
-    const errorMsg = idleTimeout
+    const errorMsg = idleTimeout || budgetRejected
       ? e.message
       : authRequired
         ? '导出需要登录（认证失败或会话已过期）'
@@ -2842,7 +2873,10 @@ async function runExportInternal(
           ? e.message
           : String(e);
     getHudState().setPendingSystemMessage(
-      tNow(idleTimeout ? 'map.export.redrawIncomplete' : authRequired ? 'map.export.signInRequired' : 'map.export.failed'), 'error',
+      budgetRejected
+        ? `${tNow('map.export.failed')}：${e.message}`
+        : tNow(idleTimeout ? 'map.export.redrawIncomplete' : authRequired ? 'map.export.signInRequired' : 'map.export.failed'),
+      'error',
     );
     return { ok: false, format: (format ?? 'png').toLowerCase(), error: errorMsg };
   } finally {

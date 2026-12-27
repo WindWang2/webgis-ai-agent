@@ -37,7 +37,39 @@ export interface NodePropsPanelProps {
   onDeleteNode: (nodeId: string) => void;
 }
 
-/** 节点静态参数键值编辑（值以文本输入；标量/短列表语义由后端 validate 兜）。 */
+/** 参数值 → 文本框显示（对象/数组以 JSON 呈现）。 */
+function paramValueText(v: unknown): string {
+  return typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '');
+}
+
+/**
+ * 失焦提交时的类型保持：旧值是数值 → 可解析为有限数则写回数值；旧值是
+ * 对象/数组 → 文本可 JSON.parse 则写回结构化值；其余一律按文本（标量/
+ * 短列表语义由后端 validate 兜）。
+ */
+function parseParamValueText(prev: unknown, text: string): unknown {
+  if (typeof prev === 'number' && text.trim() !== '' && Number.isFinite(Number(text))) {
+    return Number(text);
+  }
+  if (typeof prev === 'object' && prev !== null) {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return text;
+    }
+  }
+  return text;
+}
+
+/**
+ * 节点静态参数键值编辑（值以文本输入；标量/短列表语义由后端 validate 兜）。
+ *
+ * F319：值框是非受控 `defaultValue` 输入 —— 调用方必须以 `key={nodeId}`
+ * 挂载本组件（切换节点即重挂，旧节点的 dirty DOM 值不会残留到新节点）；
+ * 值框自身再以「参数名 + 当前值文本」为 key（外部改值如撤销/重做时输入框
+ * 跟随重挂，不显示陈旧文本），且失焦只在文本确实变化时才提交 —— 单纯
+ * 聚焦再失焦不写入、数值也不会被转成字符串。
+ */
 const NodeParamsEditor = memo(function NodeParamsEditor({
   nodeId,
   values,
@@ -62,7 +94,9 @@ const NodeParamsEditor = memo(function NodeParamsEditor({
   return (
     <div className="space-y-1.5">
       <p className={LABEL}>{t('props.nodeParams')}</p>
-      {entries.map(([k, v]) => (
+      {entries.map(([k, v]) => {
+        const text = paramValueText(v);
+        return (
         <div key={k} className="flex items-center gap-1">
           <input
             aria-label={t('props.paramKey')}
@@ -71,9 +105,16 @@ const NodeParamsEditor = memo(function NodeParamsEditor({
             className={clsx(FIELD, 'w-2/5')}
           />
           <input
+            key={`${k}\u0000${text}`}
             aria-label={t('props.paramValue')}
-            defaultValue={typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '')}
-            onBlur={(e) => onChange({ ...values, [k]: e.target.value })}
+            defaultValue={text}
+            onBlur={(e) => {
+              // F319：值未变化不提交（避免聚焦/失焦把旧文本写进 params，
+              // 也避免把数值无谓转成字符串）。
+              const nextText = e.target.value;
+              if (nextText === text) return;
+              onChange({ ...values, [k]: parseParamValueText(values[k], nextText) });
+            }}
             className={clsx(FIELD, 'w-3/5')}
           />
           <button
@@ -89,7 +130,8 @@ const NodeParamsEditor = memo(function NodeParamsEditor({
             <Trash2 size={12} aria-hidden />
           </button>
         </div>
-      ))}
+        );
+      })}
       <button
         type="button"
         data-testid={`add-node-param-${nodeId}`}
@@ -409,7 +451,9 @@ export function NodePropsPanel({
           ))}
         </>
       )}
+      {/* F319：按节点 key 重挂 —— 非受控值框不复用上一节点的 dirty DOM 值。 */}
       <NodeParamsEditor
+        key={node.node_id}
         nodeId={node.node_id}
         values={Object.fromEntries(
           Object.entries(node.params?.values ?? {}).map(([k, v]) => [k, v.value]),

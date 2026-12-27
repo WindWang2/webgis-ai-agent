@@ -109,12 +109,22 @@ export function SessionModelSelector({
   const [notice, setNotice] = useState<string | null>(null);
   /** R2 #2191：load() 代次 —— 会话切换后旧 /model /usage 响应不得回写。 */
   const loadGenRef = useRef(0);
+  /**
+   * F367（F03#4）：当前会话引用。旧会话 A 的 PUT 迟到完成时会调用 A 闭包里
+   * 的 load()——它会自行递增代次，单靠 loadGen 拦不住，A 的 /model、/usage
+   * 回包便写进 B 的徽标。这里按「闭包所属会话 === 当前会话」复核。
+   */
+  const sessionRef = useRef(sessionId);
+  sessionRef.current = sessionId;
   const liveStatus = useModelRuntimeStore(
     (s) => (sessionId ? s.bySession[sessionId] ?? null : null),
   );
 
   const load = useCallback(async () => {
     if (!sessionId) return;
+    // F367（F03#4）：所属会话已不是当前会话 → 不发请求、不写回。
+    const stale = () => sessionRef.current !== sessionId;
+    if (stale()) return;
     // R2 #2191：代次守卫 —— 慢的 /model、/usage 响应不得覆盖新会话的徽标。
     const gen = ++loadGenRef.current;
     try {
@@ -122,10 +132,10 @@ export function SessionModelSelector({
         `/api/v1/chat/sessions/${encodeURIComponent(sessionId)}/model`,
         { label: 'session model view load', ownerToken },
       );
-      if (loadGenRef.current !== gen) return;
+      if (loadGenRef.current !== gen || stale()) return;
       setView(data);
     } catch {
-      if (loadGenRef.current !== gen) return;
+      if (loadGenRef.current !== gen || stale()) return;
       setView(null); // 会话不可读（新建/权限）→ 整条隐藏，不伪造状态
     }
     try {
@@ -133,10 +143,10 @@ export function SessionModelSelector({
         `/api/v1/chat/sessions/${encodeURIComponent(sessionId)}/usage`,
         { label: 'session usage load', ownerToken },
       );
-      if (loadGenRef.current !== gen) return;
+      if (loadGenRef.current !== gen || stale()) return;
       setUsage(u);
     } catch {
-      if (loadGenRef.current !== gen) return;
+      if (loadGenRef.current !== gen || stale()) return;
       setUsage(null);
     }
   }, [sessionId, ownerToken]);
@@ -179,6 +189,9 @@ export function SessionModelSelector({
       if (!sessionId || !view) return;
       setBusy(true);
       setNotice(null);
+      // F367（F03#4）：PUT 期间切换了会话 → 回包属于旧会话，不再刷新/提示/
+      // 复位新会话的忙碌态（新会话可能已有自己的 PUT 在飞）。
+      const stale = () => sessionRef.current !== sessionId;
       try {
         await apiFetch(
           `/api/v1/chat/sessions/${encodeURIComponent(sessionId)}/model`,
@@ -193,8 +206,10 @@ export function SessionModelSelector({
             },
           },
         );
+        if (stale()) return;
         await load();
       } catch (err) {
+        if (stale()) return;
         if (isApiError(err) && err.status === 409) {
           setNotice(t('chat.model.conflict'));
           await load(); // CAS 冲突：刷新后用户可重选（不静默覆盖他人）
@@ -202,7 +217,7 @@ export function SessionModelSelector({
           setNotice(describeApiError(err, t('chat.model.updateFailed')));
         }
       } finally {
-        setBusy(false);
+        if (!stale()) setBusy(false);
       }
     },
     [sessionId, view, ownerToken, t, load],

@@ -387,13 +387,25 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
     actionLock.current = true;
     setActionBusy(true);
     setActionError(null);
+    // F367（F05a#1）：捕获发起时的项目/工作流与动作代次（与 withActionLock
+    // 同款）——回包只写回同一作用域；此前只查 mounted，A 的 run 会在切到
+    // 项目 B 后写进 B 工作区，详情 effect 随即以 B 项目 + A run 发请求。
+    const epoch = actionEpoch.current;
+    const sourceProjectId = selectedProjectIdRef.current;
+    const sourceWorkflowId = selectedWorkflowIdRef.current;
+    const stillSame = () =>
+      mounted.current &&
+      epoch === actionEpoch.current &&
+      selectedProjectIdRef.current === sourceProjectId &&
+      selectedWorkflowIdRef.current === sourceWorkflowId;
     try {
       const result = await runWorkflow(selectedProjectId, selectedWorkflowId);
-      if (mounted.current) {
+      const applied = stillSame();
+      if (applied) {
         setRunDetail(result);
         setSelectedRunId(result.id);
       }
-      return { ok: true, run: result, applied: false };
+      return { ok: true, run: result, applied };
     } catch (err: unknown) {
       invalidateProjectRunCaches(selectedProjectId);
       if (!mounted.current) return { ok: false, error: null } as ActionResult;
@@ -401,8 +413,9 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
       const message = isTemplateRequiresInstantiation(err)
         ? t('workflowEditor.runBlocked')
         : parseApiErrorDetail(err, t('workbench.wfErrRejected'));
-      setActionError(message);
-      return { ok: false, error: message };
+      // F367（F05a#1）：A 的失败不显示到 B 的动作区。
+      if (stillSame()) setActionError(message);
+      return { ok: false, error: stillSame() ? message : null } as ActionResult;
     } finally {
       actionLock.current = false;
       if (mounted.current) setActionBusy(false);

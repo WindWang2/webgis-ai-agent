@@ -57,6 +57,118 @@ export class MapIdleTimeoutError extends Error {
   }
 }
 
+/* ── F320：单帧导出的资源上限（先于分配/物化判定，超限给明确错误） ──
+ *
+ * 单帧路径（export_map / export_layout.options.dpi）此前对 dpi 无任何上限：
+ * `map.setPixelRatio(dpi/96)` 触发 WebGL drawing buffer 重建 + 全源重绘，
+ * 随后冻结副本、导出画布、PNG/PDF 编码各再复制一份 —— 提示注入一个
+ * dpi=1e6 即可把标签页内存耗尽。多帧的 frame-composer 早有预算，
+ * 这里把同款纪律补到单帧：命令入口与引擎双重校验 dpi 区间，并在
+ * setPixelRatio 与画布分配之前按**当前视口尺寸 × 目标像素比**做像素面积/
+ * 字节预算。 */
+
+/** 合法 dpi 区间（与后端 MixedMapExportRequest.target_dpi 的 72–600 钳制同口径）。 */
+export const EXPORT_DPI_MIN = 72;
+export const EXPORT_DPI_MAX = 600;
+
+/** 单帧目标像素比上限（= EXPORT_DPI_MAX / 96）；视口尺寸不可得时的保守闸。 */
+export const MAX_SINGLE_FRAME_PIXEL_RATIO = EXPORT_DPI_MAX / 96;
+
+/** drawing buffer / 导出画布单边上限（Safari 硬限 16384px；与 frame-composer 同口径）。 */
+export const MAX_SINGLE_FRAME_DIM_PX = 16384;
+
+/** 单帧 RGBA 字节预算（宽 × 高 × 4）；与 frame-composer MAX_FRAME_TOTAL_BYTES 同量级。 */
+export const MAX_SINGLE_FRAME_BYTES = 512 * 1024 * 1024;
+
+/** F320：dpi 非法（非有限数 / 超出 [EXPORT_DPI_MIN, EXPORT_DPI_MAX]）的类型化错误。 */
+export class ExportDpiError extends Error {
+  constructor(detail: string) {
+    super(`导出 dpi 非法：${detail}（允许 ${EXPORT_DPI_MIN}–${EXPORT_DPI_MAX}）`);
+    this.name = 'ExportDpiError';
+  }
+}
+
+/** F320：单帧像素面积/边长超出预算的类型化错误（在任何分配之前抛出）。 */
+export class ExportBudgetError extends Error {
+  constructor(
+    widthPx: number,
+    heightPx: number,
+    reason: 'dim' | 'bytes' | 'ratio',
+  ) {
+    super(
+      reason === 'dim'
+        ? `导出画布 ${widthPx}×${heightPx}px 超出浏览器单边上限 ${MAX_SINGLE_FRAME_DIM_PX}px`
+          + `（视口尺寸 × dpi/96 过大）—— 请降低导出 dpi 或缩小地图窗口`
+        : reason === 'ratio'
+          ? `导出像素比 ${widthPx}x 超出单帧上限 ${MAX_SINGLE_FRAME_PIXEL_RATIO}x —— 请降低导出 dpi`
+          : `导出画布 ${widthPx}×${heightPx}px（${Math.ceil((widthPx * heightPx * 4) / (1024 * 1024))}MiB）`
+            + `超出单帧预算 ${MAX_SINGLE_FRAME_BYTES / (1024 * 1024)}MiB —— 请降低导出 dpi 或缩小地图窗口`,
+    );
+    this.name = 'ExportBudgetError';
+  }
+}
+
+/** 把候选 dpi 归一为有限数（数值或数值字符串）；其余 → NaN。 */
+function toFiniteDpi(value: unknown): number {
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string' && value.trim() !== '') return Number(value);
+  return NaN;
+}
+
+/**
+ * F320：解析单帧导出的生效 dpi —— 显式请求优先，其次 spec export_layout
+ * 组件的 options.dpi，缺省 96。任一**在场**的候选非法即抛 ExportDpiError
+ * （不静默回退：用户/Agent 明确写了 dpi，超出范围必须被告知）。
+ */
+export function resolveExportDpi(requested: unknown, layoutDpi?: unknown): number {
+  if (requested !== undefined && requested !== null) {
+    const dpi = toFiniteDpi(requested);
+    if (!Number.isFinite(dpi) || dpi < EXPORT_DPI_MIN || dpi > EXPORT_DPI_MAX) {
+      throw new ExportDpiError(`dpi=${typeof requested === 'string' ? `"${requested}"` : String(requested)}`);
+    }
+    return dpi;
+  }
+  if (layoutDpi !== undefined && layoutDpi !== null) {
+    const dpi = toFiniteDpi(layoutDpi);
+    if (!Number.isFinite(dpi) || dpi < EXPORT_DPI_MIN || dpi > EXPORT_DPI_MAX) {
+      throw new ExportDpiError(`export_layout.options.dpi=${typeof layoutDpi === 'string' ? `"${layoutDpi}"` : String(layoutDpi)}`);
+    }
+    return dpi;
+  }
+  return 96;
+}
+
+/**
+ * F320：按逻辑（CSS）尺寸 × 目标像素比预估 drawing buffer，校验单边与
+ * 字节预算。必须在 `setPixelRatio` / 画布 width|height 赋值**之前**调用。
+ */
+export function assertSingleFrameBudget(cssW: number, cssH: number, targetPixelRatio: number): void {
+  const widthPx = Math.ceil(cssW * targetPixelRatio);
+  const heightPx = Math.ceil(cssH * targetPixelRatio);
+  if (!Number.isFinite(widthPx) || !Number.isFinite(heightPx) || widthPx <= 0 || heightPx <= 0) {
+    throw new ExportBudgetError(widthPx, heightPx, 'bytes');
+  }
+  if (widthPx > MAX_SINGLE_FRAME_DIM_PX || heightPx > MAX_SINGLE_FRAME_DIM_PX) {
+    throw new ExportBudgetError(widthPx, heightPx, 'dim');
+  }
+  if (widthPx * heightPx * 4 > MAX_SINGLE_FRAME_BYTES) {
+    throw new ExportBudgetError(widthPx, heightPx, 'bytes');
+  }
+}
+
+/** F320：显式导出像素面积/边长上限（画布分配前的统一闸）。 */
+export function assertExportCanvasBudget(widthPx: number, heightPx: number): void {
+  if (
+    !Number.isFinite(widthPx) || !Number.isFinite(heightPx) || widthPx <= 0 || heightPx <= 0
+    || widthPx > MAX_SINGLE_FRAME_DIM_PX || heightPx > MAX_SINGLE_FRAME_DIM_PX
+  ) {
+    throw new ExportBudgetError(widthPx, heightPx, 'dim');
+  }
+  if (widthPx * heightPx * 4 > MAX_SINGLE_FRAME_BYTES) {
+    throw new ExportBudgetError(widthPx, heightPx, 'bytes');
+  }
+}
+
 /** 有界等待 `map.once('idle')`：idle 触发即 resolve，截止前未触发即 reject。 */
 export async function waitForMapIdle(map: HighDpiMapLike, timeoutMs: number): Promise<void> {
   await new Promise<void>((resolve, reject) => {
@@ -74,6 +186,8 @@ export interface HighDpiMapLike {
   setPixelRatio(ratio: number): void;
   once(type: 'idle', listener: () => void): unknown;
   getStyle?: () => { sources?: Record<string, { type?: string }> } | undefined | null;
+  /** F320：地图画布（预算预估用）；缺席时仅按像素比上限保守校验。 */
+  getCanvas?: () => { width: number; height: number; clientWidth?: number; clientHeight?: number };
 }
 
 export type HighDpiRenderMode = 'rerendered' | 'degraded-native' | 'skipped';
@@ -105,12 +219,18 @@ export function detectRasterSourceIds(map: HighDpiMapLike): string[] {
  *   （诊断码 highdpi_rerender_timeout_degraded）；若回退重绘也超时 →
  *   类型化失败（无画面可捕获，不伪造产物）。
  * 恢复原始比率的兜底仍在调用方 finally（本函数异常路径已自行恢复）。
+ *
+ * F320：dpi 区间在入口再校验一次（命令入口之外的引擎级防线），并在
+ * `setPixelRatio` **之前**按当前视口 × 目标像素比预估 drawing buffer ——
+ * 超出单边/字节预算即类型化失败（ExportBudgetError），绝不先重建 WebGL
+ * 缓冲再崩溃。
  */
 export async function enterHighDpiRender(
   map: HighDpiMapLike,
   dpi: number,
   idleTimeoutMs?: number,
 ): Promise<HighDpiRenderResult> {
+  resolveExportDpi(dpi);
   // #2144 H10：比率取 max(原生设备比, dpi/96) —— 替换式 setPixelRatio 在
   // Retina（dpr=2）上 dpi=150 会降到 1.56 < 原生 2，导出件分辨率反而低于
   // 默认 96dpi 导出。目标不高于原生比率时无需重渲染（原生已更优）。
@@ -119,6 +239,7 @@ export async function enterHighDpiRender(
   if (targetPixelRatio <= origPixelRatio) {
     return { mode: 'skipped', degradations: [] };
   }
+  assertHighDpiBudget(map, origPixelRatio, targetPixelRatio);
   try {
     map.setPixelRatio(targetPixelRatio);
     await waitForMapIdle(map, idleTimeoutMs ?? EXPORT_IDLE_TIMEOUT_MS);
@@ -152,4 +273,26 @@ export async function enterHighDpiRender(
       ]
     : [];
   return { mode: 'rerendered', degradations };
+}
+
+/**
+ * F320：setPixelRatio 之前的预算预估。逻辑（CSS）尺寸优先取画布 clientWidth/
+ * clientHeight（已挂载）；不可得（游离/测试环境）时按 backing store ÷ 当前
+ * 像素比折算。画布面缺席时只剩像素比上限这一道保守闸。
+ */
+function assertHighDpiBudget(map: HighDpiMapLike, origPixelRatio: number, targetPixelRatio: number): void {
+  if (targetPixelRatio > MAX_SINGLE_FRAME_PIXEL_RATIO) {
+    throw new ExportBudgetError(targetPixelRatio, 0, 'ratio');
+  }
+  let canvas: { width: number; height: number; clientWidth?: number; clientHeight?: number } | undefined;
+  try {
+    canvas = map.getCanvas?.();
+  } catch {
+    canvas = undefined;
+  }
+  if (!canvas || !(canvas.width > 0) || !(canvas.height > 0)) return;
+  const orig = origPixelRatio > 0 ? origPixelRatio : 1;
+  const cssW = (canvas.clientWidth ?? 0) > 0 ? (canvas.clientWidth as number) : canvas.width / orig;
+  const cssH = (canvas.clientHeight ?? 0) > 0 ? (canvas.clientHeight as number) : canvas.height / orig;
+  assertSingleFrameBudget(cssW, cssH, targetPixelRatio);
 }

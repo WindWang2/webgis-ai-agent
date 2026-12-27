@@ -93569,7 +93569,7 @@
   },
   "/api/v1/layers/data/{ref_id}": {
    "get": {
-    "description": "通过引用 ID 或别名获取会话缓存中的大数据对象（如分析产生的 GeoJSON）。",
+    "description": "通过引用 ID 或别名获取会话缓存中的大数据对象（如分析产生的 GeoJSON）。\n\nF360：整包端点此前对要素数/字节数没有任何上限 —— MapSpec 自报\n``profile.featureCount`` 可伪造/省略，浏览器侧 ref 解析器会被动拉取并解析\n数十 MB 级载荷。带 ``limit`` 的请求在**序列化之前**截断要素（服务端不\n物化超限字节），并以 ``X-Feature-Truncated`` / ``X-Feature-Total`` 如实披露；\n缺省（不带 limit）保持既有整包语义 —— Agent fetch-on-demand 等全量消费方\n不受影响。",
     "operationId": "get_session_layer_data_api_v1_layers_data__ref_id__get",
     "parameters": [
      {
@@ -93588,6 +93588,26 @@
       "schema": {
        "title": "Session Id",
        "type": "string"
+      }
+     },
+     {
+      "description": "要素数上限（F360）：在场时整包 FeatureCollection 只序列化前 N 个要素（超限截断，响应头 X-Feature-Truncated/X-Feature-Total 披露）；缺省整包。",
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maximum": 50000,
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "要素数上限（F360）：在场时整包 FeatureCollection 只序列化前 N 个要素（超限截断，响应头 X-Feature-Truncated/X-Feature-Total 披露）；缺省整包。",
+       "title": "Limit"
       }
      },
      {

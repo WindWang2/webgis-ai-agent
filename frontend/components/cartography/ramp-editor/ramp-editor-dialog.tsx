@@ -133,6 +133,15 @@ export function RampEditorDialog({
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const epochRef = useRef(0);
+  /**
+   * F367（F04#5）：编辑代次 —— 与打开代次（epochRef）分离。此前校验与预览
+   * 共用只在打开时递增的 epoch：合法断点 A 的慢校验晚于非法断点 B 的快校验
+   * 返回时仍能通过守卫，把 A 的 valid=true 写到当前的 B 配置上并启用 Apply。
+   * 每次输入变化都是新一代；校验/预览各自计数（同一 commit 内两个 effect
+   * 共用计数器会互相作废）。
+   */
+  const validationEpochRef = useRef(0);
+  const previewEpochRef = useRef(0);
 
   useEffect(() => {
     if (!open) return;
@@ -163,17 +172,22 @@ export function RampEditorDialog({
   useEffect(() => {
     if (!open) return;
     const epoch = epochRef.current;
+    // F367（F04#5）：本次编辑的代次；输入一变，上一轮结论即刻作废（Apply/
+    // 保存模板不得基于陈旧的 valid），只有本代次的回包可写 validation。
+    const editEpoch = ++validationEpochRef.current;
+    setValidation(null);
     const handle = setTimeout(() => {
       void (async () => {
+        const stale = () => epoch !== epochRef.current || editEpoch !== validationEpochRef.current;
         try {
           const resp = await validateRamp(
             source === 'catalog'
               ? { palette: paletteName, breaks }
               : { custom_colors: customColors, breaks });
-          if (epoch !== epochRef.current) return;
+          if (stale()) return;
           setValidation(resp.validation);
         } catch {
-          if (epoch !== epochRef.current) return;
+          if (stale()) return;
           setValidation(null);
         }
       })();
@@ -185,6 +199,8 @@ export function RampEditorDialog({
   const recompute = useCallback(async () => {
     const values = initial?.values ?? [];
     if (!values.length) return;
+    // F367（F04#5）：重算回包只属于发起时的那次打开（关闭重开换 initial 后丢弃）。
+    const epoch = epochRef.current;
     setBusy(true);
     setNote('');
     try {
@@ -193,9 +209,11 @@ export function RampEditorDialog({
         method: method === 'manual' ? 'quantiles' : method,
         k,
       });
+      if (epoch !== epochRef.current) return;
       setBreaksDraft(resp.result.breaks.map((b) => String(b)));
       setClassification(resp.result);
     } catch (err) {
+      if (epoch !== epochRef.current) return;
       setNote(asRampError(err).message);
     } finally {
       setBusy(false);
@@ -206,8 +224,12 @@ export function RampEditorDialog({
   useEffect(() => {
     if (!open || !initial?.layerId || breaks.length < 2) return;
     const epoch = epochRef.current;
+    // F367（F04#5）：预览按编辑代次丢弃迟到响应（不与校验共用计数器）。
+    const editEpoch = ++previewEpochRef.current;
+    setPreviewUrl(null);
     const handle = setTimeout(() => {
       void (async () => {
+        const stale = () => epoch !== epochRef.current || editEpoch !== previewEpochRef.current;
         try {
           const resp = await previewRamp({
             layer_id: initial.layerId ?? '',
@@ -217,12 +239,12 @@ export function RampEditorDialog({
               ? { palette: paletteName }
               : { custom_colors: customColors }),
           });
-          if (epoch !== epochRef.current) return;
+          if (stale()) return;
           setPreviewUrl(resp.preview.compiled && resp.preview.url
             ? resp.preview.url
             : null);
         } catch {
-          if (epoch !== epochRef.current) return;
+          if (stale()) return;
           setPreviewUrl(null);
         }
       })();

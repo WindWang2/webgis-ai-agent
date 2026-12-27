@@ -27,6 +27,15 @@ const FAILED = Symbol('ref-source-fetch-failed');
 /** 拉取上限：超大 ref 不整包下发（HUD 大层走 MVT；这里保守放弃并告警）。 */
 const FETCH_FEATURE_CAP = 20000;
 
+/**
+ * F360：单次 ref 拉取的载荷字节预算（解码后 JSON 字节数）。MapSpec 自报的
+ * `profile.featureCount` 可被伪造/省略，所以请求前的那道检查只是快路径：
+ * 请求自带 `limit`（服务端序列化前截断 + 披露头），收到响应后再按**实际**
+ * 要素数与字节数硬拒绝 —— Content-Length 超预算时在正文解析之前就中止，
+ * 绝不把数十 MB 的 JSON 读进内存再崩溃。
+ */
+const FETCH_BYTES_CAP = 32 * 1024 * 1024;
+
 /** Keep active sources pinned; only inactive values compete in the cold LRU.
  * This explicit budget bounds whole FeatureCollections while allowing a map
  * with more than24 active refs to settle instead of continually redownloading.
@@ -257,21 +266,31 @@ export function injectResolvedRefSources(
 
 function scheduleFetch(refId: string, fetchContext: RefFetchContext | null | undefined): void {
   if (inFlight.has(refId) || !fetchContext) return;
-  // #1078(G-10): 迟到完成守卫 —— 会话切换清空 cache/inFlight 后，旧会话的
+  // #1078(G-10)：迟到完成守卫 —— 会话切换清空 cache/inFlight 后，旧会话的
   // in-flight promise 完成时不回填新会话的缓存（外会话条目永久滞留 +
   // 一次无谓的 reconcile emit）。
   const fetchSessionId = fetchContext.sessionId;
   const fetchEntry = sourceRevisions.get(refId);
   const controller = new AbortController();
-  const isCurrent = () => !controller.signal.aborted &&
+  /** 身份守卫（会话 + 源条目未变）；与中止状态分开 —— F360 的超限自中止
+   *  仍需以当前身份落失败墓碑，否则下一轮 reconcile 会无限重拉。 */
+  const isSameTarget = () =>
     getMapSpecSessionCursor().sessionId === fetchSessionId && sourceRevisions.get(refId) === fetchEntry;
+  const isCurrent = () => !controller.signal.aborted && isSameTarget();
+  // F360：响应头预检结果（onResponse 在正文解析之前回调）。
+  let serverTruncated = false;
+  let serverTotal: number | null = null;
+  let oversizeAborted = false;
   const task = (async () => {
     try {
       const geojson = await apiFetch<{
         type: string;
         features?: unknown[];
       }>(
-        `/api/v1/layers/data/${encodeURIComponent(refId)}?session_id=${encodeURIComponent(fetchContext.sessionId)}`,
+        // F360：请求自带服务端上限 —— 后端在序列化之前截断到 FETCH_FEATURE_CAP
+        // 个要素（不物化超限字节），并以 X-Feature-Truncated/X-Feature-Total 披露。
+        `/api/v1/layers/data/${encodeURIComponent(refId)}`
+          + `?session_id=${encodeURIComponent(fetchContext.sessionId)}&limit=${FETCH_FEATURE_CAP}`,
         {
           ownerToken: fetchContext.ownerToken,
           signal: controller.signal,
@@ -282,15 +301,56 @@ function scheduleFetch(refId: string, fetchContext: RefFetchContext | null | und
           // 会被误判为确定失败并给 ref 打墓碑（图层假"已过期"且永不挂载）。
           // reload 绕过 HTTP 缓存，服务端恒返完整载荷。
           cache: 'reload',
+          onResponse: (response) => {
+            const header = (name: string) => {
+              try {
+                return response.headers?.get?.(name) ?? null;
+              } catch {
+                return null;
+              }
+            };
+            serverTruncated = header('x-feature-truncated') === 'true';
+            const total = Number(header('x-feature-total'));
+            serverTotal = Number.isFinite(total) && total > 0 ? total : null;
+            // F360：声明长度超字节预算 → 正文解析之前中止（不把超大 JSON
+            // 读进内存）。自中止后的拒绝由下方 oversizeAborted 分支收敛为
+            // 失败墓碑，不走 isCurrent 的"外部中止"丢弃路径。
+            const declared = Number(header('content-length'));
+            if (Number.isFinite(declared) && declared > FETCH_BYTES_CAP) {
+              oversizeAborted = true;
+              controller.abort();
+            }
+          },
         },
       );
       if (!isCurrent()) return;
       if (geojson && (geojson.type === 'FeatureCollection' || Array.isArray(geojson.features))) {
-        cacheSet(refId, geojson);
+        // F360：不信请求前 profile —— 按响应里的实际要素数/字节数硬拒绝。
+        // 服务端已截断（X-Feature-Truncated）同样拒绝：不把残缺图层冒充整层。
+        const actualCount = Array.isArray(geojson.features) ? geojson.features.length : 0;
+        const bytes = JSON.stringify(geojson).length;
+        if (serverTruncated || actualCount > FETCH_FEATURE_CAP) {
+          warnOversize(refId, `实际要素数 ${serverTotal ?? actualCount} 超过拉取上限 ${FETCH_FEATURE_CAP}`);
+          cacheSet(refId, FAILED);
+        } else if (bytes > FETCH_BYTES_CAP) {
+          warnOversize(refId, `载荷 ${Math.round(bytes / (1024 * 1024))}MiB 超过字节预算 ${Math.round(FETCH_BYTES_CAP / (1024 * 1024))}MiB`);
+          cacheSet(refId, FAILED);
+        } else {
+          cacheSet(refId, geojson);
+        }
       } else {
         cacheSet(refId, FAILED);
       }
     } catch (err) {
+      if (oversizeAborted) {
+        // F360：正文解析前的超限自中止 —— 以当前身份落墓碑（30s TTL 后允许
+        // 重拉：后端换内容/截断策略后可恢复），绝不静默留 unresolved 无限重拉。
+        if (isSameTarget()) {
+          warnOversize(refId, `Content-Length 超过字节预算 ${Math.round(FETCH_BYTES_CAP / (1024 * 1024))}MiB（正文未解析即中止）`);
+          cacheSet(refId, FAILED);
+        }
+        return;
+      }
       if (!isCurrent()) return;
       // 304（再验证命中）不是确定失败：留 unresolved，下一次 reconcile 重试，
       // 不写墓碑——避免把"数据未变"呈现成"ref 已过期"。
@@ -299,7 +359,16 @@ function scheduleFetch(refId: string, fetchContext: RefFetchContext | null | und
     }
   })().finally(() => {
     if (inFlight.get(refId)?.task === task) inFlight.delete(refId);
-    if (isCurrent()) emit();
+    // F360：自中止路径 isCurrent() 为假但仍是同一目标 —— 墓碑已落，需 emit
+    // 让状态投影（expired/failed）即时更新。
+    if (isCurrent() || (oversizeAborted && isSameTarget())) emit();
   });
   inFlight.set(refId, { task, controller });
+}
+
+/** F360：超限拒绝的告警（每 ref 一次，与请求前 profile 超限告警共用 warned 集）。 */
+function warnOversize(refId: string, detail: string): void {
+  if (warned.has(refId)) return;
+  warned.add(refId);
+  devOnly.warn(`[ref-source-resolver] ref ${refId} ${detail}; layer not mounted`);
 }
