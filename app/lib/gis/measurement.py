@@ -325,6 +325,58 @@ def _degree_like(vals: List[float]) -> bool:
     )
 
 
+#: 地理 CRS 名单（strip + upper 归一化后的精确匹配）—— pyproj 缺席 / 不可解析
+#: 时的安全回落。裸 "CRS84" 在部分 PROJ 构建下无法解析，必须由名单兜住。
+_GEOGRAPHIC_CRS_NAMES = frozenset(
+    {"EPSG:4326", "EPSG:4490", "CRS84", "OGC:CRS84", "WGS84"}
+)
+_CRS_LABEL_MAX = 64
+
+
+def _crs_label(crs: Any) -> str:
+    """检查明细里的 CRS 回显：WKT 动辄上 KB，截断到有界长度。"""
+    text = str(crs) if crs is not None else ""
+    if len(text) <= _CRS_LABEL_MAX:
+        return text
+    return text[:_CRS_LABEL_MAX] + "…"
+
+
+def _is_geographic_crs(crs: Any) -> bool:
+    """地理 CRS 判定（CHECK_DEGREE_LIKE_METRIC 的门）。
+
+    此前是 ``str(crs).upper() in (...)`` 的精确匹配 —— 带空格/小写
+    （``" epsg:4326 "``）、别名（``"WGS 84"``）、WKT / URN 表达全部跳过
+    检查。现在：归一化名单优先（既有判定逐字不变），pyproj 可用时按
+    ``CRS.is_geographic`` 分类（WKT / URN / 别名通吃）；pyproj 缺席或
+    不可解析则回落名单（已判否）。
+    """
+    if crs is None:
+        return False
+    if isinstance(crs, str):
+        text = crs.strip()
+    else:
+        # 只接受 pyproj CRS 对象；裸 int(4326) 等既有输入仍不参与判定。
+        try:
+            from pyproj import CRS
+
+            if not isinstance(crs, CRS):
+                return False
+            text = crs.to_string().strip()
+        except (ImportError, RuntimeError):
+            return False
+    if not text:
+        return False
+    if text.upper() in _GEOGRAPHIC_CRS_NAMES:
+        return True
+    try:
+        from pyproj import CRS
+
+        return bool(CRS.from_user_input(text).is_geographic)
+    except (ImportError, RuntimeError):
+        # ImportError = pyproj 未安装；CRSError 是 RuntimeError 子类 = 不可解析。
+        return False
+
+
 def _unit_from_name(field: str) -> str:
     """字段名 → canonical unit 名（本模块扩展表优先，回退 unit_hint_for_field）。"""
     for pattern, unit in _UNIT_NAME_RULES:
@@ -549,12 +601,12 @@ def derive_field_semantics(
         dimension in (UnitDimension.LENGTH.value, UnitDimension.AREA.value)
         and unit not in ("degrees",)
         and _degree_like(vals)
-        and str(crs or "").upper() in ("EPSG:4326", "EPSG:4490", "CRS84", "OGC:CRS84", "WGS84")
+        and _is_geographic_crs(crs)
     ):
         # 地理 CRS + 度级值结构 + 米制单位声明：疑似 degrees 冒充 meters。
         checks.append({
             "code": CHECK_DEGREE_LIKE_METRIC,
-            "detail": f"地理 CRS（{crs}）下值结构呈度级（|max|≤360 带小数）"
+            "detail": f"地理 CRS（{_crs_label(crs)}）下值结构呈度级（|max|≤360 带小数）"
                       f"而单位为 {unit}——需澄清或投影后再度量",
         })
     if kind == MeasurementKind.RATE.value and not has_temporal:

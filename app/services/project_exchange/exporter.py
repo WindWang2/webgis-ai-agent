@@ -301,23 +301,91 @@ def _cancel_check(token: object) -> Callable[[], None]:
 _STAGING_TTL_SECONDS = 24 * 3600
 
 
+def _active_import_ids() -> Optional[set[str]]:
+    """Active project-package import job ids (Review F247).
+
+    Import runners record their ``imp-*`` staging directory in the durable
+    job's ``parameters["import_id"]``. Sweeping must skip any directory owned
+    by a still-active job; if the durable job table cannot be read we return
+    ``None`` so the caller fails closed (no ``imp-*`` cleanup without proof).
+    """
+    from sqlalchemy import select
+
+    from app.models.db_model import AnalysisTask
+    from app.services.jobs.lifecycle import ACTIVE_STATUSES
+
+    try:
+        from app.core.database import SessionLocal
+
+        with SessionLocal() as db:
+            rows = db.execute(
+                select(AnalysisTask.parameters).where(
+                    AnalysisTask.task_type == TASK_TYPE_IMPORT,
+                    AnalysisTask.status.in_([s.value for s in ACTIVE_STATUSES]),
+                )
+            ).scalars().all()
+    except Exception:  # noqa: BLE001 — DB unavailable → fail closed
+        logger.warning(
+            "[project-exchange] staging sweep skipped: active import jobs "
+            "unreadable", exc_info=True)
+        return None
+    active: set[str] = set()
+    for params in rows:
+        if isinstance(params, dict):
+            import_id = params.get("import_id")
+            if isinstance(import_id, str) and import_id:
+                active.add(import_id)
+    return active
+
+
 def _sweep_stale_staging() -> None:
-    """R1 P3-18：崩溃遗留 staging/导入暂存的 TTL 清扫（>24h；尽力而为）。"""
+    """R1 P3-18 + Review F247：崩溃遗留 staging/导入暂存的 TTL 清扫。
+
+    - 导出 ``<pkg>.staging``：维持 >24h 清扫（尽力而为）。
+    - 导入 ``imp-*``：只清理有证据已终止的暂存 —— 活跃 durable job 的目录
+      一律跳过；已完成导入的回执 ``receipt.json`` 与 staging 分离保留
+      （只删 ``staging/`` 子目录）；无回执且无活跃 job 的陈旧目录才是
+      崩溃遗留，可整体回收。
+    """
     import time
 
     now = time.time()
-    for root in (packages_root(), packages_root() / "imports"):
-        if not root.is_dir():
+    root = packages_root()
+    for child in root.iterdir():
+        if not child.name.endswith(".staging"):
             continue
-        for child in root.iterdir():
-            if not (child.name.endswith(".staging")
-                    or child.name.startswith("imp-")):
+        try:
+            if now - child.stat().st_mtime > _STAGING_TTL_SECONDS:
+                shutil.rmtree(child, ignore_errors=True)
+        except OSError:
+            continue
+    imports_root = root / "imports"
+    if not imports_root.is_dir():
+        return
+    active_imports = _active_import_ids()
+    if active_imports is None:
+        return
+    for child in imports_root.iterdir():
+        if not child.name.startswith("imp-"):
+            continue
+        if child.name in active_imports:
+            continue
+        try:
+            if not child.is_dir():
                 continue
-            try:
-                if now - child.stat().st_mtime > _STAGING_TTL_SECONDS:
-                    shutil.rmtree(child, ignore_errors=True)
-            except OSError:
+            staging = child / "staging"
+            if (child / "receipt.json").is_file():
+                # Completed import: keep the receipt, sweep only transient
+                # staging if any survived (e.g. killed after receipt write).
+                if staging.is_dir() and (
+                        now - staging.stat().st_mtime > _STAGING_TTL_SECONDS):
+                    shutil.rmtree(staging, ignore_errors=True)
                 continue
+            if now - child.stat().st_mtime <= _STAGING_TTL_SECONDS:
+                continue
+            shutil.rmtree(child, ignore_errors=True)
+        except OSError:
+            continue
 
 
 def _discard_staging(package_id: str) -> None:

@@ -101,7 +101,9 @@ async def build_survey_frame(
                 field="class_dictionary")
     source = await _resolve_source(session_id, owner_token, source_ref,
                                    trusted_dispatch)
-    payload_existing = _find_frame_by_source(owner_scope, source)
+    payload_existing = _find_frame_by_source(
+        owner_scope, source, band=int(band),
+        class_dictionary=class_dictionary)
     if payload_existing is not None:
         return payload_existing                      # content-addressed 幂等
     from app.lib.geo_raster.reader import RasterReader
@@ -128,21 +130,38 @@ async def build_survey_frame(
 
 
 def _find_frame_by_source(
-    owner_scope: Dict[str, str], source: Any,
+    owner_scope: Dict[str, str], source: Any, *,
+    band: int, class_dictionary: Dict[int, str],
 ) -> Optional[Dict[str, object]]:
-    """同源（uri+fingerprint）幂等：已有冻结框直接复用。
+    """同源（uri+fingerprint+band+类别字典）幂等：已有冻结框直接复用。
 
     指纹前缀比较：RasterSource.content_fingerprint（16 hex）是
-    RasterMetadata.fingerprint（32 hex）的严格前缀。
+    RasterMetadata.fingerprint（32 hex）的严格前缀。band 与类别字典是
+    帧语义的一部分：同源多波段/不同字典必须产出各自独立的冻结帧。
     """
+    requested_classes = {
+        str(value): str(name) for value, name in class_dictionary.items()
+    }
     for payload in store.list_frame_payloads(owner_scope):
         src = payload.get("source") or {}
         fp = src.get("content_fingerprint")
-        if (fp and src.get("uri") == source.path
+        if not (fp and src.get("uri") == source.path
                 and (fp == source.content_fingerprint
                      or (source.content_fingerprint
                          and fp.startswith(source.content_fingerprint)))):
-            return payload
+            continue
+        try:
+            payload_band = int(src.get("band") or 0)
+        except (TypeError, ValueError):
+            continue
+        if payload_band != int(band):
+            continue
+        payload_classes = payload.get("class_dictionary") or {}
+        if not isinstance(payload_classes, dict):
+            continue
+        if {str(k): str(v) for k, v in payload_classes.items()} != requested_classes:
+            continue
+        return payload
     return None
 
 

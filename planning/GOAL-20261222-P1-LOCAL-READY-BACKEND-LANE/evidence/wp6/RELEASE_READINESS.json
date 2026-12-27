@@ -1,0 +1,72 @@
+{
+ "gates": {
+  "contract_drift": {
+   "command": "python scripts/gen_drift_report.py --check",
+   "detail": [
+    "drift report up to date"
+   ],
+   "status": "pass"
+  },
+  "frontend_behavior": {
+   "command": "python scripts/gen_frontend_behavior.py --check",
+   "detail": [
+    "ok: 2 behaviors"
+   ],
+   "status": "pass"
+  },
+  "integration_preflight": {
+   "command": "python scripts/check_integration_preflight.py --report",
+   "detail": [
+    "   \"check\": \"generated_hand_edits\",",
+    "   \"ok\": true,",
+    "   \"errors\": []",
+    "  }",
+    " ]",
+    "}"
+   ],
+   "status": "pass"
+  },
+  "quality_manifest": {
+   "command": "python scripts/gen_quality_manifest.py --check",
+   "detail": [
+    "quality manifest up to date"
+   ],
+   "status": "pass"
+  }
+ },
+ "git_commit_generation_time": "5b4e8b45b6aa0af691489960a773ca5c00026180",
+ "known_gaps": [
+  {
+   "detail": "real-services 车道为 opt-in 资源纪律；未运行时本报告以 not-run 显式标注，不构成 pass",
+   "id": "real-lane-opt-in"
+  },
+  {
+   "detail": "Playwright 浏览器级 E2E 沿用既有 nightly REQUIRE_BROWSER 机制；本 Epic 的前端证据为 vitest 组件/模块行为级",
+   "id": "browser-e2e"
+  }
+ ],
+ "lane_evidence_reason": null,
+ "lanes": {
+  "backend": "fail",
+  "cartography": "not-run",
+  "data": "not-run",
+  "frontend": "not-run",
+  "perf": "not-run",
+  "quality": "not-run",
+  "quick": "pass",
+  "real": "not-run",
+  "science": "not-run",
+  "security": "not-run"
+ },
+ "policy_version": 1,
+ "runner_evidence": {
+  "path": "/home/kevin/projects/webgis/wt-20261222-p1/.agent-work/quality-v2/runner-report.json",
+  "sha256": "ade279d311afaddce82416bb6892d8ab7f8f4a9cffe3476303e7f8ac233aab81",
+  "total_s": 11850.8
+ },
+ "verdict": "NOT-READY",
+ "violations": [
+  "lane backend 状态 fail（需 pass 证据或显式 waiver）"
+ ],
+ "waivers": []
+}

@@ -115,6 +115,12 @@ def _interpreter_read_roots() -> list[str]:
     return roots
 
 
+#: F01 止血：建链审计事件一律拒绝。硬链接 / 符号链接能把工作区外的文件以
+#: 「工作区内路径」的身份带进来（路径围栏对链接不可见），宿主随后会把它当作
+#: 本会话文件读取、导出。本钩子拦不住 ctypes 直调系统调用等不见审计事件的
+#: 链接方式 —— 那一层由宿主侧 st_nlink 复核（workspace.is_multi_link_file）兜底。
+_DENIED_LINK_EVENTS = frozenset({"os.link", "os.symlink"})
+
 _WRITE_MODE_MARKERS = ("w", "a", "x", "+")
 _WRITE_FLAG_MASK = (
     os.O_WRONLY
@@ -151,6 +157,48 @@ def _audit_path_text(value: object) -> str:
     raise PermissionError("sandbox denied open")
 
 
+def _audit_resolve_rename_path(value: object, dir_fd: object, denial: str) -> str:
+    """Resolve one os.rename/os.replace operand, failing closed on ambiguity.
+
+    ``dir_fd`` is ``-1``/``None`` when no directory descriptor was supplied. A
+    non-default fd with a relative operand cannot be resolved portably without
+    trusting user-controlled state, so it is denied.
+    """
+    try:
+        text = _audit_path_text(value)
+    except PermissionError:
+        raise PermissionError(denial) from None
+    if type(dir_fd) is int and dir_fd != -1 and not os.path.isabs(text):
+        raise PermissionError(denial)
+    try:
+        return os.path.normcase(os.path.realpath(text))
+    except (OSError, TypeError, ValueError):
+        raise PermissionError(denial) from None
+
+
+def _stat_predates_root(path_stat: os.stat_result, root_stat: os.stat_result) -> bool:
+    """True when ``path_stat`` was created before the workspace root.
+
+    Rename preserves the file's creation/birth time, so a file moved in from
+    outside the workspace (e.g. via a ctypes syscall the audit hook cannot see)
+    still carries a birth time older than the session workspace. Platforms or
+    filesystems that do not expose a birth time degrade to ``False`` (the audit
+    hook and hard-link checks remain the primary guards).
+    """
+    file_birth = getattr(path_stat, "st_birthtime", None)
+    root_birth = getattr(root_stat, "st_birthtime", None)
+    try:
+        if file_birth is None or root_birth is None:
+            return False
+        file_birth = float(file_birth)
+        root_birth = float(root_birth)
+    except (TypeError, ValueError):
+        return False
+    if file_birth <= 0 or root_birth <= 0:
+        return False
+    return file_birth < root_birth - 2.0
+
+
 def _install_sandbox_audit_hook(
     *,
     workspace_root: Path,
@@ -176,6 +224,27 @@ def _install_sandbox_audit_hook(
         if event == "socket.connect":
             if not allow_network:
                 raise PermissionError("sandbox denied network connect")
+            return
+        if event in _DENIED_LINK_EVENTS:
+            raise PermissionError(
+                "sandbox denied hard link" if event == "os.link" else "sandbox denied symlink"
+            )
+        if event == "os.rename":
+            # F209：os.rename / os.replace 只在允许写根之间合法。跨根移动会把
+            # 工作区外文件变成工作区内的单链接普通文件（st_nlink == 1），
+            # 绕过 F01 的硬链接止血并被宿主读取/导出。源与目标都必须在
+            # workspace / run_tmp 内。
+            denial = "sandbox denied rename"
+            if len(args) < 2:
+                raise PermissionError(denial)
+            src_fd = args[2] if len(args) > 2 else -1
+            dst_fd = args[3] if len(args) > 3 else -1
+            src_resolved = _audit_resolve_rename_path(args[0], src_fd, denial)
+            dst_resolved = _audit_resolve_rename_path(args[1], dst_fd, denial)
+            if not any(_is_within(src_resolved, root) for root in write_roots):
+                raise PermissionError(denial)
+            if not any(_is_within(dst_resolved, root) for root in write_roots):
+                raise PermissionError(denial)
             return
         if event != "open" or not args:
             return
@@ -433,9 +502,23 @@ def _extract_result(
         fallback_path = workspace_root / "_outputs" / "result.json"
         if fallback_path.is_file():
             try:
-                if fallback_path.stat().st_size <= max(max_result_json_bytes * 4, 1024 * 1024):
-                    raw_result = json.loads(fallback_path.read_text(encoding="utf-8"))
-                    has_result = True
+                with fallback_path.open("r", encoding="utf-8") as result_handle:
+                    result_stat = os.fstat(result_handle.fileno())
+                    # F01 止血：硬链接的 result.json 内容属于工作区外的另一个文件名
+                    # —— 显式读取错误标记，绝不作为结果带回。
+                    if result_stat.st_nlink > 1:
+                        return {"_result_read_error": "result.json is a hard link; content refused"}, False
+                    # F209 纵深：rename 会保留 birthtime；早于工作区根创建时间的
+                    # result.json 是被移入的外部文件，不作为结果带回。
+                    try:
+                        root_stat = os.stat(workspace_root)
+                    except OSError:
+                        root_stat = None
+                    if root_stat is not None and _stat_predates_root(result_stat, root_stat):
+                        return {"_result_read_error": "result.json predates the workspace; content refused"}, False
+                    if result_stat.st_size <= max(max_result_json_bytes * 4, 1024 * 1024):
+                        raw_result = json.loads(result_handle.read())
+                        has_result = True
             except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 return {"_result_read_error": str(exc)}, False
 
@@ -511,7 +594,23 @@ def main(argv: list[str]) -> int:
             target_path = Path(os.path.realpath(str(spec["target_path"])))
             if not target_path.is_relative_to(workspace_root):
                 raise PermissionError(f"Target script escapes workspace: {script_label}")
-            source = target_path.read_text(encoding="utf-8")
+            with target_path.open("r", encoding="utf-8") as script_handle:
+                # F01 止血：硬链接脚本的内容属于工作区外的另一个文件名 —— 对已打开
+                # 的描述符复核链接数，> 1 即不读不执行（fstat 而非路径 stat：检查
+                # 与打开之间路径可被换链）。
+                if os.fstat(script_handle.fileno()).st_nlink > 1:
+                    raise PermissionError(f"Target script is a hard link: {script_label}")
+                try:
+                    script_root_stat = os.stat(workspace_root)
+                except OSError:
+                    script_root_stat = None
+                if script_root_stat is not None and _stat_predates_root(
+                    os.fstat(script_handle.fileno()), script_root_stat
+                ):
+                    raise PermissionError(
+                        f"Target script predates the workspace (moved in?): {script_label}"
+                    )
+                source = script_handle.read()
             display_filename = str(target_path)
 
         module_globals = {

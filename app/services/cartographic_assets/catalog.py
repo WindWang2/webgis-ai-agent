@@ -256,9 +256,12 @@ def create_asset(
         if project is None:
             raise CartographicAssetError(
                 "asset_invalid_visibility", f"project {project_id} not found")
-        if not _project_accessible(project, creator_id, org_id):
+        # Review F255: creating/publishing a project-scoped asset is a project
+        # write; use the authoritative predicate (owner or same-org
+        # editor/admin with a live user row), never mere org read access.
+        if not _project_writable(db, project_id, creator_id, org_id):
             raise CartographicAssetForbiddenError(
-                f"project {project_id} not accessible to creator")
+                f"project {project_id} not writable by creator")
     elif project_id:
         raise CartographicAssetError(
             "asset_invalid_visibility",
@@ -291,12 +294,15 @@ def create_asset(
     return asset, version
 
 
-def _project_accessible(project: Any, user_id: Optional[str], org_id: Any) -> bool:
+def _project_writable(db: Any, project_id: str, user_id: Optional[str],
+                      org_id: Any) -> bool:
+    """Authoritative project write predicate (owner / same-org editor|admin)."""
     if user_id is None:
         return False
-    if project.owner_id is not None and str(project.owner_id) == str(user_id):
-        return True
-    return org_id is not None and project.org_id == org_id
+    from app.services.project_service import ProjectService
+
+    return ProjectService.get_project_for_write(
+        db, project_id, user_id, org_id) is not None
 
 
 def _insert_version(
@@ -609,6 +615,15 @@ def find_asset_references(asset_id: str, revision: Optional[int] = None,
     refs: List[Dict[str, Any]] = []
     scanned = 0
     truncated = False
+    unreadable_sessions = 0
+
+    def _result() -> Dict[str, Any]:
+        return {
+            "refs": refs,
+            "scanned_sessions": scanned,
+            "truncated": truncated,
+            "unreadable_sessions": unreadable_sessions,
+        }
 
     def _record(sid: str, layer_id: str) -> Optional[Dict[str, Any]]:
         if len(refs) >= 64:
@@ -637,9 +652,13 @@ def find_asset_references(asset_id: str, revision: Optional[int] = None,
             try:
                 data = json.loads(spec_path.read_text("utf-8"))
             except Exception:
+                # Review F225: an unreadable candidate cannot prove the
+                # version is unreferenced; count it so hard-delete refuses.
+                unreadable_sessions += 1
                 continue
             if not isinstance(data, dict):
-                # 合法 JSON 但非对象：与解析失败同面（不可读即跳过）。
+                # 合法 JSON 但非对象：与解析失败同面（无 layers 可扫；不阻断
+                # 既有契约，见 test_reference_scan_tolerates_non_object_mapspec_json）。
                 continue
             for layer in data.get("layers") or []:
                 if not isinstance(layer, dict):
@@ -650,8 +669,8 @@ def find_asset_references(asset_id: str, revision: Optional[int] = None,
                 layer_id = str(layer.get("id") or "")
                 if _binding_matches(binding) and \
                         _record(session_dir.name, layer_id) is None:
-                    return {"refs": refs, "scanned_sessions": scanned,
-                            "truncated": True}
+                    truncated = True
+                    return _result()
                 # 14a：类别绑定规则与其它资产回退同样占用版本（漏扫可删
                 # 正在使用的版本）—— 与 collect_symbol_asset_documents 同面。
                 cb = binding.get("category_binding")
@@ -659,8 +678,8 @@ def find_asset_references(asset_id: str, revision: Optional[int] = None,
                     for rule in cb.get("map") or []:
                         if _binding_matches(rule) and \
                                 _record(session_dir.name, layer_id) is None:
-                            return {"refs": refs, "scanned_sessions": scanned,
-                                    "truncated": True}
+                            truncated = True
+                            return _result()
                     if str(cb.get("other_mode") or "") == "fallback_asset":
                         other = {
                             "asset_id": cb.get("other_asset"),
@@ -668,9 +687,9 @@ def find_asset_references(asset_id: str, revision: Optional[int] = None,
                         }
                         if _binding_matches(other) and \
                                 _record(session_dir.name, layer_id) is None:
-                            return {"refs": refs, "scanned_sessions": scanned,
-                                    "truncated": True}
-    return {"refs": refs, "scanned_sessions": scanned, "truncated": truncated}
+                            truncated = True
+                            return _result()
+    return _result()
 
 
 def delete_asset_version(
@@ -696,6 +715,16 @@ def delete_asset_version(
             "asset_in_use",
             f"被 {len(scan['refs'])} 个会话图层引用（如 {scan['refs'][0]['session_id']}）"
             "；请改用 retire（钉版本重放仍可读）")
+    # Review F225: an incomplete scan (session cap / reference cap / unreadable
+    # mapspec candidate) cannot prove the version is unused — refuse the
+    # irreversible hard delete instead of treating refs=[] as "unused".
+    if scan["truncated"] or scan.get("unreadable_sessions"):
+        raise CartographicAssetError(
+            "asset_reference_scan_truncated",
+            f"引用扫描不完整（scanned={scan['scanned_sessions']}, "
+            f"truncated={scan['truncated']}, "
+            f"unreadable={scan.get('unreadable_sessions', 0)}）；"
+            "无法确认版本未被引用，拒绝硬删除；请改用 retire")
     db.delete(version)
     db.flush()
     return {
@@ -703,6 +732,7 @@ def delete_asset_version(
         "reference_scan": {
             "scanned_sessions": scan["scanned_sessions"],
             "truncated": scan["truncated"],
+            "unreadable_sessions": scan.get("unreadable_sessions", 0),
         },
     }
 

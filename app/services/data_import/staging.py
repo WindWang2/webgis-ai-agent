@@ -346,6 +346,37 @@ def _enforce_session_batch_cap(
         expire_batch(state.batch_id, data_dir=data_dir)
 
 
+def enforce_session_batch_cap_for_new_batch(
+    session_id: str, *, data_dir: Optional[str] = None
+) -> None:
+    """创建路径的原子配额前置检查：为新批次腾出席位，否则 typed 拒绝。
+
+    list 路径的 ``_enforce_session_batch_cap`` 只在读取时清理；创建路径此前
+    从不检查，同一会话可连续落盘 21+ 批。此处在调用方会话锁内、落盘前
+    清理最旧可淘汰批次；若剩余活跃批次（含 COMMITTING）仍无席位则拒绝。
+    """
+    from app.services.data_import.models import BATCH_TERMINAL, BatchStatus
+
+    states = list_batch_states(session_id, data_dir=data_dir)
+    active = [s for s in states if s.status not in BATCH_TERMINAL]
+    overflow = len(active) + 1 - budgets.MAX_BATCHES_PER_SESSION
+    if overflow <= 0:
+        return
+    expirable = sorted(
+        (s for s in active if s.status != BatchStatus.COMMITTING),
+        key=lambda s: s.created_at,
+    )
+    for state in expirable[:overflow]:
+        expire_batch(state.batch_id, data_dir=data_dir)
+        active.remove(state)
+    if len(active) + 1 > budgets.MAX_BATCHES_PER_SESSION:
+        raise StagingError(
+            "SESSION_BATCH_QUOTA_EXCEEDED",
+            f"会话活跃批次已达上限 {budgets.MAX_BATCHES_PER_SESSION}"
+            "（含提交中批次）",
+        )
+
+
 def delete_batch(batch_id: str, *, data_dir: Optional[str] = None) -> bool:
     """删除 staging（未提交文件清理；已提交产物 ref 归 SessionStore，不在此时删）。"""
     if not valid_batch_id(batch_id):

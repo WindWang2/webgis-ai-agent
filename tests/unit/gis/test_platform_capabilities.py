@@ -58,7 +58,9 @@ PLATFORM_BINDINGS = {
         "webgis_dorling_cartogram_export",
         # 674d5514a（#2462 Open-5）：worldbank_choropleth 声明
         # capabilities=("thematic_cartography",) 进入平台绑定投影。
-        "worldbank_choropleth"],
+        "worldbank_choropleth",
+        # P3 测地覆加：GeoJSON 产物经既有图层事务挂载。
+        "geodesy_overlay"],
     "map_export_publishing": [
         "export_batch_maps", "export_thematic_map",
         "webgis_cartography_status", "webgis_compile_maplibre",
@@ -74,9 +76,9 @@ PLATFORM_BINDINGS = {
         "map_local_yearbook_choropleth"],
     "data_source_pipeline": [
         "aggregate_dataset", "attribute_filter", "connect_data_source",
-        "describe_dataset", "inspect_data_source", "manage_analysis_asset",
-        "plan_data_query", "query_dataset", "refresh_data_source",
-        "search_spatial_catalog"],
+        "describe_dataset", "fetch_external_json", "inspect_data_source",
+        "manage_analysis_asset", "plan_data_query", "query_dataset",
+        "refresh_data_source", "search_spatial_catalog"],
     "plan_workflow_orchestration": [
         "cancel_execution_run", "execute_execution_plan", "execute_plan",
         "get_execution_run", "get_plan_status", "propose_plan",

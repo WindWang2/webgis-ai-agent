@@ -82,6 +82,23 @@ interface MockCounters {
   sceneBodies: Array<Record<string, unknown>>;
 }
 
+/**
+ * 确定性静息窗（ADR-0146：旅程自有确定性等待）：scene-sync 计数跨连续
+ * 探测（间隔 500ms）不再增长才算收敛，替代原 600/800/700ms 固定盲等
+ * ——收敛即等待、有界超时（15s）暴露真实未收敛，而不是撞运气。
+ */
+async function expectSceneSyncsSettled(counters: MockCounters): Promise<number> {
+  let last = -1;
+  let stableProbes = 0;
+  await expect.poll(async () => {
+    const now = counters.sceneSyncs;
+    stableProbes = now === last ? stableProbes + 1 : 0;
+    last = now;
+    return stableProbes;
+  }, { timeout: 15_000, intervals: [500] }).toBeGreaterThanOrEqual(2);
+  return last;
+}
+
 async function seedComparison(page: Page): Promise<MockCounters> {
   const world = defaultWorld();
   world.sessionDetail.session_id = SESSION_ID;
@@ -304,10 +321,11 @@ test.describe('journey-61 real MapLibre comparison (MOCK API lane)', () => {
     const mapApp = page.getByRole('application', { name: /地图画布/ });
     for (let i = 0; i < 6; i += 1) await mapApp.press(i % 2 === 0 ? 'ArrowRight' : 'ArrowUp');
     await expect.poll(() => counters.sceneSyncs, { timeout: 10_000 }).toBeGreaterThan(0);
-    await page.waitForTimeout(600);
-    const settledApi = counters.sceneSyncs;
+    // 两个确定性静息窗（原 600ms/800ms 盲等）：连续探测无新增 scene-sync
+    // 才算收敛，再取快照证明输入停止后有界。
+    const settledApi = await expectSceneSyncsSettled(counters);
     const settledResources = await measureComparison(page, settledApi);
-    await page.waitForTimeout(800);
+    await expectSceneSyncsSettled(counters);
     const later = await measureComparison(page, counters.sceneSyncs);
     expect(counters.sceneSyncs).toBe(settledApi);
     expect(later.resources - settledResources.resources).toBeLessThanOrEqual(8);
@@ -366,8 +384,15 @@ test.describe('journey-61 real MapLibre comparison (MOCK API lane)', () => {
       });
     }
 
-    await page.waitForTimeout(700);
-    const afterClose = await measureComparison(page, counters.sceneSyncs);
+    // 拆卸静息窗（原 700ms 盲等）：轮询直到 attached 监听回落到闭态预算
+    // （baseline+2）内——确定性收敛；真实泄漏以 poll 超时暴露，不靠固定
+    // 窗口撞运气。
+    let afterClose: ComparisonSnapshot = baseline;
+    await expect.poll(async () => {
+      afterClose = await measureComparison(page, counters.sceneSyncs);
+      return afterClose.attachedDomListeners;
+    }, { timeout: 15_000, intervals: [250, 500, 1_000] })
+      .toBeLessThanOrEqual(baseline.attachedDomListeners + 2);
     const report = buildStressReport({
       cycles: timings, baseline, firstOpen: firstOpen!, finalOpen: finalOpen!,
       afterClose, openSnapshots, closedSnapshots,

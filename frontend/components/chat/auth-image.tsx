@@ -1,15 +1,18 @@
 'use client';
 import { useT } from '@/lib/i18n/useT';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { apiFetchBlob } from '@/lib/api/transport';
 import { isProtectedDownloadUrl } from '@/lib/api/authenticated-download';
 import { isFirstPartyUrl, toApiPath } from '@/lib/api/first-party';
+import { getSessionIdentitySnapshot, subscribeSessionIdentity } from '@/lib/store/session-identity';
 
 interface AuthImageProps {
   src: string;
   alt?: string;
   className?: string;
+  /** F232：匿名会话所有者凭证；缺省从活动会话身份读取。 */
+  ownerToken?: string | null;
 }
 
 /**
@@ -47,12 +50,19 @@ function externalHost(src: string): string {
   }
 }
 
-export function AuthImage({ src, alt, className }: AuthImageProps) {
+export function AuthImage({ src, alt, className, ownerToken }: AuthImageProps) {
   const t = useT();
   const [externalApproved, setExternalApproved] = useState(false);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const objectUrlRef = useRef<string | null>(null);
+  // F232：匿名会话下载需要 X-Session-Token；订阅活动会话身份，令牌变化时重取。
+  const sessionOwnerToken = useSyncExternalStore(
+    subscribeSessionIdentity,
+    () => getSessionIdentitySnapshot().ownerToken,
+    () => undefined,
+  );
+  const effectiveOwnerToken = ownerToken !== undefined ? ownerToken : sessionOwnerToken;
 
   const needsAuth = isProtectedDownloadUrl(src);
   // apiFetchBlob's buildRequest prepends API_BASE — hand it the origin-
@@ -64,7 +74,10 @@ export function AuthImage({ src, alt, className }: AuthImageProps) {
     let cancelled = false;
     setFailed(false);
     setObjectUrl(null);
-    apiFetchBlob(path)
+    const request = effectiveOwnerToken
+      ? apiFetchBlob(path, { ownerToken: effectiveOwnerToken })
+      : apiFetchBlob(path);
+    request
       .then(({ blob }) => {
         if (cancelled) return;
         const url = URL.createObjectURL(blob);
@@ -81,7 +94,7 @@ export function AuthImage({ src, alt, className }: AuthImageProps) {
         objectUrlRef.current = null;
       }
     };
-  }, [path, needsAuth]);
+  }, [path, needsAuth, effectiveOwnerToken]);
 
   if (!needsAuth) {
     if (!isTrustedImageSrc(src) && !externalApproved) {

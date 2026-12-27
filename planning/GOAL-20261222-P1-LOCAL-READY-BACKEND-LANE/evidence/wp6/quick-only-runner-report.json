@@ -1,0 +1,72 @@
+{
+ "lane": "quick",
+ "lanes_run": [
+  "quick"
+ ],
+ "all_ok": true,
+ "total_s": 282.0,
+ "lanes": [
+  {
+   "lane": "quick",
+   "title": "quick（质量红线 + 漂移 + 生成物一致性）",
+   "ok": true,
+   "flake_recovered": 0,
+   "steps": [
+    {
+     "command": "/home/kevin/projects/webgis/wt-20261222-p1/.venv/bin/python -m pytest tests/quality/ --no-cov -q --timeout=60 --timeout-method=thread -p no:cacheprovider",
+     "exit": 0,
+     "elapsed_s": 251.2,
+     "tail": "    if not getattr(ds, \"is_tiled\", False):\n\ntests/quality/test_scientific_regression.py::test_zero_variance_kriging_constant_surface_with_disclosure\n  /home/kevin/projects/webgis/wt-20261222-p1/app/lib/geo_analysis/kriging.py:1271: RuntimeWarning: divide by zero encountered in divide\n    (fold_err / np.sqrt(np.maximum(res.variances, 0.0))).tolist())\n\ntests/quality/test_scientific_regression.py::test_zero_variance_kriging_constant_surface_with_disclosure\n  /home/kevin/projects/webgis/wt-20261222-p1/app/lib/geo_analysis/kriging.py:1271: RuntimeWarning: invalid value encountered in divide\n    (fold_err / np.sqrt(np.maximum(res.variances, 0.0))).tolist())\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n551 passed, 7 skipped, 36 warnings in 246.01s (0:04:06)"
+    },
+    {
+     "command": "/home/kevin/projects/webgis/wt-20261222-p1/.venv/bin/python scripts/gen_trace_certification.py --check",
+     "exit": 0,
+     "elapsed_s": 0.4,
+     "tail": "trace certification up to date"
+    },
+    {
+     "command": "/home/kevin/projects/webgis/wt-20261222-p1/.venv/bin/python scripts/gen_resource_certification.py --check",
+     "exit": 0,
+     "elapsed_s": 0.2,
+     "tail": "certification tables up to date"
+    },
+    {
+     "command": "/home/kevin/projects/webgis/wt-20261222-p1/.venv/bin/python scripts/gen_determinism_certification.py --check",
+     "exit": 0,
+     "elapsed_s": 0.2,
+     "tail": "determinism certification up to date"
+    },
+    {
+     "command": "/home/kevin/projects/webgis/wt-20261222-p1/.venv/bin/python scripts/gen_quality_report.py --check",
+     "exit": 0,
+     "elapsed_s": 0.0,
+     "tail": "quality report up to date"
+    },
+    {
+     "command": "/home/kevin/projects/webgis/wt-20261222-p1/.venv/bin/python scripts/check_generated_staleness.py",
+     "exit": 0,
+     "elapsed_s": 0.2,
+     "tail": "generated artifacts up to date (input fingerprints match)"
+    },
+    {
+     "command": "/home/kevin/projects/webgis/wt-20261222-p1/.venv/bin/python scripts/check_integration_preflight.py",
+     "exit": 0,
+     "elapsed_s": 1.0,
+     "tail": "integration preflight: PASS（0.905s）\n  [ok] ownership_structure\n  [ok] ownership_artifact_parity\n  [ok] migration_heads\n  [ok] adr_watermark\n  [ok] generated_staleness\n  [ok] generated_hand_edits"
+    },
+    {
+     "command": "/home/kevin/projects/webgis/wt-20261222-p1/.venv/bin/python scripts/gen_frontend_behavior.py --check",
+     "exit": 0,
+     "elapsed_s": 0.3,
+     "tail": "ok: 2 behaviors"
+    },
+    {
+     "command": "/home/kevin/projects/webgis/wt-20261222-p1/.venv/bin/python scripts/gen_release_readiness.py --check",
+     "exit": 0,
+     "elapsed_s": 28.4,
+     "tail": "ok: verdict=NOT-READY"
+    }
+   ]
+  }
+ ]
+}

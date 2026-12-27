@@ -6,6 +6,7 @@ import { GraduatedLegend } from './legends/graduated-legend';
 import { ContinuousLegend } from './legends/continuous-legend';
 import { CategoricalLegend } from './legends/categorical-legend';
 import { DivergentLegend } from './legends/divergent-legend';
+import { BivariateLegend } from './legends/bivariate-legend';
 
 
 import { devOnly } from "@/lib/utils/logger";
@@ -14,11 +15,13 @@ interface Props {
   onFilterChange?: (visibleBreaks: number[][]) => void;
   /** qa-openapi-b2（Open-7/8）：categorical 图例点击过滤（可见键集上行）。 */
   onFilterKeysChange?: (visibleKeys: (string | number | boolean)[]) => void;
+  /** R4 评审 F206：categorical 图例的受控可见键集（父面板当前过滤态；透传）。 */
+  activeFilterKeys?: (string | number | boolean)[];
   /** G40：同层符号资产绑定（类别/统一 swatch 同语义消费；缺席不变） */
   symbolAsset?: Record<string, unknown> | null;
 }
 
-export const ThematicLegend = React.memo(function ThematicLegend({ spec, onFilterChange, onFilterKeysChange, symbolAsset }: Props) {
+export const ThematicLegend = React.memo(function ThematicLegend({ spec, onFilterChange, onFilterKeysChange, activeFilterKeys, symbolAsset }: Props) {
   if (!spec) return null;
   switch (spec.type) {
     case 'graduated':
@@ -26,22 +29,14 @@ export const ThematicLegend = React.memo(function ThematicLegend({ spec, onFilte
     case 'continuous':
       return <ContinuousLegend spec={spec} />;
     case 'categorical':
-      return <CategoricalLegend spec={spec} symbolAsset={symbolAsset} onFilterKeysChange={onFilterKeysChange} />;
+      return <CategoricalLegend spec={spec} symbolAsset={symbolAsset} onFilterKeysChange={onFilterKeysChange} activeFilterKeys={activeFilterKeys} />;
     case 'divergent':
       return <DivergentLegend spec={spec} />;
     case 'bivariate':
       // V4：双变量色阵 —— map-components/legends.tsx 的 BivariateMatrix
-      // 是 chrome 组件渲染器；此处 chat 结果卡路径用同一 3×3 网格形态。
-      return (
-        <div className="flex flex-col gap-1">
-          <div className="grid gap-px" style={{ gridTemplateColumns: `repeat(${spec.n}, 16px)` }}>
-            {spec.colors.map((c, i) => (
-              <span key={i} className="h-4 w-4" style={{ background: c }} />
-            ))}
-          </div>
-          <div className="text-xs text-muted">→{spec.label_a} / ↑{spec.label_b}</div>
-        </div>
-      );
+      // 是 chrome 组件渲染器；此处 HUD/legend-stack 路径交互式（qa-classic-gis
+      // Open-13：点击格独处过滤，onFilterKeysChange 与 categorical 同一通道）。
+      return <BivariateLegend spec={spec} onFilterKeysChange={onFilterKeysChange} />;
     case 'reliability_dual_channel':
       // G41：chat 结果卡路径也给出误差量名/单位/level 与缺失，不伪造信心。
       return (

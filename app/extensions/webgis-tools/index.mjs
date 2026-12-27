@@ -823,6 +823,35 @@ export default function webgisToolsExtension(pi) {
   };
   let strictFallbackEngaged = false;
 
+  // ADR-0362（v1.11.0 消费一）：ToolDefinition.directCallError —— 模型直呼
+  // 本轮未装载的注册工具时，由常驻 active 的前门 direct 工具给出指引文本，
+  // 替代上游默认 `Tool <name> not found`（v1.11.0 正式扩展 API；
+  // ToolLoadout.declared = 本轮已声明面，回合中被 tool_search 装载的工具
+  // 已在 declared 里 → 按 API 契约答 undefined 让位）。只答宿主 dump 内
+  // exposure "deferred" 的长尾（webgis_execute 代理 / tool_search 发现
+  // 两条既有通道都可达）；未知名（vendor 内置/纯幻觉）返回 undefined =
+  // 上游默认文本，语义零外溢。
+  const deferredByDump = new Map(
+    nativeTools
+      .filter((tool) => tool?.name && tool.exposure === "deferred")
+      .map((tool) => [tool.name, tool]),
+  );
+  const directCallErrorForRegistry = (toolName, loadout) => {
+    if (typeof toolName !== "string" || toolName.length === 0) return undefined;
+    const declared = Array.isArray(loadout?.declared) ? loadout.declared : [];
+    if (declared.some((t) => t && t.name === toolName)) return undefined;
+    if (!deferredByDump.has(toolName)) return undefined;
+    // 指引只给 tool_search 激活路径 —— webgis_execute 代理拒绝已注册
+    // 工具（native_wrap_rejected，QA Case 6 r11 实测语义），文案与该
+    // 拒绝路径同源：先 tool_search 激活，装载后按名直呼。
+    return (
+      `Tool ${JSON.stringify(toolName)} is registered in this project but not `
+      + `loaded this turn: first activate it with tool_search {"query": `
+      + `${JSON.stringify(toolName)}}; after it is loaded, call `
+      + `${JSON.stringify(toolName)} directly with its own arguments.`
+    );
+  };
+
   for (const tool of nativeTools) {
     if (!tool?.name) continue;
     const toolFingerprint = toolFingerprints.get(tool.name);
@@ -854,6 +883,12 @@ export default function webgisToolsExtension(pi) {
       },
     };
     if (tool.exposure) registration.exposure = tool.exposure;
+    // ADR-0362：direct 前门常驻 active —— 由它代言 deferred 长尾的直呼
+    // 指引（见 directCallErrorForRegistry 头注）；非 direct 不挂（本轮
+    // 不 active 的工具不会被上游询问，挂了也是死代码）。
+    if (tool.exposure === "direct") {
+      registration.directCallError = directCallErrorForRegistry;
+    }
     if (tool.namespace && typeof tool.namespace === "object") {
       registration.namespace = tool.namespace;
     }
@@ -887,6 +922,10 @@ export default function webgisToolsExtension(pi) {
     ].join("\n"),
     // 代理可派发读写混合的长尾 —— readOnlyHint 未知即缺席（保守语义）。
     exposure: "direct",
+    // ADR-0362 review P2-e：webgis_execute 是第 8 个常驻 active 的 direct
+    // 面 —— 同挂 directCallError，直呼未装载 deferred 工具时与其他前门
+    // 工具同样给出 tool_search 激活指引（不留死槽）。
+    directCallError: directCallErrorForRegistry,
     promptSnippet:
       "Long-tail GIS via webgis_execute(toolName, arguments) — only for tool names absent from your tool list. First for 分布/密度: webgis_map_intent {query}. After map changes only: webgis_cartography_status {}.",
     promptGuidelines: [

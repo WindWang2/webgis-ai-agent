@@ -133,6 +133,35 @@ _PUBLIC_DATA_HOSTS_BUILTIN = frozenset({
     "api.gbif.org",                  # GBIF 生物多样性观测
     "api.worldbank.org",             # 世界银行指标
     "api.open-meteo.com",            # Open-Meteo 实时气象
+    "air-quality-api.open-meteo.com",  # Open-Meteo 空气质量（PM2.5/AQI 批量，独立子域）
+    "api.unhcr.org",                 # UNHCR 全球难民/庇护人口统计（免 Key 公开人道主义数据）
+    "valhalla1.openstreetmap.de",      # Valhalla 公开路由实例（真实路网等时圈/矩阵）
+    "data.cityofnewyork.us",         # NYC Open Data Socrata（311 投诉等市政公开数据）
+    "restcountries.com",             # REST Countries 国家指标（人口/面积/centroid 公开数据）
+    "*.open-meteo.com",              # Open-Meteo 全子域族（marine/archive/ensemble/climate/flood 等）
+    "api.waterdata.usgs.gov",        # USGS 新一代 OGC API（latest-continuous/continuous 水文）
+    "waterdata.usgs.gov",            # USGS OGC API 裸域
+    "waterservices.usgs.gov",        # USGS legacy Water Services IV
+    "volcanoes.usgs.gov",            # USGS 监测火山 API
+    "api.adsb.lol",                  # adsb.lol 实时 ADS-B 航班（OpenSky 免 Key 替代）
+    "adsb.lol",                      # adsb.lol 裸域
+    "api.airplanes.live",            # airplanes.live ADS-B 镜像
+    "opensky-network.org",           # OpenSky 官方（spec 原始源，网络层另受地区可达性约束）
+    "api.opensky-network.org",       # OpenSky API 子域
+    "api.census.gov",                # US Census 数据 API
+    "tigerweb.geo.census.gov",       # Census TIGERweb 边界服务
+    "www2.census.gov",               # Census 批量文件分发
+    "api.censusreporter.org",        # Census Reporter 免 Key ACS 镜像
+    "www.submarinecablemap.com",     # TeleGeography 海底光缆公开数据
+    "submarinecablemap.com",         # 裸域
+    "data.unesco.org",               # UNESCO WHC Opendatasoft API
+    "api.water.usgs.gov",            # USGS NLDI 水文网络链接（流域/上下游溯源，Case-21）
+    "services.swpc.noaa.gov",        # NOAA SWPC 空间天气（极光格网/Kp 指数，Case-23）
+    "api.tidesandcurrents.noaa.gov",  # NOAA CO-OPS 验潮（实测水位/天文潮预报，Case-24）
+    "ec.europa.eu",                  # Eurostat 统计 REST API（Case-25）
+    "gisco-services.ec.europa.eu",   # GISCO NUTS 边界分发（Case-25）
+    "macrostrat.org",                # Macrostrat 地质 API（Case-22）
+    "tiles.macrostrat.org",          # Macrostrat 地质矢量/栅格瓦片（Case-22）
     "api.rainviewer.com",            # RainViewer 雷达瓦片元数据
     "tilecache.rainviewer.com",      # RainViewer 雷达回波瓦片
     "www.rainviewer.com",            # RainViewer 官方 dBZ→颜色表
@@ -141,6 +170,9 @@ _PUBLIC_DATA_HOSTS_BUILTIN = frozenset({
     "overpass-api.de",               # OSM Overpass（主）
     "overpass.kumi.systems",         # OSM Overpass（镜像）
     "overpass.private.coffee",       # OSM Overpass（镜像）
+    "maps.mail.ru",                  # OSM Overpass（全球镜像，mail.ru 托管——
+                                     # qa-rep5 实证 de 主端 IP 级 406 封禁时
+                                     # 唯一存活的全球全量实例）
     "raw.githubusercontent.com",      # 公开数据 / 矢量边界 CDN
     "unpkg.com",                     # 公开数据集 CDN（Natural Earth 等）
     "cdn.jsdelivr.net",              # 公开数据集 CDN
@@ -177,6 +209,22 @@ def _host_in_public_data(hostname_lower: str) -> bool:
         elif hostname_lower == host:
             return True
     return False
+
+
+def public_data_hosts() -> frozenset:
+    """内置公开数据源主机 ∪ ``DATA_FABRIC_PUBLIC_HOSTS`` 环境扩展（只读投影）。
+
+    P3 收口（ADR-0357）：``fetch_external_json`` 的取数白名单门以此为唯一
+    事实源——默认不扩大（扩面属运维配置：env 追加）；清单内容被
+    ``tests/unit/test_public_fetch_boundary.py`` 逐项钉住，任何扩大多数
+    都必须同时改测试。
+    """
+    return _public_data_hosts()
+
+
+def is_public_data_host(hostname: str) -> bool:
+    """主机名（精确或 ``*.suffix`` 通配）是否在公开取数白名单内。"""
+    return _host_in_public_data((hostname or "").lower().strip("."))
 
 
 def _public_source_fake_ip_allowed(hostname_lower: str, ip_str: str) -> bool:

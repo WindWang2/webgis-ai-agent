@@ -197,9 +197,47 @@ async def _collect_import(session_id: str) -> List[Dict[str, object]]:
     return rows
 
 
-async def _collect_delivery(session_id: str) -> List[Dict[str, object]]:
+def _chapter_data_refs(chapter: Optional[Dict[str, object]]) -> set:
+    """当前章节的活跃数据 ref（分析/数据/图层 bound_ref，有界）。"""
+    refs: set = set()
+    if not isinstance(chapter, dict):
+        return refs
+    for key in ("analysis_steps", "data_requirements", "map_layers"):
+        rows = chapter.get(key)
+        if not isinstance(rows, list):
+            continue
+        for row in rows[:64]:
+            if not isinstance(row, dict):
+                continue
+            ref = str(row.get("bound_ref") or "").strip()
+            if ref:
+                refs.add(ref[:96])
+    return refs
+
+
+def _delivery_source_ref(params: Dict[str, object]) -> str:
+    """交付任务 parameters → source ref（与 data_delivery._source_refs 同源）。"""
+    spec = _dict(params.get("spec"))
+    source = _dict(spec.get("source"))
+    ref = str(source.get("ref") or source.get("table_ref") or "").strip()
+    if not ref and source.get("artifact_id"):
+        ref = f"artifact:{source.get('artifact_id')}"
+    return ref[:96]
+
+
+async def _collect_delivery(
+    session_id: str,
+    *,
+    goal_id: str = "",
+    chapter_refs: Optional[set] = None,
+    goal_started_at: Optional[float] = None,
+) -> List[Dict[str, object]]:
     """G18 交付回执（AnalysisTask 按 session 过滤 + 既有 get_delivery_job
-    授权 —— 授权不放宽：匿名会话/无权任务 → 诚实缺席）。"""
+    授权 —— 授权不放宽：匿名会话/无权任务 → 诚实缺席）。
+
+    F223：回执必须绑定当前目标身份（目标开始时间 / 显式 goal_id）与当前
+    数据源 ref —— 同会话旧目标的完成回执不得背书新目标未交付。
+    """
     rows: List[Dict[str, object]] = []
     try:
         from app.core.database import SessionLocal
@@ -207,7 +245,15 @@ async def _collect_delivery(session_id: str) -> List[Dict[str, object]]:
         from app.services.data_delivery import service as dl_service
         from app.services.data_delivery.source_resolver import DeliveryActor
 
-        def _query() -> Tuple[List[str], Optional[str]]:
+        refs = set(chapter_refs or ())
+        try:
+            start_ts = float(goal_started_at) if goal_started_at else 0.0
+        except (TypeError, ValueError):
+            start_ts = 0.0
+
+        def _query() -> Tuple[
+            List[Tuple[str, Optional[float], Dict[str, object]]], Optional[str]
+        ]:
             with SessionLocal() as db:
                 conv = db.query(Conversation).filter(
                     Conversation.id == session_id).first()
@@ -219,27 +265,68 @@ async def _collect_delivery(session_id: str) -> List[Dict[str, object]]:
                     AnalysisTask.session_id == session_id,
                 ).order_by(AnalysisTask.created_at.desc()).limit(
                     FAMILY_BUDGETS["delivery"]).all()
-                return ([str(r.id) for r in records],
-                        str(conv.user_id))
+                jobs: List[Tuple[str, Optional[float], Dict[str, object]]] = []
+                for r in records:
+                    created_ts: Optional[float] = None
+                    if r.created_at is not None:
+                        try:
+                            created_ts = r.created_at.timestamp()
+                        except Exception:  # noqa: BLE001 — 时间不可解析 → 不用于过滤
+                            created_ts = None
+                    params = r.parameters if isinstance(r.parameters, dict) else {}
+                    # 目标身份：当前目标开始之后创建的任务才可能属于当前目标。
+                    if start_ts and created_ts is not None and \
+                            created_ts < start_ts - 0.001:
+                        continue
+                    job_goal = str(params.get("goal_id") or "").strip()
+                    if goal_id and job_goal and job_goal != goal_id:
+                        continue
+                    src_ref = _delivery_source_ref(params)
+                    # 当前目标有明确数据 ref 时，回执必须来自其中之一；无
+                    # 源身份的回执不能证明属于当前目标 → fail-closed 缺席。
+                    if refs:
+                        if not src_ref or src_ref not in refs:
+                            continue
+                    jobs.append((str(r.id), created_ts, params))
+                return jobs, str(conv.user_id)
 
-        job_ids, conv_user = await asyncio.to_thread(_query)
-        if not job_ids or not conv_user:
+        jobs, conv_user = await asyncio.to_thread(_query)
+        if not jobs or not conv_user:
             return []
         actor = DeliveryActor(user_id=conv_user)
-        for job_id in job_ids:
+        for job_id, created_ts, params in jobs:
             try:
                 view = await dl_service.get_delivery_job(job_id, actor)
             except Exception:  # noqa: BLE001 — 无权/损坏 → 该 job 缺席
                 continue
+            base: Dict[str, object] = {
+                "job_id": str(getattr(view, "job_id", job_id))[:64],
+            }
+            if goal_id:
+                base["goal_id"] = goal_id[:64]
+            src_ref = _delivery_source_ref(params)
+            if src_ref:
+                base["source_ref"] = src_ref[:96]
+            src_fp = str(params.get("source_fingerprint") or "").strip()
+            if src_fp:
+                base["source_fingerprint"] = src_fp[:64]
+            if created_ts is not None:
+                try:
+                    from datetime import datetime, timezone
+
+                    base["created_at"] = datetime.fromtimestamp(
+                        created_ts, timezone.utc).isoformat()[:40]
+                except Exception:  # noqa: BLE001 — 时间投影失败仅少一键
+                    pass
             receipt = getattr(view, "receipt", None)
             if receipt is None:
                 # job 未完成/回执缺席 —— job 状态本身仍是事实（A19）。
-                rows.append({
-                    "delivery_id": "", "job_id": str(getattr(view, "job_id",
-                                                            job_id))[:64],
+                base.update({
+                    "delivery_id": "",
                     "format": str(getattr(view, "format", "") or "")[:16],
                     "status": str(getattr(view, "status", "") or "")[:16],
                 })
+                rows.append(base)
                 continue
             dump = _model_dump(receipt) or _dict(receipt)
             row = _project(dump, (
@@ -251,6 +338,9 @@ async def _collect_delivery(session_id: str) -> List[Dict[str, object]]:
             source = _dict(dump.get("source"))
             row["source_revision"] = str(
                 source.get("content_revision") or "")[:64]
+            source_fp = str(source.get("content_fingerprint") or "").strip()
+            if source_fp:
+                row["source_fingerprint"] = source_fp[:64]
             scope = _dict(dump.get("scope"))
             row["scope_subset_of_selection"] = bool(
                 scope.get("subset_of_selection"))
@@ -258,6 +348,7 @@ async def _collect_delivery(session_id: str) -> List[Dict[str, object]]:
             row["scope_missing_ids"] = (
                 [str(m)[:64] for m in missing[:8]]
                 if isinstance(missing, list) else [])
+            row.update(base)
             rows.append(row)
     except Exception:  # noqa: BLE001 — DB/服务缺席 → 族置空（诚实缺席）
         logger.debug("[GoalReceipts] delivery collect failed session=%s",
@@ -335,10 +426,14 @@ async def _collect_refresh(chapter: Dict[str, object]) -> List[Dict[str, object]
 async def collect_capability_receipts(
     session_id: str,
     chapter: Optional[Dict[str, object]],
+    *,
+    goal_started_at: Optional[float] = None,
 ) -> Dict[str, object]:
     """会话权威回执 → 有界 bundle（finalizer 锁外预取；每族独立开路）。
 
     任何一族失败不影响其余族；全关（kill switch）→ empty(disabled=True)。
+    ``goal_started_at``（可选）：当前目标开始时间（SessionPlan.created_at）
+    —— 交付回执按此过滤旧目标任务（F223）。
     """
     if not adapters_enabled():
         return empty_bundle(session_id, disabled=True,
@@ -349,12 +444,24 @@ async def collect_capability_receipts(
     chapter = chapter if isinstance(chapter, dict) else {}
     families: Dict[str, List[Dict[str, object]]] = {}
     notes: List[str] = []
+    goal_id = ""
+    chapter_refs: set = set()
+    if chapter:
+        try:
+            from .requirements import _goal_id
+
+            goal_id = _goal_id(chapter)
+        except Exception:  # noqa: BLE001 — 目标身份缺席 → 回执按旧行为收集
+            goal_id = ""
+        chapter_refs = _chapter_data_refs(chapter)
 
     collectors = (
         ("edit", lambda: _collect_edit(session_id)),
         ("compute", lambda: _collect_compute(session_id)),
         ("import", lambda: _collect_import(session_id)),
-        ("delivery", lambda: _collect_delivery(session_id)),
+        ("delivery", lambda: _collect_delivery(
+            session_id, goal_id=goal_id, chapter_refs=chapter_refs,
+            goal_started_at=goal_started_at)),
         ("raster", lambda: _collect_raster(session_id)),
         ("refresh", lambda: _collect_refresh(chapter)),
     )
@@ -488,6 +595,7 @@ def receipt_evidence_rows(
         row = _dict(row)
         fmt = str(row.get("format") or "").strip().lower()
         job_id = str(row.get("job_id") or "")[:48]
+        delivery_id = str(row.get("delivery_id") or "")[:32]
         if not fmt and not job_id:
             continue
         status = str(row.get("status") or "").strip().lower()
@@ -495,13 +603,20 @@ def receipt_evidence_rows(
             "completed": EvidenceStatus.PRESENT,
             "failed": EvidenceStatus.FAILED,
         }.get(status, EvidenceStatus.ABSENT)  # cancelled/queued/running → absent
+        # F223：证据 id 绑定 job/delivery 身份（同格式旧失败/新成功不再
+        # 塌缩成同一 id 互相覆盖）；ref=job_id 供语义闸精确取行。
+        identity = job_id or delivery_id
+        ev_id = f"export_receipt:delivery:{fmt or 'delivery'}"
+        if identity:
+            ev_id = f"{ev_id}:{identity}"
         out.append(GoalEvidence(
-            id=f"export_receipt:delivery:{fmt or job_id}"[:64],
+            id=ev_id[:64],
             kind=EvidenceKind.EXPORT_RECEIPT,
             evidence_class=EvidenceClass.DETERMINISTIC,
             status=evidence_status,
             source="data_delivery:receipt",
-            revision="",  # dataset 修订空间 ≠ MapSpec 修订空间 —— 不交叉比陈旧
+            # 内容哈希进入证据 revision（绑定当前交付内容身份，F223）。
+            revision=str(row.get("content_sha256") or "")[:64],
             ref=job_id,
             detail=(f"delivery: fmt={fmt} rows={row.get('row_count')} "
                     f"sha256={str(row.get('content_sha256') or '')[:16]} "

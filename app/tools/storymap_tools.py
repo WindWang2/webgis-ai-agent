@@ -67,6 +67,15 @@ def register_storymap_tools(registry: ToolRegistry) -> None:
         result_size_policy="inline_small",
         data_mutations=("artifact_write",),
         failure_modes=("invalid_args",),
+        examples=[
+            "罗马三站导览：storymap_author(title='罗马一日', stations=[{title:'斗兽场', narrative:'…', center:[12.49,41.89], image_url:'https://…/colosseo.jpg'}, …])",
+            "两站漫游（机位缺省自动补）：storymap_author(stations=[{title:'A', narrative:'…', center:'116.39,39.90'}, {title:'B', narrative:'…', center:'116.40,39.91'}])",
+        ],
+        anti_examples=[
+            "用户只要简报文本——用 brief_create_draft",
+            "只要标点连线不叙事——用图层工具",
+            "编造配图 URL 或简介（必须先经 fetch_external_json 取真实数据）",
+        ],
     )
     async def storymap_author(
         stations: Any,

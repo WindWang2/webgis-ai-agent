@@ -139,7 +139,14 @@ def test_assess_prefetched_row_avoids_duplicate_object_selects(roots):
     selects = []
 
     def _record(conn, cursor, statement, parameters, context, executemany):
-        if "FROM lifecycle_objects" in statement:
+        # 只数本测试种下的 artifact_cache 预取（绑定参数第一位是 kind）：
+        # 共享文件 sqlite 里其他测试文件可能留下非本 kind 的登记来源
+        # （fabric/lakehouse 等，_setup 不清它们的枚举面），车道内会把
+        # 枚举面撑到 4+，隔离运行又没有——计数按 kind 收敛后守卫力不变
+        # 且对跨文件残留免疫。isinstance 防御命名参数方言（review P3-4）。
+        if ("FROM lifecycle_objects" in statement
+                and isinstance(parameters, (tuple, list))
+                and len(parameters) > 0 and parameters[0] == "artifact_cache"):
             selects.append(statement)
 
     event.listen(Engine, "before_cursor_execute", _record)

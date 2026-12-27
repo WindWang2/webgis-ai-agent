@@ -1,5 +1,43 @@
 # Changelog
 
+## [Unreleased]
+
+### 12-23 本地发布就绪度
+
+- p1: 主干首次本地发布就绪度判定——backend 车道分片模式（`--backend-sharded`：六分片 pytest -n 2 --dist loadfile + record/combine 75% 下限，默认串行行为不变，单测超时 120→180 对齐分片口径）+ 六分片全量实测与失败归因/可修项清偿（基线 5b4e8b45b；无归属 = 0，P4 占用面 1 项如实留红）+ runner 报告与发布就绪度本地判定首次供证（quick+backend 同报告 → `gen_release_readiness.py --runner-report`）+ SHARD_RED_LIST.md 按当前头部重写 + docs/quality/README.md 本地完整验证流程。
+
+### 12-22 五路集成与主干修复
+
+- PR #2487 p1: 流水线依赖链提速——Ruff 独立快门前移、制图闸门前移、迁移门与冒烟服务复用、push 分诊 R3 限定、合并完整性守卫接入夜间、必检名单变更清单。
+- PR #2488 p2: master 头部全绿验证——派生文件漂移归零、锁文件新鲜度、债务基线与日期断言残余收口、发布就绪度、CHANGELOG 0.1.19。
+- PR #2489 p3: 公开 API 第二批能力收口——新增工具契约与护栏、取数边界、剖面联动与图例过滤回归、StoryMap 受控导览、中文页题空格（ADR-0357）。
+- PR #2490 p4: Python 执行工作台 v4——排队行续租、环境锁文件、运行对比与回放、单元格依赖图、整页刷新恢复（ADR-0358）。
+- PR #2491 p5: 工作流通知投递强化——在途租约清扫、按工作流维度匹配纠错、入队失败自愈、投递健康视图、签名固定向量（ADR-0359）。
+- PR #2499 merge: P1–P5 五路一次集成——P5 迁移撞号重编 0127→0128 并按协议补领号、追加型冲突收口、派生文件统一再生成、owner-isolation 矩阵补登记 P4 四端点。
+- PR #2500 fix: 主干修复——ADS Source Registry Lint 补齐 `pydantic-settings` / `httpx` 钉版；移除已不存在的 `Security Scan` 必检上下文（bandit 仍为 Code Quality Check 阻塞步骤）；通知出站模型显式注册；测试环境补齐两个 egress 扩展键；栅格 opener 测试显式钉定超时；补齐 `fetch_external_json` / `geodesy_overlay` 能力声明与平台绑定、StoryMap 域关键词；修正 artifact_registry 静态探针误报；刷新 parity golden；加固 j95 刷新后 tab/面板恢复等待，消除并发负载下的折叠竞态；导入工作台测试等待提交按钮可用窗口放宽至 5s，消除高负载假红；`fastapi` 补丁版随 lockfile-freshness 更新至 0.168.4 并验证。
+
+## [0.1.19] - 2026-12-20
+
+统计：收录 `d8cd41025..origin/master` 的全部 **9 个合并提交**（即 `git log --merges --first-parent d8cd41025..origin/master | wc -l` = 9 的全部输出；12-19 规划波次 7 条 + 公开 API 高阶场景 1 条 + 债务棘轮修复 1 条，UTC 2026-12-20 07:24–15:04 合入）。按主题分组，组内按合并顺序。
+
+### 12-19 规划波次（7 条）
+
+- PR #2479 p1: 门禁收尾——派生文件漂移归零 + 锁文件新鲜度根因与可见性 + Debt Ratchet 收敛 + 头部验证落盘与必检名单核对 + CHANGELOG 0.1.18
+- PR #2481 p4: 出站防护残余收口（同步客户端重绑定、受信私网目标配置出口、公开主机扩展、DDGS 传输、fake-ip 网段）+ 已合并 PR 到达主干的守卫
+- PR #2483 p6: Pi 决策辅助的成本边界 + 模型运行时出站强制化 + 决策日志索引与分叉合并残余 + 预算命令行输出 + 哨兵复跑（ADR-0355）
+- PR #2480 p3: 流水线闸门失败归零（制图闭环页号 + 性能预算线 + 前端导出回执单测 + 注册表顺序与预算计数）+ 流水线时长画像
+- PR #2485 p2: 后端分片红灯清单残余归零（Pi 对话链 7 例 + 作业丢失清扫 + 能力误声明棘轮 + 工具说明护栏 + worker 崩溃根因）+ 六分片实测
+- PR #2482 p7: 工作流通知的出站渠道——订阅规则 + 带签名的 Webhook 出站 + 投递记录与重试 + 通知面板的订阅管理（ADR-0356）
+- PR #2484 p5: Python 执行工作台 v3——异步投影 + 执行时指纹复核 + 跨实例运行锁 + 环境声明单元格 + 产物直接出版（ADR-0354）
+
+### 公开 API 高阶场景（1 条）
+
+- PR #2478 feat(qa-open-api-batch2): 公开 API 高阶场景 QA 全链——5 项新能力 + 17 项实证修复
+
+### 质量修复（1 条）
+
+- PR #2486 fix(quality): check_merged_prs_on_master.classify 补注入参数注解——master 债务棘轮回绿（#2479×#2481 叠加）
+
 ## [0.1.18] - 2026-12-19
 
 统计：收录 `fe917e0448215ec6ab0eb578fcb69e9ecb71db50..origin/master` 的全部 **6 个合并提交**（即 `git log --merges --first-parent fe917e044..origin/master | wc -l` = 6 的全部输出；12-18 规划波次 6 条，UTC 2026-12-19 10:49–11:04 合入）。按主题分组，组内按合并顺序。

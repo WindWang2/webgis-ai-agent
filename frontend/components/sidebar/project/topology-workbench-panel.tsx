@@ -97,6 +97,14 @@ export function TopologyWorkbenchPanel({ projectId, sessionId, authed }: Topolog
   const [recheckBusy, setRecheckBusy] = useState(false);
   /** openFinding 的请求代际（慢网下旧响应的证据/候选不得覆盖新问题）。 */
   const findingReqRef = useRef(0);
+  /**
+   * 列表/详情加载的请求代际（F290/F231 规则集切换竞态）：快速切换规则集或
+   * 运行/筛选时，先发的旧响应不得覆盖新选择对应的列表/详情/问题队列。
+   */
+  const rulesetsReqRef = useRef(0);
+  const runsReqRef = useRef(0);
+  const runDetailReqRef = useRef(0);
+  const findingsReqRef = useRef(0);
 
   // 规则集创建表单
   const [showCreate, setShowCreate] = useState(false);
@@ -109,58 +117,76 @@ export function TopologyWorkbenchPanel({ projectId, sessionId, authed }: Topolog
   const selectedRuleset = rulesets.find((r) => r.id === selectedRulesetId) ?? null;
 
   const loadRulesets = useCallback(async () => {
+    const gen = ++rulesetsReqRef.current;
     try {
       const { items } = await fetchRulesets({ project_id: projectId, limit: 50 });
+      if (gen !== rulesetsReqRef.current) return;
       setRulesets(items);
       setError(null);
-      if (items.length > 0 && !items.some((r) => r.id === selectedRulesetId)) {
-        setSelectedRulesetId(items[0].id);
-      }
+      // 函数式更新：不捕获旧的 selectedRulesetId（旧闭包会在切项目/重载后
+      // 用陈旧选择覆盖新选择）。
+      setSelectedRulesetId((prev) => (
+        items.length > 0 && !items.some((r) => r.id === prev) ? items[0].id : prev
+      ));
     } catch (err) {
+      if (gen !== rulesetsReqRef.current) return;
       setError(parseApiErrorDetail(err, String(t('errors.load', { message: t('rulesets.section') }))));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
   const loadRuns = useCallback(async () => {
-    if (!selectedRulesetId) { setRuns([]); return; }
+    const rulesetId = selectedRulesetId;
+    const gen = ++runsReqRef.current;
+    if (!rulesetId) { setRuns([]); return; }
     try {
-      const { items } = await fetchRuns({ ruleset_id: selectedRulesetId, limit: 20 });
+      const { items } = await fetchRuns({ ruleset_id: rulesetId, limit: 20 });
+      if (gen !== runsReqRef.current) return;
       setRuns(items);
       setError(null);
-      if (items.length > 0 && !items.some((r) => r.id === selectedRunId)) {
-        setSelectedRunId(items[0].id);
-      }
+      setSelectedRunId((prev) => (
+        items.length > 0 && !items.some((r) => r.id === prev) ? items[0].id : prev
+      ));
     } catch (err) {
+      if (gen !== runsReqRef.current) return;
       setError(parseApiErrorDetail(err, String(t('errors.load', { message: t('runs.section') }))));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedRulesetId]);
 
   const loadRunDetail = useCallback(async () => {
-    if (!selectedRunId) { setRunDetail(null); return; }
+    const runId = selectedRunId;
+    const gen = ++runDetailReqRef.current;
+    if (!runId) { setRunDetail(null); return; }
     try {
-      setRunDetail(await fetchRun(selectedRunId));
+      const detail = await fetchRun(runId);
+      if (gen !== runDetailReqRef.current) return;
+      setRunDetail(detail);
       setError(null);
     } catch (err) {
+      if (gen !== runDetailReqRef.current) return;
       setError(parseApiErrorDetail(err, String(t('errors.load', { message: t('runs.section') }))));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedRunId]);
 
   const loadFindings = useCallback(async () => {
-    if (!selectedRunId) { setFindings([]); setFindingsTotal(0); return; }
+    const runId = selectedRunId;
+    const gen = ++findingsReqRef.current;
+    if (!runId) { setFindings([]); setFindingsTotal(0); return; }
     try {
-      const page = await fetchFindings(selectedRunId, {
+      const page = await fetchFindings(runId, {
         severity: severityFilter || undefined,
         status: statusFilter || undefined,
         limit: PAGE_SIZE, offset,
       });
+      if (gen !== findingsReqRef.current) return;
       setFindings(page.items);
       setFindingsTotal(page.total);
       setStatusCounts(page.status_counts ?? {});
       setError(null);
     } catch (err) {
+      if (gen !== findingsReqRef.current) return;
       setError(parseApiErrorDetail(err, String(t('errors.load', { message: t('findings.section') }))));
     }
 

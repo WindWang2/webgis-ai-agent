@@ -20,6 +20,7 @@ from __future__ import annotations
 from app.lib.geo_raster.env import open_raster
 
 import logging
+import re
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -191,6 +192,12 @@ def to_cog(
     raises :class:`CogWriteError` instead of pretending success. Missing
     source → :class:`CogWriteError` (typed, tool-facing).
     """
+    if session_id:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", session_id) or session_id.lower() in {
+            "uploads", "projects", "modelops", "content", "blobs", "cache",
+            "exports", "tmp", "publications",
+        }:
+            raise CogWriteError(f"invalid or reserved session scope: {session_id!r}")
     src = Path(src_path)
     if not src.is_file():
         raise CogWriteError(f"source raster not found: {src}")

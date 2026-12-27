@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, List, Optional
 from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolRegistry, tool
+from app.tools._utils import std_error_response
 from app.lib.geo_processor.core import unwrap_geojson_envelope
 
 if TYPE_CHECKING:  # 仅类型检查面(运行时零依赖,函数内保持惰性 import)
@@ -784,6 +785,59 @@ def register_cartography_tools(registry: ToolRegistry):
             return return_dict
         except (ValueError, TypeError, KeyError) as e:
             logger.error(f"Error creating thematic map: {e}")
+            return {"error": str(e)}
+
+    @tool(registry, name="bivariate_choropleth",
+           tier=2,
+           domains=["cartography", "mapspec"],
+    capabilities=['thematic_cartography'],
+           description=(
+               "制作 3×3 双变量分级设色专题图（Bivariate Choropleth）：两个数值字段各自三分位（低/中/高）联合落格，"
+               "映射标准双变量色阵（如 BiPurpleOrange 橙-紫混阵），图面角落出双轴箭头 3×3 矩阵图例。"
+               "✅ 用于：双指标联合分布制图（如人均 GDP × 预期寿命、城镇化率 × 受教育年限）。"
+               "输出自带 bivariate_choropleth 显示契约——落图即正确着色与矩阵图例，图例色块支持点击过滤联动。"
+               "\n❌ 不要用于：单指标分级 — 用 create_thematic_map；连续场 — 用 idw_contours。"
+               "\n关键约束：两字段必须不同且为数值；缺失任一指标的要素自动中性降级（不计入分类）。"
+           ),
+           param_descriptions={
+               "geojson": "面要素集 GeoJSON 或引用(ref:xxx)，须含两个数值属性字段",
+               "field_x": "X 轴数值字段（矩阵横向，如人均 GDP 字段名）",
+               "field_y": "Y 轴数值字段（矩阵纵向，如预期寿命字段名）",
+               "label_x": "X 轴显示名（缺省用字段名）",
+               "label_y": "Y 轴显示名（缺省用字段名）",
+               "n": "每轴分位类数（默认 3，即 3×3 矩阵）",
+               "matrix": "色阵名（默认 BiPurpleOrange——地图学标准橙紫双变量阵）",
+           },
+           side_effect="deterministic_compute",
+           network=False,
+           deterministic=True,
+           latency_class="medium",
+           memory_class="medium",
+           scale_class="medium",
+           tags=("双变量", "bivariate", "choropleth", "分级设色", "矩阵图例", "3x3"),
+           output_semantic_type="geojson_fc",
+           result_size_policy="ref_offload",
+           failure_modes=("invalid_args", "missing_data"))
+    def bivariate_choropleth(geojson: StrDictArg, field_x: str, field_y: str, label_x: str = "", label_y: str = "", n: int = 3, matrix: str = "BiPurpleOrange") -> dict:
+        try:
+            data = _safe_parse_geojson(geojson)
+            if not data:
+                return {"error": "Invalid GeoJSON input"}
+            from app.lib.geo_analysis.bivariate_choropleth import bivariate_choropleth_product
+            res = bivariate_choropleth_product(
+                data, field_x=str(field_x), field_y=str(field_y),
+                label_x=str(label_x or ""), label_y=str(label_y or ""),
+                n=int(n or 3), matrix=str(matrix or "BiPurpleOrange"),
+            )
+            if not res.success:
+                return std_error_response(
+                    res.summary, code="VALIDATION_ERROR",
+                    error_type=res.error_type or "ValueError",
+                    correction_hint=res.correction_hint,
+                )
+            return res.data
+        except (ValueError, TypeError, KeyError) as e:
+            logger.error(f"Error creating bivariate choropleth: {e}")
             return {"error": str(e)}
 
     @tool(registry, name="create_3d_extrusion_map",

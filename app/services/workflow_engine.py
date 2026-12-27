@@ -659,7 +659,11 @@ class WorkflowEngine:
                 )
 
                 step_duration = (datetime.now(timezone.utc) - step_start).total_seconds()
-                step_output = {"result": tool_result}
+                # F212：步骤输出契约统一暴露 result 与 output 两个别名。会话编译
+                # 工作流写入 ``step_N.output``（output_names=["output"]），而既有
+                # 运行/恢复输出为 ``{"result": ...}``；两者都解析到同一工具结果，
+                # 下游 input_bindings 不再收到包了一层的 {"result": ...}。
+                step_output = {"result": tool_result, "output": tool_result}
                 step_outputs[step_id] = step_output
 
                 # Wave-11 (audit 08 §2.4/§6.2.5): the trace used to persist raw
@@ -937,8 +941,17 @@ class WorkflowEngine:
                 out_key = bind_val.split(".")[1] if "." in bind_val else "result"
                 if source_step in step_outputs:
                     step_res = step_outputs[source_step]
-                    if isinstance(step_res, dict) and out_key in step_res:
-                        tool_args[param_key] = step_res[out_key]
+                    if isinstance(step_res, dict):
+                        if out_key in step_res:
+                            tool_args[param_key] = step_res[out_key]
+                        elif "result" in step_res:
+                            # F212：历史/恢复输出只有 {"result": ...} ——
+                            # ``step_N.output`` 与默认输出键都解析到该结果。
+                            tool_args[param_key] = step_res["result"]
+                        elif "output" in step_res:
+                            tool_args[param_key] = step_res["output"]
+                        else:
+                            tool_args[param_key] = step_res
                     else:
                         tool_args[param_key] = step_res
             elif param_key in bound_inputs:
@@ -1768,7 +1781,7 @@ class WorkflowEngine:
             if ref:
                 if await session_data_manager.get(session_id, ref) is None:
                     return None, [], [], {}
-            seed_outputs[sid] = {"result": logical_result}
+            seed_outputs[sid] = {"result": logical_result, "output": logical_result}
             step_artifact_map[sid] = art.id
             seed_artifacts.append({
                 "id": art.id,

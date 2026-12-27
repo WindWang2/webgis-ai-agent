@@ -40,6 +40,21 @@ _GRID_FONT_PX_LABEL = 13
 #: 见 inject_page_header 内注释与 test_page_compiler_number_font_family）。
 _PAGE_NUMBER_FONT_FAMILY = "'Noto Sans CJK SC','Noto Sans CJK JP',sans-serif"
 
+#: 注入文本字体族（页题/副题/注记/图幅整饰/索引页，ADR-0357）：
+#: **JP 面优先**。根因（weasyprint 实验，exp1-exp4 双 fontconfig 环境矩阵）：
+#: weasyprint 对 SVG <text> 逐字符成框绘制，``draw_first_line`` 对「只含
+#: 不可见字符」的框直接跳过（weasyprint/draw/text.py:90）——空格字形**从不
+#: 进入 PDF**，提取全靠 pypdf 的 Tm 间隙推断，而推断阈值取自字体子集宽度
+#: 表（面相关、环境相关）。裸 ``sans-serif`` 在 CI（DejaVu 截走 Latin）丢
+#: CJK↔Latin 边界空格；**SC-first 栈两环境全丢**——SC 面（Noto Sans CJK SC）
+#: 给中点 U+00B7 全宽 advance（1em），pypdf 的 spacewidth 回退值随之失配。
+#: JP/KR 面给 U+00B7 比例宽（~0.59em），整串单字体 run 后间隙推断在本地
+#: 与模拟 CI（DejaVu-first sans-serif）两环境均稳定成立。KR/SC 兜底、
+#: sans-serif 末位：CJK 缺席时退化为既有行为，不硬失败。
+_HEADER_TEXT_FONT_FAMILY = (
+    "'Noto Sans CJK JP','Noto Sans CJK KR','Noto Sans CJK SC',sans-serif"
+)
+
 _NEIGHBOR_DIR_LABELS = (("n", "N"), ("s", "S"), ("e", "E"), ("w", "W"))
 
 
@@ -75,13 +90,15 @@ def inject_page_header(
     y2 = y1 + _HEADER_FONT_PX_TITLE + 6
     title_text = f"{atlas_title} · {page_title}" if atlas_title else page_title
     lines = [
-        f'<text x="{x}" y="{y1}" text-anchor="end" font-family="sans-serif" '
+        f'<text x="{x}" y="{y1}" text-anchor="end" '
+        f'font-family="{_HEADER_TEXT_FONT_FAMILY}" '
         f'font-size="{_HEADER_FONT_PX_TITLE}" font-weight="600" fill="#0f172a">'
         f'{_esc(title_text[:80])}</text>',
     ]
     if subtitle:
         lines.append(
-            f'<text x="{x}" y="{y2}" text-anchor="end" font-family="sans-serif" '
+            f'<text x="{x}" y="{y2}" text-anchor="end" '
+            f'font-family="{_HEADER_TEXT_FONT_FAMILY}" '
             f'font-size="15" fill="#475569">{_esc(subtitle[:160])}</text>')
         y2 += 15 + 6
     # 页号格式契约：``第 n / N 页``（真实空格，见 test_page_compiler_and_qa 与
@@ -98,7 +115,7 @@ def inject_page_header(
     if note:
         lines.append(
             f'<text x="{x}" y="{int(height_px * 0.972)}" text-anchor="end" '
-            f'font-family="sans-serif" font-size="13" fill="#64748b">'
+            f'font-family="{_HEADER_TEXT_FONT_FAMILY}" font-size="13" fill="#64748b">'
             f'{_esc(note[:400])}</text>')
     idx = svg.rfind("</svg>")
     return svg[:idx] + "".join(lines) + svg[idx:]
@@ -139,10 +156,10 @@ def inject_grid_annotations(
         f"{label}:{neighbors.get(key) or '—'}" for key, label in _NEIGHBOR_DIR_LABELS
     )
     lines = [
-        f'<text x="{x}" y="{y1}" font-family="sans-serif" '
+        f'<text x="{x}" y="{y1}" font-family="{_HEADER_TEXT_FONT_FAMILY}" '
         f'font-size="{_GRID_FONT_PX}" fill="#475569">'
         f'{_esc(first)}</text>',
-        f'<text x="{x}" y="{y2}" font-family="sans-serif" '
+        f'<text x="{x}" y="{y2}" font-family="{_HEADER_TEXT_FONT_FAMILY}" '
         f'font-size="{_GRID_FONT_PX_LABEL}" fill="#64748b">'
         f'{_esc(neighbor_txt)}</text>',
     ]
@@ -187,7 +204,7 @@ def render_grid_index_svg(
         # ── 既有版面（册内索引页；字节不变域）─────────────────────────
         lines.append(
             f'<text x="{w / 2:.1f}" y="{h * 0.12:.1f}" text-anchor="middle" '
-            f'font-family="sans-serif" font-size="32" font-weight="bold" '
+            f'font-family="{_HEADER_TEXT_FONT_FAMILY}" font-size="32" font-weight="bold" '
             f'fill="#0f172a">{_esc(title_text)}</text>')
         spans = [m.get("bounds") for m in members
                  if isinstance(m.get("bounds"), list) and len(m["bounds"]) == 4]
@@ -225,12 +242,12 @@ def render_grid_index_svg(
                     fill = "#0f172a"
                 lines.append(
                     f'<text x="{cell_x + 4:.1f}" y="{cell_y + box_h + 16:.1f}" '
-                    f'font-family="sans-serif" font-size="13" fill="{fill}">'
+                    f'font-family="{_HEADER_TEXT_FONT_FAMILY}" font-size="13" fill="{fill}">'
                     f'{_esc(label)}</text>')
         footer = f"{rows}×{cols} sheets · PublicationIR {ir_version}"
         lines.append(
             f'<text x="{w / 2:.1f}" y="{h * 0.96:.1f}" text-anchor="middle" '
-            f'font-family="sans-serif" font-size="11" fill="#94a3b8">{_esc(footer)}</text>')
+            f'font-family="{_HEADER_TEXT_FONT_FAMILY}" font-size="11" fill="#94a3b8">{_esc(footer)}</text>')
         return (
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" '
             f'viewBox="0 0 {w} {h}"><rect width="{w}" height="{h}" fill="#ffffff"/>'
@@ -240,7 +257,7 @@ def render_grid_index_svg(
     # ── 增强版面（独立索引图；图例 + 比例尺 + 指北针 + 清单表）────────
     lines.append(
         f'<text x="{w / 2:.1f}" y="{h * 0.09:.1f}" text-anchor="middle" '
-        f'font-family="sans-serif" font-size="30" font-weight="bold" '
+        f'font-family="{_HEADER_TEXT_FONT_FAMILY}" font-size="30" font-weight="bold" '
         f'fill="#0f172a">{_esc(title_text)}</text>')
     spans = [m.get("bounds") for m in members
              if isinstance(m.get("bounds"), list) and len(m["bounds"]) == 4]
@@ -274,7 +291,7 @@ def render_grid_index_svg(
                      else f"{m.get('sheet_id')} · p{m.get('page_number')}")
             lines.append(
                 f'<text x="{cell_x + 4:.1f}" y="{cell_y + box_h + 14:.1f}" '
-                f'font-family="sans-serif" font-size="12" '
+                f'font-family="{_HEADER_TEXT_FONT_FAMILY}" font-size="12" '
                 f'fill="{"#94a3b8" if disabled else "#0f172a"}">'
                 f'{_esc(label)}</text>')
 
@@ -285,7 +302,7 @@ def render_grid_index_svg(
         f'{nx + 8},{ny + 10}" fill="#0f172a"/>')
     lines.append(
         f'<text x="{nx}" y="{ny + 24:.1f}" text-anchor="middle" '
-        f'font-family="sans-serif" font-size="13" font-weight="bold" '
+        f'font-family="{_HEADER_TEXT_FONT_FAMILY}" font-size="13" font-weight="bold" '
         f'fill="#0f172a">N</text>')
 
     # 图例（网格 / 走廊 / 禁用格三态样 + 文本；走廊态仅 corridor 模式）
@@ -295,7 +312,7 @@ def render_grid_index_svg(
         legend_items = [("走廊图幅", "#1e3a8a")]
     legend_items.append(("禁用格（在册不出页）", "#94a3b8"))
     lines.append(
-        f'<text x="{lg_x}" y="{lg_y:.1f}" font-family="sans-serif" '
+        f'<text x="{lg_x}" y="{lg_y:.1f}" font-family="{_HEADER_TEXT_FONT_FAMILY}" '
         f'font-size="12" font-weight="bold" fill="#0f172a">图例</text>')
     lx = lg_x
     for name, color in legend_items:
@@ -304,7 +321,7 @@ def render_grid_index_svg(
             f'fill="none" stroke="{color}" stroke-width="2"/>')
         lines.append(
             f'<text x="{lx + 20:.1f}" y="{lg_y + 17:.1f}" '
-            f'font-family="sans-serif" font-size="11" fill="#475569">'
+            f'font-family="{_HEADER_TEXT_FONT_FAMILY}" font-size="11" fill="#475569">'
             f'{_esc(name)}</text>')
         lx += 20 + len(name) * 12 + 24
 
@@ -318,7 +335,7 @@ def render_grid_index_svg(
     else:
         sb_text = "0 ── 20 mm 纸面（比例尺未提供）"
     lines.append(
-        f'<text x="{lg_x}" y="{sb_y:.1f}" font-family="sans-serif" '
+        f'<text x="{lg_x}" y="{sb_y:.1f}" font-family="{_HEADER_TEXT_FONT_FAMILY}" '
         f'font-size="11" fill="#475569">{_esc(sb_text)}</text>')
 
     # 图幅清单表（id / 页码 / 范围；双栏 × n/2 行，超帽按成员帽截断披露）
@@ -326,7 +343,7 @@ def render_grid_index_svg(
     col2_x = w * 0.52
     lines.append(
         f'<text x="{w * 0.08:.1f}" y="{tb_y0 - 8:.1f}" '
-        f'font-family="sans-serif" font-size="12" font-weight="bold" '
+        f'font-family="{_HEADER_TEXT_FONT_FAMILY}" font-size="12" font-weight="bold" '
         f'fill="#0f172a">图幅清单（{len(members)} 幅）</text>')
     for idx_m, m in enumerate(members):
         column = idx_m % 2
@@ -345,13 +362,13 @@ def render_grid_index_svg(
         if m.get("disabled"):
             row_txt += "（禁用）"
         lines.append(
-            f'<text x="{mx:.1f}" y="{my:.1f}" font-family="sans-serif" '
+            f'<text x="{mx:.1f}" y="{my:.1f}" font-family="{_HEADER_TEXT_FONT_FAMILY}" '
             f'font-size="10" fill="#475569">{_esc(row_txt)}</text>')
 
     footer = f"{rows}×{cols} sheets · PublicationIR {ir_version}"
     lines.append(
         f'<text x="{w / 2:.1f}" y="{h * 0.97:.1f}" text-anchor="middle" '
-        f'font-family="sans-serif" font-size="11" fill="#94a3b8">{_esc(footer)}</text>')
+        f'font-family="{_HEADER_TEXT_FONT_FAMILY}" font-size="11" fill="#94a3b8">{_esc(footer)}</text>')
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" '
         f'viewBox="0 0 {w} {h}"><rect width="{w}" height="{h}" fill="#ffffff"/>'

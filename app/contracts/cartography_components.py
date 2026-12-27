@@ -65,6 +65,12 @@ ComponentType = Literal[
     # 线路高程剖面：points 序列 {distance_m, elevation_m}（有界）或
     # profileRef 工件绑定；导出复用图表渲染链（剖面本质是折线图）。
     "elevation_profile",
+    # qa-cases-v2：compute 型参数滑块（DBSCAN eps/minPts、瞭望塔高等
+    # 交互重算控件）。options 携带 paramKey/label/min/max/step/value/unit
+    # 与 recompute 绑定（tool/targetLayerId）——拖端经
+    # /api/v1/analysis/rerun（tier<=2 白名单）重算，前端 user-mutation
+    # 写回图层数据源。导出链 v1 如实声明 unsupported（交互控件无静态孪生）。
+    "param_slider",
 ]
 
 Position = Literal[

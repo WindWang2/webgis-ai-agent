@@ -32,11 +32,17 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-#: 渠道词表（email_digest 登记为**未实现**——仓内无邮件发送基建；服务层
-#: 以 CHANNEL_NOT_IMPLEMENTED 拒收，词表保留位供落地后免迁移）。
+#: 渠道词表（ADR-0361：email_digest 落地 + 钉钉/飞书/企业微信 IM 渠道；
+#: 渠道语义见 notification_channels/ 适配层）。
 CHANNEL_WEBHOOK = "webhook"
 CHANNEL_EMAIL_DIGEST = "email_digest"
-SUBSCRIPTION_CHANNELS = (CHANNEL_WEBHOOK, CHANNEL_EMAIL_DIGEST)
+CHANNEL_DINGTALK = "dingtalk"
+CHANNEL_FEISHU = "feishu"
+CHANNEL_WECOM = "wecom"
+SUBSCRIPTION_CHANNELS = (
+    CHANNEL_WEBHOOK, CHANNEL_EMAIL_DIGEST, CHANNEL_DINGTALK,
+    CHANNEL_FEISHU, CHANNEL_WECOM,
+)
 
 #: 握手状态词表。
 HANDSHAKE_PENDING = "pending"
@@ -74,8 +80,21 @@ REASON_URL_REJECTED = "url_rejected"
 REASON_RESPONSE_INVALID = "response_invalid"
 REASON_ROW_MISSING = "row_missing"
 REASON_DISABLED = "disabled"
+#: webhook 端点以 3xx 应答（R4 F168）：出站 POST 不跟随重定向——307/308
+#: 会把带签名的请求原样重放到 Location 目标（可能是内网），且应答正文经
+#: ``last_error`` 回显。单独成码，不并入 http_error（排障语义不同）。
+REASON_REDIRECT_BLOCKED = "redirect_blocked"
 #: 被手动重投新链取代（ledger 清晰性——superseded 不是投递失败）。
 REASON_SUPERSEDED = "superseded"
+#: 在途租约过期（ADR-0359 WP1：worker 崩溃断链，发送结果不可考——
+#: 清扫器判「结果未知」转移 retrying 由既有链再投；不改写既有结果字段）。
+REASON_LEASE_EXPIRED = "lease_expired"
+#: 渠道判永久失败（ADR-0361：平台返回码判定不可重试——如钉钉 310000、
+#: 企业微信 93000；平台原始码落 last_error）。
+REASON_CHANNEL_PERMANENT = "channel_permanent"
+#: 邮件渠道 SMTP 未配置（ADR-0361 WP5：发送面判永久失败——订阅面
+#: typed 错误 CHANNEL_NOT_CONFIGURED）。
+REASON_CHANNEL_NOT_CONFIGURED = "channel_not_configured"
 
 
 class WorkflowNotificationSubscription(Base):
@@ -91,8 +110,12 @@ class WorkflowNotificationSubscription(Base):
     event_types = Column(JSON, nullable=True)
     #: 严重程度过滤集（JSON 数组；空数组=全部级别）。
     severities = Column(JSON, nullable=True)
-    #: 渠道词表（webhook 唯一实现；email_digest 未实现拒收）。
+    #: 渠道词表（ADR-0361：五渠道；语义见 notification_channels 适配层）。
     channel = Column(String(16), nullable=False, default=CHANNEL_WEBHOOK)
+    #: 渠道私有配置（可空 JSON）：email_digest 的 recipients/cadence/
+    #: subject_prefix；IM 渠道的 sign_key（平台加签密钥——发送侧必须持
+    #: 明文，视图一律掩码）。webhook 渠道恒 NULL——既有行零变化。
+    channel_config = Column(JSON, nullable=True)
     target_url = Column(String(2048), nullable=False, default="")
     #: 签名密钥 SHA-256 摘要（明文创建时返回一次；摘要即 HMAC 钥——
     #: 入站 hook 同款「digest as key」模型，webhooks.py 镜像）。
@@ -107,7 +130,7 @@ class WorkflowNotificationSubscription(Base):
     __table_args__ = (
         Index("idx_wfnotifsub_project", "project_id", "enabled"),
         CheckConstraint(
-            "channel IN ('webhook', 'email_digest')",
+            "channel IN ('webhook', 'email_digest', 'dingtalk', 'feishu', 'wecom')",
             name="ck_wfnotifsub_channel",
         ),
         CheckConstraint(
@@ -137,6 +160,9 @@ class WorkflowNotificationDelivery(Base):
     #: 幂等锚；手动重投加行 chain_seq 递增，前行历史原样保留。
     chain_seq = Column(Integer, nullable=False, default=0)
     attempt_count = Column(Integer, nullable=False, default=0)
+    #: 入队失败自愈已用预算（ADR-0359 WP3：先扣预算再入队——入队再失败
+    #: 也计入，上限见 notification_delivery.SELF_HEAL_MAX_PER_ROW）。
+    self_heal_count = Column(Integer, nullable=False, default=0, server_default="0")
     status = Column(String(16), nullable=False, default=DELIVERY_PENDING)
     last_reason_code = Column(String(32), nullable=True)
     last_http_status = Column(Integer, nullable=True)

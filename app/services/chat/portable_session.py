@@ -332,19 +332,29 @@ def _decision_summary_projection(
 
     # ADR-0351 WP3：导出走决策日志只读索引（写入格式不变、可重建）。
     # 投影字段与既有线性扫描逐键一致；索引 IO 失败时 scan_ok=False，
-    # 摘要按既有纪律缺席降级（matched=[]），绝不让 export 500。
+    # 必须如实披露 available=False（而不是伪装成 available=True,total=0
+    # 的「诚实空」），绝不让 export 500。
     entries, scan_ok, _index_meta = indexed_session_entries(session_id)
-    matched: list[DecisionSummaryEntry] = []
-    if scan_ok:
-        matched = [{
-            "ts": str(entry.get("ts") or ""),
-            "round": entry.get("round"),
-            "tool_chosen": str(entry.get("tool_chosen") or "")[:96],
-            "result_quality": str(entry.get("result_quality") or "")[:24],
-            "failure_class": str(entry.get("failure_class") or "")[:48] or None,
-            "subset_size": entry.get("subset_size"),
-            "total_tools": entry.get("total_tools"),
-        } for entry in entries]
+    if not scan_ok:
+        return {
+            "available": False,
+            "reason": "decision_log_scan_failed",
+            "total_decisions": 0,
+            "page_size": DECISION_SUMMARY_PAGE_SIZE,
+            "page_count": 0,
+            "pages": [],
+            "decisions": [],
+            "recent": [],
+        }
+    matched: list[DecisionSummaryEntry] = [{
+        "ts": str(entry.get("ts") or ""),
+        "round": entry.get("round"),
+        "tool_chosen": str(entry.get("tool_chosen") or "")[:96],
+        "result_quality": str(entry.get("result_quality") or "")[:24],
+        "failure_class": str(entry.get("failure_class") or "")[:48] or None,
+        "subset_size": entry.get("subset_size"),
+        "total_tools": entry.get("total_tools"),
+    } for entry in entries]
     total = len(matched)
     page_size = DECISION_SUMMARY_PAGE_SIZE
     # 显式限制（默认无）：保尾携带最新 max_entries 条（review P1-4 语义

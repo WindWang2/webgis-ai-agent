@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import uuid
 
@@ -73,10 +74,13 @@ async def test_profile_ref_minted_and_component_upserted(tmp_path):
     from app.services.mapspec_store import mapspec_store
     from app.services.session_data import session_data_manager
 
-    os.makedirs(_REPO_DATA, exist_ok=True)
-    raster = os.path.join(_REPO_DATA, f"test_profile_dem_{uuid.uuid4().hex[:8]}.tif")
-    _write_cone_dem(raster)
     session_id = f"profile-seam-{uuid.uuid4().hex[:8]}"
+    # R4 F175：terrain_profile 的 raster_path 必须在本会话的 raster 归属根内
+    # （DATA_DIR/<session_id>）—— 数据根下散落的 DEM 会被类型化拒绝。
+    session_dir = os.path.join(_REPO_DATA, session_id)
+    os.makedirs(session_dir, exist_ok=True)
+    raster = os.path.join(session_dir, "dem.tif")
+    _write_cone_dem(raster)
     try:
         result = await _dispatch_profile(session_id, raster)
         assert result.status == "ok", result.error_msg
@@ -123,6 +127,8 @@ async def test_profile_ref_minted_and_component_upserted(tmp_path):
         if os.path.exists(raster):
             os.unlink(raster)
         await session_data_manager.clear_session(session_id)
+        with contextlib.suppress(OSError):
+            os.rmdir(session_dir)
 
 
 @pytest.mark.asyncio
@@ -206,7 +212,11 @@ async def test_parsed_init_regression_reuse_disabled(tmp_path, monkeypatch):
     n = 40
     r, c = np.mgrid[0:n, 0:n].astype(float)
     cone = np.clip(100.0 - 2.0 * np.hypot(r - 20, c - 20), 0.0, None)
-    raster = os.path.join(_REPO_DATA, f"test_parsed_dem_{_uuid.uuid4().hex[:8]}.tif")
+    session_id = f"parsed-reg-{_uuid.uuid4().hex[:8]}"
+    # R4 F175：DEM 必须在本会话的 raster 归属根内（同上）。
+    session_dir = os.path.join(_REPO_DATA, session_id)
+    os.makedirs(session_dir, exist_ok=True)
+    raster = os.path.join(session_dir, "dem.tif")
     with rasterio.open(
         raster, "w", driver="GTiff", height=n, width=n, count=1,
         dtype="float64",
@@ -225,7 +235,6 @@ async def test_parsed_init_regression_reuse_disabled(tmp_path, monkeypatch):
     reg = ToolRegistry()
     init_tools(reg)
     svc = ToolDispatchService(registry=reg)
-    session_id = f"parsed-reg-{_uuid.uuid4().hex[:8]}"
     try:
         tc = {
             "id": "tc-parsed-1",
@@ -251,3 +260,5 @@ async def test_parsed_init_regression_reuse_disabled(tmp_path, monkeypatch):
         if os.path.exists(raster):
             os.unlink(raster)
         await session_data_manager.clear_session(session_id)
+        with contextlib.suppress(OSError):
+            os.rmdir(session_dir)

@@ -63,6 +63,14 @@ _LAYER_METADATA_KEYS = (
     "cartographic_intent",
     "cartographic_profile",
     "grammar_decision",
+    # F263(a)：渲染/数据语义字段不得成为指纹盲区 —— raster_style /
+    # symbol_asset / diagram_symbol / flow / trajectory 任一变化都必须
+    # 产生新指纹（旧观察/undo checkpoint 不得盖章到新 revision）。
+    "raster_style",
+    "symbol_asset",
+    "diagram_symbol",
+    "flow",
+    "trajectory",
 )
 _MAX_METADATA_NODES = 4_096
 _MAX_METADATA_DEPTH = 8
@@ -283,6 +291,12 @@ def cartographic_projection(mapspec: dict[str, object]) -> dict[str, object]:
     if mapspec.get("temporal"):
         projection["temporal"] = _bounded_metadata(
             mapspec.get("temporal"), budget=_fresh_budget())
+    # F263(a)：多画幅帧产物配置（frame_product）此前不进指纹 ——
+    # 帧布局/产物变化会成为「隐身代」。在场才投影（存量 spec 指纹逐位
+    # 不变，mutation parity golden 不漂移）。
+    if mapspec.get("frame_product"):
+        projection["frame_product"] = _bounded_metadata(
+            mapspec.get("frame_product"), budget=_fresh_budget())
     return projection
 
 

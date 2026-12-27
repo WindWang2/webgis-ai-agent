@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -100,6 +100,10 @@ class PublicationLayerInfo(BaseModel):
     #: 读者可查询/弹窗可见的字段白名单（有序；空 = 该层无属性查询）。
     field_whitelist: Tuple[str, ...] = Field(default=())
     feature_count: int = Field(default=0, ge=0)
+    #: 草稿时刻投影后内容的 canonical sha256（R4 F186）：物化时逐位比对，
+    #: 即便源未盖 ``content_revision`` 也能识别「要素数不变但内容已改」。
+    #: 默认空串兼容修复前已存在的快照（退回 revision / 要素数核对）。
+    content_sha256: str = Field(default="", max_length=64)
     data_mode: DataMode = DataMode.materialized
     #: 该层允许读者显隐（默认 True；作者可关）。
     reader_visibility_allowed: bool = True
@@ -249,6 +253,13 @@ def compute_snapshot_fingerprint(doc: Dict[str, Any]) -> str:
     return f"{SNAPSHOT_FINGERPRINT_PREFIX}{digest_of(doc)}"
 
 
+def projected_content_sha256(projected: Mapping[str, object]) -> str:
+    """物化投影 FC 的 canonical sha256（draft 冻结与物化复核共用同一函数）。"""
+    from app.lib.cartography.plan_ir import digest_of
+
+    return digest_of(projected)
+
+
 def build_snapshot_document(
     *,
     product_id: str,
@@ -306,5 +317,6 @@ __all__ = [
     "FORBIDDEN_SNAPSHOT_KEYS",
     "scan_forbidden_content",
     "compute_snapshot_fingerprint",
+    "projected_content_sha256",
     "build_snapshot_document",
 ]

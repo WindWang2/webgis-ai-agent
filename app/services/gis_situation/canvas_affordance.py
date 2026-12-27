@@ -50,9 +50,11 @@ WIDGET_HISTOGRAM_SLIDER = "histogram_slider"
 WIDGET_SWIPE_COMPARE = "swipe_compare"
 WIDGET_CANDIDATE_PICKER = "candidate_picker"
 WIDGET_SKETCH_BOX = "sketch_box"
+WIDGET_MCDA_WEIGHTS = "mcda_weights"
 WIDGET_KINDS = frozenset({
     WIDGET_HISTOGRAM_SLIDER, WIDGET_SWIPE_COMPARE,
     WIDGET_CANDIDATE_PICKER, WIDGET_SKETCH_BOX,
+    WIDGET_MCDA_WEIGHTS,
 })
 
 ALLOWED_GEOMETRY_TYPES = frozenset({"Polygon", "LineString", "Point", "MultiPoint"})

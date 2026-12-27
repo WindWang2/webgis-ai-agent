@@ -1404,11 +1404,22 @@ class MapProductPlanner:
                     if extra not in capabilities:
                         capabilities.append(extra)
                         optional_set.add(extra)
-            _, _, selections = self._resolve_capabilities(
+            # F268: 扩展能力（如不确定性 → interpolation_model_selection）
+            # 不能只进 algorithm_selections；必须同步生成可执行的
+            # DataRequirement/AnalysisStep，否则执行图/绑定面看不到它们。
+            reqs, steps, selections = self._resolve_capabilities(
                 capabilities, plan.intent, profile=profile,
                 available_tools=available_tools,
                 optional_capabilities=optional_set,
                 algorithm_hint=hint)
+            existing_req_caps = {r.capability for r in finalized.data_requirements}
+            existing_step_caps = {s.capability for s in finalized.analysis_steps}
+            new_reqs = [r for r in reqs if r.capability not in existing_req_caps]
+            new_steps = [s for s in steps if s.capability not in existing_step_caps]
+            if new_reqs:
+                finalized.data_requirements.extend(new_reqs)
+            if new_steps:
+                finalized.analysis_steps.extend(new_steps)
             finalized.algorithm_selections = selections
             if interp_signals is not None:
                 finalized.algorithm_fact_signals = {

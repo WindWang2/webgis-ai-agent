@@ -1,0 +1,25 @@
+[reverse] pytest exit=1 modules=516 log=/tmp/p1-wp5/shard-4/shard4-reverse.log
+a(junit-shard-4.xml) testcases=8179
+b(shard4-reverse.xml) testcases=8179
+a(junit-shard-4.xml) failed/errored: 1
+b(shard4-reverse.xml) failed/errored: 1
+ORDER-INDEPENDENCE OK: failure sets identical
+{
+ "shard": 4,
+ "forward_source": "WP3 junit-shard-4.xml (exit=1)",
+ "reverse_exit": 1,
+ "modules": 516,
+ "cases_forward": 8179,
+ "cases_reverse": 8179,
+ "failed_forward": [
+  "tests.unit.test_debt_ratchet.TestCheckGate::test_checked_in_baseline_passes"
+ ],
+ "failed_reverse": [
+  "tests.unit.test_debt_ratchet.TestCheckGate::test_checked_in_baseline_passes"
+ ],
+ "only_in_forward": [],
+ "only_in_reverse": [],
+ "compare_rc": 0,
+ "raw_log": "/tmp/p1-wp5/shard-4/shard4-reverse.log",
+ "raw_junit": "/tmp/p1-wp5/shard-4/shard4-reverse.xml"
+}

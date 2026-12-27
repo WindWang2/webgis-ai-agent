@@ -110,6 +110,8 @@ _SEED_CATEGORIES: List[ComponentCategory] = [
     # ── G3D05（ADR-0275）：三维制图产品组件类目 ──────────────────────
     ComponentCategory(id="disclosure.scene_disclosure", name="disclosure.scene_disclosure", name_zh="场景披露", parent="disclosure", placement_domain="panel", output_targets=["interactive", "png", "pdf", "svg"]),
     ComponentCategory(id="analysis.elevation_profile", name="analysis.elevation_profile", name_zh="高程剖面", parent="analysis", placement_domain="panel", output_targets=["interactive", "png", "pdf", "svg"]),
+    # qa-cases-v2：compute 型参数滑块（交互重算控件，无导出孪生）。
+    ComponentCategory(id="analysis.param_slider", name="analysis.param_slider", name_zh="参数滑块", parent="analysis", placement_domain="panel", output_targets=["interactive"]),
     # ── inset sub ──────────────────────────────────────────────────
     ComponentCategory(id="inset.map", name="inset.map", name_zh="插图", parent="inset", placement_domain="overlay", output_targets=["interactive", "png", "pdf"]),
     ComponentCategory(id="inset.overview_map", name="inset.overview_map", name_zh="总览图", parent="inset", placement_domain="overlay", output_targets=["interactive", "png", "pdf"]),

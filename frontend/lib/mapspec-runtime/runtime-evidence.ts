@@ -26,7 +26,7 @@ function expectedNativeLayer(layer: MapSpecLayer, spec: MapSpec): MapSpecLayer {
     ...(minzoom > -Infinity ? { minzoom: minzoom < maxzoom ? minzoom : MAPLIBRE_ZOOM_MAX } : {}),
     ...(maxzoom < Infinity && minzoom < maxzoom ? { maxzoom } : {}),
     ...(clustered && !layer.filter ? { filter: ['!', ['has', 'point_count']] } : {}),
-    ...(source?.type === 'vector' ? { 'source-layer': 'data' } : {}),
+    ...(source?.type === 'vector' ? { 'source-layer': layer.sourceLayer ?? 'data' } : {}),
   } as MapSpecLayer;
 }
 
@@ -297,7 +297,7 @@ export function collectCartographicRuntimeObservation(
           }
         }
         const queryable = [...sourceTypes.entries()]
-          .filter(([, t]) => t !== 'raster' && t !== 'image')
+          .filter(([, t]) => t !== 'raster' && t !== 'image' && t !== 'vector')
           .map(([sid]) => sid);
         if (!queryable.length) return undefined;
         let total = 0;

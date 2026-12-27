@@ -1,0 +1,5 @@
+
+> webgis-ai-agent@0.1.4 typecheck /home/kevin/projects/webgis/wt-20261222-p1/frontend
+> tsc --noEmit && tsc -p tsconfig.test.json --noEmit
+
+RC=0

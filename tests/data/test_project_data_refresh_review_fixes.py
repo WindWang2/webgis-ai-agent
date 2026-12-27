@@ -178,7 +178,14 @@ def db():
                              source_type="upload", source_ref="ref-r1",
                              version_fingerprint="fp-v1", crs="EPSG:4326"))
         s.commit()
-        yield s
+        try:
+            yield s
+        finally:
+            # 清理本会话提交的行，避免同 worker 后续测试读到残留的 name="r1" 项目。
+            s.rollback()
+            s.query(ProjectDataset).filter(ProjectDataset.id == "ds-r1").delete()
+            s.query(Project).filter(Project.id == "proj-r1").delete()
+            s.commit()
 
 
 def _payload(version: int, *, crs: str = "EPSG:4326", unit: str = "person") -> dict:

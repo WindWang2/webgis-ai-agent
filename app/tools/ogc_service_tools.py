@@ -208,11 +208,15 @@ def register_ogc_service_tools(registry: ToolRegistry) -> None:
         )
         from app.services.data_fabric.coverage_read import (
             CoverageReadError,
+            MAX_CELLS_HARD_CAP,
             read_coverage_subset as _read,
         )
         from app.services.data_fabric.errors import DataFabricError
 
         try:
+            # F221：max_cells 来自 LLM 参数 —— 工具面先钳制服务端硬上限，
+            # 领域层（read_coverage_subset）再钳制一次并做解码前预算。
+            requested_max_cells = min(int(max_cells), MAX_CELLS_HARD_CAP)
             # #2148：适配器构造（含 SSRF validate_url → DataFabricError）必须
             # 在 try 内 —— 旧实现放在外面，SSRF 拒绝以裸异常穿出类型化回执；
             # subset 标量值的 tuple() 转换同样在 try 内（标量 → typed 校验
@@ -227,7 +231,7 @@ def register_ogc_service_tools(registry: ToolRegistry) -> None:
                 bbox=bbox,
                 subsets={k: tuple(v) for k, v in (subsets or {}).items()} or None,
                 bands=bands,
-                max_cells=int(max_cells),
+                max_cells=requested_max_cells,
             )
         except CoverageReadError as e:
             # 必须先于 DataFabricError：CoverageReadError 是其子类，若被

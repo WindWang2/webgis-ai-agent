@@ -207,8 +207,14 @@ class NetworkGraphEngine:
         profile: Optional[TravelProfile] = None,
         impedance: Optional[Impedance] = None,
         barriers: Optional[List[Barrier]] = None,
+        *,
+        warnings: Optional[List[str]] = None,
     ) -> List[ServiceArea]:
-        """Calculates service areas and isochrone polygons."""
+        """Calculates service areas and isochrone polygons.
+
+        ``warnings``（可选输出汇）：某个 break 的等时面回退为凸包近似时追加
+        显式告警（R4 F199）—— 透传给 NetworkServiceAreaService。
+        """
         if graph is None and network_dataset is not None:
             graph, _ = self.builder.build_graph(network_dataset, profile=profile)
         return self.sa_service.network_service_area(
@@ -220,6 +226,7 @@ class NetworkGraphEngine:
             profile=profile,
             impedance=impedance,
             barriers=barriers,
+            warnings=warnings,
         )
 
     def accessibility(
@@ -428,7 +435,16 @@ class NetworkGraphEngine:
             return raw
         if isinstance(raw, dict) and "coordinates" in raw:
             fac_id = str(raw.get("id", f"fac_{idx}"))
-            geom = {"type": "Point", "coordinates": raw["coordinates"]}
+            coords = raw["coordinates"]
+            # R4 F200：与 _to_demand 同款校验（W1 fail-fast）。此前原样入
+            # geometry —— 非列表坐标（"116.4,39.9" / 标量 / 单元素）直到下游
+            # geometry["coordinates"][0] 才以字符下标静默变成错误点位 (1.0, 1.0)。
+            if not (isinstance(coords, (list, tuple)) and len(coords) >= 2):
+                raise ValueError(
+                    f"Facility at index {idx} has no valid 'coordinates' field "
+                    f"(expected [lng, lat]). Got: {type(coords).__name__}"
+                )
+            geom = {"type": "Point", "coordinates": [float(coords[0]), float(coords[1])]}
             return Facility(facility_id=fac_id, geometry=geom,
                             capacity=float(raw.get("capacity", 1.0)),
                             name=str(raw.get("name", "")))
@@ -726,12 +742,15 @@ class NetworkGraphEngine:
             graph, net_ds = self._ensure_graph(network, prof)
             fac_objs = [self._to_facility(f, i) for i, f in enumerate(self._require_layer_items(facilities, "facilities"))]
 
+            # R4 F199：等时面凸包回退的显式披露（additive warnings）。
+            geometry_warnings: List[str] = []
             sa_breaks = self.service_area(
                 facilities=fac_objs,
                 breaks=b_minutes,
                 network_dataset=net_ds,
                 graph=graph,
                 profile=prof,
+                warnings=geometry_warnings,
             )
 
             breaks_list = []
@@ -768,7 +787,7 @@ class NetworkGraphEngine:
                 analysis_type="service_area",
                 status="success",
                 summary=dict(summary),
-                warnings=snap_warnings,
+                warnings=[*snap_warnings, *geometry_warnings],
                 service_area_breaks=breaks_list,
             )
 

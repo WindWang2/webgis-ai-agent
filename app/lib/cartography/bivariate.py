@@ -215,6 +215,7 @@ def bivariate_legend_spec(
     导出侧 drawChromeBivariateLegend 共同消费）。"""
     return {
         "type": "bivariate",
+        "nodata": {"color": "#cccccc", "label": "无数据"},
         "matrix": matrix,
         "colors": bivariate_class_colors(matrix, n),
         "n": n,

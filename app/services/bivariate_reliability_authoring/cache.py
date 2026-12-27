@@ -68,3 +68,54 @@ def clear() -> None:
     with _lock:
         _cache.clear()
         _bytes = 0
+
+
+# ── 预览计划缓存（preview→commit 转录漂移吸收）────────────────────────────
+#
+# QA case08 实证死亡循环：commit 契约强制 agent 重传完整 plan，长嵌套计划
+# 经 LLM 再转录必有漂移（浮点精度/键序/hex 大小写），candidate_digest 永不
+# 匹配 → STALE_PREVIEW 136 次重试无一成功。digest 本就是内容寻址承诺令牌——
+# preview 时按计划摘要存根，commit 凭 digest 复原权威计划，重传文本仅作
+#  advisory 对照（漂移写 disclosure，绝不阻断）。
+#
+# 键：(session_id, candidate_digest)。有界：每会话 8 条 FIFO + 全局 256 条。
+
+_preview_plan_lock = threading.Lock()
+_preview_plans: "Dict[Tuple[str, str], Dict[str, Any]]" = {}
+_PREVIEW_MAX_PER_SESSION = 8
+_PREVIEW_MAX_TOTAL = 256
+
+
+def put_preview_plan(session_id: str, candidate_digest: str,
+                     layer_id: str, plan_payload: Dict[str, Any]) -> None:
+    """preview 落盘权威计划（model_dump 可逆形）。"""
+    key = (session_id, candidate_digest)
+    with _preview_plan_lock:
+        if key in _preview_plans:
+            return
+        # 会话内 FIFO
+        session_keys = [k for k in _preview_plans if k[0] == session_id]
+        while len(session_keys) >= _PREVIEW_MAX_PER_SESSION:
+            evict = session_keys.pop(0)
+            _preview_plans.pop(evict, None)
+        # 全局 FIFO
+        while len(_preview_plans) >= _PREVIEW_MAX_TOTAL:
+            _preview_plans.pop(next(iter(_preview_plans)), None)
+        from datetime import datetime, timezone
+        _preview_plans[key] = {
+            "layer_id": layer_id,
+            "plan": dict(plan_payload),
+            "stored_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+
+def get_preview_plan(session_id: str, candidate_digest: str) -> Optional[Dict[str, Any]]:
+    """commit 凭 digest 复原权威计划；miss → None（退化重传文本路径）。"""
+    with _preview_plan_lock:
+        entry = _preview_plans.get((session_id, candidate_digest))
+        return dict(entry) if entry is not None else None
+
+
+def clear_preview_plans() -> None:
+    with _preview_plan_lock:
+        _preview_plans.clear()

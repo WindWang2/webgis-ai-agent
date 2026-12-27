@@ -81,6 +81,42 @@ export function isAccessTokenExpired(token: string | null, nowMs: number = Date.
 
 const listeners = new Set<() => void>();
 
+// R4 review F190: cleanups for the identity being LEFT. subscribeAuth fires
+// for every auth change (same-user token refresh included), so a feature
+// module cannot tell logout/account-switch from renewal there — these run
+// only when the signed-in identity is actually dropped or replaced.
+const identityLeftListeners = new Set<() => void>();
+
+/** Clear cross-session storage scoped to the identity being left (F190). */
+function purgeCrossSessionStorage(leftUserId: string | null): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.removeItem('geoagent-cross-session-index-v1');
+    for (const prefix of ['geoagent-lakehouse-history', 'geoagent-lakehouse-favorites']) {
+      window.localStorage.removeItem(prefix);
+      window.sessionStorage.removeItem(`${prefix}:${leftUserId ?? 'anonymous'}`);
+    }
+    window.localStorage.removeItem('wb5:session-anchor');
+    window.sessionStorage.removeItem(`geoagent-cross-session-index-v1:${leftUserId ?? 'anonymous'}`);
+  } catch { /* storage unavailable */ }
+}
+
+function notifyIdentityLeft(): void {
+  identityLeftListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      /* a broken cleanup must not break auth state changes */
+    }
+  });
+}
+
+/** Run the full "identity left" cleanup (storage + registered listeners). */
+function runIdentityLeftCleanup(leftUserId: string | null): void {
+  purgeCrossSessionStorage(leftUserId);
+  notifyIdentityLeft();
+}
+
 // FE-P3-8: cross-tab sync. Without this, a login in tab B left tab A sending
 // anonymous requests, and a refresh in tab A could clobber tab B's rotated
 // refresh token.
@@ -96,10 +132,15 @@ if (isBrowser()) {
       } catch {
         nextUserId = null;
       }
-      if (!event.newValue || nextUserId !== cached?.user?.id) {
-        cached = null;
-      }
+      const prevUserId = cached?.user?.id ?? null;
+      const identityChanged = !event.newValue || nextUserId !== prevUserId;
+      const identityLeft = prevUserId !== null && nextUserId !== prevUserId;
+      if (identityChanged) cached = null;
       loaded = false;
+      // R5 F230: a cross-tab logout/account-switch must run the same cleanup
+      // as an in-tab logout (drafts, caches, chat/map stores, collab socket),
+      // not merely drop this tab's cached token.
+      if (identityLeft) runIdentityLeftCleanup(prevUserId);
       listeners.forEach((fn) => {
         try {
           fn();
@@ -134,17 +175,18 @@ function load(): StoredAuth | null {
 }
 
 function persist(next: StoredAuth | null): void {
-  if (isBrowser() && (!next || cached?.user?.id !== next.user?.id)) {
-    try {
-      window.localStorage.removeItem('geoagent-cross-session-index-v1');
-      for (const prefix of ['geoagent-lakehouse-history', 'geoagent-lakehouse-favorites']) {
-        window.localStorage.removeItem(prefix);
-        window.sessionStorage.removeItem(`${prefix}:${cached?.user?.id ?? 'anonymous'}`);
-      }
-      window.localStorage.removeItem('wb5:session-anchor');
-      window.sessionStorage.removeItem(`geoagent-cross-session-index-v1:${cached?.user?.id ?? 'anonymous'}`);
-    } catch { /* storage unavailable */ }
+  // Record the identity being left before `cached` is overwritten. No previous
+  // identity (first sign-in, or re-sign-in after a reload — tokens are
+  // memory-only) is not a "left" identity, so a plain reload never purges.
+  const leftUserId = cached?.user?.id ?? null;
+  const identityLeft = leftUserId !== null && (!next || next.user?.id !== leftUserId);
+  const identityChanged = !next || cached?.user?.id !== next.user?.id;
+  if (identityChanged) {
+    // Cross-session caches belong to the identity being left; purge them even
+    // for anonymous→user transitions (F190).
+    purgeCrossSessionStorage(leftUserId);
   }
+  if (identityLeft) notifyIdentityLeft();
   cached = next;
   loaded = true;
   if (isBrowser()) {
@@ -202,6 +244,20 @@ export function clearAuth(): void {
 export function subscribeAuth(fn: () => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
+}
+
+/**
+ * Register a cleanup that runs when the signed-in identity is LEFT: an
+ * explicit logout, a switch straight to another account, or a session the
+ * server definitively rejected. It does NOT run for a same-user token
+ * refresh, for a sign-in from a signed-out state, or at page load — so a
+ * plain reload never looks like a logout. Returns an unsubscribe function.
+ */
+export function onAuthIdentityLeft(fn: () => void): () => void {
+  identityLeftListeners.add(fn);
+  return () => {
+    identityLeftListeners.delete(fn);
+  };
 }
 
 /**

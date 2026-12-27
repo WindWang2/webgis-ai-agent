@@ -326,6 +326,33 @@ class WebgisCartographyStatusArgs(BaseModel):
   pass
 
 
+def _coerce_stringified_paint(layer_dict: Dict[str, Any]) -> Dict[str, Any]:
+  """信任边界归一（Open-16/17 QA 根因）：LLM 常把 paint 表达式写成 JSON
+  字符串而非数组——原样透传则表达式永不生效且全线 fallback。对 ``paint``
+  （及 ``layout``）中以 ``[``/``{`` 起首的字符串值试 ``json.loads``：出
+  list/dict 则矫正，解析失败或合法颜色串原样保留（诚实缺省不猜测）。
+  合法颜色（hsla/rgba/#hex/具名色）永不以括号起首，零误伤面。"""
+  import json as _json
+  for slot in ("paint", "layout"):
+    bag = layer_dict.get(slot)
+    if not isinstance(bag, dict):
+      continue
+    for key, value in list(bag.items()):
+      if not isinstance(value, str):
+        continue
+      stripped = value.strip()
+      if not stripped or stripped[0] not in "[{":
+        continue
+      try:
+        parsed = _json.loads(stripped)
+      except Exception:  # noqa: BLE001 — 坏串保留原样
+        continue
+      if isinstance(parsed, (list, dict)):
+        bag[key] = parsed
+  return layer_dict
+
+
+
 def register_mapspec_cartography_tools(registry: ToolRegistry) -> None:
   """注册 MapSpec Harness 规范化 webgis_* 工具。"""
 
@@ -571,7 +598,7 @@ def register_mapspec_cartography_tools(registry: ToolRegistry) -> None:
   ) -> dict:
     if not session_id:
       return {"success": False, "message": "Missing session_id"}
-    layer = dict(layer)
+    layer = _coerce_stringified_paint(dict(layer))
     source_ref: Optional[str] = None
     source_descriptor: Optional[Dict[str, Any]] = None
     if isinstance(source_data, str):

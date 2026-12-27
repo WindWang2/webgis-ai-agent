@@ -192,6 +192,19 @@ CHART_KINDS: List[ChartKindDescriptor] = [
         live_engine="custom-svg",
         selection_linkage=True,
     ),
+    ChartKindDescriptor(
+        id="parallel_coordinates", name_zh="平行坐标图", data_shape="table",
+        live_engine="custom-svg",
+        export_level="degraded",
+        export_note_zh="自绘 SVG 多轴折线 + 轴刷选交互；导出为静态快照近似",
+        selection_linkage=True,
+        aliases=["parallel_coords", "pcp"],
+        notes_zh=[
+            "多维探索：每 series=一条指标轴，data point name=行实体 id"
+            "（如 NUTS_ID）；轴上拖拽刷选区间→命中行集经 selection 通道"
+            "过滤地图（qa-rep5 Case-25 双向刷选联动）。",
+        ],
+    ),
 ]
 
 CHART_KIND_IDS: frozenset = frozenset(k.id for k in CHART_KINDS)

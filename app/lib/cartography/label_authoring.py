@@ -300,14 +300,21 @@ def override_status(
     ):
         return "field_missing"
     rev = override.get("sourceRevision")
-    if rev is not None and current_revision is not None:
-        try:
-            mismatch = float(rev) != float(current_revision)
-        except (TypeError, ValueError):
-            # 修订号不可解析 ⇒ 无法复核身份，按 unverified 披露（fail-honest）。
-            return "unverified"
-        if mismatch:
-            return "stale"
+    # F272：缺 sourceRevision 或当前 revision 时无法证明 active —— 如实
+    # 返回 unverified（旧实现跳过比较后直接报 active，会把未复核覆写当
+    # 成已验证）。
+    if rev is None or current_revision is None:
+        return "unverified"
+    try:
+        rev_f = float(rev)
+        cur_f = float(current_revision)
+    except (TypeError, ValueError):
+        # 修订号不可解析 ⇒ 无法复核身份，按 unverified 披露（fail-honest）。
+        return "unverified"
+    if not (math.isfinite(rev_f) and math.isfinite(cur_f)):
+        return "unverified"
+    if rev_f != cur_f:
+        return "stale"
     return "active"
 
 

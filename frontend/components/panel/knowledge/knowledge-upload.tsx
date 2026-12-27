@@ -67,10 +67,24 @@ export function KnowledgeUpload({ onUploaded }: KnowledgeUploadProps) {
 
   const inputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  /**
+   * FileReader 读取代次（F290）：连续选择文件时慢读的旧文件不得覆盖新选择；
+   * 提交/卸载/新选择递增使在途读取结果失效。
+   */
+  const readGenRef = useRef(0);
+  /** 索引请求在途标志（读取回调不得把 busy 态改回 idle / 覆盖表单）。 */
+  const indexingRef = useRef(false);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => () => {
+    readGenRef.current += 1;
+    abortRef.current?.abort();
+  }, []);
 
   const readFile = useCallback(async (file: File) => {
+    if (indexingRef.current) return;
+    // 先占代次：被拒的新选择也必须让上一文件的在途读取失效（否则迟到
+    // 结果会把旧文档回填进已清空的表单）。
+    const gen = ++readGenRef.current;
     // 新选择被拒时不能把上一文件残留在表单里（否则仍可提交旧文档）。
     const clearStale = () => {
       setTitle('');
@@ -98,12 +112,14 @@ export function KnowledgeUpload({ onUploaded }: KnowledgeUploadProps) {
     setState({ status: 'busy', phase: 'reading' });
     try {
       const text = await readFileAsText(file);
+      if (gen !== readGenRef.current) return;
       setTitle(file.name.replace(/\.(txt|md|markdown|json)$/i, ''));
       setContent(text);
       setFileType(type);
       setFileName(file.name);
       setState({ status: 'idle' });
     } catch {
+      if (gen !== readGenRef.current) return;
       clearStale();
       setState({ status: 'error', message: tNow('knowledge.upload.readFailed', { name: file.name }) });
     }
@@ -127,8 +143,11 @@ export function KnowledgeUpload({ onUploaded }: KnowledgeUploadProps) {
       return;
     }
     abortRef.current?.abort();
+    // 取消在途读取：迟到结果不得把已清空/在索引的表单回填。
+    readGenRef.current += 1;
     const controller = new AbortController();
     abortRef.current = controller;
+    indexingRef.current = true;
     setState({ status: 'busy', phase: 'indexing' });
     try {
       const result = await addKnowledgeDocument(
@@ -146,6 +165,8 @@ export function KnowledgeUpload({ onUploaded }: KnowledgeUploadProps) {
         status: 'error',
         message: err instanceof Error ? err.message : tNow('knowledge.upload.indexFailed'),
       });
+    } finally {
+      indexingRef.current = false;
     }
   }, [content, title, fileType, state.status, onUploaded]);
 

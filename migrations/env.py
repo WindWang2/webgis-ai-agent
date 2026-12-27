@@ -90,6 +90,7 @@ import app.models.atlas_approval  # noqa: F401, E402  (ADR-0338 WP3: 审批状�
 import app.models.workflow_budget  # noqa: F401, E402  (ADR-0338 WP2/0341: workflow_budgets/events)
 import app.models.workflow_governance  # noqa: F401, E402  (ADR-0338: workflow SLA/包治理)
 import app.models.workflow_notifications  # noqa: F401, E402  (ADR-0341 WP5: workflow_notifications/template_subscriptions)
+import app.models.workflow_notification_outbound  # noqa: F401, E402  (ADR-0356: notification subscriptions/deliveries)
 import app.models.yearbook_publication  # noqa: F401, E402  (ADR-0340: yearbook_publications/events)
 import app.models.python_exec_run  # noqa: F401, E402  (ADR-0345: python_exec_runs)
 import app.models.approval_countersign  # noqa: F401, E402  (ADR-0346 #2458: 会签审批)

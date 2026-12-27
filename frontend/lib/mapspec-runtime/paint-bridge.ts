@@ -1,4 +1,5 @@
 import { compileStyleMethod, isStyleMethodObject } from "@/lib/mapspec-compiler/compiler";
+import { CANONICAL_PAINT_KEYS } from "@/lib/mapspec-compiler/paint-dialect";
 import type { MapSpecLayer, StyleMethod } from "@/lib/mapspec-compiler/types";
 import {
   circleRadiusExpression,
@@ -32,62 +33,6 @@ import {
  *    §0.5：后端未下发的 paint 键按默认值兜底 + evidence）。
  */
 
-const CANONICAL_PAINT_KEYS: Record<string, Record<string, string>> = {
-  circle: {
-    color: "circle-color",
-    radius: "circle-radius",
-    opacity: "circle-opacity",
-    strokeColor: "circle-stroke-color",
-    strokeWidth: "circle-stroke-width",
-    blur: "circle-blur",
-    translate: "circle-translate",
-    translateAnchor: "circle-translate-anchor",
-  },
-  line: {
-    color: "line-color",
-    width: "line-width",
-    opacity: "line-opacity",
-    dashArray: "line-dasharray",
-    blur: "line-blur",
-    translate: "line-translate",
-    translateAnchor: "line-translate-anchor",
-  },
-  fill: {
-    color: "fill-color",
-    opacity: "fill-opacity",
-    strokeColor: "fill-outline-color",
-    translate: "fill-translate",
-    translateAnchor: "fill-translate-anchor",
-  },
-  symbol: {
-    color: "text-color",
-    opacity: "text-opacity",
-    strokeColor: "text-halo-color",
-    strokeWidth: "text-halo-width",
-  },
-  background: {
-    color: "background-color",
-    opacity: "background-opacity",
-  },
-  hillshade: {
-    opacity: "hillshade-exaggeration",
-  },
-  "fill-extrusion": {
-    color: "fill-extrusion-color",
-    opacity: "fill-extrusion-opacity",
-    height: "fill-extrusion-height",
-    base: "fill-extrusion-base",
-  },
-  heatmap: {
-    radius: "heatmap-radius",
-    opacity: "heatmap-opacity",
-    intensity: "heatmap-intensity",
-    weight: "heatmap-weight",
-  },
-  raster: {
-    opacity: "raster-opacity",
-  },
-};
 
 const FALLBACK_COLOR = "#cccccc";
 
@@ -198,11 +143,19 @@ export function toMapLibrePaint(
     out["heatmap-color"] = heatmapColorRamp(heatmapHex);
   }
 
-  // 其余键:仅原生键直通,且不覆盖规范键已产出的目标;无法映射的键 AC-06
-  // 起写 evidence（此前静默丢弃 —— 上游无法知道自己丢了表达）。
+  // 其余键分两遍：原生 kebab 键直通优先（不覆盖规范键已产出的目标）；
+  // snake_case 方言键（`fill_color`/`circle_radius` 等 —— agent 受后端
+  // Python 契约影响的高频变体，case07 实证：整层色彩被静默丢弃退化为
+  // MapLibre 默认黑）降级为 kebab 后按同规则收纳，不覆盖原生/规范键。
+  // 无法映射的键 AC-06 起写 evidence（此前静默丢弃 —— 上游无法知道自己丢了表达）。
+  const snakeDeferred: Array<[string, unknown]> = [];
   for (const [key, value] of Object.entries(source)) {
     if (key in canonical) continue;
     if (layer.type === "heatmap" && key === "color") continue;
+    if (key.includes("_")) {
+      snakeDeferred.push([key, value]);
+      continue;
+    }
     if (!isNativePaintKey(layer.type, key)
         && !(includeHeatmapKeys && key.startsWith("heatmap-"))) {
       recordSymbolLawEvidence("unmapped-paint-key", {
@@ -215,6 +168,27 @@ export function toMapLibrePaint(
     }
     if (out[key] === undefined) {
       out[key] = isStyleMethodObject(value) ? compileStyleMethod(value as StyleMethod) : value;
+    }
+  }
+  for (const [key, value] of snakeDeferred) {
+    const kebab = key.replace(/_/g, "-");
+    if (!isNativePaintKey(layer.type, kebab)
+        && !(includeHeatmapKeys && kebab.startsWith("heatmap-"))) {
+      recordSymbolLawEvidence("unmapped-paint-key", {
+        key,
+        layerType: layer.type,
+        reason: UNSUPPORTED_NATIVE_PAINT_KEYS[kebab]
+          ?? "neither a canonical key nor a native paint key for this layer type",
+      }, layer.id);
+      continue;
+    }
+    if (out[kebab] === undefined) {
+      out[kebab] = isStyleMethodObject(value) ? compileStyleMethod(value as StyleMethod) : value;
+      recordSymbolLawEvidence("snake-dialect-mapped", {
+        key,
+        native: kebab,
+        layerType: layer.type,
+      }, layer.id);
     }
   }
 

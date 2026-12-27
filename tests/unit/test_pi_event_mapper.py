@@ -566,3 +566,35 @@ def test_task_complete_omits_composition_summary_for_top_level_only():
     )
     assert sse is not None
     assert "composition_summary" not in sse
+
+
+def test_cache_miss_fallback_extracts_mount_widget():
+    """qa-classic-gis Open-15 r3 归因：dispatch cache miss 降级路径曾完全跳过
+    widget 提取——pi 桥缓存相干性缺口下声明式部件永不到达前端。降级路径的回声
+    结果同样携带 ui_actions（工具返值原貌），提取义务不因缓存命中态而豁免。"""
+    event = {
+        "type": "tool_execution_end",
+        "toolName": "suitability_grid",
+        "toolCallId": "tc-widget-miss",
+        "result": {
+            "type": "FeatureCollection",
+            "features": [],
+            "ui_actions": [{
+                "action": "mount_widget",
+                "widget": {
+                    "widget_id": "mcda-weights",
+                    "kind": "mcda_weights",
+                    "title": "选址权重推演",
+                    "payload": {
+                        "factors": [{"name": "metro", "label": "地铁", "effect": "attract", "weight": 1.0}],
+                        "top_n": 3,
+                    },
+                },
+            }],
+        },
+        "isError": False,
+    }
+    sse = map_event_to_sse(event, session_id="s1", cache_lookup=lambda t: None)
+    assert sse is not None
+    assert "event: ui_action" in sse, "降级路径必须发 ui_action 事件帧（非仅结果回声携带 ui_actions 文本）"
+    assert "mcda_weights" in sse

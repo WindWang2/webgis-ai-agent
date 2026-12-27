@@ -1,0 +1,54 @@
+{
+ "commit": "5b4e8b45b6aa0af691489960a773ca5c00026180",
+ "run_id": "local-5b4e8b45b6aa",
+ "shards": {
+  "1": {
+   "shard": 1,
+   "exit": 0,
+   "timeout": false,
+   "junit_summary": {
+    "tests": 6104,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 54,
+    "passed": 6050
+   },
+   "outcome": "success",
+   "record_exit": 0,
+   "modules": 516,
+   "elapsed_s": 1884.6
+  },
+  "2": {
+   "shard": 2,
+   "exit": 1,
+   "timeout": false,
+   "junit_summary": {
+    "tests": 6148,
+    "failures": 0,
+    "errors": 9,
+    "skipped": 40,
+    "passed": 6099
+   },
+   "outcome": "failed",
+   "record_exit": 0,
+   "modules": 516,
+   "elapsed_s": 5163.9
+  },
+  "3": {
+   "shard": 3,
+   "exit": 0,
+   "timeout": false,
+   "junit_summary": {
+    "tests": 6791,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 24,
+    "passed": 6767
+   },
+   "outcome": "success",
+   "record_exit": 0,
+   "modules": 516,
+   "elapsed_s": 2075.4
+  }
+ }
+}

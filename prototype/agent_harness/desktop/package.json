@@ -1,0 +1,51 @@
+{
+  "name": "webgis-agent-harness-desktop",
+  "productName": "WebGIS Agent Workbench",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Electron desktop shell for the WebGIS ZCode-style Agent Harness prototype",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "node run-desktop.cjs",
+    "stage": "node stage-backend.cjs",
+    "pack": "node stage-backend.cjs && electron-builder --dir --win",
+    "dist": "node stage-backend.cjs && electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.webgis.agentharness.prototype",
+    "productName": "WebGIS Agent Workbench",
+    "asar": true,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "real-stack.cjs",
+      "preload.cjs",
+      "loading.html",
+      "assets/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": ".backend-stage/prototype",
+        "to": "backend/prototype"
+      },
+      {
+        "from": ".backend-stage/maplibre",
+        "to": "maplibre"
+      }
+    ],
+    "win": {
+      "icon": "assets/icon.png",
+      "target": [
+        "nsis"
+      ],
+      "signAndEditExecutable": false
+    }
+  }
+}

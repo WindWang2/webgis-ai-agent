@@ -404,35 +404,6 @@ async def request_replan(
         update_recovery_state,
     )
 
-    recovery = await load_recovery_state(session_id)
-    if recovery.get("_unavailable"):
-        payload["verdict"] = "abort_with_disclosure"
-        payload["reason"] = "recovery store unavailable — fail-closed"
-        payload["disclosure"] = (
-            "恢复状态不可用：不授予重规划（fail-closed）。")
-        return payload
-    used = int((recovery.get("loops") or {}).get(REPLAN_LOOP) or 0)
-    budget = int(LOOP_BUDGETS.get(REPLAN_LOOP, 0))
-    if used >= budget:
-        payload["verdict"] = "abort_with_disclosure"
-        payload["reason"] = (
-            f"replan budget exhausted ({used}/{budget}) — 诚实部分完成")
-        payload["disclosure"] = (
-            "重规划预算耗尽：不自动重规划；恢复/新证据后按事实重判。")
-        return payload
-
-    # ADR-0213 D5（R6）：replan 同时消耗 governor RetryBudget 令牌 ——
-    # 次数闸有余但令牌闸（PI 类）耗尽/会话取消时同样诚实退出，零副作用。
-    from app.services.gis_harness.loop_budget import loop_retry_admissible
-    admissible, why = loop_retry_admissible(session_id, REPLAN_LOOP)
-    if not admissible:
-        payload["verdict"] = "abort_with_disclosure"
-        payload["reason"] = f"replan retry budget denied: {why}"[:160]
-        payload["disclosure"] = (
-            "重试令牌预算耗尽或会话已取消：不自动重规划；"
-            "恢复/新证据后按事实重判。")
-        return payload
-
     from app.services.session_plan import (
         goal_key,
         load_session_plan,
@@ -447,6 +418,8 @@ async def request_replan(
     chapter = plan.gis_chapter
     validated_goal = goal_key(chapter, plan.user_goal)
     validated_rows = rows_fingerprint(chapter)
+    used = 0
+    budget = int(LOOP_BUDGETS.get(REPLAN_LOOP, 0))
     try:
         from app.services.distributed_lock import session_lock_registry
 
@@ -462,6 +435,39 @@ async def request_replan(
                 payload["verdict"] = "abort_with_disclosure"
                 payload["reason"] = "rows changed mid-run — retry next trigger"
                 return payload
+            # F268: 预算准入必须在同一 session lock 内 —— 锁外检查后并发
+            # 两个请求可同时通过 used<budget，各自 +1 突破 replan=1。
+            recovery = await load_recovery_state(session_id)
+            if recovery.get("_unavailable"):
+                payload["verdict"] = "abort_with_disclosure"
+                payload["reason"] = "recovery store unavailable — fail-closed"
+                payload["disclosure"] = (
+                    "恢复状态不可用：不授予重规划（fail-closed）。")
+                return payload
+            used = int((recovery.get("loops") or {}).get(REPLAN_LOOP) or 0)
+            if used >= budget:
+                payload["verdict"] = "abort_with_disclosure"
+                payload["reason"] = (
+                    f"replan budget exhausted ({used}/{budget}) — 诚实部分完成")
+                payload["disclosure"] = (
+                    "重规划预算耗尽：不自动重规划；恢复/新证据后按事实重判。")
+                return payload
+
+            # ADR-0213 D5（R6）：replan 同时消耗 governor RetryBudget 令牌 ——
+            # 次数闸有余但令牌闸（PI 类）耗尽/会话取消时同样诚实退出，零副作用。
+            from app.services.gis_harness.loop_budget import (
+                loop_charge,
+                loop_retry_admissible,
+            )
+            admissible, why = loop_retry_admissible(session_id, REPLAN_LOOP)
+            if not admissible:
+                payload["verdict"] = "abort_with_disclosure"
+                payload["reason"] = f"replan retry budget denied: {why}"[:160]
+                payload["disclosure"] = (
+                    "重试令牌预算耗尽或会话已取消：不自动重规划；"
+                    "恢复/新证据后按事实重判。")
+                return payload
+
             stored = _parse_stored(fresh.gis_chapter.get(PLAN_RUNTIME_KEY))
             stored.replan_pending = True
             stored.replan_reason = str(reason or "repair unreachable")[:160]
@@ -474,6 +480,8 @@ async def request_replan(
                 session_id, loop=REPLAN_LOOP,
                 detail=str(reason or "repair unreachable")[:160])
             await save_session_plan(fresh)
+            # ADR-0213 D5（R6）：次数闸 + 令牌闸都通过、置位成功后才实扣令牌
+            loop_charge(session_id, REPLAN_LOOP)
     except RecoveryStoreUnavailable:
         logger.warning(
             "[PlanRuntime] replan budget charge failed session=%s (fail-closed)",
@@ -489,9 +497,6 @@ async def request_replan(
         payload["verdict"] = "abort_with_disclosure"
         payload["reason"] = "replan flag persist failed"
         return payload
-    # ADR-0213 D5（R6）：次数闸 + 令牌闸都通过、置位成功后才实扣令牌
-    from app.services.gis_harness.loop_budget import loop_charge
-    loop_charge(session_id, REPLAN_LOOP)
     payload["replan_pending"] = True
     payload["replan_remaining"] = max(0, budget - used - 1)
     return payload

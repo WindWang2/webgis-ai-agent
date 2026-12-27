@@ -461,13 +461,18 @@ def test_run_now_bypasses_slot_beat_but_writes_ledger(db, factory):
 
 
 def test_run_now_same_second_single_ledger_row(db, factory):
-    """同秒两次 run_now：slot 相同 → 台账幂等（单行），第二次覆盖收尾。"""
+    """同秒两次 run_now：slot 相同 → 第二次 typed 跳过，绝不重复触发（R4 F185）。"""
     row = _mk_schedule(db)
-    SCHED.run_now(db, row, trigger=lambda c: "r1")
-    SCHED.run_now(db, row, trigger=lambda c: "r2")
+    triggers: list[str] = []
+    first = SCHED.run_now(db, row, trigger=lambda c: triggers.append("r1") or "r1")
+    second = SCHED.run_now(db, row, trigger=lambda c: triggers.append("r2") or "r2")
     rows_ = _ledger_rows(db)
+    assert first.triggered is True
+    assert second.triggered is False
+    assert second.misfire_applied == "already_triggered"
+    assert triggers == ["r1"]
     assert len(rows_) == 1
-    assert rows_[0].run_id == "r2"
+    assert rows_[0].run_id == "r1"
 
 
 def test_list_schedule_runs_pagination_and_order(db, factory):

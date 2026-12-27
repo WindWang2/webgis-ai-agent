@@ -88,6 +88,14 @@ class PythonExecRun(Base):
     #: 结构化 RESULT / 预览图投影（ADR-0348 WP1：异步轮询与同步输出同形）。
     result_data = Column(JSON, nullable=True)
     result_images = Column(JSON, nullable=True)
+    #: 环境锁（ADR-0358 WP2）：``{generated_at, packages:[{name,version}]}``
+    #: —— 由本次运行实际 import 的第三方包固化（数据源 state.packages）。
+    #: 可查看 / 复制；再次运行可按锁校验（只读对照，不安装任何包）。
+    env_lock = Column(JSON, nullable=True)
+    #: 提交时的环境声明原文（ADR-0358 WP4 回放数据面；行列表）。
+    env_requirements = Column(JSON, nullable=True)
+    #: 回放来源运行（ADR-0358 WP4）：经回放草稿提交的运行记录回指来源。
+    replay_of_run_id = Column(String(36), nullable=True)
     #: 执行器租约（ADR-0348 review：重启/失联 running 行有界恢复）。
     lease_until = Column(DateTime, nullable=True)
     #: 归属投影（anonymous 会话凭 owner_token 复核）。

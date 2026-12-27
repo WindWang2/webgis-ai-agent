@@ -21,6 +21,8 @@ _DETAILS_OVERFLOW_KEEP = frozenset({
     "type", "result_ref", "imageRef", "mapspec_fingerprint", "success",
     "summary", "status", "feature_count", "bbox", "command", "layer_id",
     "source_id", "design_candidates", "webgis_interaction_request",
+    # qa-classic-gis Open-15：widget 挂载通道——溢出裁剪也不得丢（有界小对象）。
+    "ui_actions",
 })
 
 

@@ -1788,6 +1788,13 @@
  "GET /api/v1/projects/{project_id}/map-products/{version_no}/open": {
   "__model__": "MapProductOpenResponse"
  },
+ "GET /api/v1/projects/{project_id}/notification-deliveries/health": {
+  "__model__": "DeliveryHealthListResponse",
+  "items": "array<DeliveryHealthView>",
+  "project_id": "string",
+  "success": "boolean",
+  "window": "integer"
+ },
  "GET /api/v1/projects/{project_id}/notification-subscriptions": {
   "__model__": "NotificationSubscriptionListResponse",
   "items": "array<NotificationSubscriptionView>",
@@ -2243,6 +2250,8 @@
   "created_at": "null|string",
   "created_files": "array<string>",
   "duration_ms": "integer|null",
+  "env_lock": "null|object",
+  "env_requirements": "array<string>",
   "error_code": "null|string",
   "error_message": "null|string",
   "exit_code": "integer|null",
@@ -2250,6 +2259,7 @@
   "input_refs": "array<string>",
   "mode": "string",
   "modified_files": "array<string>",
+  "replay_of_run_id": "null|string",
   "result_data": "null|unknown",
   "result_images": "array<unknown>",
   "run_id": "string",
@@ -2261,6 +2271,18 @@
   "stderr_truncated": "boolean",
   "stdout_summary": "null|string",
   "stdout_truncated": "boolean"
+ },
+ "GET /api/v1/sessions/{session_id}/python/runs/{run_id}/compare/{other_run_id}": {
+  "__model__": "PythonRunCompareResponse",
+  "artifacts": "object",
+  "duration_ms": "object",
+  "input_refs": "object",
+  "packages": "object",
+  "script": "object",
+  "source_run_id": "string",
+  "status": "object",
+  "target_run_id": "string",
+  "variables": "object"
  },
  "GET /api/v1/sessions/{session_id}/python/runs/{run_id}/outputs": {
   "__model__": "PythonRunOutputsResponse",
@@ -5304,6 +5326,13 @@
   "run_id": "string",
   "status": "string"
  },
+ "POST /api/v1/sessions/{session_id}/python/runs/{run_id}/env-lock": {
+  "__model__": "PythonEnvLockGenerateResponse",
+  "env_lock": "PythonEnvLockView",
+  "package_count": "integer",
+  "run_id": "string",
+  "session_id": "string"
+ },
  "POST /api/v1/sessions/{session_id}/python/runs/{run_id}/publish": {
   "__model__": "PythonArtifactPublishResponse",
   "job": "object",
@@ -5315,6 +5344,21 @@
   "title": "string",
   "version": "integer"
  },
+ "POST /api/v1/sessions/{session_id}/python/runs/{run_id}/replay": {
+  "__model__": "PythonRunReplayDraftResponse",
+  "code": "null|string",
+  "code_available": "boolean",
+  "code_source": "string",
+  "env_requirements": "array<string>",
+  "input_refs": "array<string>",
+  "replay_of": "string",
+  "script_path": "null|string",
+  "session_id": "string",
+  "source_run_id": "string",
+  "source_script_label": "string",
+  "source_sha256": "string",
+  "source_status": "string"
+ },
  "POST /api/v1/sessions/{session_id}/python/workflow": {
   "__model__": "PythonFlowWorkflowResponse",
   "fingerprint": "string",
@@ -5323,6 +5367,12 @@
   "steps": "array<PythonFlowStepView>",
   "warnings": "array<object>",
   "workflow_id": "string"
+ },
+ "POST /api/v1/sessions/{session_id}/python/workflow/preview": {
+  "__model__": "PythonWorkflowPreviewResponse",
+  "edges": "array<object>",
+  "nodes": "array<object>",
+  "warnings": "array<object>"
  },
  "POST /api/v1/skill-jobs/prepare": {
   "__model__": "SkillJobPrepareResponse",

@@ -284,6 +284,10 @@ def _valid_bbox(value: Any) -> bool:
 def _source_is_addressable(source: dict[str, object]) -> bool:
     """Whether the current runtime has an actual carrier for this source."""
     source_type = source.get("type")
+    # qa-rep5：声明式瓦片服务源（vector/raster tiles 模板）——瓦片端点即
+    # 运行时载体，无 inlineData/ref 属正常形态，非寻址性缺失。
+    if source.get("tiles"):
+        return True
     if source_type == "raster":
         return bool(source.get("imageRef") or source.get("url") or source.get("ref"))
     if source_type in {"data_fabric", "wms", "wmts", "pmtiles"}:

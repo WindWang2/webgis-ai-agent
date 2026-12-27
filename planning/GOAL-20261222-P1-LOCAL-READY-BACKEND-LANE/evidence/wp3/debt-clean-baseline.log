@@ -1,0 +1,79 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+________________ TestCheckGate.test_checked_in_baseline_passes _________________
+
+self = <test_debt_ratchet.TestCheckGate object at 0x7fae5588f440>
+
+    def test_checked_in_baseline_passes(self):
+        """入库基线与当前代码一致时 check 必须绿。"""
+        assert debt_ratchet.BASELINE_PATH.is_file()
+        # Run the complete real scan through its CLI. It reads source text, not
+        # application code; tracing its AST walks in an app-coverage worker adds
+        # no application coverage and can exhaust the 180-second test budget.
+        # Bound the child below that budget so a stalled scan reports a failure
+        # instead of terminating the xdist worker.
+>       _assert_cli_check_passes(debt_ratchet.REPO_ROOT, debt_ratchet.BASELINE_PATH)
+
+tests/unit/test_debt_ratchet.py:279:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+root = PosixPath('/tmp/wt-p1-clean-baseline')
+baseline = PosixPath('/tmp/wt-p1-clean-baseline/scripts/debt_ratchet_baseline.json')
+
+    def _assert_cli_check_passes(root: Path, baseline: Path) -> None:
+        # The scanner reads source text rather than executing app code. Do not let
+        # inherited coverage startup hooks trace its stdlib AST walks again.
+        env = {
+            key: value for key, value in os.environ.items()
+            if not key.startswith("COV_CORE_")
+            and key not in {"COVERAGE_PROCESS_START", "COVERAGE_PROCESS_CONFIG"}
+        }
+        try:
+            result = subprocess.run(
+                [sys.executable, str(debt_ratchet.REPO_ROOT / "scripts" / "debt_ratchet.py"),
+                 "check", "--root", str(root), "--baseline", str(baseline)],
+                cwd=debt_ratchet.REPO_ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=150,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            pytest.fail(
+                f"debt ratchet CLI timed out after {exc.timeout}s\n"
+                f"stdout: {exc.stdout!r}\nstderr: {exc.stderr!r}")
+>       assert result.returncode == 0, (
+            f"debt ratchet CLI exited {result.returncode}\n"
+            f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
+E       AssertionError: debt ratchet CLI exited 1
+E         stdout:
+E         debt ratchet FAILED — 债务只减不增：
+E           x assertless_tests: tests/unit/python_exec/test_runs_queued_lease_renewer.py 2 > baseline 0 (+2)；定位: L164, L429
+E           x assertless_tests 总量: 59 > baseline 57 (+2)
+E           x unannotated_defs: app/services/python_exec/replay.py 2 > baseline 0 (+2)；定位: L30, L43
+E           x unannotated_defs: app/services/python_exec/run_compare.py 5 > baseline 0 (+5)；定位: L19, L24, L35, L44, L61
+E           x unannotated_defs: app/services/workflow_runtime/notification_delivery.py 1 > baseline 0 (+1)；定位: L664
+E           x unannotated_defs 总量: 1874 > baseline 1866 (+8)
+E           x unannotated_defs_pct: 6.95 > baseline 6.93 (+0.02)
+E           x dict_str_any: 9477 > baseline 9474 (+3)
+E
+E         stderr:
+E
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/tmp/wt-p1-clean-baseline/.venv/bin/python', '/tmp/wt-p1-clean-baseline/scripts/debt_ratchet.p...+8)\n  x unannotated_defs_pct: 6.95 > baseline 6.93 (+0.02)\n  x dict_str_any: 9477 > baseline 9474 (+3)\n', stderr='').returncode
+
+tests/unit/test_debt_ratchet.py:47: AssertionError
+=============================== warnings summary ===============================
+tests/unit/test_debt_ratchet.py::TestCheckGate::test_checked_in_baseline_passes
+  /tmp/wt-p1-clean-baseline/app/schemas/session_context_views_schema.py:217: UserWarning: Field name "schema" in "SourcePolicyView" shadows an attribute in parent "BaseModel"
+    class SourcePolicyView(BaseModel):
+
+tests/unit/test_debt_ratchet.py::TestCheckGate::test_checked_in_baseline_passes
+  /tmp/wt-p1-clean-baseline/app/schemas/session_context_views_schema.py:251: UserWarning: Field name "schema" in "ContextPreviewResponse" shadows an attribute in parent "BaseModel"
+    class ContextPreviewResponse(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/unit/test_debt_ratchet.py::TestCheckGate::test_checked_in_baseline_passes
+1 failed, 2 warnings in 50.31s

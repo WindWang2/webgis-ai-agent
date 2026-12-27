@@ -57,7 +57,10 @@ def workflow_schedule_fire(
       消息 → AlreadyFinished，绝不用消息值触发 run）；
     - **重试幂等**：台账行已 ``triggered`` 且有 run_id（前次执行创建过
       run 但进程在 finish_job 前死亡）→ 跳过执行，直接以既有 run 收尾
-      ——start_retry 重投不会重复执行 workflow。
+      ——start_retry 重投不会重复执行 workflow。收尾前先经
+      ``durable_job`` 认领（review F184：重入队行 ``worker_id=NULL``，
+      不认领直接 ``finish_job`` 会被缺省围栏拒绝，行被 ack 却永久 queued）；
+      入口守卫拒绝（已终态 / 他人持有 / 已取消）时行保持原状。
     """
     from sqlalchemy import select as _select
 
@@ -111,19 +114,35 @@ def workflow_schedule_fire(
     trusted_schedule_id = str(schedule_id)
     already_run = _ledger_run_if_already_triggered()
     if already_run is not None:
-        from app.services.jobs.worker import finish_job
+        from app.services.jobs.worker import durable_job, finish_job
 
         logger.info(
             "[workflow-schedule] retry after crash: ledger already triggered "
             "schedule=%s slot=%s run=%s; skipping execution",
             schedule_id, slot, already_run,
         )
-        finish_job(
-            job_id,
-            result={"run_id": already_run, "schedule_id": schedule_id, "slot": slot,
-                    "skipped_execution": True},
-            session_factory=SessionLocal,
-        )
+        # review F184：与正常执行通路同一纪律 —— 先认领（CAS + 入口守卫）
+        # 再以认领身份收尾；finish_job 的缺省围栏是本进程 worker_identity()，
+        # 而 start_retry 重入队的行 worker_id=NULL，不认领直接 finish 恒 0 行。
+        try:
+            with durable_job(job_id, session_factory=SessionLocal) as handle:
+                finish_job(
+                    job_id,
+                    result={"run_id": already_run, "schedule_id": schedule_id,
+                            "slot": slot, "skipped_execution": True},
+                    session_factory=SessionLocal,
+                    worker_id=handle.worker_id,
+                    attempt=handle.attempt,
+                )
+        except AlreadyFinished:
+            # 入口守卫拒绝：job 已终态（重复投递）/ 已被其它 worker 认领 /
+            # 已取消 —— 行保持原状（durable_job 已逐案记日志）；台账 run 仍
+            # 如实幂等返回。
+            logger.info(
+                "[workflow-schedule] crash-recovery finish skipped job_id=%s "
+                "(terminal / claimed elsewhere / cancelled); row left untouched",
+                job_id,
+            )
         return already_run
 
     claim = {

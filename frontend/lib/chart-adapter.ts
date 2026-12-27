@@ -6,7 +6,7 @@ const VALID_CHART_TYPES = new Set<ChartKind>([
   'bar', 'horizontal_bar', 'grouped_bar', 'stacked_bar',
   'line', 'area', 'scatter', 'histogram', 'box_plot',
   'pie', 'donut', 'radar', 'rose', 'timeseries', 'cumulative',
-  'heat_matrix', 'kpi_card', 'ranking_list',
+  'heat_matrix', 'kpi_card', 'ranking_list', 'parallel_coordinates',
 ]);
 
 // 别名归一（与后端 chart_kinds.aliases 同表）

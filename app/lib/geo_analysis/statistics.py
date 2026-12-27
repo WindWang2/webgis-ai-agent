@@ -1,7 +1,7 @@
 import hashlib
 import math
 import threading
-from collections import Counter, OrderedDict
+from collections import Counter, OrderedDict, deque
 from typing import Any, Callable, Optional
 import numpy as np
 import pandas as pd
@@ -297,7 +297,7 @@ def _filter_numeric_gdf(
     return filter_numeric(gdf, value_field)
 
 
-def calculate_sde(geojson: dict) -> GeoAnalysisResult:
+def calculate_sde(geojson: dict, scale: float = 1.0) -> GeoAnalysisResult:
     """
     Calculate the Standard Deviational Ellipse (SDE) for a set of points.
     Returns a GeoAnalysisResult with the ellipse polygon and a directional insight.
@@ -366,8 +366,10 @@ def calculate_sde(geojson: dict) -> GeoAnalysisResult:
 
     # Create ellipse polygon
     t = np.linspace(0, 2*np.pi, 100)
-    ell_x = sigma_x * np.cos(t)
-    ell_y = sigma_y * np.sin(t)
+    if not (0.0 < scale <= 10.0):
+        return GeoAnalysisResult(False, None, f"scale 必须在 (0,10]（got {scale}）", error_type="InvalidParameter")
+    ell_x = sigma_x * scale * np.cos(t)
+    ell_y = sigma_y * scale * np.sin(t)
     
     rot_x = mean_x + ell_x * cos_t - ell_y * sin_t
     rot_y = mean_y + ell_x * sin_t + ell_y * cos_t
@@ -1219,6 +1221,29 @@ def calculate_central_feature(geojson: dict, method: str = "mean_center") -> Geo
         mc = coords.mean(axis=0)
         center_pt = Point(mc[0], mc[1])
         summary = f"Mean Center: The average geographic center is at {mc[0]:.2f}, {mc[1]:.2f} (UTM)."
+    elif method == "median_center":
+        # 几何中位数（Weiszfeld 迭代）：最小化到各点欧氏距离之和的位置，
+        # 对离群点的抗性优于算术均值（中位数语义）。收敛准则 1e-7 度级
+        # 投影坐标下为亚毫米——64 次迭代上界对城市尺度点集经验充足。
+        if len(coords) > 5000:
+            return GeoAnalysisResult(
+                False, None,
+                f"Too many features ({len(coords)}) for median_center (max 5000).",
+                error_type="InsufficientData",
+            )
+        est = coords.mean(axis=0)
+        for _ in range(64):
+            diffs = coords - est
+            dists = np.sqrt((diffs ** 2).sum(axis=1))
+            dists = np.where(dists < 1e-12, 1e-12, dists)
+            w = 1.0 / dists
+            new_est = (coords * w[:, None]).sum(axis=0) / w.sum()
+            if np.abs(new_est - est).max() < 1e-7:
+                est = new_est
+                break
+            est = new_est
+        center_pt = Point(est[0], est[1])
+        summary = f"Median Center: The geometric median (min sum of distances) is at {est[0]:.2f}, {est[1]:.2f} (UTM)."
     else:
         # Central Feature: point with minimum total distance to all other points
         # Use batched cKDTree queries to avoid O(n²) memory allocation.
@@ -1665,6 +1690,51 @@ def compute_st_distance_matrix(
     return d_mat
 
 
+def _sparse_st_dbscan_labels(d_mat: Any, min_samples: int) -> np.ndarray:
+    """Run DBSCAN over a sparse normalized-distance graph (F270).
+
+    ``compute_st_distance_matrix`` stores only edges within eps1/eps2 for
+    n>1500. Passing that CSR to ``DBSCAN(metric="precomputed")`` is wrong:
+    missing entries are interpreted as distance 0 (every point becomes a
+    neighbor). Here an absent entry means "not a neighbor" and is treated as
+    distance > 1. All stored edges have normalized distance <= 1, so the
+    sparse adjacency graph is exactly the DBSCAN eps-neighborhood graph.
+    """
+    n = d_mat.shape[0]
+    csr = d_mat.tocsr()
+    indptr = csr.indptr
+    indices = csr.indices
+    neighbors: list[np.ndarray] = []
+    core = np.zeros(n, dtype=bool)
+    for i in range(n):
+        row = indices[indptr[i]:indptr[i + 1]]
+        # self is always a neighbor (distance 0) even if the sparse matrix
+        # omitted the diagonal.
+        if row.size == 0 or (row.size and not np.any(row == i)):
+            row = np.append(row, i)
+        neighbors.append(row)
+        core[i] = row.size >= min_samples
+
+    labels = np.full(n, -1, dtype=np.int64)
+    cluster_id = 0
+    for start in range(n):
+        if labels[start] != -1 or not core[start]:
+            continue
+        labels[start] = cluster_id
+        queue = deque([start])
+        while queue:
+            point = queue.popleft()
+            for nb in neighbors[point]:
+                nb = int(nb)
+                if labels[nb] != -1:
+                    continue
+                labels[nb] = cluster_id
+                if core[nb]:
+                    queue.append(nb)
+        cluster_id += 1
+    return labels
+
+
 def st_dbscan_narrated(
     geojson: dict,
     eps1_spatial_meters: float = 1000.0,
@@ -1776,8 +1846,11 @@ def st_dbscan_narrated(
 
     # 2. Pairwise Distance Matrix Computation (from LRU Cache)
     d_matrix = compute_st_distance_matrix(coords, t_seconds, eps1_spatial_meters, eps2_temporal_seconds)
-    db = DBSCAN(eps=1.0, min_samples=min_samples, metric="precomputed")
-    labels = db.fit_predict(d_matrix)
+    if sparse.issparse(d_matrix):
+        labels = _sparse_st_dbscan_labels(d_matrix, min_samples)
+    else:
+        db = DBSCAN(eps=1.0, min_samples=min_samples, metric="precomputed")
+        labels = db.fit_predict(d_matrix)
 
     # 3. Compute Metrics Summary
     unique_labels = set(labels)

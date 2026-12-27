@@ -341,6 +341,9 @@ export type SymbolLawEventKind =
   | "density-switch"
   | "incremental-fallback"
   | "unmapped-paint-key"
+  // snake_case paint 方言键（fill_color 等）降级为原生 kebab 键的披露 ——
+  // 与 unmapped-paint-key 配对：收纳可观测，上游可知方言被桥接而非原生支持。
+  | "snake-dialect-mapped"
   | "unknown-source-type"
   | "presentation-decision"
   | "legend-v2-metadata"

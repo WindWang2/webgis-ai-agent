@@ -10,6 +10,7 @@ module owns the Python side: invoke it, parse its JSON report, compute the
 """
 import asyncio
 import errno
+import ipaddress
 import json
 import logging
 import os
@@ -19,6 +20,7 @@ import time
 import weakref
 from pathlib import Path
 from typing import Any, Dict
+from urllib.parse import urlparse
 
 from app.services.mapspec_store import mapspec_store, PROJECT_ROOT
 
@@ -34,6 +36,61 @@ MAX_CONCURRENT_RUNTIME_VALIDATIONS = 2
 _LOOP_GUARDS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, Dict[str, Any]]" = (
     weakref.WeakKeyDictionary()
 )
+_RUNTIME_URL_KEYS = frozenset({"url", "tiles", "href", "sprite", "glyphs", "endpoint"})
+_BLOCKED_RUNTIME_HOSTS = frozenset({"localhost", "localhost.localdomain", "metadata.google.internal"})
+
+
+def _is_disallowed_runtime_url(url: str) -> bool:
+  """Return True for absolute http(s) URLs that target local/private networks.
+
+  This is a cheap pre-flight guard; the Playwright validator also installs a
+  deny-by-default route that only allows the local static server and pinned
+  MapLibre assets. DNS names are still resolved by the browser route, which
+  aborts every non-allowlisted destination before any network I/O.
+  """
+  try:
+    parsed = urlparse(url)
+  except ValueError:
+    return True
+  if parsed.scheme not in ("http", "https"):
+    return False
+  host = (parsed.hostname or "").strip().lower().strip("[]")
+  if not host:
+    return True
+  if host in _BLOCKED_RUNTIME_HOSTS or host.endswith(".local") or host.endswith(".internal"):
+    return True
+  try:
+    ip = ipaddress.ip_address(host)
+  except ValueError:
+    return False
+  return bool(
+      ip.is_private
+      or ip.is_loopback
+      or ip.is_link_local
+      or ip.is_reserved
+      or ip.is_multicast
+      or ip.is_unspecified
+  )
+
+
+def _find_disallowed_runtime_url(value: Any, *, key: str | None = None) -> str | None:
+  if isinstance(value, dict):
+    for k, v in value.items():
+      found = _find_disallowed_runtime_url(v, key=str(k).lower())
+      if found:
+        return found
+    return None
+  if isinstance(value, list):
+    for item in value:
+      found = _find_disallowed_runtime_url(item, key=key)
+      if found:
+        return found
+    return None
+  if key in _RUNTIME_URL_KEYS and isinstance(value, str):
+    candidate = value.strip()
+    if candidate.startswith(("http://", "https://")) and _is_disallowed_runtime_url(candidate):
+      return candidate
+  return None
 
 
 def _loop_guards() -> Dict[str, Any]:
@@ -303,6 +360,14 @@ class RuntimeValidator:
     mapspec = await mapspec_store.get_mapspec(session_id)
     if not mapspec:
       return {"success": False, "message": "MapSpec not found for session"}
+    disallowed_url = _find_disallowed_runtime_url(mapspec)
+    if disallowed_url:
+      host = urlparse(disallowed_url).hostname or "unknown"
+      return {
+          "success": False,
+          "message": f"MapSpec contains disallowed runtime URL host '{host}'",
+          "error": "disallowed_runtime_url",
+      }
     from app.lib.cartography.quality_loop import review_cartography
     from app.lib.cartography.grammar_propagation import grammar_auditor_for_mapspec
     # F10：层携带 grammar 决策工件 → 只读对账（缺失 → None，不评不阻断）。

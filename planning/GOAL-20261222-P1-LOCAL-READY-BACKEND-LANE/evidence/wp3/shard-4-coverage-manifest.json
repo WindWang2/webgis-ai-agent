@@ -1,0 +1,8 @@
+{
+  "shard": 4,
+  "commit": "5b4e8b45b6aa0af691489960a773ca5c00026180",
+  "test_outcome": "failed",
+  "run_id": "local-5b4e8b45b6aa",
+  "run_attempt": 1,
+  "data_sha256": "cd8313d15d5a0544e6f15ca6aa281313cf0e2a0c4836814aa32eb7a46d154038"
+}

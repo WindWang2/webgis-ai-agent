@@ -35,6 +35,10 @@ export function ConfirmAction({
 }: ConfirmActionProps) {
   const t = useT('common');
   const [confirming, setConfirming] = useState(false);
+  // 守卫窗的 DOM 信号：arm 后 MIN_ARM_MS 窗口尚未过去为 false，过去后翻
+  // true（未 arm 恒 true——此时点击语义是 arm 而非 confirm）。E2E 用它把
+  // 「等 250ms 双击保护窗」从盲等换成确定性等待（j70 等旅程消费）。
+  const [guardPassed, setGuardPassed] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Review P2 修复：双击会在 250ms 内连点两下直接完成“arm+confirm”，
   // 两段式保护形同虚设；确认点击必须发生在 arm 之后的最小间隔外。
@@ -43,16 +47,22 @@ export function ConfirmAction({
   const resolvedConfirmLabel = confirmLabel ?? t('confirmQuestion');
 
   useEffect(() => {
-    if (!confirming) return;
+    if (!confirming) {
+      setGuardPassed(false);
+      return;
+    }
     timerRef.current = setTimeout(() => setConfirming(false), timeoutMs);
+    const guardTimer = setTimeout(() => setGuardPassed(true), MIN_ARM_MS);
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
+      clearTimeout(guardTimer);
     };
   }, [confirming, timeoutMs]);
 
   return (
     <button
       type="button"
+      data-confirm-guard-passed={!confirming || guardPassed}
       // #553 审计：`{...rest}` 若展开在 computed aria-label 之后会覆盖它 ——
       // 调用方传了 aria-label 后，确认态下读屏听到的仍是初始名，两段式状态
       // 无从感知。这里把调用方 label 拆出来：确认态恒用 confirmLabel，

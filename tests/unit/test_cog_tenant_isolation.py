@@ -13,10 +13,11 @@ import os
 from pathlib import Path
 
 import numpy as np
+import pytest
 import rasterio
 from rasterio.transform import from_origin
 
-from app.lib.geo_raster.cog import ensure_cog, to_cog, validate_cog
+from app.lib.geo_raster.cog import CogWriteError, ensure_cog, to_cog, validate_cog
 from app.tools.raster_tools_cog import register_raster_cog_tools
 from app.tools.registry import ToolRegistry
 
@@ -126,3 +127,25 @@ def test_cog_conversion_empty_session_id_compatibility(tmp_path, monkeypatch):
     assert out_path.parent.name == "cog"
     assert out_path.name == "plain.tif"
     assert out_path.is_file()
+
+
+def test_cog_rejects_reserved_exports_scope_and_target(tmp_path, monkeypatch):
+    """Reserved 'exports' session names and export-root outputs must be rejected."""
+    monkeypatch.chdir(tmp_path)
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(exist_ok=True)
+    src = _create_test_raster(data_dir / "plain.tif", fill_value=11)
+    rel_src = os.path.relpath(src, data_dir)
+
+    registry = ToolRegistry()
+    register_raster_cog_tools(registry)
+    convert_fn = registry._tools["convert_raster_to_cog"]
+
+    reserved = asyncio.run(convert_fn(rel_src, out_dir="data/cog", session_id="exports"))
+    assert reserved["success"] is False
+
+    export_target = asyncio.run(convert_fn(rel_src, out_dir="data/exports", session_id="session_alpha"))
+    assert export_target["success"] is False
+
+    with pytest.raises(CogWriteError):
+        to_cog(src, tmp_path / "out", session_id="exports")

@@ -167,7 +167,29 @@ def voronoi_polygons(
         "features": out_features,
         "count": len(out_features),
     }
-    return GeoAnalysisResult(True, fc, f"Voronoi: {len(out_features)} cells from {len(coords)} points")
+    # qa-classic-gis Open-11: zero cells is a dishonest success — observed live
+    # when the agent passed metre-scale (UTM) clip_bounds as if they were WGS84
+    # degrees: every cell intersected to empty and the tool reported
+    # "success, 0 cells", sending the chain downstream with empty geometry.
+    if not out_features:
+        hint = "检查点坐标是否重复/共线"
+        if clip_bounds is not None:
+            hint = (
+                "clip_bounds 与点数据完全不相交——确认 bbox 为 WGS84 经纬度度数 "
+                "[minx,miny,maxx,maxy]，而非投影米制坐标"
+            )
+        return GeoAnalysisResult(
+            False, None, f"Voronoi 产出为空：{len(coords)} 个输入点无一成格",
+            error_type="EmptyResult", correction_hint=hint,
+        )
+    dropped = len(coords) - len(out_features)
+    summary = f"Voronoi: {len(out_features)} cells from {len(coords)} points"
+    if dropped:
+        # 凸包点无限区域/出裁剪框被跳过属算法正常行为，但必须披露——静默丢点
+        # 会让下游把残缺的泰森划分当成完整责任区。
+        summary += f" ({dropped} 个点未成格：无限区域或超出裁剪范围，已跳过)"
+        fc["dropped_point_count"] = dropped
+    return GeoAnalysisResult(True, fc, summary)
 
 
 def convex_hull(

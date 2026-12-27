@@ -44,6 +44,38 @@ _to_feature_collection = to_feature_collection
 _FILTER_FIELDS_SHOWN = 40
 
 
+def enforce_scoped_raster_path(resolved_path: str) -> str:
+    """F222：本地 raster_path 在全局 containment 之外还必须落在调用方
+    会话/项目的 raster 归属根内（与地形工具 F175 同口径）。
+
+    归属作用域取自 RuntimeContext（``registry.dispatch`` 注入的可信
+    session_id / project_id）。未绑定任何作用域的直接调用（脚本/测试）保持
+    既有全局 containment；一旦绑定了作用域，作用域解析失败或路径越界即
+    fail closed（抛 ValueError，由调用方映射为类型化拒绝）。
+    """
+    from app.core.runtime_context import current_runtime_context
+
+    ctx = current_runtime_context()
+    session_id = getattr(ctx, "session_id", None) or None
+    project_id = getattr(ctx, "project_id", None) or None
+    if session_id is None and project_id is None:
+        return resolved_path
+
+    from app.services.scoped_raster_paths import (
+        resolve_scoped_raster_path,
+        scoped_raster_roots,
+    )
+
+    roots = []
+    if session_id:
+        roots.extend(scoped_raster_roots(session_id=session_id))
+    if project_id:
+        roots.extend(scoped_raster_roots(project_id=project_id))
+    if not roots:
+        raise ValueError("raster owner scope resolves to no raster roots")
+    return resolve_scoped_raster_path(resolved_path, roots=roots)
+
+
 class SpatialAnalyzer:
     """
     Spatial analysis operator class - delegates to specialized geoprocessing & geo_analysis libraries.
@@ -243,7 +275,28 @@ class SpatialAnalyzer:
                 result["centroid"] = [float(ctr.x), float(ctr.y)]
             except Exception:
                 pass
-        return GeoAnalysisResult(True, result, f"Total features: {len(feat_list)}")
+        # qa-classic-gis Open-11: the summary string is the ONLY channel that
+        # survives slim_tool_result() intact — the data payload is stripped
+        # before reaching the LLM. Area/length/bbox must therefore ride inside
+        # the summary text itself, or the agent can never quote real coverage
+        # figures (observed live: coverage % silently impossible in Open-11 r1).
+        parts = [f"Total features: {len(feat_list)}"]
+        if result.get("total_area_m2"):
+            area_m2 = result["total_area_m2"]
+            if area_m2 >= 1_000_000:
+                parts.append(f"total area: {area_m2 / 1e6:.3f} km²")
+            else:
+                parts.append(f"total area: {area_m2:,.1f} m²")
+        if result.get("total_length_m"):
+            length_m = result["total_length_m"]
+            if length_m >= 1000:
+                parts.append(f"total length: {length_m / 1000:.2f} km")
+            else:
+                parts.append(f"total length: {length_m:,.1f} m")
+        if result.get("bbox"):
+            b = result["bbox"]
+            parts.append(f"bbox: [{b[0]:.4f}, {b[1]:.4f}, {b[2]:.4f}, {b[3]:.4f}]")
+        return GeoAnalysisResult(True, result, "; ".join(parts))
 
     @classmethod
     @spatial_operator(name="cluster")
@@ -333,6 +386,47 @@ class SpatialAnalyzer:
         callback: Optional[Callable] = None,
     ) -> GeoAnalysisResult:
         return _kde_contours(features, levels=levels, bandwidth=bandwidth, mode=mode, unit=unit)
+
+    @classmethod
+    @spatial_operator(name="MCDA suitability overlay", normalize_geojson=False)
+    def suitability_overlay(
+        cls,
+        bounds: Any,
+        cell_size: float,
+        factors: Any,
+        exclusions: Any = None,
+        weights: Any = None,
+        top_n: int = 3,
+    ) -> GeoAnalysisResult:
+        from app.lib.geo_analysis.suitability import suitability_overlay as _impl
+        return _impl(
+            bounds=tuple(float(v) for v in bounds),
+            cell_size=float(cell_size),
+            factors=factors,
+            exclusions=exclusions,
+            weights=weights,
+            top_n=int(top_n),
+        )
+
+    @classmethod
+    @spatial_operator(name="IDW contour")
+    def idw_contours(
+        cls,
+        features: Any,
+        value_field: str,
+        levels: Any = 8,
+        mode: str = "both",
+        power: float = 2.0,
+        grid_size: int = 100,
+        clip: str = "convex_hull",
+        unit: str = "",
+        callback: Optional[Callable] = None,
+    ) -> GeoAnalysisResult:
+        from app.lib.geo_analysis.interpolation import idw_contours as _idw_contours_impl
+        return _idw_contours_impl(
+            features, value_field, levels=levels, mode=mode, power=power,
+            grid_size=grid_size, clip=clip, unit=unit,
+        )
 
     @classmethod
     @spatial_operator(name="Voronoi tessellation")
@@ -520,7 +614,7 @@ class SpatialAnalyzer:
         validated = []
         for p in paths:
             try:
-                validated.append(validate_data_path(p))
+                validated.append(enforce_scoped_raster_path(validate_data_path(p)))
             except ValueError as e:
                 return None, GeoAnalysisResult(
                     False, None,

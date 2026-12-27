@@ -83,6 +83,7 @@ export function ReviewDrawer({ open, onClose }: ReviewDrawerProps) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const detailRequestSeq = useRef(0);
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus({ open, containerRef: panelRef, onEscape: onClose });
 
@@ -94,19 +95,29 @@ export function ReviewDrawer({ open, onClose }: ReviewDrawerProps) {
     reviewSetStatus('loading');
     try {
       const items = await listReviewProposals();
+      // F231：迟到列表响应不得写进已切换的会话。
+      if (getMapSpecSessionCursor().sessionId !== sid) return;
       reviewSetProposals(sid, items);
     } catch {
-      reviewSetStatus('error');
+      if (getMapSpecSessionCursor().sessionId === sid) reviewSetStatus('error');
     }
   }, []);
 
   const openDetail = useCallback(async (proposalId: string) => {
+    // F231：详情请求序号 —— 乱序响应只允许最新一次选择落地（否则旧详情
+    // 会覆盖新提案详情，界面按钮把批准作用到错误提案）。
+    const seq = ++detailRequestSeq.current;
     reviewSetSelected(proposalId);
     try {
       const detail = await getReviewProposalDetail(proposalId);
+      if (seq !== detailRequestSeq.current) return;
+      if (getReviewState().selectedId !== proposalId) return;
+      if (detail.proposal?.proposal_id !== proposalId) return;
       reviewSetDetail(detail);
     } catch {
-      setError(t('errorDetailFailed'));
+      if (seq === detailRequestSeq.current && getReviewState().selectedId === proposalId) {
+        setError(t('errorDetailFailed'));
+      }
     }
   }, [t]);
 
@@ -123,9 +134,11 @@ export function ReviewDrawer({ open, onClose }: ReviewDrawerProps) {
       setError(null);
       try {
         const detail = await reviewAction(id, action, body);
-        reviewSetDetail(detail);
+        // F231：动作在飞期间选择已切走 → 迟到回执不得覆盖新提案详情。
+        const stillSelected = getReviewState().selectedId === id;
+        if (stillSelected) reviewSetDetail(detail);
         const outcome = detail.merge_outcome;
-        if (outcome != null) {
+        if (outcome != null && stillSelected) {
           reviewSetMergeOutcome(outcome);
           if (!outcome.ok) setError(mergeOutcomeMessage(outcome, t));
         }
@@ -135,9 +148,12 @@ export function ReviewDrawer({ open, onClose }: ReviewDrawerProps) {
         const failure = extractMergeFailure(err);
         if (failure) {
           // 409/422：投影随错误体返回 —— 复用成功路径的回执投影与文案。
-          reviewSetDetail(failure.detail);
-          reviewSetMergeOutcome(failure.outcome);
-          if (!failure.outcome.ok) setError(mergeOutcomeMessage(failure.outcome, t));
+          const stillSelected = getReviewState().selectedId === id;
+          if (stillSelected) {
+            reviewSetDetail(failure.detail);
+            reviewSetMergeOutcome(failure.outcome);
+            if (!failure.outcome.ok) setError(mergeOutcomeMessage(failure.outcome, t));
+          }
           try {
             const items = await listReviewProposals();
             reviewSetProposals(state.sessionId ?? '', items);
@@ -162,7 +178,7 @@ export function ReviewDrawer({ open, onClose }: ReviewDrawerProps) {
     setError(null);
     try {
       const detail = await reviewAction(id, 'comments', { body: bodyText });
-      reviewSetDetail(detail);
+      if (getReviewState().selectedId === id) reviewSetDetail(detail);
       setCommentDraft('');
     } catch (err) {
       setError(err instanceof Error ? err.message : t('errorCommentFailed'));

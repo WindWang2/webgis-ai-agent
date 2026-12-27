@@ -191,12 +191,36 @@ async function run(): Promise<RuntimeReport> {
     // Start tracing up front so a later stop always has something to flush.
     // snapshots=true keeps memory bounded; screenshots are taken on stop.
     await context.tracing.start({ screenshots: true, snapshots: true });
-    // Resolve the pinned runtime from this install, so validation works without CDN access.
-    await context.route('https://unpkg.com/maplibre-gl@*/dist/*', async (route) => {
-      const filename = new URL(route.request().url()).pathname.split('/').pop() ?? '';
-      if (!/^maplibre-gl(?:-shared|-worker)?\.(?:mjs|css)$/.test(filename)) { await route.abort(); return; }
-      const localPath = path.resolve(import.meta.dirname, '../../node_modules/maplibre-gl/dist', filename);
-      await route.fulfill({ path: localPath, contentType: filename.endsWith('.css') ? 'text/css' : 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' } });
+    // Deny-by-default network egress: only the local static server (compiled
+    // MapSpec assets) and the pinned MapLibre runtime are allowed. Everything
+    // else is aborted in-browser so MapSpec source URLs cannot reach loopback,
+    // private networks, cloud metadata, or arbitrary internet hosts.
+    const localOrigin = `http://127.0.0.1:${port}`;
+    const localOriginAlias = `http://localhost:${port}`;
+    const isLocalOrigin = (url: string): boolean =>
+      url === localOrigin || url === localOriginAlias ||
+      url.startsWith(`${localOrigin}/`) || url.startsWith(`${localOriginAlias}/`);
+    await context.route('**/*', async (route) => {
+      const requestUrl = route.request().url();
+      if (isLocalOrigin(requestUrl) || requestUrl.startsWith('data:') || requestUrl.startsWith('blob:')) {
+        await route.continue();
+        return;
+      }
+      let parsed: URL | null = null;
+      try {
+        parsed = new URL(requestUrl);
+      } catch {
+        await route.abort();
+        return;
+      }
+      if (parsed.protocol === 'https:' && parsed.hostname === 'unpkg.com' && /^\/maplibre-gl@[^/]+\/dist\//.test(parsed.pathname)) {
+        const filename = parsed.pathname.split('/').pop() ?? '';
+        if (!/^maplibre-gl(?:-shared|-worker)?\.(?:mjs|css)$/.test(filename)) { await route.abort(); return; }
+        const localPath = path.resolve(import.meta.dirname, '../../node_modules/maplibre-gl/dist', filename);
+        await route.fulfill({ path: localPath, contentType: filename.endsWith('.css') ? 'text/css' : 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' } });
+        return;
+      }
+      await route.abort();
     });
     const page = await context.newPage();
     page.setDefaultTimeout(remaining());

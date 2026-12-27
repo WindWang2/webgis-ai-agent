@@ -213,13 +213,23 @@ def _evidence_from_path(
     *,
     stat_only_size: Optional[int] = None,
     budget: int = _VERIFY_BUDGET,
+    stat_only: bool = False,
 ) -> FileEvidence:
-    """stat + 预算内 hash 复核 → FileEvidence（不抛异常；缺失=unavailable）。"""
+    """stat + 预算内 hash 复核 → FileEvidence（不抛异常；缺失=unavailable）。
+
+    ``stat_only=True``：只做 stat 级证据（批量收取解析阶段用——先过大小
+    预算/信号量，再在需要时调用 ``deep_evidence_for_path`` 补全摘要，F235）。
+    """
     try:
         stat = path.stat()
     except OSError:
         return FileEvidence(attestation="none", size_bytes=None, verified_outcome="missing")
     size = stat.st_size
+    if stat_only:
+        return FileEvidence(
+            attestation="producer_receipt" if expected_sha256 else "stat_only",
+            size_bytes=size, sha256=expected_sha256,
+        )
     if size > budget:
         return FileEvidence(
             attestation="producer_receipt" if expected_sha256 else "stat_only",
@@ -240,12 +250,18 @@ def _evidence_from_path(
     )
 
 
+def deep_evidence_for_path(path: Path) -> FileEvidence:
+    """预算内深校验证据（F235：批量收取在大小预算/信号量内按需补全）。"""
+    return _evidence_from_path(path)
+
+
 # ── ref:export/* ─────────────────────────────────────────────────────
 
 async def _detail_export(
     db: AsyncSession, rest: str, user_id: Optional[str], owner_token: Optional[str],
     session_hint: Optional[str], *,
     authorized_session: Optional[str] = None,
+    stat_only: bool = False,
 ) -> GeneratedFileDetail:
     ref = f"ref:export/{rest}"
     path = artifact_registry.export_file_path(ref)
@@ -281,7 +297,7 @@ async def _detail_export(
     if record is not None:
         status = catalog_export_status(record.status, exists)
     evidence = (
-        await asyncio.to_thread(_evidence_from_path, path)
+        await asyncio.to_thread(_evidence_from_path, path, stat_only=stat_only)
         if exists else FileEvidence(attestation="none")
     )
     download_url = export_storage.export_download_url(path.name, owner) if exists else None
@@ -347,6 +363,7 @@ async def _detail_report(
     db: AsyncSession, report_id: str, user_id: Optional[str], owner_token: Optional[str],
     *,
     authorized_session: Optional[str] = None,
+    stat_only: bool = False,
 ) -> GeneratedFileDetail:
     from app.models.report import Report
 
@@ -377,7 +394,7 @@ async def _detail_report(
     if status is None:
         status = GeneratedFileStatus.READY if path_ok else GeneratedFileStatus.UNAVAILABLE
     evidence = (
-        await asyncio.to_thread(_evidence_from_path, Path(row.file_path))
+        await asyncio.to_thread(_evidence_from_path, Path(row.file_path), stat_only=stat_only)
         if path_ok else FileEvidence(attestation="none")
     )
     url = report_service.report_download_url(row.id) if path_ok else None
@@ -872,6 +889,7 @@ async def resolve_file_detail(
     session_hint: Optional[str] = None,
     authorized_session: Optional[str] = None,
     authorized_digest: Optional[str] = None,
+    stat_only: bool = False,
 ) -> GeneratedFileDetail:
     """票据能力路径（authorized_session）与常规授权互斥：
 
@@ -893,10 +911,12 @@ async def resolve_file_detail(
         if not rest.startswith("export/"):
             raise FileResolutionError("unknown_kind")
         return await _detail_export(db, rest[len("export/"):], user_id, owner_token,
-                                    session_hint, authorized_session=authorized_session)
+                                    session_hint, authorized_session=authorized_session,
+                                    stat_only=stat_only)
     if kind == "report":
         return await _detail_report(db, rest, user_id, owner_token,
-                                    authorized_session=authorized_session)
+                                    authorized_session=authorized_session,
+                                    stat_only=stat_only)
     if kind == "delivery":
         return await _detail_delivery(actor, rest, authorized_session=authorized_session)
     if kind == "georef":

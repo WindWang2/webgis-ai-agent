@@ -6,9 +6,10 @@
 > goal-pi-v170-gis-host-20261128 升级 v1.7.0（ADR-0307）。
 > goal-p5-pi-v180-upgrade-usage-20261204 升级 v1.8.0（ADR-0326）。
 > GOAL-20261218-P6 升级 v1.10.0（ADR-0353，2026-12-19）。
-> 当前 pin：**v1.10.0**（gitlink `23b38e60d3506a7fefc2b31db65e680f4d7a8350`，
+> GOAL-20261222-P5 升级 v1.11.0（ADR-0362，2026-12-23）。
+> 当前 pin：**v1.11.0**（gitlink `968e93846beaa5c881d32ed95dd8b7be072e323f`，
 > 上游 `earendil-works/pi`，原 `badlogic/pi-mono`；lightweight tag 直指
-> commit，published 2026-12-11）。协议 floor 仍 **v1.5.1**
+> commit，published 2026-12-21T22:24:09Z，prerelease/draft 均 false）。协议 floor 仍 **v1.5.1**
 > （`PI_MIN_VENDOR_TAG`——floor 是「已消费协议的最低下限」声明，pin/floor
 > 解耦：floor 不盲随 pin 上移，旧 checkout 仍可经 PI_VENDOR_DIR 开发
 > override 使用且身份可追溯）。
@@ -111,6 +112,41 @@
 - [x] 6. 发布守卫：`v1.10.0` = 正式 release tag（`23b38e60d`，无
   prerelease/draft）；零未发布 API 消费（`directCallError` 是 main 未发布
   面，禁止消费）
+
+### v1.11.0 六步执行记录（ADR-0362，2026-12-23；逐项证据 = SENTINEL §15 与 planning/GOAL-20261222-P5-PI-V111-UPGRADE-CONSUMPTION/）
+
+- [x] 1. gitlink 切 `968e93846beaa5c881d32ed95dd8b7be072e323f`（v1.11.0
+  标签提交，mode 160000 保持）→ `bash scripts/build-vendor-pi.sh
+  --reinstall`：EXIT=0（模型数据 = `@earendil-works/pi-ai@1.11.0` 官方
+  npm tarball `dist/providers/data` 提取 + SHA256SUMS 缓存播种 →
+  build:offline 离线构建；check:model-data 校验通过；entry sha16
+  `fd2c14b2ff9aeb62`）
+- [x] 2. `python scripts/pi_doctor.py`：无 FAIL，各域 PASS（vendor 域在
+  升级提交前 WARN gitlink drift = 预期口径，提交 `cdb1a5d12` 后消除；
+  surface 686 tools / strict 640/686 / capabilities 17/17；rpc 域活体
+  事件词表全量）；预算字段与升级前逐字节一致（tier2 16910/18432
+  headroom=1522 / surface 31408/32768 headroom=1360；预算 CLI 三 case
+  前后两读逐字节相同）
+- [x] 3. 两份契约测试（vendor_contract + coercion_golden）：23 passed；
+  **golden 零变化**（无变化即无原因 —— `constrained-sampling.ts`
+  （实际路径 `packages/ai/src/api/`）逐字节零 diff 的旁证）
+- [x] 4. `PI_JOURNEY_E2E=1` stub 旅程：1 passed（28.78s）
+- [x] 5. 对照 C 项逐一复核：C1–C36 保持零漂移（协议四文档 + `modes/rpc` +
+  constrained-sampling.ts 逐字节零 diff，哨兵两跑自证；`appendUsage`
+  types.ts:1839/fork/get_tree/abort（session-manager 变更行不触及）/
+  事件词表零变化）；增量记账 **C37**（`ToolDefinition.directCallError` +
+  `agent.missingToolError` 钩子 —— 本波消费，WP4）、**C38**
+  （`ModelRuntime.dispose()`/`settleCredentialWrites()` —— vendor 内部
+  生命周期，no-consumer）、**C39**（models.json classifier/image 条目
+  schema + `classifierModelOverrides`/`imageModelOverrides` +
+  `Provider.chatApis/classifierApis/imageApis` —— no-consumer，触发条件
+  记录）、**C40**（文件工具 as-written 路径语义 + `readCandidates`；
+  `normalizeUnicodeSpaces`/`stripAtPrefix` 移除 —— 宿主零命中）、
+  **C41**（Claude 5.6 非 JSON Schema 关键字 schema 非严格重发 +
+  `schema_enforcement_failed` 可重试 —— 宿主 strict 治理面零触及）
+- [x] 6. 发布守卫：`v1.11.0` = 正式 release tag（`968e93846`，GitHub API
+  实测 `prerelease=false`/`draft=false`，published 2026-12-21T22:24:09Z）；
+  零未发布 API 消费（`directCallError` 已随本正式版发布，解禁）
 
 ## 4b. v1.5.2 → v1.6.0 差异裁决（ADR-0305，2026-11-25）
 
@@ -452,6 +488,25 @@ C25 之外的 stderr 新行形态。
 | H54 | **预算 CLI 单模式输出** | 无上游依赖（宿主治理面） | `--json` stdout 恒单 JSON 文档（check/report/合并形状不变）；护栏人类可读行与状态统一 stderr；`--check --report --json` 混排用例锁定 |
 | H55 | **哨兵复跑与 main 解析** | main 为未发布 rev 时禁止升 pin（矩阵 §3.6） | `--to main` 优先解析 `origin/main`，本地陈旧 main 不得抢先；复跑结果写入 PI_UPSTREAM_SENTINEL.md 新节；pin 保持 v1.10.0、floor 保持 v1.5.1 |
 
+## 4.17 正式升级 v1.10.0 → v1.11.0 与新能力消费评估（ADR-0362，2026-12-23）
+
+> 延续 §4.15/§4.16 体例。本波**正式升级 pin**：gitlink `23b38e60d` →
+> `968e93846`（v1.11.0 标签提交），floor 不动；六步执行记录见 §3。
+> 上游事实由两个只读 subagent（接口差异梳理 / 决策辅助传输层对接面）+
+> 主 agent 本机 diff 与 v1.11.0 源码实读三方复核；四栏口径 =
+> 上游事实 → 宿主影响 → 实验 → 裁决。
+
+| # | 项 | 上游事实（v1.11.0 实读） | 宿主影响 | 实验 | 裁决 |
+|---|---|---|---|---|---|
+| H56 | **a：决策/图像模型进 models.json** | 条目 `"type":"classifier"\|"image"` + 自带 `api`（model-config.ts:104-123 Union schema；type 缺省按 chat）；provider 级 `classifierModelOverrides`/`imageModelOverrides`（:196-198）；`Provider.chatApis/classifierApis/imageApis`（packages/ai/src/models.ts:233-271）；扩展消费入口 `ctx.modelRegistry.classify()`（docs/models.md）；旧版对条目 `type` 键静默忽略 | 宿主真实分类调用 = 宿主直连传输（`HostDecisionTransport`，10s 硬截止 + typed 回落 + 带外用量入账），不经 vendor；接通 vendor 决策模型需 transport 新通道 + 进程级单例↔spawn 代生命周期重绑定 + models.json 写入器扩展 + 用量入账改路（≥4 文件结构性改动，强依赖 vendor ≥1.11.0 schema） | 宿主注入的单 provider chat 条目在 v1.11.0 宽松壳 + 逐条目校验下零回归（doctor rpc 域 models.json 诊断绿；哨兵隔离 doctor 全 PASS） | **不消费**；触发条件 = 决策辅助需分类模型与对话模型同域路由/共享凭据时另立 goal（本波评估结论 + 回归锚点保留） |
+| H57 | **b：ToolDefinition.directCallError** | 正式发布（v1.10 时为 main 未发布面被禁，H44）：`types.ts:693` 可选字段 `(toolName, loadout) => string\|undefined`；`agent.missingToolError` 每会话安装（agent-session.ts:743-771）；首个非 undefined 答案获胜，全部 undefined → `Tool <name> not found`（agent-loop.ts:729）；回合中被 tool_search 装载的工具已在 `loadout.declared` → 按 API 契约答 undefined；codemode 自带实现（codemode/tool.ts:249） | 前门 7 个 direct 工具常驻 active = deferred 长尾（679）直呼时的天然应答方；指引文案必须与 webgis_execute `native_wrap_rejected`（QA Case 6 r11 实测：代理拒绝已注册工具）同源——只指 tool_search 激活路径，不指代理 | 单元层：真实 index.mjs harness 4 用例（挂点位置/指引文本/declared 让位/未知名零外溢）；活体层：真实 rpc-entry + fixture 扩展 + stub LLM 2 lane（deferred 直呼 → 指引回传 LLM；未知名 → 默认文本），2 passed | **消费（本波唯一落地，WP4）**：`directCallErrorForRegistry` 挂前门 direct 注册；strict 清单重生成逐字节一致；doctor surface/extension 零漂移 |
+| H58 | **c：ModelRuntime.dispose()** | `dispose()` = abort lifetime + 等 credential writes 结束（model-runtime.ts:675-678，#11692）；AgentSessionRuntime.apply 会话替换时对退役 runtime 调用（agent-session-runtime.ts:210-219）；SDK 导出（index.ts:242）但扩展 API 不暴露（extensions/ 目录 grep 零命中） | 宿主经 RPC spawn 管理 vendor 进程生命周期（`PiRpcClient.stop` 有序停机已等 settlement），无进程内 ModelRuntime 实例；宿主 `model_runtime/` 包无 dispose 对应物（对象为无状态配置快照/有界 LRU） | 无（vendor 内部路径；哨兵隔离 doctor rpc/continuation 域 PASS 旁证会话替换路径健康） | **不消费**（vendor 内部生命周期改进，宿主零改动）；触发条件 = 宿主改进程内 SDK 嵌入时对齐停机语义 |
+| H59 | **d：变更项逐条** | ①@ 补全插纯路径（TUI 编辑器）；②`normalizeUnicodeSpaces`/`stripAtPrefix` 移除 + 文件工具 as-written + `readCandidates`（path-utils.ts 重写）；③codemode 直呼报错文本 + 工具描述补「无 Node/browser API」；④read 工具图片结果带文件名；⑤思考档位选择器去 token 预算；⑥powershell telemetry/shell lookup（Windows） | 宿主 headless RPC：①⑤⑥ TUI/平台项不触及；②宿主代码 grep 零命中且 `--no-builtin-tools` 下 vendor 内置文件工具不加载；③④ vendor 行为改进 | `rg normalizeUnicodeSpaces app/ frontend/ tests/ scripts/` 零命中（升级前后双向） | **不消费（逐项记录）**；②③记账 C40 与 codemode 行为改进 |
+| H60 | **e：Claude 5.6 非 JSON Schema 关键字 schema 处理** | anthropic-messages.ts:791-847/1052-1061：400 命中 "is not supported, because it is not a JSON Schema keyword" → 会话级标记 + 非 strict 重发；`schema_enforcement_failed` stop reason 按可重试处理（提交 0f4cef67ba；与 constrained-sampling.ts 零耦合零 diff） | 宿主 vendor 通道走 openai-completions 网关（BUNDLED_PI_PROVIDER），不经 anthropic-messages 通道；宿主 strict 治理（pi_strict_hygiene/strict_compat/strict-tool-manifest CI 双闸）面不变 | strict 清单按命令重生成逐字节一致（regen == committed）；doctor strict_ratio=640/686 与升级前相同；契约 23 passed + golden 零变化 | **不消费（记录）**；记账 C41——上游鲁棒性改进为宿主 strict 车道旁证，宿主治理零改动 |
+| H61 | **f：models.json 覆盖项 headers 优先级** | override `headers` 改为最后生效（同名字头覆盖 extension 模型定义头） | 宿主注入的 models.json（单 provider `webgis`：baseUrl/api/apiKey/compat/models）grep 零 `headers` 使用 | `rg '"headers"' app/services/chat/pi_rpc_client.py` 零命中 | **不消费**（无宿主使用面） |
+| H62 | **模型数据缓存键碰撞（WP5）** | v1.10.0/v1.11.0/main 三版 `models.generated.ts` sha256[:16] 同为 `843110b7616ae3bb`；v1.11.0 模型数据相对 v1.10.0 已变（≥10 provider JSON + .manifest.json；三新模型 claude-opus-5-6 / claude-sonnet-5-6 / gemini-helium 在架） | build 脚本缓存键 = 聚合器摘要 → 跨 pin 键碰撞：旧数据可被静默供给新 pin；`model_catalog_drift_check.py` 的「键 vs 聚合器 digest」比较两侧同源，检不出此类漂移（实测 NO DRIFT） | 升级构建模型数据取 pi-ai@1.11.0 官方 tarball（check:model-data 校验通过）；drift check 本地命令 EXIT=0 NO DRIFT（如实记录）；三新模型存在性只核对不手改 | **核对结论入档**；改进（键掺数据 digest）另行成 PR；v1.10.0 缓存条目备份 `models-v1100-backup/` |
+| H63 | **哨兵复跑** | `main` = `9df9d5dfa9`（v1.11.0-52，无正式 tag）；四文档零 diff；隔离构建 PASS + doctor 全 PASS + 契约 23 passed（两跑） | pin 已在本波升到 v1.11.0、floor 不动 | 报告 = SENTINEL §15/§16 | main 未发布 → 不再继续升；`coding_agent_core_ext` 33 文件甄别义务已在本波 release-notes 四段逐条清偿（SENTINEL §15 甄别表） |
+
 ## 5. 版本历史
 
 | pin | 引入 | 备注 |
@@ -464,7 +519,8 @@ C25 之外的 stderr 新行形态。
 | v1.6.1 | goal-pi-native-gis-host-20261125（ADR-0301，2026-11-26） | 先修 #2169 symlink 回归再升 pin；消费面零漂移（§4.5 裁决，json/rpc/rpc-extension-ui 文档逐字节一致）；新契约面 C17–C24（供应链守卫/manifest/版本探针/能力快照/v1.6.x 生命周期与 provider 事件）|
 | **v1.7.0** | goal-pi-v170-gis-host-20261128（ADR-0307，2026-11-28） | 协议四文档 + rpc/session/扩展/schema 源码零 diff（C1–C24 全保持）；新契约面 C25（models.json 诊断 stderr 投影）+ C26（--agent-dir compatible）；C27–C32 记账（OSC 7577 terminal-only / telemetry 移除 / catalog / imageOutput / provider 修复 / Ctrl+Break）；能力快照 +2 |
 | **v1.8.0** | goal-p5-pi-v180-upgrade-usage-20261204（ADR-0326，2026-12-05） | 协议四文档 + modes/rpc 零 diff（C1–C32 全保持）；新契约面 C33（`pi.appendUsage` 用量记账：扩展 usage_recorder 管道 + 宿主 pi_usage_ledger 台账 + 检查点 usage 块 + runtime `last_usage`，经 entry_appended 透传）；C34/C35 记账（并发 prompt 入队修复 compatible / 树导航摘要、自定义 session dir、catalog 漂移 no-consumer）；构建可重复性（上游官方 build:offline 通道 + model-data 仓库缓存 + lockfile 过期守卫）；能力快照 +1（17 项，v1.8.0 下 17/17） |
-| **v1.10.0**（当前） | GOAL-20261218-P6（ADR-0353，2026-12-19） | pin 一步跨过 v1.9.0/v1.9.1/v1.10.0（逐版本接口梳理后单步升级，协议四文档 + modes/rpc 全区间零 diff）；C1–C35 全保持零漂移（含 constrained-sampling/appendUsage/fork/get_tree/事件词表）；增量记账 C36（`registerPendingNamespace`/`getPendingNamespaces`，受控实验后 no-consumer）；1.10.0 codemode reachesTools Breaking 不触及（宿主扩展 load() 一次性注册）；能力快照不变（17 项，v1.10.0 下 17/17）；决策辅助缺省改启用 + 预算护栏四项残余收口（宿主面，见 §4.15 H46/H47） |
+| **v1.10.0** | GOAL-20261218-P6（ADR-0353，2026-12-19） | pin 一步跨过 v1.9.0/v1.9.1/v1.10.0（逐版本接口梳理后单步升级，协议四文档 + modes/rpc 全区间零 diff）；C1–C35 全保持零漂移（含 constrained-sampling/appendUsage/fork/get_tree/事件词表）；增量记账 C36（`registerPendingNamespace`/`getPendingNamespaces`，受控实验后 no-consumer）；1.10.0 codemode reachesTools Breaking 不触及（宿主扩展 load() 一次性注册）；能力快照不变（17 项，v1.10.0 下 17/17）；决策辅助缺省改启用 + 预算护栏四项残余收口（宿主面，见 §4.15 H46/H47） |
+| **v1.11.0**（当前） | GOAL-20261222-P5（ADR-0362，2026-12-23） | 协议四文档 + modes/rpc + constrained-sampling.ts（`packages/ai/src/api/`）逐字节零 diff（C1–C36 全保持）；增量记账 C37（`directCallError`+`missingToolError` —— **消费**：前门 direct 工具代言 deferred 长尾，指引=tool_search 激活，§4.17 H57）、C38（`ModelRuntime.dispose`，no-consumer）、C39（models.json classifier/image schema，no-consumer）、C40（as-written 路径语义 + normalizeUnicodeSpaces 移除，宿主零命中）、C41（Claude 5.6 schema 非严格重发，零触及）；能力快照不变（17 项，v1.11.0 下 17/17）；模型数据缓存键碰撞核对（H62）+ 三新模型存在性核对；预算字段与升级前逐字节一致 |
 
 ## 6. 能力消费与决策治理（goal-pi-native-decision-governance，2026-11-27）
 

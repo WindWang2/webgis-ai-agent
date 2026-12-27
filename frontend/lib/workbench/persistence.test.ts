@@ -16,6 +16,8 @@ import {
   setMapSpecSessionCursor,
 } from '@/lib/mapspec/session-cursor';
 import {
+  applyRemoteWorkbenchDelta,
+  hydrateRemoteWorkbenchDoc,
   hydrateWorkbenchFromSpec,
   markWorkbenchHydrated,
   notifyWorkbenchSessionChanged,
@@ -23,6 +25,7 @@ import {
   stopWorkbenchPersistence,
   workbenchPersistenceArmed,
 } from './persistence';
+import { getCollabState, resetCollabStoreForTests } from '@/lib/collab/store';
 
 const commitSpy = vi.fn();
 
@@ -322,5 +325,106 @@ describe('workbench persistence（W3）', () => {
     await tickDebounce();
     expect(commitSpy).not.toHaveBeenCalled();
     expect(getMapSpecSessionCursor().sessionId).toBe('sess-b');
+  });
+});
+
+describe('workbench persistence — F259 协作回流保留本地未提交编辑', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetLiveState();
+    resetCollabStoreForTests();
+    stopWorkbenchPersistence();
+    commitSpy.mockResolvedValue({ mutation_revision: 9 });
+    useHudStore.setState({ layerGroups: [], layerGroupMembership: {}, lockedLayerIds: [] });
+    startWorkbenchPersistence();
+  });
+
+  afterEach(() => {
+    stopWorkbenchPersistence();
+    vi.useRealTimers();
+  });
+
+  const BASE_SPEC = {
+    workbench: {
+      version: 5,
+      groups: [{ id: 'g1', name: '基线组', collapsed: false, parentId: null }],
+      membership: {},
+      lockedLayerIds: [],
+      mode: 'explore',
+      _rev: 1,
+    },
+  };
+
+  it('远端 doc 水合前捕获本地脏编辑，水合后重放并调度提交', async () => {
+    setMapSpecSessionCursor('sess-dirty-doc', 1);
+    notifyWorkbenchSessionChanged('sess-dirty-doc');
+    hydrateWorkbenchFromSpec(BASE_SPEC);
+    // 防抖窗口内未提交的本地编辑
+    const localId = useHudStore.getState().createLayerGroup('本地脏组');
+    expect(commitSpy).not.toHaveBeenCalled();
+    const ok = hydrateRemoteWorkbenchDoc({
+      version: 5,
+      groups: [
+        { id: 'g1', name: '基线组', collapsed: false, parentId: null },
+        { id: 'remote-g', name: '远端组', collapsed: false, parentId: null },
+      ],
+      membership: {},
+      lockedLayerIds: [],
+      mode: 'explore',
+    }, 5);
+    expect(ok).toBe(true);
+    const names = useHudStore.getState().layerGroups.map((g) => g.name);
+    expect(names).toEqual(expect.arrayContaining(['基线组', '远端组', '本地脏组']));
+    await tickDebounce();
+    expect(commitSpy).toHaveBeenCalledTimes(1);
+    const body = commitSpy.mock.calls[0][0] as {
+      intent: string;
+      delta?: { setGroups?: Array<{ id: string; name?: string }>; removeGroupIds?: string[] };
+    };
+    expect(body.intent).toBe('patch_workbench_delta');
+    expect(body.delta?.setGroups?.some((p) => p.id === localId && p.name === '本地脏组')).toBe(true);
+    // 远端真相已是基线：delta 不重放远端组
+    expect(body.delta?.setGroups?.some((p) => p.id === 'remote-g')).toBe(false);
+  });
+
+  it('远端 delta 应用到服务端基线，再重放本地脏编辑', async () => {
+    setMapSpecSessionCursor('sess-dirty-delta', 1);
+    notifyWorkbenchSessionChanged('sess-dirty-delta');
+    hydrateWorkbenchFromSpec(BASE_SPEC);
+    const localId = useHudStore.getState().createLayerGroup('本地脏组');
+    const ok = applyRemoteWorkbenchDelta({
+      setGroups: [{ id: 'remote-g', name: '远端组' }],
+    }, 6);
+    expect(ok).toBe(true);
+    const names = useHudStore.getState().layerGroups.map((g) => g.name);
+    expect(names).toEqual(expect.arrayContaining(['基线组', '远端组', '本地脏组']));
+    await tickDebounce();
+    expect(commitSpy).toHaveBeenCalledTimes(1);
+    const body = commitSpy.mock.calls[0][0] as {
+      intent: string;
+      delta?: { setGroups?: Array<{ id: string; name?: string }> };
+    };
+    expect(body.intent).toBe('patch_workbench_delta');
+    expect(body.delta?.setGroups?.some((p) => p.id === localId)).toBe(true);
+    expect(body.delta?.setGroups?.some((p) => p.id === 'remote-g')).toBe(false);
+  });
+
+  it('本地脏编辑无法用 delta 表达（mode 变更）→ 显式冲突态', async () => {
+    setMapSpecSessionCursor('sess-dirty-mode', 1);
+    notifyWorkbenchSessionChanged('sess-dirty-mode');
+    hydrateWorkbenchFromSpec(BASE_SPEC);
+    useHudStore.getState().setWorkbenchMode('analyze', 'user');
+    const ok = hydrateRemoteWorkbenchDoc({
+      version: 5,
+      groups: [{ id: 'remote-g', name: '远端组', collapsed: false, parentId: null }],
+      membership: {},
+      lockedLayerIds: [],
+      mode: 'explore',
+    }, 7);
+    expect(ok).toBe(true);
+    await tickDebounce();
+    expect(getCollabState().conflict).not.toBeNull();
+    expect(useHudStore.getState().layerGroups.map((g) => g.id)).toEqual(['remote-g']);
+    expect(commitSpy).not.toHaveBeenCalled();
   });
 });

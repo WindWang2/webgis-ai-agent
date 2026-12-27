@@ -26,6 +26,7 @@ from app.services.bivariate_reliability_authoring.classify import (
 from app.services.bivariate_reliability_authoring.contract import (
     ALGORITHM_VERSION,
     AuthoringPlan,
+    parse_plan,
 )
 from app.services.bivariate_reliability_authoring.errors import AuthoringError
 from app.services.bivariate_reliability_authoring.expression import (
@@ -446,6 +447,10 @@ async def preview_expression(
     check_anchor(plan.source_anchor, frozen)
     candidate, summary = _compute_candidate(plan, ctx, frozen)
     digest = plan.candidate_digest(frozen.anchor())
+    # 预览落盘权威计划 —— commit 凭 digest 复原，吸收 LLM 重传转录漂移
+    # （case08 实证：136 次 preview→apply 因转录漂移全灭 STALE_PREVIEW）。
+    cache.put_preview_plan(session_id, digest, layer_id,
+                           plan.model_dump(mode="json"))
     receipt = _bounded_receipt(
         ctx, plan, frozen, candidate, summary,
         committed=False, candidate_digest=digest,
@@ -524,6 +529,22 @@ async def commit_expression(
     ctx = await resolve_layer(session_id, layer_id)
     _assert_not_shared_member(ctx, action="提交")
     applied_at = datetime.now(timezone.utc).isoformat()
+    # 预览缓存复原（转录漂移吸收）：digest 是内容寻址承诺令牌 —— 命中则
+    # 权威计划以 preview 落盘为准，agent 重传文本仅 advisory 对照写 disclosure。
+    cache_hit = cache.get_preview_plan(session_id, preview_digest)
+    plan_restored_from_cache = False
+    plan_drift_disclosure: Optional[str] = None
+    if cache_hit is not None and cache_hit.get("layer_id") == layer_id:
+        try:
+            cached_plan = parse_plan(cache_hit["plan"])
+            if cached_plan.plan_digest() != plan.plan_digest():
+                plan_drift_disclosure = (
+                    "重传计划与预览权威计划存在转录漂移——已按预览缓存复原"
+                    "（digest 承诺令牌一致；漂移细节不影响提交内容）")
+            plan = cached_plan
+            plan_restored_from_cache = True
+        except Exception:  # noqa: BLE001 - 缓存损坏退化重传文本路径
+            logger.warning("[g41] preview cache plan revalidation failed", exc_info=True)
     plan_digest = plan.plan_digest()
 
     if plan.mode == "revert":
@@ -700,6 +721,13 @@ async def commit_expression(
             derived_ref=None if getattr(result, "duplicate", False) else derived_ref,
             mutations=1)
         receipt["deduplicated"] = bool(getattr(result, "duplicate", False))
+        if plan_restored_from_cache:
+            receipt["plan_restored_from_preview_cache"] = True
+            if plan_drift_disclosure:
+                receipt.setdefault("disclosures", [])
+                receipt["disclosures"] = (
+                    [plan_drift_disclosure] + list(receipt["disclosures"])
+                )[:10]
         return receipt
     finally:
         if cleanup_needed:

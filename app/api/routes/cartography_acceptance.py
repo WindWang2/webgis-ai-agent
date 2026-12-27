@@ -75,10 +75,15 @@ class PreviewCheckRequest(BaseModel):
 
 
 class VerifyArtifactRequest(BaseModel):
-    """产物实测请求（真实导出字节；base64；≤48MB 预算）。"""
+    """产物实测请求（真实导出字节；base64；≤48MB 预算）。
+
+    F257：优先接受受控 ``filename`` 让服务端从 exports 目录读取真实成品并与
+    receipt/manifest 对账；``data_b64`` 仅作为调用方自证字节（caller_asserted）。
+    """
 
     format: str = Field(max_length=8)
-    data_b64: str = Field(max_length=(MAX_ARTIFACT_BYTES // 3 + 4) * 4)
+    data_b64: str = Field(default="", max_length=(MAX_ARTIFACT_BYTES // 3 + 4) * 4)
+    filename: str = Field(default="", max_length=200)
     expected_revision: Optional[int] = Field(default=None, ge=0)
     # WP4：默认把实测回执持久关联到会话 lineage（用户重开可查验收状态）。
     # 响应新增 persisted/targets/vector_chain 加性字段；显式 false 恢复
@@ -149,7 +154,27 @@ async def post_verify_artifact(
                 f"acceptance_verify:{session_id}", _VERIFY_BUDGET, _RATE_LIMIT_WINDOW):
             raise HTTPException(status_code=429, detail="Too many verify calls")
         try:
+            if req.filename.strip():
+                from app.services.cartography_acceptance import (
+                    verify_server_export_artifact,
+                )
+
+                async with _VERIFY_SEMAPHORE:
+                    return await verify_server_export_artifact(
+                        session_id,
+                        filename=req.filename,
+                        format_=req.format,
+                        persist=req.persist,
+                        revision=revision,
+                        fingerprint=fingerprint,
+                    )
+            if not req.data_b64:
+                raise AcceptanceServiceError(
+                    "ARTIFACT_EMPTY", "data_b64 or filename is required",
+                    status_code=422)
             data = base64.b64decode(req.data_b64, validate=True)
+        except AcceptanceServiceError:
+            raise
         except Exception as exc:  # noqa: BLE001 — base64 非法 → typed 422
             raise AcceptanceServiceError(
                 "PAYLOAD_INVALID", f"invalid base64 payload: {exc}",

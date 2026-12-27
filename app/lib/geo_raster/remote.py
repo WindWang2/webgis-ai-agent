@@ -101,6 +101,22 @@ def _host_key(uri: str) -> str:
         return "unknown"
 
 
+def _estimate_window_bytes(ds: Any, band_or_bands: Any, window: Window) -> Optional[int]:
+    """Estimate decoded bytes for a window read before allocating (F271)."""
+    try:
+        bands = [band_or_bands] if isinstance(band_or_bands, int) else list(band_or_bands)
+        dtypes = getattr(ds, "dtypes", None)
+        if not dtypes:
+            return None
+        total = 0
+        for band in bands:
+            dtype = np.dtype(dtypes[int(band) - 1])
+            total += int(window.width) * int(window.height) * int(dtype.itemsize)
+        return total
+    except Exception:  # noqa: BLE001 - estimation is best effort
+        return None
+
+
 def remote_read_window(
     session: RemoteReadSession,
     uri: str,
@@ -118,11 +134,6 @@ def remote_read_window(
         raise ValueError(
             f"RemoteReadPolicy.max_attempts must be >= 1, got {policy.max_attempts}"
         )
-    if session.requests + 1 > policy.max_requests:
-        raise RemoteReadBudgetExceeded(
-            f"remote read budget exceeded: {session.requests} requests "
-            f"(max {policy.max_requests})"
-        )
 
     breaker_registry = None
     host = _host_key(uri)
@@ -139,6 +150,17 @@ def remote_read_window(
     for attempt in range(1, policy.max_attempts + 1):
         if cancel_token is not None and cancel_token.cancelled:
             raise OperationCancelled(cancel_token.reason or "cancelled during remote read")
+        if session.requests + 1 > policy.max_requests:
+            raise RemoteReadBudgetExceeded(
+                f"remote read budget exceeded: {session.requests} requests "
+                f"(max {policy.max_requests})"
+            )
+        estimate = _estimate_window_bytes(ds, band_or_bands, window)
+        if estimate is not None and session.bytes_read + estimate > policy.max_bytes:
+            raise RemoteReadBudgetExceeded(
+                f"remote read budget exceeded: ~{session.bytes_read + estimate} bytes "
+                f"(max {policy.max_bytes})"
+            )
         session.requests += 1
         try:
             if breaker_registry is not None:

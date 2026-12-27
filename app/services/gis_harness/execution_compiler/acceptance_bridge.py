@@ -199,11 +199,14 @@ async def load_workflow_runs(
     except Exception:  # noqa: BLE001 — store 缺席 = 无运行可见（诚实空）
         return []
     workflows: List[WorkflowRunState] = []
-    # refs: ref_id → alias；按 alias 枚举（analysis_workflow.v1:<id>）
+    # refs: ref_id → alias；按 alias 枚举（analysis_workflow.v1:<id>）。
+    # F269：不得先按 alias 截断再选最新 —— alias 字典序与时间无关，截断后
+    # 旧运行会遮蔽新成功运行。先加载并按族分桶（只保留每族最新），最后
+    # 才按 limit 截断。
     candidates = sorted(
         (alias, ref) for ref, alias in (refs or {}).items()
         if str(alias).startswith("analysis_workflow.v1:")
-    )[:16]                                  # 枚举硬上限（防无界 store 扫描）
+    )
     for alias, ref in candidates:
         try:
             resolved = await session_data_manager.resolve_alias(

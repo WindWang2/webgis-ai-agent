@@ -35,7 +35,8 @@ def test_v4_variant_count_target():
     # G3D05（ADR-0275）：+scene_disclosure/+elevation_profile → 22
     # carto-design（/goal 04）：+design_candidates → 23
     # G46（联合探索）：+exploration_chart_panel → 24
-    assert reg.count == 24
+    # qa-rep5：param_slider 上游已入 native 注册（compute 型控件）→ 25
+    assert reg.count == 25
 
 
 def test_v4_bidirectional_variant_template_coverage():

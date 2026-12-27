@@ -213,6 +213,11 @@ def evaluate_payload(
         st = "fail" if r["status"] == "error" else r["status"]
         if _OVERALL_RANK.get(st, 0) > _OVERALL_RANK.get(worst, 0):
             worst = st
+    if not counted:
+        # Fail closed: zero evaluated rules is not evidence of a clean dataset.
+        # The gate must not treat "nothing checked" (all skipped/budget) as pass.
+        worst = "warn"
+        diagnostics.append("no_rules_evaluated")
     report: Dict[str, Any] = {
         "target_kind": kind,
         "feature_count": len(features),

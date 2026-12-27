@@ -2705,10 +2705,10 @@ def register_advanced_spatial_tools(registry: ToolRegistry):
         return res.to_llm_response()
 
     @tool(registry, tier=2, domains=["statistics"], name="central_feature",
-           description="中心分析：寻找点集的中心位置。支持计算平均中心(mean_center)或寻找距离所有点最近的中心要素(central_feature)。",
+           description="中心分析：寻找点集的中心位置。支持平均中心(mean_center)、几何中位数中心(median_center，对离群点抗性优于均值——Weiszfeld 迭代)或距离所有点最近的中心要素(central_feature)。",
            param_descriptions={
                "geojson": "点要素集 GeoJSON 或引用(ref:xxx)",
-               "method": "方法: 'mean_center'(平均中心) 或 'central_feature'(中心要素)",
+               "method": "方法: 'mean_center'(平均中心) / 'median_center'(几何中位数中心，抗离群) / 'central_feature'(中心要素)",
            },
            side_effect="deterministic_compute",
            network=False,

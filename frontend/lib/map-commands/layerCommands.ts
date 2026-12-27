@@ -6,7 +6,12 @@ import { unregisterCustomOverlay } from '@/lib/map-kit/custom-overlay-registry';
 import { devOnly } from '@/lib/utils/logger';
 import { parseFilter } from './parseFilter';
 import { isMvtLayer } from '@/lib/store/layer-data';
-import { getCommittedMapSpec } from '@/lib/mapspec/session-cursor';
+import {
+  clearPendingRemoved,
+  getCommittedMapSpec,
+  getMapSpecSessionCursor,
+  markPendingRemoved,
+} from '@/lib/mapspec/session-cursor';
 import { rememberCustomOverlay, forgetCustomOverlay } from './custom-overlay-registry';
 import { noteAgentDisplayed } from '@/lib/chat/turn-focus';
 import type { Layer } from '@/lib/types/layer';
@@ -483,31 +488,35 @@ export const layerCommands: Record<string, CommandEntry> = {
       //    commitMapSpecMutation（吞 409 → 服务端仍含被删层 + pending 被清
       //    → reconcile 复活僵尸）。双 superseded 保留 pending 压制 compose。
       //    P2-2（会话守卫）：在途时切会话不得把 A 会话的 layer_id POST 到 B 的
-      //    mutations 端点——enqueuedSessionId 与执行时 session 比对，丢弃跨会话
-      //     durability。
-      void (async () => {
-        const { getMapSpecSessionCursor } = await import('@/lib/mapspec/session-cursor');
-        const enqueuedSessionId = getMapSpecSessionCursor().sessionId;
-        const { removeLayerFromSpec } = await import('@/lib/mapspec/user-mutation');
-        const { markPendingRemoved, clearPendingRemoved } = await import('@/lib/mapspec/session-cursor');
-        for (const specLayerId of removeDurabilityTargets) {
-          if (!enqueuedSessionId || getMapSpecSessionCursor().sessionId !== enqueuedSessionId) break;
-          markPendingRemoved(specLayerId);
-          try {
-            // #1200：必须传 enqueuedSessionId —— removeLayerFromSpecOnce 的
-            // 会话守卫把“未传参(undefined)”判为会话切换并直接返回
-            // 'reflected'（不发 POST 即清 pending → 已删层被 reconcile 复活）。
-            const outcome = await removeLayerFromSpec(specLayerId, enqueuedSessionId);
-            if (outcome.outcome === 'unsynced') {
-              devOnly.warn('[remove_layer] backend spec removal unsynced; keeping pendingRemoved:', specLayerId);
-              continue;
+      //    mutations 端点——enqueuedSessionId 在调度异步任务**之前**同步捕获，
+      //    与执行时 session 比对，丢弃跨会话 durability（若等 await 动态 import
+      //    后再捕获，切会话窗口内会把旧层删到新会话的 MapSpec 上）。
+      const enqueuedSessionId = getMapSpecSessionCursor().sessionId;
+      if (enqueuedSessionId) {
+        void (async () => {
+          const { removeLayerFromSpec } = await import('@/lib/mapspec/user-mutation');
+          for (const specLayerId of removeDurabilityTargets) {
+            if (getMapSpecSessionCursor().sessionId !== enqueuedSessionId) break;
+            markPendingRemoved(specLayerId);
+            try {
+              // #1200：必须传 enqueuedSessionId —— removeLayerFromSpecOnce 的
+              // 会话守卫把“未传参(undefined)”判为会话切换并直接返回
+              // 'reflected'（不发 POST 即清 pending → 已删层被 reconcile 复活）。
+              const outcome = await removeLayerFromSpec(specLayerId, enqueuedSessionId);
+              if (outcome.outcome === 'unsynced') {
+                devOnly.warn('[remove_layer] backend spec removal unsynced; keeping pendingRemoved:', specLayerId);
+                continue;
+              }
+            } catch (err) {
+              devOnly.warn('[remove_layer] backend spec removal failed:', err);
             }
-          } catch (err) {
-            devOnly.warn('[remove_layer] backend spec removal failed:', err);
+            // await 期间切会话：pendingRemoved 已随 resetLiveState 清空，
+            // 不得把旧会话的清理动作落到新会话状态上。
+            if (getMapSpecSessionCursor().sessionId !== enqueuedSessionId) break;
+            clearPendingRemoved(specLayerId);
           }
-          clearPendingRemoved(specLayerId);
-        }
-      })();
+        })();
+      }
 
       // 5. V3 round-2 FIX-B: post-mutation verification — the resolved stack
       //    must be gone from the map. (#462: registry read.)
@@ -1092,21 +1101,23 @@ export const layerCommands: Record<string, CommandEntry> = {
             .map((l) => String(l?._mapspecLayerId || ''))
             .filter(Boolean);
           if (specIds.length > 0) {
-            void (async () => {
-              const { getMapSpecSessionCursor } = await import('@/lib/mapspec/session-cursor');
-              const enqueuedReorderSession = getMapSpecSessionCursor().sessionId;
-              if (!enqueuedReorderSession
-                  || getMapSpecSessionCursor().sessionId !== enqueuedReorderSession) return;
-              const { commitMapSpecMutation } = await import('@/lib/mapspec/user-mutation');
-              try {
-                await commitMapSpecMutation({
-                  intent: 'reorder_layers',
-                  layer_ids: specIds,
-                });
-              } catch (err) {
-                devOnly.warn('[reorder_layer] spec reorder durability failed:', err);
-              }
-            })();
+            // 会话在动态 import 之前同步捕获：await 后才读游标会把旧会话的
+            // 排序提交到新会话的 MapSpec（切会话窗口内错改另一会话）。
+            const enqueuedReorderSession = getMapSpecSessionCursor().sessionId;
+            if (enqueuedReorderSession) {
+              void (async () => {
+                const { commitMapSpecMutation } = await import('@/lib/mapspec/user-mutation');
+                if (getMapSpecSessionCursor().sessionId !== enqueuedReorderSession) return;
+                try {
+                  await commitMapSpecMutation({
+                    intent: 'reorder_layers',
+                    layer_ids: specIds,
+                  });
+                } catch (err) {
+                  devOnly.warn('[reorder_layer] spec reorder durability failed:', err);
+                }
+              })();
+            }
           }
         }
       }

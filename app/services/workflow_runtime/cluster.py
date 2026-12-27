@@ -206,16 +206,34 @@ class WorkerRegistry:
         swept: List[str] = []
         try:
             with self._factory() as db:
-                rows = db.query(WorkflowWorkerRow).filter(
-                    WorkflowWorkerRow.status == "active",
-                    sa.or_(
-                        WorkflowWorkerRow.last_heartbeat_at.is_(None),
-                        WorkflowWorkerRow.last_heartbeat_at < cutoff,
-                    ),
-                ).limit(max(1, min(int(limit), MAX_WORKERS_LISTED))).all()
-                for row in rows:
-                    row.status = "stale"
-                    swept.append(row.worker_id)
+                candidate_ids = [
+                    row[0]
+                    for row in db.query(WorkflowWorkerRow.worker_id).filter(
+                        WorkflowWorkerRow.status == "active",
+                        sa.or_(
+                            WorkflowWorkerRow.last_heartbeat_at.is_(None),
+                            WorkflowWorkerRow.last_heartbeat_at < cutoff,
+                        ),
+                    ).limit(max(1, min(int(limit), MAX_WORKERS_LISTED))).all()
+                ]
+                for worker_id in candidate_ids:
+                    # F250(a): SELECT 与 UPDATE 之间可能发生并发 heartbeat /
+                    # register —— 必须重复同一谓词做条件更新，rowcount=0
+                    # 表示该 worker 已复活，绝不把活 worker 标死。
+                    updated = db.execute(
+                        sa.update(WorkflowWorkerRow)
+                        .where(
+                            WorkflowWorkerRow.worker_id == worker_id,
+                            WorkflowWorkerRow.status == "active",
+                            sa.or_(
+                                WorkflowWorkerRow.last_heartbeat_at.is_(None),
+                                WorkflowWorkerRow.last_heartbeat_at < cutoff,
+                            ),
+                        )
+                        .values(status="stale")
+                    )
+                    if updated.rowcount:
+                        swept.append(worker_id)
                 db.commit()
         except Exception:  # noqa: BLE001 — 清扫失败不阻断
             logger.warning("[WorkflowRuntime] worker sweep failed",

@@ -1,0 +1,12 @@
+..................................................                       [100%]
+=============================== warnings summary ===============================
+tests/unit/test_quality_runner_backend_shards.py::test_all_shards_pass_and_coverage_gate_passes
+  /home/kevin/projects/webgis/wt-20261222-p1/app/schemas/session_context_views_schema.py:217: UserWarning: Field name "schema" in "SourcePolicyView" shadows an attribute in parent "BaseModel"
+    class SourcePolicyView(BaseModel):
+
+tests/unit/test_quality_runner_backend_shards.py::test_all_shards_pass_and_coverage_gate_passes
+  /home/kevin/projects/webgis/wt-20261222-p1/app/schemas/session_context_views_schema.py:251: UserWarning: Field name "schema" in "ContextPreviewResponse" shadows an attribute in parent "BaseModel"
+    class ContextPreviewResponse(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+50 passed, 2 warnings in 15.73s

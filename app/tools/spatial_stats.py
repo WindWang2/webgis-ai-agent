@@ -8,12 +8,16 @@ from typing import Optional
 from app.tools.registry import ToolRegistry, tool
 from app.lib.geo_processor.core import safe_parse as safe_parse_geojson
 from app.tools.strict_schema_types import (
+    BboxArg,
+    DictListArg,
     GeoJSONArg,
     LevelsArg,
+    OptDictArg,
     OptNumListArg,
 )
 from app.lib.geo_processor.core import extract_declared_crs
 from app.services.spatial_analyzer import SpatialAnalyzer
+from app.lib.geo_analysis.statistics import calculate_sde
 from app.tools._utils import cached_tool, trim_features, std_error_response
 from app.lib.gis.algorithm_registry import get_algorithm_registry
 from app.lib.gis.backend_selection import ScaleProfile, select_backend
@@ -92,6 +96,39 @@ def _backend_selection_diagnostic(algorithm_id: str, feature_count: Optional[int
     except Exception:  # noqa: BLE001 — 诊断是 additive，不阻塞主结果
         return None
 
+
+def build_suitability_widget_actions(mcda_meta: dict, top_n: int = 3) -> list:
+    """suitability_grid 结果的 ui_actions.mount_widget 块（qa-classic-gis Open-15）。
+
+    payload 携带因子权重表（name/label/effect/weight）——前端滑块零往返
+    重算的唯一事实源；层绑定由部件端发现（sub_* 属性扫描），结果 ref
+    在工具返回时刻尚不存在，无法预绑。
+    """
+    factors = []
+    for f in (mcda_meta or {}).get("factors") or []:
+        if not isinstance(f, dict) or not f.get("name"):
+            continue
+        factors.append({
+            "name": str(f["name"]),
+            "label": str(f.get("label") or f["name"]),
+            "effect": str(f.get("effect") or "attract"),
+            "weight": float(f.get("weight") or 1.0),
+        })
+    if not factors:
+        return []
+    return [{
+        "action": "mount_widget",
+        "widget": {
+            "widget_id": "mcda-weights",
+            "kind": "mcda_weights",
+            "title": "选址权重推演",
+            "payload": {
+                "factors": factors,
+                "top_n": int(top_n),
+            },
+        },
+    }]
+
 def register_spatial_stats_tools(registry: ToolRegistry):
 
     @tool(registry, name="spatial_cluster",
@@ -139,6 +176,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            tier=2, domains=["statistics"],
            param_descriptions={
                "geojson": "输入点要素 GeoJSON FeatureCollection 或数据引用(ref:xxx)",
+               "scale": "椭圆的 σ 倍数（默认 1.0 即 1σ；双业态对比常用 1σ+2σ 双环——分两次调用传 1.0/2.0）",
            },
            side_effect="deterministic_compute",
            network=False,
@@ -151,12 +189,14 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            result_size_policy="inline_small",
            crs_semantics="auto_project",
            failure_modes=("invalid_args", "missing_data"))
-    def standard_deviational_ellipse(geojson: GeoJSONArg) -> dict:
+    def standard_deviational_ellipse(geojson: GeoJSONArg, scale: float = 1.0) -> dict:
         data = safe_parse_geojson(geojson)
         if not isinstance(data, dict):
             raise ValueError("invalid GeoJSON input: could not parse a FeatureCollection")
         # #1110 review M5: forward the full FC (CRS preservation).
-        res = SpatialAnalyzer.statistics(data, spatial_stats=True)
+        # qa-cases-v2（Case-11）：直链 calculate_sde 透传 scale σ 倍数——
+        # statistics dispatcher 无 scale 通道，绕行避免侵入签名。
+        res = calculate_sde(data, scale=float(scale))
         return res.to_llm_response()
 
     @tool(registry, name="moran_i",
@@ -663,6 +703,94 @@ def register_spatial_stats_tools(registry: ToolRegistry):
             result_dict = trim_features(result_dict)
         return result_dict
 
+    @tool(registry, name="idw_contours",
+           description=(
+               "IDW 值场插值等值线/等值面一条龙：离散采样点+数值字段 → 反距离权重插值 → 平滑等值线+分级等值面带。"
+               "✅ 用于：PM2.5/气温/降水等连续场制图——输出带数值注记属性的等值线与按凸包裁切的等值面。"
+               "\n❌ 不要用于：点密度分布 — 用 kde_contours（密度语义不同）；原始插值网格 — 用 idw_interpolation。"
+               "\n关键约束：输出严格裁切在采样点凸包内（不外推）；至少 5 个有效数值采样点。"
+           ),
+           tier=2, domains=["statistics"],
+           param_descriptions={
+               "geojson": "点要素集 GeoJSON 或引用(ref:xxx)，须含数值属性字段",
+               "value_field": "要插值的数值属性字段名（如 'pm25' 'temperature'）",
+               "levels": "等值面级数（整数，默认 8）或显式数值等级列表（如 [12, 35, 55, 150]）",
+               "mode": "几何模式：'filled_bands'（缺省，分级色带）/'lines'（等值线层）/'both'（仅数据态用，勿直接落图）",
+               "power": "IDW 幂次（默认 2.0，越大越局部化）",
+               "unit": "物理单位注记（如 'µg/m³' '°C'）",
+           },
+           side_effect="deterministic_compute",
+           network=False,
+           deterministic=True,
+           latency_class="slow",
+           memory_class="heavy",
+           scale_class="large",
+           tags=("等值线", "等值面", "idw", "插值", "contour", "isolines", "isobands"),
+           output_semantic_type="geojson_fc",
+           result_size_policy="ref_offload",
+           failure_modes=("invalid_args", "missing_data", "memory"))
+    @cached_tool(ttl=86400)
+    def idw_contours(geojson: GeoJSONArg, value_field: str, levels: LevelsArg = 8, mode: str = "filled_bands", power: float = 2.0, unit: str = "") -> dict:
+        res = SpatialAnalyzer.idw_contours(geojson, value_field, levels=levels, mode=mode, power=power, unit=unit)
+        if not res.success:
+            return std_error_response(
+                res.summary, code="VALIDATION_ERROR",
+                error_type=res.error_type or "ValueError",
+                correction_hint=res.correction_hint,
+            )
+        result_dict = res.data
+        if isinstance(result_dict, dict) and result_dict.get("type") == "FeatureCollection":
+            result_dict = trim_features(result_dict)
+        return result_dict
+
+    @tool(registry, name="suitability_grid",
+           description=(
+               "多因子加权叠加选址适宜性评价（MCDA weighted overlay）：规则网格 + proximity 子分 + 权重合成 + 排除区掩膜 + Top-N 推荐。"
+               "✅ 用于：经典选址分析——'靠近 X（正向）、远离 Y（竞争回避）、剔除 Z（禁建区）'型问题；"
+               "输出网格每格携带各因子归一化子分（sub_<name>，0~1）与 0~100 综合分 composite，"
+               "前端权重滑块可用同一线性公式零往返实时重算。"
+               "\n❌ 不要用于：连续场插值 — 用 idw_interpolation；纯密度 — 用 kde_surface。"
+               "\n关键约束：attract=近高远低 / repel=远高近低，线性衰减到 decay_m；"
+               "排除区相交格 excluded=true 且 composite=null（禁建诚实，不伪装低分）；"
+               "因子 features 接受内联 GeoJSON 或 ref: 引用（透明解引用）。"
+           ),
+           tier=2, domains=["statistics"],
+           param_descriptions={
+               "bounds": "评价范围 [minx, miny, maxx, maxy]（WGS84 经纬度）",
+               "cell_size": "网格边长（米，如 150/200）",
+               "factors": "因子列表 [{'name','effect'(attract/repel),'decay_m','weight','features'}]——features 为 GeoJSON 或 ref:",
+               "exclusions": "可选：绝对排除区要素（水体/公园等，GeoJSON 或 ref:）——相交格禁建",
+               "weights": "可选：因子名→权重覆写（缺省用因子自带 weight）",
+               "top_n": "推荐候选数（默认 3，贪心降序+最小间距压制防连片）",
+           },
+           side_effect="deterministic_compute",
+           network=False,
+           deterministic=True,
+           latency_class="slow",
+           memory_class="heavy",
+           scale_class="large",
+           tags=("选址", "适宜性", "mcda", "weighted overlay", "加权叠加", "suitability", "网格评价"),
+           output_semantic_type="geojson_fc",
+           result_size_policy="ref_offload",
+           failure_modes=("invalid_args", "missing_data", "memory"))
+    @cached_tool(ttl=86400)
+    def suitability_grid(bounds: BboxArg, cell_size: float, factors: DictListArg, exclusions: GeoJSONArg = None, weights: OptDictArg = None, top_n: int = 3) -> dict:
+        res = SpatialAnalyzer.suitability_overlay(bounds, cell_size, factors, exclusions=exclusions, weights=weights, top_n=top_n)
+        if not res.success:
+            return std_error_response(
+                res.summary, code="VALIDATION_ERROR",
+                error_type=res.error_type or "ValueError",
+                correction_hint=res.correction_hint,
+            )
+        result_dict = res.data
+        if isinstance(result_dict, dict) and result_dict.get("type") == "FeatureCollection":
+            result_dict = trim_features(result_dict)
+        if isinstance(result_dict, dict):
+            actions = build_suitability_widget_actions(result_dict.get("mcda"), top_n=top_n)
+            if actions:
+                result_dict["ui_actions"] = actions
+        return result_dict
+
     @tool(registry, name="voronoi_polygons",
            description="生成 Voronoi (泰森多边形/Thiessen多边形)，将空间按最近邻原则划分为势力范围",
            tier=2, domains=["statistics"],
@@ -690,7 +818,7 @@ def register_spatial_stats_tools(registry: ToolRegistry):
                "凸包计算：包住整组要素的最小凸多边形，附 area_km2 与 feature_count。可选 group_by 分组。"
                "\n何时用：『XX 类设施的服务范围大致是多大』；做点群空间范围的快速包络；"
                "聚类预处理 (找出几个 group 的大致边界)。"
-               "\n何时不用：(1) 要紧贴形状的边界 — 用 alpha shape (需自定义) 或 concave hull (未实现)；"
+               "\n何时不用：(1) 要紧贴形状的边界 — 用 concave_hull（已支持分组凹包）；"
                "(2) 仅需 bbox — 用 spatial_stats 看 bbox 字段；"
                "(3) 圈出 DBSCAN 聚类的核心 — 用 spatial_cluster 后再 convex_hull 配合 group_by。"
                "\n关键约束：至少 3 个要素；输出始终 Polygon (即使输入是线/面)。"
@@ -712,6 +840,114 @@ def register_spatial_stats_tools(registry: ToolRegistry):
            failure_modes=("invalid_args", "missing_data"))
     def convex_hull(geojson: GeoJSONArg, group_by: str = "") -> dict:
         res = SpatialAnalyzer.convex_hull(geojson, group_by=group_by)
+        return res.to_llm_response()
+
+    @tool(registry, tier=2, domains=["statistics"], name="concave_hull",
+           description=(
+               "凹包计算：为点群生成贴合凹凸轮廓的边界多边形（shapely 原生 concave hull，"
+               "ratio 控制贴合度：0 最凹、1 等同凸包）。按 group_field 分组逐簇生成，"
+               "噪点组（label=-1）自动排除——DBSCAN 商圈/栖息地范围/簇边界的标准配套。"
+               "\n何时用：DBSCAN 聚类后的商圈边界勾勒；点群的贴合外包络（非粗糙矩形/凸包）。"
+               "\n何时不用：(1) 只需凸包 — convex_hull 更快；(2) 组内点数 < 3 无法成面。"
+               "\n关键约束：输入需带分组字段（默认 cluster，与 spatial_cluster 输出契约对齐）。"
+           ),
+           param_descriptions={
+               "geojson": "输入点要素 GeoJSON FeatureCollection 或数据引用(ref:xxx)",
+               "group_field": "分组属性字段名（默认 cluster，承接 spatial_cluster 输出）",
+               "ratio": "贴合度 0~1（0 最凹贴合、1 凸包），默认 0.3",
+           },
+           side_effect="deterministic_compute",
+           network=False,
+           deterministic=True,
+           latency_class="fast",
+           memory_class="medium",
+           scale_class="medium",
+           tags=("凹包", "concave hull", "商圈边界", "簇边界", "包络"),
+           output_semantic_type="geojson_fc",
+           result_size_policy="inline_small",
+           crs_semantics="auto_project",
+           failure_modes=("invalid_args", "missing_data"))
+    def concave_hull(geojson: GeoJSONArg, group_field: str = "cluster", ratio: float = 0.3) -> dict:
+        from app.lib.geo_analysis.hull_ops import concave_hulls_by_group
+        data = safe_parse_geojson(geojson)
+        if not isinstance(data, dict):
+            raise ValueError("invalid GeoJSON input: could not parse a FeatureCollection")
+        res = concave_hulls_by_group(data, group_field=group_field, ratio=float(ratio))
+        return res.to_llm_response()
+
+    @tool(registry, tier=2, domains=["statistics"], name="lorenz_gini",
+           description=(
+               "洛伦兹曲线+基尼系数：资源分配公平性的经典测度。输入各区单元的资源量"
+               "（如绿地面积/收入）与人口权重，返回按人均升序的累计份额曲线点列"
+               "（population_share/value_share 成对，可直接给图表绘制，45° 平等线"
+               "为 y=x 参照）与 0~1 域基尼系数。"
+               "\n何时用：公园绿地/医疗资源/收入的人口加权分配公平性评估。"
+               "\n何时不用：纯空间分布集聚（用 moran_i/hotspot_analysis）。"
+               "\n关键约束：values 与 weights 等长、非负有限；全零资源返回退化标记。"
+           ),
+           param_descriptions={
+               "values": "各区单元资源量数组（如每普查区绿地面积 m²）",
+               "weights": "可选人口权重数组（缺省等权）",
+           },
+           side_effect="deterministic_compute",
+           network=False,
+           deterministic=True,
+           latency_class="fast",
+           memory_class="light",
+           scale_class="small",
+           tags=("洛伦兹", "基尼", "gini", "lorenz", "公平性", "inequality"),
+           output_semantic_type="json",
+           result_size_policy="inline_small",
+           failure_modes=("invalid_args",))
+    def lorenz_gini_tool(values: list, weights: list = None) -> dict:
+        from app.lib.geo_analysis.inequality import lorenz_gini as _lg
+        try:
+            res = _lg(values, weights)
+        except ValueError as exc:
+            return {"status": "error", "code": "invalid_args", "message": str(exc)}
+        return {
+            "status": "ok",
+            "gini": res["gini"],
+            "curve": res["curve"],
+            "total_value": res.get("total_value"),
+            "total_weight": res.get("total_weight"),
+            "degenerate": res.get("degenerate"),
+            "equality_line": [{"population_share": 0.0, "value_share": 0.0}, {"population_share": 1.0, "value_share": 1.0}],
+        }
+
+    @tool(registry, tier=2, domains=["statistics"], name="nearest_distance_to_lines",
+           description=(
+               "Near 最近邻距离分析：计算每个点到目标线集合的最短距离（km，局部等距投影度量），"
+               "返回原点位+nearest_distance_km 属性的 FC，并附 mean/median/min/max 统计与直方图分箱"
+               "（nearest_stats 块可直接驱动统计卡片与分布直方图）。"
+               "\n何时用：火山-板块边界距离分布、设施-管线/河流/海岸线邻近度评估。"
+               "\n何时不用：(1) 点-点最近邻 — nearest_neighbor；(2) 需精确测地线 — 本工具投影近似在构造尺度误差可忽略。"
+           ),
+           param_descriptions={
+               "points": "点要素 GeoJSON FeatureCollection 或数据引用(ref:xxx)",
+               "lines": "目标线要素 GeoJSON FeatureCollection 或数据引用(ref:xxx)",
+           },
+           side_effect="deterministic_compute",
+           network=False,
+           deterministic=True,
+           latency_class="fast",
+           memory_class="medium",
+           scale_class="medium",
+           tags=("near", "最近邻", "距离", "邻域分析", "proximity"),
+           output_semantic_type="geojson_fc",
+           result_size_policy="inline_small",
+           crs_semantics="auto_project",
+           unit_semantics="meters",
+           failure_modes=("invalid_args", "missing_data"))
+    def nearest_distance_to_lines_tool(points: GeoJSONArg, lines: GeoJSONArg) -> dict:
+        from app.lib.geo_analysis.nearest import nearest_distance_to_lines
+        pdata = safe_parse_geojson(points)
+        if not isinstance(pdata, dict):
+            raise ValueError("invalid points GeoJSON input")
+        ldata = safe_parse_geojson(lines)
+        if not isinstance(ldata, dict):
+            raise ValueError("invalid lines GeoJSON input")
+        res = nearest_distance_to_lines(pdata, ldata)
         return res.to_llm_response()
 
     @tool(registry, tier=2, domains=["statistics"], name="multi_ring_buffer",

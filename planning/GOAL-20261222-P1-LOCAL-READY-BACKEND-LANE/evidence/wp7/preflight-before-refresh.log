@@ -1,0 +1,8 @@
+integration preflight: PASS（0.876s）
+  [ok] ownership_structure
+  [ok] ownership_artifact_parity
+  [ok] migration_heads
+  [ok] adr_watermark
+  [ok] generated_staleness
+  [ok] generated_hand_edits
+PREFLIGHT_RC=0

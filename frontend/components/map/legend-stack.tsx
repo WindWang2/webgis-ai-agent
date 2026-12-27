@@ -13,6 +13,11 @@ export interface LegendStackEntry {
   onFilterChange?: (ranges: number[][]) => void;
   /** qa-openapi-b2（Open-7/8）：categorical 图例的可见键集上行通道。 */
   onFilterKeysChange?: (visibleKeys: (string | number | boolean)[]) => void;
+  /**
+   * R4 评审 F206：categorical 图例的受控可见键集（父面板当前过滤态）。
+   * 图例随收折卸载、展开重挂 —— 重挂时据此还原被关掉的类别。
+   */
+  activeFilterKeys?: (string | number | boolean)[];
   /** 聚焦高亮(map-panel 的 focusLayerId 呼应) */
   flashing?: boolean;
   /** G40：同层符号资产绑定（类别 swatch 同语义消费；缺席 = 纯色块不变） */
@@ -74,7 +79,7 @@ export function LegendStack({ entries }: { entries: LegendStackEntry[] }) {
               <span className="truncate">{entry.name}</span>
             </button>
             {expanded && (
-              <ThematicLegend spec={entry.legendSpec} onFilterChange={entry.onFilterChange} onFilterKeysChange={entry.onFilterKeysChange} symbolAsset={entry.symbolAsset} />
+              <ThematicLegend spec={entry.legendSpec} onFilterChange={entry.onFilterChange} onFilterKeysChange={entry.onFilterKeysChange} activeFilterKeys={entry.activeFilterKeys} symbolAsset={entry.symbolAsset} />
             )}
           </div>
         );

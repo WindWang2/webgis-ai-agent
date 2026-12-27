@@ -631,16 +631,17 @@ def _workflow_jobs() -> dict:
 
 
 def test_ci_has_db_migration_gate_against_postgis():
-    # WP2 2026-12-18：原独立 db-migrations job 并入 perf-budget-gate 合并 job
-    # （PostGIS service container 随迁、步骤逐字保留），本断言改为在合并 job 上
-    # 验证同一契约。
+    # WP2 2026-12-18：原独立 db-migrations job 并入 perf-budget-gate 合并 job。
+    # 2026-12-20（P1 提速 WP3）：迁移门再迁入 real-services-smoke（复用其
+    # postgis service container，每条 run 少拉一次 PostGIS），本断言随之改在
+    # 新承载 job 上验证同一契约（步骤/env 逐字保留，见 production.yml）。
     jobs = _workflow_jobs()
-    assert "perf-budget-gate" in jobs, "CI 必须有对真实 PostGIS 执行 alembic 的 lane（合并 job）"
-    job = jobs["perf-budget-gate"]
+    assert "real-services-smoke" in jobs, "CI 必须有对真实 PostGIS 执行 alembic 的 lane"
+    job = jobs["real-services-smoke"]
     services = job.get("services", {})
     assert any(
         "postgis" in str(s.get("image", "")) for s in services.values()
-    ), "合并 job 必须用 postgis service container（0011 迁移只在 PostGIS 上可验证）"
+    ), "迁移门承载 job 必须用 postgis service container（0011 迁移只在 PostGIS 上可验证）"
     run_text = "\n".join(
         str(s.get("run", "")) + "\n" + "\n".join(f"{k}={v}" for k, v in s.get("env", {}).items())
         for s in job.get("steps", [])
@@ -654,15 +655,15 @@ def test_ci_has_db_migration_gate_against_postgis():
 def test_ci_db_migration_gate_is_release_blocking():
     jobs = _workflow_jobs()
     needs = jobs["release-gate"]["needs"]
-    assert "perf-budget-gate" in needs, "承载 DB 迁移门的合并 job 必须进入 release DAG"
-    # 迁移步骤在合并 job 内不得被放行：迁移失败必须让承载 job 失败。
-    for step in jobs["perf-budget-gate"]["steps"]:
+    assert "real-services-smoke" in needs, "承载 DB 迁移门的 job 必须进入 release DAG"
+    # 迁移步骤在承载 job 内不得被放行：迁移失败必须让承载 job 失败。
+    for step in jobs["real-services-smoke"]["steps"]:
         if step.get("run") == "alembic upgrade head":
             assert not step.get("continue-on-error")
             assert not step.get("if")
             break
     else:
-        raise AssertionError("合并 job 内必须保留 alembic upgrade head 步骤")
+        raise AssertionError("承载 job 内必须保留 alembic upgrade head 步骤")
 
 
 # ── 7. 本地 dev 不受影响 ─────────────────────────────────────────────────

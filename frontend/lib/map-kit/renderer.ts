@@ -1076,7 +1076,14 @@ export function addVectorTileSource(map: Map, id: string, tiles: string[], minzo
     }
     try { map.removeSource(id); } catch { /* already gone */ }
   }
-  map.addSource(id, { type: 'vector', tiles, minzoom, maxzoom } as any);
+  // qa-rep5 致命修复：minzoom/maxzoom 缺席时必须省略键而非传 undefined ——
+  // 显式 undefined 会覆写 VectorTileSource 构造默认（0/22），而 maplibre 默认
+  // zoomLevelsToOverscale=4 使 SourceCache 计算 Math.max(undefined, …)=NaN，
+  // coveringTiles 细分终止条件 it.zoom >= NaN 永假 → 4^n 无限下降同步爆堆。
+  const spec: Record<string, unknown> = { type: 'vector', tiles };
+  if (typeof minzoom === 'number' && Number.isFinite(minzoom)) spec.minzoom = minzoom;
+  if (typeof maxzoom === 'number' && Number.isFinite(maxzoom)) spec.maxzoom = maxzoom;
+  map.addSource(id, spec as any);
 }
 
 /**

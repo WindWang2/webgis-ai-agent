@@ -60,3 +60,100 @@ def geodesic_circle_ring(
     first = ring[0]
     ring.append((first[0] + shift, first[1]))
     return ring
+
+
+def geodesic_arc(
+    start: List[float],
+    end: List[float],
+    n: int = 64,
+) -> List[Tuple[float, float]]:
+    """点到点大圆弧插值 —— qa-cases-v2（Case-17/18 跨洋航线）。
+
+    pyproj Geod.npts 椭球面等距插值（含两端点）。输出为**连续经度帧**：
+    相邻点经差恒为小量，跨 antimeridian 时经度自然越过 ±180 不回折
+    （连续性证据保留在帧内）；渲染侧的归一/拆段归 ``geodesic_arc_split``
+    与 ``longitude.py`` 家族。
+
+    fail-closed：端点经纬合法域、n ∈ [2, 1024]。
+    """
+    lon1, lat1 = float(start[0]), float(start[1])
+    lon2, lat2 = float(end[0]), float(end[1])
+    for lon, lat, tag in ((lon1, lat1, "start"), (lon2, lat2, "end")):
+        if not (math.isfinite(lon) and math.isfinite(lat)):
+            raise ValueError(f"{tag} 坐标必须有限")
+        if not (-180.0 <= lon <= 180.0 and -90.0 <= lat <= 90.0):
+            raise ValueError(f"{tag} 坐标越界 lon∈[-180,180] lat∈[-90,90]（got [{lon},{lat}]）")
+    if not (2 <= n <= 1024):
+        raise ValueError(f"n 必须在 [2,1024]（got {n}）")
+
+    from pyproj import Geod
+
+    geod = Geod(ellps="WGS84")
+    mids = geod.npts(lon1, lat1, lon2, lat2, n - 2)
+    raw = [(lon1, lat1)] + list(mids) + [(lon2, lat2)]
+
+    out: List[Tuple[float, float]] = []
+    offset = 0.0
+    prev: float | None = None
+    for lon, lat in raw:
+        adj = lon + offset
+        if prev is not None:
+            delta = adj - prev
+            if delta > 180.0:
+                offset -= 360.0
+                adj = lon + offset
+            elif delta < -180.0:
+                offset += 360.0
+                adj = lon + offset
+        out.append((adj, lat))
+        prev = adj
+    return out
+
+
+def geodesic_arc_split(
+    start: List[float],
+    end: List[float],
+    n: int = 64,
+) -> List[List[Tuple[float, float]]]:
+    """大圆弧 ±180 拆段 —— 返回可安全渲染的 MultiLineString 坐标段列。
+
+    在连续帧上检测卷绕带跨越（每 360° 一带），跨界处在边界经度上
+    线性插值切段：前段闭合于 ±180，后段自 ∓180 重开。段内相邻经差
+    恒小 —— 无横穿全图的水平拉丝伪影。
+    """
+    arc = geodesic_arc(start, end, n=n)
+
+    def _norm(lon: float) -> float:
+        return ((lon + 180.0) % 360.0) - 180.0
+
+    def _band(lon: float) -> int:
+        return math.floor((lon + 180.0) / 360.0)
+
+    parts: List[List[Tuple[float, float]]] = []
+    current: List[Tuple[float, float]] = [(_norm(arc[0][0]), arc[0][1])]
+
+    for i in range(1, len(arc)):
+        lon, lat = arc[i]
+        plon, plat = arc[i - 1]
+        if _band(lon) == _band(plon):
+            current.append((_norm(lon), lat))
+            continue
+        # 跨界点：两连续经度之间的 ±180+k·360 边界
+        hi = max(lon, plon)
+        boundary_cont = math.floor((hi + 180.0) / 360.0) * 360.0 - 180.0
+        span = lon - plon
+        t = (boundary_cont - plon) / span if span != 0 else 0.5
+        t = min(1.0, max(0.0, t))
+        blat = plat + (lat - plat) * t
+        eastward = lon > plon
+        # 前段闭合于跨越侧的边界（渲染帧 ±180 归一）
+        close_lon = 180.0 if eastward else -180.0
+        current.append((close_lon, blat))
+        parts.append(current)
+        # 后段自对侧边界重开
+        open_lon = -180.0 if eastward else 180.0
+        current = [(open_lon, blat), (_norm(lon), lat)]
+
+    if len(current) >= 2:
+        parts.append(current)
+    return parts

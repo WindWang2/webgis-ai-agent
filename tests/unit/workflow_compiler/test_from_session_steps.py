@@ -318,6 +318,30 @@ def test_missing_args_degrade_with_warning():
     trace = extract_successful_calls(events, args_by_call_id={})
     assert trace.calls[0].args == {}
     assert [w["code"] for w in trace.warnings] == ["missing_args"]
+    assert trace.missing_args_call_ids == ["c1"]
+
+
+async def test_compile_blocks_when_call_args_missing(monkeypatch):
+    """F228：成功调用缺参时阻断保存（不再落一个 args_template={} 的坏工作流）。"""
+    from app.services.workflow_compiler import from_session as fs
+
+    events = [_ev("tool_succeeded", "c1", "t_a")]
+
+    async def _fake_read_journal(_session_id):
+        return events, []
+
+    monkeypatch.setattr(fs, "_read_journal", _fake_read_journal)
+    monkeypatch.setattr(fs, "_load_tool_call_args", lambda _db, _sid: {})
+    saved: list[str] = []
+    monkeypatch.setattr(fs, "_validate_and_save", lambda **kw: saved.append("save"))
+
+    with pytest.raises(fs.MissingToolCallArgsError) as exc_info:
+        await fs.compile_session_to_workflow(
+            session_id="sess-missing", project_id="proj-1", db=object(), user_id="u-1",
+        )
+    assert exc_info.value.code == "WORKFLOW_COMPILE_MISSING_ARGS"
+    assert exc_info.value.call_ids == ["c1"]
+    assert saved == []
 
 
 async def test_read_journal_reads_tail_window_and_warns_on_cap(monkeypatch):

@@ -102,4 +102,39 @@ describe('turn-focus', () => {
     const byId = Object.fromEntries(useHudStore.getState().layers.map((l) => [l.id, l]));
     expect(byId['hidden-old'].visible).toBe(false);
   });
+
+  it('同轮 spec 提交镜像行(含挂载兄弟)不被停驻瀑布误杀 —— final20 open15/open01_polish 死锁复现', () => {
+    nextTurn();
+    // 生产序列：ref 挂载行先落(候选隐藏、untagged) → spec 提交落镜像行(带当轮 committedTurn)
+    // → 同轮后续任一 agent 展示触发 parkStaleLayers
+    addAnalysisLayer('ref:geojson-aaa', true, 'spec-grid');
+    useHudStore.getState().updateLayer('ref:geojson-aaa', { _refId: 'ref:geojson-aaa' } as any);
+    // 镜像行：id === spec id，带 _specCommittedTurn = 当前轮（SSE 路径已接线）
+    useHudStore.getState().addLayer({
+      id: 'spec-grid',
+      name: 'spec-grid',
+      type: 'vector',
+      visible: true,
+      opacity: 1,
+      group: 'analysis',
+      source: { type: 'FeatureCollection', features: [] } as any,
+      _mapspecLayerId: 'spec-grid',
+      _refId: 'ref:geojson-aaa',
+      _specCommittedTurn: currentTurn(),
+    } as any);
+
+    // 同轮后续展示事件（标注/部件/后续层）触发停驻
+    addAnalysisLayer('late-display', true);
+    noteAgentDisplayed('late-display');
+
+    const byId = Object.fromEntries(useHudStore.getState().layers.map((l) => [l.id, l]));
+    // 挂载行（渲染载体）必须幸存——死锁修复的核心断言
+    expect(byId['ref:geojson-aaa'].visible).toBe(true);
+    // 镜像行按挂载映射选择卫生隐藏（恒空占位不渲染，可见反挤挂载映射）
+    expect(byId['spec-grid'].visible).toBe(false);
+    // 但绝不写 pending——pending visible:false 会写穿 compose 的 spec 层
+    // 能见度，挂载一旦断链整层不可逆消失（open15/open01_polish 实证）
+    expect(getPendingPresentation()['spec-grid']).toBeUndefined();
+  });
+
 });

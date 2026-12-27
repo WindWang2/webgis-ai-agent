@@ -937,10 +937,8 @@ def map_product_block(
     # 只在 read_stored_map_product 读时折叠，生产块上无此键，导致
     # runtime_state_machine 的 COMMITTED 判定与 commit_runtime_context
     # 守卫恒假（键契约错位，新功能死代码）。同一折叠单一来源。
-    try:
-        block["task_complete"] = _is_task_complete(block)
-    except Exception:  # noqa: BLE001 — 折叠失败按旧形状（缺键）
-        observe_optional_failure(__name__)
+    # F223：task_complete 必须在 goal_satisfaction 评估之后计算（下方），
+    # 否则地图 READY 但目标 partial（导出缺失等）仍会落 task_complete=true。
     # G28（P1/P3 接线）：权威回执摘要 + frame 逐帧终验随块持久化 ——
     # evidence/evaluator 的消费面（``_frame_product_evidence``/frame 闸读
     # ``frame_product`` 键；additive 键，旧读者忽略；输入缺席 → 键省略）。
@@ -1003,6 +1001,12 @@ def map_product_block(
         except Exception:  # noqa: BLE001 — 增值投影，绝不阻断终验
             logger.debug("[MapFinalizer] goal satisfaction failed",
                          exc_info=True)
+    # F223：task_complete 折叠消费上方已计算的 goal_satisfaction（目标
+    # 未显式 satisfied → 任务不算完成；无 goal 契约/旧调用零漂移）。
+    try:
+        block["task_complete"] = _is_task_complete(block)
+    except Exception:  # noqa: BLE001 — 折叠失败按旧形状（缺键）
+        observe_optional_failure(__name__)
     # G02-GIS-EXECUTION-COMPILER（C2 验收桥）：族运行披露随块持久化
     # （科学终审未过/未匹配需求/skipped 步骤——additive 键，旧读者忽略）。
     if workflow_disclosures:
@@ -1265,7 +1269,9 @@ async def maybe_finalize_map_product(
             collect_capability_receipts,
         )
 
-        goal_receipts = await collect_capability_receipts(session_id, chapter)
+        goal_started_at = float(getattr(plan, "created_at", 0.0) or 0.0) or None
+        goal_receipts = await collect_capability_receipts(
+            session_id, chapter, goal_started_at=goal_started_at)
     except Exception:  # noqa: BLE001 — 预取失败按无回执评估（零漂移）
         logger.debug("[MapFinalizer] goal receipts preload failed session=%s",
                      session_id, exc_info=True)
@@ -1834,6 +1840,19 @@ def _is_task_complete(stored: dict[str, object]) -> bool:
         VERDICT_READY_WITH_WARNINGS,
     )
 
+    # F223：目标评估在场时，任务完成必须显式满足目标（地图 READY 但
+    # goal_satisfaction=partial → 未完成）；无 goal_satisfaction 键的旧块
+    # / 无契约会话保持既有折叠（零漂移）。
+    goal_report = stored.get("goal_satisfaction")
+    if isinstance(goal_report, dict):
+        from app.services.gis_harness.goal_satisfaction.contracts import (
+            GoalVerdict,
+        )
+
+        if str(goal_report.get("verdict") or "").strip().lower() != \
+                GoalVerdict.SATISFIED.value:
+            return False
+
     verdict = _product_verdict_token(stored)
     final_status = str(stored.get("final_map_status") or "")
     return (
@@ -1870,11 +1889,15 @@ def finalization_sse_payload(
     # （与 read_stored_map_product 的 task_complete 同一折叠；verdict 来自
     # finalize 管线的推导快照，载荷侧零重复推导；字面量复用 contracts 权威
     # token，见 test_product_verdict.py 互锁）。
-    payload["task_complete"] = _is_task_complete({
+    task_snapshot: dict[str, object] = {
         "product_verdict": result.product_verdict,
         "final_map_status": result.final_map_status,
         "render_status": result.render_status,
-    })
+    }
+    gs_snapshot = getattr(result, "goal_satisfaction", None)
+    if isinstance(gs_snapshot, dict):
+        task_snapshot["goal_satisfaction"] = gs_snapshot
+    payload["task_complete"] = _is_task_complete(task_snapshot)
     if session_id:
         payload["session_id"] = session_id
     if mapspec is not None and result.repairs_applied:

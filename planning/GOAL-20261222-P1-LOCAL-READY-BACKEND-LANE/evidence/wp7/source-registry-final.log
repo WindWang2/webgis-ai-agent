@@ -1,0 +1,9 @@
+[lint] sources loaded: 12 (/home/kevin/projects/webgis/wt-20261222-p1/config/sources)
+[lint][unverified] copernicus_dataspace (down-ranked until verified — disclose in PR)
+[lint][unverified] gbif_api (down-ranked until verified — disclose in PR)
+[lint][unverified] nasa_cmr_lpcloud (down-ranked until verified — disclose in PR)
+[lint][unverified] overpass_api (down-ranked until verified — disclose in PR)
+[lint][unverified] planetary_computer (down-ranked until verified — disclose in PR)
+[lint][unverified] worldbank_api (down-ranked until verified — disclose in PR)
+[lint] OK — no errors
+RC=0

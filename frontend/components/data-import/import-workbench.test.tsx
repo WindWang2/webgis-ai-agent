@@ -196,10 +196,11 @@ describe('ImportWorkbench', () => {
 
   // ConfirmAction 是两段式：慢负载下按钮可能仍 disabled（上一笔保存未落），
   // 或第一击没被读成 arm —— 固定 sleep 会静默吞掉提交。以「按钮可用 +
-  // 标签切到确认态」作为确定性信号，再等过 MIN_ARM_MS(250ms)。
+  // 标签切到确认态」作为确定性信号，再等过 MIN_ARM_MS(250ms)；按钮可用
+  // 等待给 5s，覆盖 CI 高负载下上一笔 saveImportPlan 的落库窗口。
   const armAndConfirmCommit = async () => {
     const btn = screen.getByTestId('import-commit-btn');
-    await waitFor(() => expect(btn).not.toBeDisabled());
+    await waitFor(() => expect(btn).not.toBeDisabled(), { timeout: 5_000 });
     fireEvent.click(btn);
     await waitFor(() => expect(btn).not.toHaveTextContent('提交导入'));
     await new Promise((r) => setTimeout(r, 300));

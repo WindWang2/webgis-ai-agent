@@ -492,10 +492,13 @@ def rule_attribute_domain(ctx: RuleEvalContext) -> RuleOutcome:
                     bad = True
                 if hi is not None and float(v) > float(hi):
                     bad = True
-            elif enum is not None and isinstance(enum, (list, tuple)):
-                bad = v not in enum
-            elif not _num(v) and (lo is not None or hi is not None):
+            elif lo is not None or hi is not None:
                 bad = True
+            # enum membership applies to numeric values too (previously a
+            # numeric value skipped the enum check entirely).
+            if enum is not None and isinstance(enum, (list, tuple)):
+                if v not in enum:
+                    bad = True
             if bad:
                 violations[name] = violations.get(name, 0) + 1
                 if len(samples.get(name, [])) < 3:

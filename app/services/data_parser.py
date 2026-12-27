@@ -9,7 +9,7 @@ import shutil
 import tempfile
 import zipfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, NoReturn, Optional, Tuple
 
 import geopandas as gpd
 import rasterio
@@ -124,21 +124,26 @@ def _check_untrusted_vector_content(file_path: Path, ext: str) -> None:
         pass  # 由 _validate_shapefile_zip 校验成员
 
 
-def _check_detected_driver(file_path: Path, ext: str) -> None:
-    """内容校验通过后，确认 GDAL 实际选用的驱动在白名单内（纵深防御）。"""
+def _check_detected_driver(file_path: Path, ext: str) -> Mapping[str, object]:
+    """内容校验通过后，确认 GDAL 实际选用的驱动在白名单内（纵深防御）。
+
+    返回 ``pyogrio.read_info`` 的元信息 —— 其 ``features`` 是头部计数（GPKG /
+    Shapefile 零行读取；未知时 ≤0），调用方据此在读任何行之前做要素预算预检。
+    """
     allowed = _VECTOR_DRIVER_ALLOWLIST.get(ext)
     if not allowed:
-        return
+        return {}
     import pyogrio
 
     try:
-        driver = pyogrio.read_info(file_path).get("driver")
+        info: Mapping[str, object] = pyogrio.read_info(file_path)
     except Exception as e:  # noqa: BLE001 — 打不开交给后续读取报错
         raise ParseError(f"矢量文件读取失败: {e}")
-    if driver not in allowed:
+    if info.get("driver") not in allowed:
         raise ParseError(
-            f"文件格式与扩展名 {ext} 不符（检测到 {driver}），已拒绝"
+            f"文件格式与扩展名 {ext} 不符（检测到 {info.get('driver')}），已拒绝"
         )
+    return info
 
 
 def _check_untrusted_raster_content(file_path: Path) -> None:
@@ -161,6 +166,40 @@ def _quality_remediation(code: str) -> str:
 class ParseError(Exception):
     """数据解析错误"""
     pass
+
+
+class ParseBudgetExceeded(ParseError):
+    """解析资源预算超限（行数 / 要素数）—— 数据本身没错，是量超了。
+
+    仍是 ``ParseError`` 子类：既有 ``except ParseError`` 调用方语义不变；上传
+    路由据此映射 413 + typed code（普通解析错误仍是 400）。
+    """
+
+    def __init__(self, message: str, *, code: str, limit: int) -> None:
+        super().__init__(message)
+        self.code = code
+        self.limit = limit
+
+
+def _vector_row_budget() -> int:
+    """矢量行 / 要素预算 —— 与导入工作台的提交预算同源（不复制数值）。
+
+    惰性导入：``data_import`` 包在 ``__init__`` 期装载 service，其 discovery
+    回依赖本模块，模块级导入会成环。
+    """
+    from app.services.data_import.budgets import COMMIT_ROW_LIMIT
+
+    return COMMIT_ROW_LIMIT
+
+
+def _over_row_budget(count: int, limit: int, *, subject: str) -> NoReturn:
+    """行 / 要素数超预算：诚实失败，不静默截断（与导入工作台同码同口径）。"""
+    raise ParseBudgetExceeded(
+        f"{subject}超过上传预算 {limit}（检测到 {count}），已拒绝（不静默截断）；"
+        "请分批或缩减数据",
+        code="ROW_BUDGET_EXCEEDED",
+        limit=limit,
+    )
 
 
 def _atomic_write_geojson(gdf: Any, output_path: Path) -> None:
@@ -376,19 +415,24 @@ def _shapefile_has_cpg(file_path: Path) -> bool:
     return False
 
 
-def _read_shapefile(file_path: Path) -> Tuple[Any, Dict[str, Any]]:
+def _read_shapefile(file_path: Path, rows: Optional[int] = None) -> Tuple[Any, Dict[str, Any]]:
     """Read a shapefile / shapefile-zip, falling back on encoding when no .cpg.
 
     With a .cpg sidecar, GDAL/pyogrio uses it (no extra disclosure). Without
     one, try gb18030 then utf-8 and surface ``encoding`` / ``encoding_fallback``
     like CSV so Chinese DBF is not silently mojibake.
+
+    ``rows``：``max_features`` 式读取上限（缺省 = 矢量预算 + 1 探测行）——
+    物化不随文件大小增长，超预算由 parse_vector 读完即拒。
     """
+    if rows is None:
+        rows = _vector_row_budget() + 1
     if _shapefile_has_cpg(file_path):
-        return gpd.read_file(file_path, engine="pyogrio"), {}
+        return gpd.read_file(file_path, engine="pyogrio", rows=rows), {}
     last_err: Optional[BaseException] = None
     for enc in _SHAPEFILE_ENCODING_FALLBACK:
         try:
-            gdf = gpd.read_file(file_path, engine="pyogrio", encoding=enc)
+            gdf = gpd.read_file(file_path, engine="pyogrio", encoding=enc, rows=rows)
             return gdf, {"encoding": enc, "encoding_fallback": True}
         except Exception as e:
             last_err = e
@@ -425,18 +469,32 @@ def parse_vector(
     if ext not in _VECTOR_DRIVER_ALLOWLIST:
         raise ParseError(f"不支持的矢量格式: {ext}")
     _check_untrusted_vector_content(file_path, ext)
-    _check_detected_driver(file_path, ext)
+    info = _check_detected_driver(file_path, ext)
+    feature_budget = _vector_row_budget()
+    # F164：要素预算先于一切几何 / CRS / 落盘。头部计数已知（GPKG / Shapefile 零行
+    # 读取）且已超预算 → 连读都不读；计数未知（或 ≤0）→ 读取带 max_features 式上限
+    # （预算 + 1 探测行），物化被钉在预算 + 1，读完即拒 —— 绝不截断交付。
+    try:
+        declared_count = int(info["features"])
+    except (KeyError, TypeError, ValueError):
+        declared_count = 0
+    if declared_count > feature_budget:
+        _over_row_budget(declared_count, feature_budget, subject="矢量要素数")
+    read_cap = feature_budget + 1
     try:
         if ext in {".zip", ".shp"}:
-            gdf, encoding_meta = _read_shapefile(file_path)
+            gdf, encoding_meta = _read_shapefile(file_path, read_cap)
         elif ext == ".kml":
-            gdf = gpd.read_file(file_path, driver="KML", engine="pyogrio")
+            gdf = gpd.read_file(file_path, driver="KML", engine="pyogrio", rows=read_cap)
         else:
-            gdf = gpd.read_file(file_path, engine="pyogrio")
+            gdf = gpd.read_file(file_path, engine="pyogrio", rows=read_cap)
     except ParseError:
         raise
     except Exception as e:
         raise ParseError(f"矢量文件读取失败: {e}")
+
+    if len(gdf) > feature_budget:
+        _over_row_budget(len(gdf), feature_budget, subject="矢量要素数")
 
     if gdf.empty:
         raise ParseError("文件中没有要素数据")
@@ -520,6 +578,7 @@ def _read_csv_bounded(
     file_path: Path,
     *,
     encoding: str,
+    max_rows: Optional[int] = None,
 ) -> Tuple[Any, Optional[str]]:
     """读 CSV，带**有界**编码回退链（utf-8 → gb18030）。
 
@@ -527,12 +586,17 @@ def _read_csv_bounded(
     - 请求编码成功 → 原样返回（utf-8 文件行为逐字节不变，fallback=None）；
     - 解码失败且有回退项 → 用回退编码重试，返回 (df, fallback_encoding)；
     - 链尾仍解码失败 → ParseError（映射 400，附 quality.py ENCODING_ISSUES
-      的修复建议文本），不再让 UnicodeDecodeError 逃逸成 HTTP 500。
+      的修复建议文本），不再让 UnicodeDecodeError 逃逸成 HTTP 500；
+    - ``max_rows``：行预算（缺省 = 矢量行预算）。两条编码路径都带
+      ``nrows=预算+1`` 探测行 —— 超限文件只读到预算 + 1 行即止，物化不随文件
+      大小增长；超限由调用方拒绝。
     """
     import pandas as pd
 
+    if max_rows is None:
+        max_rows = _vector_row_budget()
     try:
-        return pd.read_csv(file_path, encoding=encoding), None
+        return pd.read_csv(file_path, encoding=encoding, nrows=max_rows + 1), None
     except UnicodeDecodeError:
         fallback = _CSV_ENCODING_FALLBACK.get(encoding.lower())
         if not fallback:
@@ -541,7 +605,7 @@ def _read_csv_bounded(
                 f"{_quality_remediation('encoding_issues')}"
             ) from None
         try:
-            df = pd.read_csv(file_path, encoding=fallback)
+            df = pd.read_csv(file_path, encoding=fallback, nrows=max_rows + 1)
         except UnicodeDecodeError:
             raise ParseError(
                 f"文件既不是 {encoding} 也不是 {fallback} 编码，无法解码。"
@@ -570,12 +634,16 @@ def _parse_csv(
     import numpy as np
     import pandas as pd
 
-    df, fallback_encoding = _read_csv_bounded(file_path, encoding=encoding)
+    row_budget = _vector_row_budget()
+    df, fallback_encoding = _read_csv_bounded(file_path, encoding=encoding, max_rows=row_budget)
     encoding_meta: Dict[str, Any] = {}
     if fallback_encoding is not None:
         # 回退发生过 → 必须披露（下游 / 用户需要知道真实编码）
         encoding_meta["encoding"] = fallback_encoding
         encoding_meta["encoding_fallback"] = True
+    # F164：行预算先于一切几何 / 掩膜 / 落盘（探测行 = 预算 + 1）。
+    if len(df) > row_budget:
+        _over_row_budget(len(df), row_budget, subject="CSV 行数")
     if df.empty:
         raise ParseError("CSV 文件中没有数据行")
 

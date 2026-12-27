@@ -8,7 +8,7 @@
  * 作者显式动作（confirm=true 由按钮显式触发）；Agent 不能代行。
  * 本面板不重写 #2289 文件面板 / StoryMap / 图册。
  */
-import React, { useCallback, useEffect, useId, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 
 import { useToastStore } from '@/components/ui/toast';
 import {
@@ -25,7 +25,11 @@ import {
 } from '@/lib/api/publication-authoring';
 import { describeApiError } from '@/lib/api/transport';
 import { useT } from '@/lib/i18n/useT';
-import { getSessionIdentity } from '@/lib/store/session-identity';
+import {
+  getSessionIdentity,
+  getSessionIdentitySnapshot,
+  subscribeSessionIdentity,
+} from '@/lib/store/session-identity';
 
 type Step = 'plan' | 'draft' | 'published';
 
@@ -49,9 +53,29 @@ export function PublicationPanel() {
 
   const addToast = useToastStore((s) => s.addToast);
 
+  // F231：会话身份可切换 —— 订阅身份变化，旧会话的在飞响应/轮询按 epoch 作废。
+  const activeSessionId = useSyncExternalStore(
+    subscribeSessionIdentity,
+    () => getSessionIdentitySnapshot().sessionId,
+    () => undefined,
+  );
+  const sessionEpochRef = useRef(0);
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const identity = () => {
     const { sessionId, ownerToken } = getSessionIdentity();
     return { sessionId, ownerToken };
+  };
+
+  /** 在飞操作写回前校验：会话未切换且代次未变。 */
+  const stillCurrent = (startedSessionId: string | undefined, startedEpoch: number): boolean =>
+    getSessionIdentity().sessionId === startedSessionId && sessionEpochRef.current === startedEpoch;
+
+  const clearPollTimer = () => {
+    if (pollTimerRef.current != null) {
+      clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
   };
 
   const selectedLayerIds = () =>
@@ -72,18 +96,21 @@ export function PublicationPanel() {
       addToast(t('author.noSession'), 'error');
       return;
     }
+    const startedEpoch = sessionEpochRef.current;
     setBusy(true);
     try {
       const result = await previewPublication(sessionId, {
         selected_layer_ids: selectedLayerIds().length > 0 ? selectedLayerIds() : undefined,
         field_whitelists: Object.keys(fieldSelection).length > 0 ? whitelists() : undefined,
       }, ownerToken);
+      if (!stillCurrent(sessionId, startedEpoch)) return;
       setPlan(result);
       addToast(t('author.planReady'), 'success');
     } catch (err) {
+      if (!stillCurrent(sessionId, startedEpoch)) return;
       addToast(describeApiError(err, t('author.planFailed')), 'error');
     } finally {
-      setBusy(false);
+      if (stillCurrent(sessionId, startedEpoch)) setBusy(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layerSelection, fieldSelection, t]);
@@ -91,6 +118,7 @@ export function PublicationPanel() {
   const handleCreateDraft = useCallback(async () => {
     const { sessionId, ownerToken } = identity();
     if (!sessionId || !plan) return;
+    const startedEpoch = sessionEpochRef.current;
     setBusy(true);
     try {
       const row = await createPublicationDraft(sessionId, {
@@ -102,101 +130,138 @@ export function PublicationPanel() {
         selected_layer_ids: selectedLayerIds().length > 0 ? selectedLayerIds() : undefined,
         field_whitelists: Object.keys(fieldSelection).length > 0 ? whitelists() : undefined,
       }, ownerToken);
+      if (!stillCurrent(sessionId, startedEpoch)) return;
       setPublication(row);
       setStep('draft');
       addToast(t('author.draftCreated', { id: row.id.slice(0, 8) }), 'success');
     } catch (err) {
+      if (!stillCurrent(sessionId, startedEpoch)) return;
       addToast(describeApiError(err, t('author.draftFailed')), 'error');
     } finally {
-      setBusy(false);
+      if (stillCurrent(sessionId, startedEpoch)) setBusy(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan, purpose, attribution, license, missingNote, layerSelection, fieldSelection, t]);
 
   const handlePublish = useCallback(async () => {
     if (!publication || !publishConfirmed) return;
+    const { sessionId, ownerToken } = identity();
+    // F231：只允许操作当前会话的 publication（旧会话 publication 绝不跨会话动作）。
+    if (!sessionId || publication.session_id !== sessionId) return;
+    const startedEpoch = sessionEpochRef.current;
     setBusy(true);
     try {
-      const { ownerToken } = identity();
       const result = await publishPublication(publication.id, true, ownerToken);
+      if (!stillCurrent(sessionId, startedEpoch)) return;
       setJobId(result.job?.job_id ?? '');
       addToast(t('author.publishSubmitted', { jobId: result.job?.job_id ?? '—' }), 'success');
       // 轮询一次状态（eager 模式立即 published；worker 模式在任务中心可见）。
-      setTimeout(async () => {
+      clearPollTimer();
+      pollTimerRef.current = setTimeout(async () => {
+        pollTimerRef.current = null;
+        if (!stillCurrent(sessionId, startedEpoch)) return;
         try {
-          const { ownerToken: tok } = identity();
-          const fresh = await getPublication(publication.id, tok);
+          const fresh = await getPublication(publication.id, ownerToken);
+          if (!stillCurrent(sessionId, startedEpoch)) return;
           setPublication(fresh);
           setVersions(fresh.versions);
           if (fresh.status === 'published') setStep('published');
         } catch { /* 轮询失败不打断主流程（任务中心可见） */ }
       }, 1200);
     } catch (err) {
+      if (!stillCurrent(sessionId, startedEpoch)) return;
       addToast(describeApiError(err, t('author.publishFailed')), 'error');
     } finally {
-      setBusy(false);
+      if (stillCurrent(sessionId, startedEpoch)) setBusy(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [publication, publishConfirmed, t]);
 
   const handleMintLink = useCallback(async (ttlDays: number | null) => {
     if (!publication) return;
+    const { sessionId, ownerToken } = identity();
+    if (!sessionId || publication.session_id !== sessionId) return;
+    const startedEpoch = sessionEpochRef.current;
     setBusy(true);
     try {
-      const { ownerToken } = identity();
       const link = await mintPublicationLink(publication.id, ttlDays, ownerToken);
+      if (!stillCurrent(sessionId, startedEpoch)) return;
       setShareUrl(link.share_url);
       addToast(t('author.linkMinted'), 'success');
     } catch (err) {
+      if (!stillCurrent(sessionId, startedEpoch)) return;
       addToast(describeApiError(err, t('author.linkFailed')), 'error');
     } finally {
-      setBusy(false);
+      if (stillCurrent(sessionId, startedEpoch)) setBusy(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [publication, t]);
 
   const handleRevokeLink = useCallback(async () => {
     if (!publication) return;
+    const { sessionId, ownerToken } = identity();
+    if (!sessionId || publication.session_id !== sessionId) return;
+    const startedEpoch = sessionEpochRef.current;
     setBusy(true);
     try {
-      const { ownerToken } = identity();
       await revokePublicationLink(publication.id, ownerToken);
+      if (!stillCurrent(sessionId, startedEpoch)) return;
       setShareUrl('');
-      setPublication({ ...publication, has_share_link: false, access_policy: 'private' });
+      setPublication((prev) => (prev && prev.id === publication.id
+        ? { ...prev, has_share_link: false, access_policy: 'private' }
+        : prev));
       addToast(t('author.linkRevoked'), 'success');
     } catch (err) {
+      if (!stillCurrent(sessionId, startedEpoch)) return;
       addToast(describeApiError(err, t('author.linkFailed')), 'error');
     } finally {
-      setBusy(false);
+      if (stillCurrent(sessionId, startedEpoch)) setBusy(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [publication, t]);
 
   const handleRevokePublication = useCallback(async () => {
     if (!publication) return;
+    const { sessionId, ownerToken } = identity();
+    if (!sessionId || publication.session_id !== sessionId) return;
+    const startedEpoch = sessionEpochRef.current;
     setBusy(true);
     try {
-      const { ownerToken } = identity();
       await revokePublication(publication.id, ownerToken);
-      setPublication({ ...publication, status: 'revoked', has_share_link: false });
+      if (!stillCurrent(sessionId, startedEpoch)) return;
+      setPublication((prev) => (prev && prev.id === publication.id
+        ? { ...prev, status: 'revoked', has_share_link: false }
+        : prev));
       setShareUrl('');
       addToast(t('author.revoked'), 'success');
     } catch (err) {
+      if (!stillCurrent(sessionId, startedEpoch)) return;
       addToast(describeApiError(err, t('author.revokeFailed')), 'error');
     } finally {
-      setBusy(false);
+      if (stillCurrent(sessionId, startedEpoch)) setBusy(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [publication, t]);
 
-  // 列出本会话已有发布（版本历史）。
+  // 列出本会话已有发布（版本历史）；会话切换时重置旧状态并作废在飞响应。
   useEffect(() => {
     const { sessionId, ownerToken } = identity();
+    const epoch = ++sessionEpochRef.current;
+    clearPollTimer();
+    setPlan(null);
+    setPublication(null);
+    setVersions(undefined);
+    setShareUrl('');
+    setJobId('');
+    setPublishConfirmed(false);
+    setBusy(false);
+    setStep('plan');
     if (!sessionId) return;
     (async () => {
       try {
         const rows = await listSessionPublications(sessionId, ownerToken);
-        if (rows.length > 0 && !publication) {
+        if (epoch !== sessionEpochRef.current || getSessionIdentity().sessionId !== sessionId) return;
+        if (rows.length > 0) {
           setPublication(rows[0]);
           setVersions(rows[0].versions);
           if (rows[0].status === 'published') setStep('published');
@@ -204,8 +269,11 @@ export function PublicationPanel() {
         }
       } catch { /* 列表失败不打断 */ }
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    return () => {
+      sessionEpochRef.current += 1;
+      clearPollTimer();
+    };
+  }, [activeSessionId]);
 
   const toggleAllFields = (layerId: string, fields: string[], value: boolean) => {
     setFieldSelection((prev) => ({

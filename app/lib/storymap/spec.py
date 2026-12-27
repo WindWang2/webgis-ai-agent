@@ -158,6 +158,17 @@ class CameraKeyframe(_StoryModel):
     # v1.1：场景随镜头走（缺省 = 不改变当前场景）。
     scene: Optional[KeyframeScene] = None
 
+    @model_validator(mode="after")
+    def _center_wgs84(self) -> "CameraKeyframe":
+        # F277：直存/导出路径此前只校验长度，[181, 0] 也会落盘；与
+        # tour_spec._norm_center 同口径校验 WGS84 合法域 + 有限性。
+        lng, lat = self.center
+        if not (math.isfinite(lng) and math.isfinite(lat)):
+            raise ValueError("center 坐标非有限值")
+        if not (-180.0 <= lng <= 180.0 and -90.0 <= lat <= 90.0):
+            raise ValueError("center 超出 WGS84 合法域")
+        return self
+
 
 class StoryChapter(_StoryModel):
     """一个叙事章节：弧角色 + 正文 + 素材追溯 + 联动引用。"""
@@ -183,6 +194,18 @@ class StoryChapter(_StoryModel):
     def _default_duration(self) -> "StoryChapter":
         if self.duration_hint_s is None:
             self.duration_hint_s = estimate_duration(self.narrative)
+        return self
+
+    # ADR-0360：配图口径与作者面（tour_spec._norm_image_url）同门 —— 保存面
+    # 也仅接受 http(s)（浏览器直取公开图源；其余 scheme 一律 422）。说明放
+    # 注释不放 docstring —— docstring 会进 OpenAPI schema description（契约
+    # 面字节漂移）。存量资产读取不经过本模型校验，不受影响。
+    @model_validator(mode="after")
+    def _image_http_scheme(self) -> "StoryChapter":
+        if self.image is not None and not self.image.lower().startswith(
+            ("http://", "https://")
+        ):
+            raise ValueError("chapter image must be an http(s) URL")
         return self
 
 

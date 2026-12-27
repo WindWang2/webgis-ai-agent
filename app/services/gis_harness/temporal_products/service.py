@@ -211,6 +211,12 @@ async def bind_temporal_view(
             "message": getattr(result, "error_msg", "") or "MapSpec 变更被拒绝",
             "correction_hint": getattr(result, "correction_hint", ""),
         }
+    if getattr(result, "superseded", False):
+        return {
+            "status": "superseded",
+            "code": "mutation_superseded",
+            "message": "MapSpec revision moved concurrently; temporal bind was not applied",
+        }
 
     out = dict(config)
     out["status"] = "bound"
@@ -325,6 +331,11 @@ async def control_temporal_view(
             "message": getattr(result, "error_msg", "") or "MapSpec 变更被拒绝",
             "correction_hint": getattr(result, "correction_hint", ""),
         }
+    if getattr(result, "superseded", False):
+        return {
+            "status": "superseded", "code": "mutation_superseded",
+            "message": "MapSpec revision moved concurrently; temporal change was not applied",
+        }
 
     return {
         "status": "applied",
@@ -427,6 +438,11 @@ async def compare_temporal_view(
             "status": "error", "code": "mutation_rejected",
             "message": getattr(result, "error_msg", "") or "MapSpec 变更被拒绝",
         }
+    if getattr(result, "superseded", False):
+        return {
+            "status": "superseded", "code": "mutation_superseded",
+            "message": "MapSpec revision moved concurrently; temporal compare was not applied",
+        }
 
     out = {
         "status": "compared",
@@ -512,6 +528,11 @@ async def unbind_temporal_view(
         return {
             "status": "error", "code": "mutation_rejected",
             "message": getattr(result, "error_msg", "") or "MapSpec 变更被拒绝",
+        }
+    if getattr(result, "superseded", False):
+        return {
+            "status": "superseded", "code": "mutation_superseded",
+            "message": "MapSpec revision moved concurrently; temporal unbind was not applied",
         }
     return {"status": "unbound"}
 

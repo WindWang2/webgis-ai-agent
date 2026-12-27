@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import uuid
 
@@ -89,13 +90,18 @@ def _write_cone_dem(path: str, n: int = 61) -> None:
 
 
 @pytest.fixture()
-def dem_path():
-    os.makedirs(_REPO_DATA, exist_ok=True)
-    path = os.path.join(_REPO_DATA, f"test_orch_dem_{uuid.uuid4().hex[:8]}.tif")
+def dem_path(session_id):
+    # R4 F175：地形工具的 raster_path 必须在调用会话的 raster 归属根内
+    # （DATA_DIR/<session_id>）—— 数据根下散落的 DEM 会被类型化拒绝。
+    session_dir = os.path.join(_REPO_DATA, session_id)
+    os.makedirs(session_dir, exist_ok=True)
+    path = os.path.join(session_dir, f"test_orch_dem_{uuid.uuid4().hex[:8]}.tif")
     _write_cone_dem(path)
     yield path
     if os.path.exists(path):
         os.unlink(path)
+    with contextlib.suppress(OSError):
+        os.rmdir(session_dir)
 
 
 async def _ledger_write(session_id: str, events: list) -> None:

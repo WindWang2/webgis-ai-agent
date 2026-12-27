@@ -483,3 +483,66 @@ it('one deduplicated caller aborting does not cancel the other (#1848 S7b4-005)'
   expect((await second).status).toBe('fulfilled');
   expect(h.fetchCalls).toHaveLength(1);
 });
+
+describe('DataPlaneScheduler — F231/F275 settle by item identity', () => {
+  it('旧请求的结算不得取消/提前结算同 key 的新请求（onFulfilled 重入 revalidate）', async () => {
+    const fetchCalls: string[] = [];
+    let resolveSecond: ((v: { fc: ReturnType<typeof fc>; etag: string }) => void) | null = null;
+    let reentrant: Promise<import('@/lib/data-plane/scheduler').RefFetchResult> | null = null;
+    const scheduler = new DataPlaneScheduler({
+      concurrency: 2,
+      fetchImpl: (r) => {
+        fetchCalls.push(r.refId);
+        if (fetchCalls.length === 1) {
+          return Promise.resolve({ fc: fc(1), etag: 'W/"first"' });
+        }
+        return new Promise((resolve) => {
+          resolveSecond = resolve;
+        });
+      },
+    });
+    scheduler.setOnFulfilled(() => {
+      if (fetchCalls.length === 1 && reentrant == null) {
+        reentrant = scheduler.request(req({ revalidate: true }));
+      }
+    });
+    const first = await scheduler.request(req());
+    expect(first.status).toBe('fulfilled');
+    expect(first.etag).toBe('W/"first"');
+    expect(fetchCalls).toHaveLength(2);
+    // 新请求仍在飞：旧请求结算不能清掉它的 pending/inflight 槽位。
+    expect(scheduler.pendingCount()).toBe(1);
+    resolveSecond!({ fc: fc(3), etag: 'W/"second"' });
+    const second = await reentrant!;
+    expect(second.status).toBe('fulfilled');
+    expect(second.etag).toBe('W/"second"');
+    expect(second.fc?.features).toHaveLength(3);
+    expect(scheduler.pendingCount()).toBe(0);
+    expect(scheduler.stats().fetchOk).toBe(2);
+  });
+
+  it('取消在飞请求后同 key 新请求重试：旧请求迟到结算不吞新请求', async () => {
+    const resolvers: Array<(v: { fc: ReturnType<typeof fc>; etag: string }) => void> = [];
+    const fetchCalls: string[] = [];
+    const scheduler = new DataPlaneScheduler({
+      concurrency: 2,
+      fetchImpl: (r) => {
+        fetchCalls.push(r.refId);
+        return new Promise((resolve) => resolvers.push(resolve));
+      },
+    });
+    const ac = new AbortController();
+    const first = scheduler.request(req({ signal: ac.signal }));
+    ac.abort();
+    expect((await first).status).toBe('cancelled');
+    // 旧请求仍在飞（transport 尚未落地）；同 key 新请求挂靠等待重试。
+    const second = scheduler.request(req());
+    resolvers[0]({ fc: fc(1), etag: 'W/"old"' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fetchCalls).toHaveLength(2);
+    resolvers[1]({ fc: fc(2), etag: 'W/"new"' });
+    const r2 = await second;
+    expect(r2.status).toBe('fulfilled');
+    expect(r2.etag).toBe('W/"new"');
+  });
+});

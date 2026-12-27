@@ -700,7 +700,15 @@ class SpatialQualityEngine:
                         else:
                             type_map[k].add(type(val))
                             if isinstance(val, (int, float)) and not isinstance(val, bool):
-                                numeric_values[k].append((idx, float(val)))
+                                # F284：任意精度大整数（如 10**400）转 float 会抛
+                                # OverflowError 逃逸为 500；非有限值也不参与
+                                # 数值离群统计（否则 mean/std 变 nan 无意义）。
+                                try:
+                                    numeric_val = float(val)
+                                except (OverflowError, ValueError):
+                                    numeric_val = None
+                                if numeric_val is not None and math.isfinite(numeric_val):
+                                    numeric_values[k].append((idx, numeric_val))
                             if k.lower() in primary_id_fields:
                                 id_values.setdefault(k, []).append((idx, val))
 

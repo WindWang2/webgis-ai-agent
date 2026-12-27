@@ -75,6 +75,27 @@ export function clearWorkbenchCache(): void {
   clearInflightRuns();
 }
 
+/* ── 签名下载 URL 的有效期（R4 评审 F192）──
+ * 产物 download_url 是 export_storage.export_download_url 签发的短时能力
+ * （`?exp=<unix 秒>&sig=…`，TTL 3600s）。模块缓存按会话长期持有结果对象，
+ * URL 却会到期 —— 到期后点击即 403。到期事实就在 URL 自身，不必另记抓取
+ * 时间戳：渲染方按它判定是否重取。无 exp（非签名裸路径）视为不过期。 */
+const DOWNLOAD_EXPIRY_MARGIN_MS = 30_000;
+
+/** 签名下载 URL 的到期时刻（epoch ms）；非签名 URL 返回 null。 */
+export function signedUrlExpiryMs(url: string): number | null {
+  const exp = /[?&]exp=(\d+)/.exec(url);
+  if (!exp) return null;
+  const seconds = Number(exp[1]);
+  return Number.isFinite(seconds) ? seconds * 1000 : null;
+}
+
+/** 签名下载 URL 是否已到期（留安全余量：临界的 URL 不冒险导航）。 */
+export function isArtifactUrlExpired(url: string, nowMs: number = Date.now()): boolean {
+  const expiryMs = signedUrlExpiryMs(url);
+  return expiryMs !== null && expiryMs - DOWNLOAD_EXPIRY_MARGIN_MS <= nowMs;
+}
+
 /* ── WP6：在途异步运行的 sessionStorage 持久化（刷新后恢复轮询） ── */
 
 const inflightStorageKey = 'pyexec-inflight-runs';

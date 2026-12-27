@@ -6,7 +6,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
 
+const tokenMock = vi.hoisted(() => ({
+  getAccessToken: vi.fn<() => string | null>(() => null),
+  getRefreshToken: vi.fn<() => string | null>(() => null),
+  isAccessTokenExpired: vi.fn(() => false),
+  refreshAuthToken: vi.fn(async () => false),
+  clearAuth: vi.fn(),
+}));
+vi.mock('../auth/tokenStore', () => tokenMock);
+
 import {
+  createImportBatch,
   listImportBatches,
   getImportBatch,
   saveImportPlan,
@@ -30,6 +40,11 @@ describe('Data Import API', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.resetModules();
+    tokenMock.getAccessToken.mockReset().mockReturnValue(null);
+    tokenMock.getRefreshToken.mockReset().mockReturnValue(null);
+    tokenMock.isAccessTokenExpired.mockReset().mockReturnValue(false);
+    tokenMock.refreshAuthToken.mockReset().mockResolvedValue(false);
+    tokenMock.clearAuth.mockReset();
   });
 
   it('listImportBatches 携带 session_id query 并返回 batches', async () => {
@@ -107,6 +122,81 @@ describe('Data Import API', () => {
       expect((e as { status: number }).status).toBe(409);
       const body = (e as { body?: { detail?: string } }).body;
       expect(body?.detail).toContain('PLAN_VERSION_CONFLICT');
+    }
+  });
+});
+
+describe('Data Import API — F232 XHR 401 刷新重试', () => {
+  class MockXHR {
+    static instances: MockXHR[] = [];
+    status = 0;
+    responseText = '';
+    timeout = 0;
+    upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = { onprogress: null };
+    headers: Record<string, string> = {};
+    onabort: (() => void) | null = null;
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    ontimeout: (() => void) | null = null;
+    constructor() {
+      MockXHR.instances.push(this);
+    }
+    open(): void { /* noop */ }
+    setRequestHeader(k: string, v: string): void { this.headers[k] = v; }
+    abort(): void { this.onabort?.(); }
+    send(): void { /* 测试手动 respond */ }
+    respond(status: number, body: unknown): void {
+      this.status = status;
+      this.responseText = JSON.stringify(body);
+      this.onload?.();
+    }
+  }
+
+  it('401 → 单飞刷新后携带新 token 重试并成功', async () => {
+    MockXHR.instances = [];
+    const originalXHR = globalThis.XMLHttpRequest;
+    vi.stubGlobal('XMLHttpRequest', MockXHR);
+    try {
+      tokenMock.getAccessToken.mockReturnValueOnce('old-token').mockReturnValue('new-token');
+      tokenMock.getRefreshToken.mockReturnValue('refresh-1');
+      tokenMock.refreshAuthToken.mockResolvedValueOnce(true);
+      const promise = createImportBatch(
+        [new File(['x'], 'a.csv')],
+        'sess-1',
+        undefined,
+        { ownerToken: 'own-1' },
+      );
+      await vi.waitFor(() => expect(MockXHR.instances).toHaveLength(1));
+      expect(MockXHR.instances[0].headers.Authorization).toBe('Bearer old-token');
+      expect(MockXHR.instances[0].headers['X-Session-Token']).toBe('own-1');
+      MockXHR.instances[0].respond(401, { detail: 'expired' });
+      await vi.waitFor(() => expect(MockXHR.instances).toHaveLength(2));
+      expect(tokenMock.refreshAuthToken).toHaveBeenCalledTimes(1);
+      expect(MockXHR.instances[1].headers.Authorization).toBe('Bearer new-token');
+      MockXHR.instances[1].respond(201, { batch_id: 'ib-1', status: 'created' });
+      const out = await promise;
+      expect(out.batch_id).toBe('ib-1');
+    } finally {
+      vi.stubGlobal('XMLHttpRequest', originalXHR);
+    }
+  });
+
+  it('401 且无 refresh token（过期）→ 清理本地凭证并抛错', async () => {
+    MockXHR.instances = [];
+    const originalXHR = globalThis.XMLHttpRequest;
+    vi.stubGlobal('XMLHttpRequest', MockXHR);
+    try {
+      tokenMock.getAccessToken.mockReturnValue('expired-token');
+      tokenMock.getRefreshToken.mockReturnValue(null);
+      tokenMock.isAccessTokenExpired.mockReturnValue(true);
+      const promise = createImportBatch([new File(['x'], 'a.csv')], 'sess-1');
+      await vi.waitFor(() => expect(MockXHR.instances).toHaveLength(1));
+      MockXHR.instances[0].respond(401, { detail: 'unauthorized' });
+      await expect(promise).rejects.toThrow('unauthorized');
+      expect(tokenMock.clearAuth).toHaveBeenCalledTimes(1);
+      expect(MockXHR.instances).toHaveLength(1);
+    } finally {
+      vi.stubGlobal('XMLHttpRequest', originalXHR);
     }
   });
 });

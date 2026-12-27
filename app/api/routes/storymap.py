@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
+from app.core.scopes import require_scope
 from app.services.auth_history_bridge import require_owned_session
 from app.core.database import get_async_db
 from app.lib.storymap.export_packager import (
@@ -129,8 +130,14 @@ async def get_session_story_spec(
     session_id: str,
     conv: Conversation = Depends(require_owned_session),
     db: AsyncSession = Depends(get_async_db),
+    _scope: dict = Depends(require_scope("session:read", allow_anonymous_owner=True)),
 ) -> Any:
-    """读会话最新 StoryMap 资产；无资产 404；损坏资产 typed 标记不伪造。"""
+    """读会话最新 StoryMap 资产（含受控导览规格）；无资产 404；损坏 typed 不伪造。
+
+    ADR-0357 scope 标注：已登录用户须持 ``session:read``（ADR-0139 词汇）；
+    ``allow_anonymous_owner`` 保留匿名分享回放面——匿名属主仍由
+    ``require_owned_session``（owner_token / user 归属）收口。
+    """
     spec = await load_story_spec(db, conv)
     if spec is None:
         raise HTTPException(status_code=404, detail="story spec not saved")
@@ -139,4 +146,14 @@ async def get_session_story_spec(
             "error": "story_asset_corrupt",
             "message": "已保存的 StoryMap 资产损坏；重新编译并保存可覆盖恢复。",
         })
+    # ADR-0360：image http(s) 口径在模型层收紧后，本波之前经旧版保存口落库的
+    # 非 http(s) 配图资产会在 response_model 重校验阶段炸成 500——读取面显式
+    # 降级为同一 typed 422（story_asset_corrupt），不放宽、不伪造，重新保存即覆盖恢复。
+    try:
+        StoryMapSpec.model_validate(spec)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail={
+            "error": "story_asset_corrupt",
+            "message": "已保存的 StoryMap 资产不再满足当前规格校验口径；重新保存可覆盖恢复。",
+        }) from exc
     return spec

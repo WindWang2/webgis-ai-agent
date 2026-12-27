@@ -18,8 +18,9 @@ from .contracts import (
 from .freeze import freeze_document
 from .planning import assert_plan_hash, build_plan
 from .store import (
-    initial_state, job_dir, load_plan, load_state, owner_key, request_cancel, resolve_preview, save_plan, save_preview,
-    save_state, update_state,
+    initial_state, job_dir, load_plan, load_state, owner_key, request_cancel,
+    resolve_preview, save_plan, save_preview, save_state, submit_lock,
+    update_state,
 )
 
 _TASK_TYPE = "temporal_media"
@@ -157,89 +158,94 @@ async def submit(args: SubmitArgs, principal: str) -> Dict[str, Any]:
     plan = build_plan(frozen, args, principal, caps)
     assert_plan_hash(plan, expected_hash)
 
-    attempt = 0
-    while True:
-        job_id = _job_id_for(principal, plan["plan_hash"], attempt)
-        state_path = job_dir(principal, job_id) / "state.json"
-        if not state_path.is_file():
-            break
-        existing = load_state(principal, job_id)
-        existing_status = str(existing.get("status") or "")
-        # 派发失败可能留下 durable_job_id 为空的孤儿 pending；先标 failed，
-        # 让本轮 attempt+1 重新派发，而不是永久卡住。
-        if existing_status == "pending" and not existing.get("durable_job_id"):
+    # F243：同一 (principal, plan_hash) 的「检查 attempt → 建状态 → 派发 →
+    # 登记 durable_job_id」必须跨进程串行。否则并发提交 B 会把 A 刚写好的
+    # pending(durable_job_id=None) 判成孤儿并改投 attempt+1，A 随后又派发
+    # attempt 0 → 两个任务重复执行且 attempt 0 永久 failed。
+    with submit_lock(principal, plan["plan_hash"]):
+        attempt = 0
+        while True:
+            job_id = _job_id_for(principal, plan["plan_hash"], attempt)
+            state_path = job_dir(principal, job_id) / "state.json"
+            if not state_path.is_file():
+                break
+            existing = load_state(principal, job_id)
+            existing_status = str(existing.get("status") or "")
+            # 派发失败可能留下 durable_job_id 为空的孤儿 pending；先标 failed，
+            # 让本轮 attempt+1 重新派发，而不是永久卡住。
+            if existing_status == "pending" and not existing.get("durable_job_id"):
+                update_state(principal, job_id, lambda s: s.update({
+                    "status": "failed", "phase": "failed", "progress": None,
+                    "message": "上次派发未登记 durable job，已释放本计划版本",
+                    "error": {"code": "DURABLE_DISPATCH_FAILED",
+                              "message": "orphan pending released"},
+                }))
+                attempt += 1
+                continue
+            # 同一计划的重复提交（双击 / SSE 重连 / Pi 重试）必须复用同一逻辑
+            # 任务；durable job 只入队一次，不能留下永不执行的第二个 pending 域任务。
+            if existing_status in ("pending", "running", "completed"):
+                return {
+                    "success": True,
+                    "status": existing_status,
+                    "job_id": job_id,
+                    "durable_job_id": existing.get("durable_job_id"),
+                    "plan_hash": plan["plan_hash"],
+                    "plan_ref": str(plan["plan_hash"])[:16],
+                    "idempotent_reuse": True,
+                    "progress": existing.get("progress"),
+                    "artifacts": existing.get("artifacts") or None,
+                    "verification": existing.get("verification") or None,
+                    "message": "同一冻结计划已有任务，复用而不是重复入队",
+                }
+            attempt += 1
+            if attempt > 8:
+                raise TemporalMediaError("TOO_MANY_ATTEMPTS",
+                                         "too many historical attempts for this plan",
+                                         status_code=409)
+
+        save_plan(principal, job_id, plan)
+        save_state(principal, job_id, initial_state(principal, job_id, plan))
+
+        from app.services.jobs.submit import submit_durable_job
+        from app.services.jobs.lifecycle import JobKind
+        from .tasks import run_temporal_media_job
+
+        try:
+            dispatched = submit_durable_job(
+                celery_task=run_temporal_media_job,
+                task_type=_TASK_TYPE,
+                display_name="时序地图动画媒体交付",
+                # 幂等键含域 job_id：失败/取消后的新 attempt 不会被 TTL 内的
+                # 旧 durable job 误判为「已入队」而留下永不执行的域任务。
+                params={"plan_hash": plan["plan_hash"],
+                        "session_id": args.session_id,
+                        "owner_key": owner_key(principal),
+                        "media_job_id": job_id},
+                task_kwargs={"media_job_id": job_id, "principal": principal},
+                kind=JobKind.temporal_media,
+                session_id=args.session_id,
+                idempotent=True,
+                max_retries=2,
+            )
+        except Exception as exc:  # noqa: BLE001 — 入队失败不得留下永久 pending 孤儿
+            error_type = type(exc).__name__
             update_state(principal, job_id, lambda s: s.update({
                 "status": "failed", "phase": "failed", "progress": None,
-                "message": "上次派发未登记 durable job，已释放本计划版本",
-                "error": {"code": "DURABLE_DISPATCH_FAILED",
-                          "message": "orphan pending released"},
+                "message": "durable job dispatch failed; retry is allowed",
+                "error": {"code": "DURABLE_DISPATCH_FAILED", "message": error_type},
             }))
-            attempt += 1
-            continue
-        # 同一计划的重复提交（双击 / SSE 重连 / Pi 重试）必须复用同一逻辑
-        # 任务；durable job 只入队一次，不能留下永不执行的第二个 pending 域任务。
-        if existing_status in ("pending", "running", "completed"):
-            return {
-                "success": True,
-                "status": existing_status,
-                "job_id": job_id,
-                "durable_job_id": existing.get("durable_job_id"),
-                "plan_hash": plan["plan_hash"],
-                "plan_ref": str(plan["plan_hash"])[:16],
-                "idempotent_reuse": True,
-                "progress": existing.get("progress"),
-                "artifacts": existing.get("artifacts") or None,
-                "verification": existing.get("verification") or None,
-                "message": "同一冻结计划已有任务，复用而不是重复入队",
-            }
-        attempt += 1
-        if attempt > 8:
-            raise TemporalMediaError("TOO_MANY_ATTEMPTS",
-                                     "too many historical attempts for this plan",
-                                     status_code=409)
-
-    save_plan(principal, job_id, plan)
-    save_state(principal, job_id, initial_state(principal, job_id, plan))
-
-    from app.services.jobs.submit import submit_durable_job
-    from app.services.jobs.lifecycle import JobKind
-    from .tasks import run_temporal_media_job
-
-    try:
-        dispatched = submit_durable_job(
-            celery_task=run_temporal_media_job,
-            task_type=_TASK_TYPE,
-            display_name="时序地图动画媒体交付",
-            # 幂等键含域 job_id：失败/取消后的新 attempt 不会被 TTL 内的
-            # 旧 durable job 误判为「已入队」而留下永不执行的域任务。
-            params={"plan_hash": plan["plan_hash"],
-                    "session_id": args.session_id,
-                    "owner_key": owner_key(principal),
-                    "media_job_id": job_id},
-            task_kwargs={"media_job_id": job_id, "principal": principal},
-            kind=JobKind.temporal_media,
-            session_id=args.session_id,
-            idempotent=True,
-            max_retries=2,
-        )
-    except Exception as exc:  # noqa: BLE001 — 入队失败不得留下永久 pending 孤儿
-        error_type = type(exc).__name__
+            raise TemporalMediaError(
+                "DURABLE_DISPATCH_FAILED",
+                "background job could not be enqueued; the media task was marked "
+                "failed (not left pending) and can be retried",
+                status_code=503, details={"cause": error_type}) from exc
+        durable_id = str(dispatched.get("job_id") or "")
         update_state(principal, job_id, lambda s: s.update({
-            "status": "failed", "phase": "failed", "progress": None,
-            "message": "durable job dispatch failed; retry is allowed",
-            "error": {"code": "DURABLE_DISPATCH_FAILED", "message": error_type},
+            "durable_job_id": durable_id or None,
+            "phase": "queued",
+            "message": "媒体任务已提交给 durable worker（pending，不代表完成）",
         }))
-        raise TemporalMediaError(
-            "DURABLE_DISPATCH_FAILED",
-            "background job could not be enqueued; the media task was marked "
-            "failed (not left pending) and can be retried",
-            status_code=503, details={"cause": error_type}) from exc
-    durable_id = str(dispatched.get("job_id") or "")
-    update_state(principal, job_id, lambda s: s.update({
-        "durable_job_id": durable_id or None,
-        "phase": "queued",
-        "message": "媒体任务已提交给 durable worker（pending，不代表完成）",
-    }))
     return {
         "success": True,
         "status": "pending",

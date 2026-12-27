@@ -150,6 +150,118 @@ def test_geojson_health_does_not_download_body(monkeypatch):
     assert resp.closed is True
 
 
+def test_geojson_url_query_metadata_redacts_source_url(monkeypatch):
+    """F219：查询 metadata.source_url 不得回显 query 凭证。"""
+    from app.services.data_fabric.adapters.geojson_url_adapter import GeojsonUrlAdapter
+
+    doc = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": None, "properties": {"i": 1}},
+    ]}
+    resp = _GeoJsonResp(json.dumps(doc).encode())
+    adapter = GeojsonUrlAdapter(ConnectionProfile(
+        source_type="geojson_url", name="gj",
+        endpoint_url="https://data.example.com/fc.geojson?token=SECRET",
+    ))
+    monkeypatch.setattr(adapter.session, "get", lambda *a, **kw: resp)
+    result = adapter.query("default", QuerySpec(limit=1))
+    assert "SECRET" not in json.dumps(result.metadata)
+    assert result.metadata["source_url"] == (
+        "https://data.example.com/fc.geojson?token=********"
+    )
+
+
+def test_geojson_url_rejects_unsupported_clauses_and_limit_zero(monkeypatch):
+    """F261：bbox/where/offset/fields 不得静默忽略；limit=0 返回空页。"""
+    from app.services.data_fabric.errors import QueryUnsupportedError
+
+    doc = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": None, "properties": {"i": i}}
+        for i in range(3)
+    ]}
+    adapter = _geojson_adapter(monkeypatch, _GeoJsonResp(json.dumps(doc).encode()))
+    for spec in (
+        QuerySpec(limit=2, bbox=[0.0, 0.0, 1.0, 1.0]),
+        QuerySpec(limit=2, where="i = 1"),
+        QuerySpec(limit=2, offset=1),
+        QuerySpec(limit=2, fields=["i"]),
+    ):
+        with pytest.raises(QueryUnsupportedError):
+            adapter.query("default", spec)
+
+    empty = adapter.query("default", QuerySpec(limit=0))
+    assert empty.features == []
+    assert empty.returned_count == 0
+    assert empty.total_matching == 3
+    assert empty.truncated is True
+
+
+def test_fgb_cache_partitioned_by_identity(monkeypatch):
+    """F218：同 URL/validator 不同租户/凭证身份不得复用缓存文件。"""
+    from app.services.data_fabric.adapters import flatgeobuf_adapter as fgb
+
+    url = "https://fgb.example.com/tenant.fgb"
+    bodies = {"A": b"tenant-A-data", "B": b"tenant-B-data"}
+
+    class _Session:
+        def __init__(self, key):
+            self.key = key
+
+        def head(self, url, timeout=None, allow_redirects=True):
+            resp = _FgbResp()
+            resp.headers = {"ETag": '"v1"'}
+            return resp
+
+        def get(self, url, stream=None, timeout=None, **kw):
+            return _FgbResp(bodies[self.key])
+
+    try:
+        path_a = fgb._cached_remote_flatgeobuf(_Session("A"), url, identity="tenant-a")
+        path_b = fgb._cached_remote_flatgeobuf(_Session("B"), url, identity="tenant-b")
+        assert path_a != path_b
+        assert open(path_a, "rb").read() == bodies["A"]
+        assert open(path_b, "rb").read() == bodies["B"]
+    finally:
+        for key in list(fgb._FGB_CACHE):
+            if key.startswith(url):
+                fgb._FGB_CACHE.pop(key, None)
+
+
+def test_stac_cursor_forgery_rejected():
+    """F260：客户端伪造的 cursor（任意同源 POST）必须被签名校验拒绝。"""
+    import base64
+
+    from app.services.data_fabric.adapters.stac_adapter import STACAdapter
+    from app.services.data_fabric.errors import InvalidQueryError
+
+    class _Session:
+        def __init__(self):
+            self.calls = []
+
+        def get(self, url, **kw):
+            return _FgbResp(json.dumps({
+                "id": "c", "title": "C", "extent": {}, "links": [],
+            }).encode())
+
+        def post(self, url, json=None, timeout=None, stream=False, **kw):
+            self.calls.append(url)
+            return _FgbResp(b'{"type":"FeatureCollection","features":[]}')
+
+    adapter = STACAdapter(ConnectionProfile(
+        provider_type="stac", endpoint="https://stac.example.com",
+    ))
+    adapter.session = _Session()
+    forged = base64.urlsafe_b64encode(json.dumps([{
+        "href": "https://stac.example.com/admin/action",
+        "method": "POST",
+        "body": {"x": 1},
+        "merge": False,
+    }]).encode()).decode()
+
+    with pytest.raises(InvalidQueryError):
+        adapter.query("c", QuerySpec(limit=2, cursor=forged))
+    assert not any("/admin/action" in call for call in adapter.session.calls)
+
+
 # ── GeoPackage bounded page window ──────────────────────────────────────────
 
 

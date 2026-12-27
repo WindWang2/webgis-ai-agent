@@ -1328,3 +1328,82 @@ report 文档，二者同时启用时仍是既有合并形状
 `origin/main`：上游哨兵评估的是远端主干，本地陈旧 `main` 不得抢先解析。
 pin 与 floor不因哨兵改变；若上游出现比 v1.10.0 更新的正式发布，只按矩阵
 六步另出评估报告，本波不继续升级。
+
+## 26. vendor Pi v1.11.0 升级与 directCallError 消费 / 模型数据键碰撞（ADR-0362，pin v1.10.0 → v1.11.0）
+
+> 本节记录 ADR-0353 之后的下一次正式升级。vendor pin（gitlink
+> `23b38e60d` → `968e93846`，v1.11.0 标签提交，published
+> 2026-12-21T22:24:09Z，prerelease/draft 均 false）与协议 floor
+> （v1.5.1）——floor 不变，pin/floor 解耦。协议四文档、`src/modes/rpc/`、
+> `packages/ai/src/api/constrained-sampling.ts` 在 v1.10.0..v1.11.0
+> **逐字节零 diff**（哨兵两跑自证，SENTINEL §15/§16）；宿主 RPC 消费面
+> （wire 分帧、事件词表 `agent_settled` 唯一终判、`disposition`、
+> abort/clear_queue 快照语义、发现 merge、嵌套事件形状、扩展两段加载）
+> 零漂移，由既有 23 条契约测试 + doctor 七域活体绿自证。
+
+### 26.1 增量记账 C37–C41（v1.11.0）
+
+- **C37（消费）**：`ToolDefinition.directCallError(name, loadout)`（正式
+  面，types.ts:693）+ `agent.missingToolError` 会话钩子
+  （agent-session.ts:743-771）。语义：模型直呼本轮未装载的工具时，vendor
+  询问 **active** 工具的 `directCallError`，首个非 undefined 答案作为工具
+  结果回传 LLM；全部 undefined → 上游默认 `Tool <name> not found`；回合中
+  被 tool_search 装载的工具已在 `loadout.declared` → 按契约答 undefined。
+  宿主消费（§26.2）。
+- **C38（no-consumer）**：`ModelRuntime.dispose()` / `settleCredentialWrites()`
+  （#11692）——abort lifetime + 等 credential 写入结束，由
+  AgentSessionRuntime 会话替换路径内部调用；SDK 导出但扩展 API 不暴露。
+  宿主经 RPC spawn + `PiRpcClient.stop` 有序停机（settlement 等待已有），
+  无进程内实例可触达。
+- **C39（no-consumer）**：models.json classifier/image 条目 schema
+  （`"type":"classifier"|"image"`、`classifierModelOverrides`、
+  `imageModelOverrides`、`Provider.chatApis/classifierApis/imageApis`）。
+  宿主注入的单 provider chat 条目在 v1.11.0 宽松壳 + 逐条目校验下零回归
+  （doctor rpc 域 models.json 诊断绿）；决策辅助直连传输不动（触发条件
+  见矩阵 §4.17 H56）。
+- **C40（不触及）**：文件工具 as-written 路径语义 + `readCandidates`
+  变体查找；`normalizeUnicodeSpaces`/`stripAtPrefix` 移除。宿主代码零
+  命中，vendor 内置文件工具在 `--no-builtin-tools` 下不加载。
+- **C41（不触及）**：Claude Opus/Sonnet 5.6 非 JSON Schema 关键字工具
+  schema 非严格发送 + 重试、`schema_enforcement_failed` 可重试——与
+  constrained-sampling.ts 零耦合（该文件零 diff）；宿主 strict 治理面
+  不变，strict-tool-manifest 重生成逐字节一致。
+
+### 26.2 directCallError 宿主消费形状（WP4 落地）
+
+前门 7 个 `exposure:"direct"` 工具与手工注册的 `webgis_execute`（第 8 个
+常驻 active 的 direct 面，review P2-e 补挂不留死槽）注册时携带
+`directCallErrorForRegistry`（index.mjs）：dump 内 `exposure:"deferred"`
+且本轮未 `declared` 的工具名 → 指引文本「先 `tool_search {"query": <名>}`
+激活，装载后按名直呼」（与 webgis_execute `native_wrap_rejected` 的
+QA Case 6 r11 实测文案同源——代理拒绝已注册工具，指引不指向代理）；
+declared / 非宿主注册面 / 空名 → `undefined`（让位与零外溢）。测试：
+`tests/unit/chat/test_pi_v1110_direct_call_error.py`（4 用例，真实
+index.mjs harness）+ `tests/integration/test_pi_v1110_direct_call_journey.py`
+（真实 rpc-entry 活体 2 lane：指引回传 LLM / 默认文本对照）。
+
+### 26.3 模型数据缓存键碰撞核对（WP5）
+
+`vendor/pi/.build-manifest.json` 的 `model_data_cache_key` = pin 提交
+聚合器 digest（sha256(`packages/ai/src/models.generated.ts`)[:16]）；
+v1.10.0 / v1.11.0 / main 三版同为 `843110b7616ae3bb`，而 v1.11.0 模型
+数据相对 v1.10.0 已变（≥10 个 provider JSON + `.manifest.json`）——
+`python scripts/model_catalog_drift_check.py` 的「键 vs 聚合器 digest」
+比较两侧同源，报 NO DRIFT（EXIT=0，如实记录）：该检查结构性检不出聚合器
+不变而数据漂移的情形。本波升级构建的模型数据取 `@earendil-works/pi-ai@1.11.0`
+官方 npm tarball（check:model-data 校验通过）；v1.10.0 缓存条目备份于
+`vendor-build-cache/models-v1100-backup/`。改进建议（另行成 PR）：缓存键
+命名空间掺入数据 digest。三个新模型存在性核对（只核对，不手改）：
+`claude-opus-5-6`、`claude-sonnet-5-6`（anthropic.json、opencode.json）、
+`gemini-helium`（google/google-vertex/google-ai-ultra/openrouter/
+github-copilot/radius/opencode）在构建树数据目录全部在架。
+
+### 26.4 升级读数与预算不变量
+
+预算字段与升级前逐字节一致（host commit 同为基线，唯一变量是 vendor
+pin）：doctor `tier2_budget=16910/18432 (headroom=1522, evicted=11)`、
+`surface_budget=31408/32768 (headroom=1360, dropped=8)`；预算 CLI 三 case
+tier2 headroom 18432/1522/1038、dynamic headroom 1046/1360/1403 前后两读
+逐字节相同；`--check --report --json` stdout 恒单 JSON 文档（可
+`json.loads`）。vendor 域：`pin ok (v1.11.0-0-g968e93846b); floor v1.5.1;
+version 1.11.0 (entry_probe); manifest consistent; capabilities 17/17`。

@@ -74,6 +74,26 @@ def _validate_asset_href(href: str) -> str:
 DEM_SENTINEL_NODATA = -9999.0
 
 
+def _mean_cos_latitude(south: float, north: float) -> float:
+    """F281：纬度区间上 cos(lat) 的积分平均。
+
+    单点中心纬度只在窄纬度带近似正确；大纬度跨度窗口（如 30°–70°）用
+    中心纬度会把东西向像元尺寸系统性高估，导致派生坡度偏差数度。对纬度
+    取平均 cos 是该区间经度地面尺寸的更好单一标量近似。
+    """
+    south = max(-90.0, min(90.0, float(south)))
+    north = max(-90.0, min(90.0, float(north)))
+    if north < south:
+        south, north = north, south
+    if north - south > 1e-9:
+        rad_s = np.radians(south)
+        rad_n = np.radians(north)
+        mean_cos = (np.sin(rad_n) - np.sin(rad_s)) / (rad_n - rad_s)
+    else:
+        mean_cos = np.cos(np.radians((south + north) / 2.0))
+    return max(1e-6, abs(float(mean_cos)))
+
+
 def _asset_scale_offset(item: Any, asset: Any) -> Tuple[float, float]:
     """Physical-unit linear transform ``value = DN * scale + offset`` (review R1).
 
@@ -564,15 +584,21 @@ class StacClientPrimitive:
                                             px_y = abs(ds.transform.e) * (win.height / out_h)
                                             px_x = abs(ds.transform.a) * (win.width / out_w)
                                             if ds.crs is not None and ds.crs.is_geographic:
-                                                # #379: 地理 CRS 下经度向地面尺寸随
-                                                # cos(lat) 收缩 —— 赤道比例会把东西向
-                                                # 坡度低估 ~cos(lat);用读取窗口中心
-                                                # 纬度校正 x 方向,y (经线) 不受影响。
-                                                # 投影 CRS 两方向同为米,不设置
-                                                # cell_size_x_m (派生函数回退 cell_size)。
-                                                lat = (data_bounds[1] + data_bounds[3]) / 2.0
+                                                # #379 + F281: 地理 CRS 下经度向地面尺寸
+                                                # 随 cos(lat) 收缩 —— 赤道比例会把东西向
+                                                # 坡度低估 ~cos(lat)。用窗口纬度区间的
+                                                # 平均 cos(lat) 校正（中心纬度只对窄纬度
+                                                # 带近似；大跨度会系统性偏差）；y（经线）
+                                                # 不受纬度影响。投影 CRS 两方向同为米，
+                                                # 不设置 cell_size_x_m（派生函数回退
+                                                # cell_size）。
+                                                south_lat, north_lat = sorted((
+                                                    float(data_bounds[1]),
+                                                    float(data_bounds[3]),
+                                                ))
                                                 px_y *= 111320.0
-                                                px_x *= 111320.0 * abs(np.cos(np.radians(lat)))
+                                                px_x *= 111320.0 * _mean_cos_latitude(
+                                                    south_lat, north_lat)
                                                 cell_size_x_m = float(px_x)
                                             cell_size_m = float(px_y)
                         finally:

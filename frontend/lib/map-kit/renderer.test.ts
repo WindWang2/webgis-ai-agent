@@ -13,6 +13,7 @@ import {
   updateLayerStyle,
   addThematicLayer,
   resolveHeatmapRadiusPx,
+  addVectorTileSource,
 } from './renderer';
 
 // WP7 债务棘轮：显式 any 类型化收敛——mock 以交叉面表达：调用点可直接
@@ -136,6 +137,36 @@ describe('renderer', () => {
           'fill-opacity': 0.8
         }
       }, undefined);
+    });
+  });
+
+  describe('addVectorTileSource', () => {
+    it('omits undefined minzoom/maxzoom keys (qa-rep5: explicit undefined clobbers constructor defaults -> NaN covering explosion)', () => {
+      mapMock.getSource.mockReturnValue(undefined);
+      addVectorTileSource(mapMock, 'mvt-src', ['https://tiles.example.org/{z}/{x}/{y}.mvt']);
+      const spec = mapMock.addSource.mock.calls[0][1] as Record<string, unknown>;
+      expect(spec.type).toBe('vector');
+      expect('minzoom' in spec).toBe(false);
+      expect('maxzoom' in spec).toBe(false);
+    });
+
+    it('passes finite minzoom/maxzoom through when defined', () => {
+      mapMock.getSource.mockReturnValue(undefined);
+      addVectorTileSource(mapMock, 'mvt-src', ['https://tiles.example.org/{z}/{x}/{y}.mvt'], 0, 14);
+      expect(mapMock.addSource).toHaveBeenCalledWith('mvt-src', {
+        type: 'vector',
+        tiles: ['https://tiles.example.org/{z}/{x}/{y}.mvt'],
+        minzoom: 0,
+        maxzoom: 14,
+      });
+    });
+
+    it('omits non-finite zoom bounds as well', () => {
+      mapMock.getSource.mockReturnValue(undefined);
+      addVectorTileSource(mapMock, 'mvt-src', ['https://tiles.example.org/{z}/{x}/{y}.mvt'], NaN, Infinity);
+      const spec = mapMock.addSource.mock.calls[0][1] as Record<string, unknown>;
+      expect('minzoom' in spec).toBe(false);
+      expect('maxzoom' in spec).toBe(false);
     });
   });
 

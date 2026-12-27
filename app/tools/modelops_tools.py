@@ -527,27 +527,28 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         project_id: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> dict:
-        from app.lib.modelops.errors import ModelOpsError
         from app.services.modelops.layer_delivery import publish_layers
+        from app.services.modelops.service import normalize_scope
 
-        if not session_id and not project_id:
-            raise ModelOpsError(
-                "modelops_publish_layers requires session_id or project_id",
-                correction_hint="pass the same owner scope used for run_inference",
-            )
+        # Review F215: bind the readable output root to the *trusted* owner
+        # scope (session_id is injected by ToolRegistry) and require the
+        # server-written owner manifest in the run directory to match it.
+        # Without this, an LLM-supplied path could import another tenant's
+        # inference GeoJSON from the shared registry outputs directory.
+        scope = normalize_scope(session_id=session_id, project_id=project_id)
         # 矢量产物：从磁盘读 GeoJSON（outputs 只带路径）。
         # Review F7: ``outputs`` is a free-form LLM argument — only accept
-        # paths that resolve inside the modelops inference output root, cap
-        # the size, and read off the event loop.
+        # paths that resolve inside this owner's modelops inference output
+        # root, cap the size, and read off the event loop.
         feature_collections: Dict[str, Dict[str, Any]] = {}
         for role, payload in (outputs or {}).items():
             path = payload.get("path") if isinstance(payload, dict) else None
             if not (path and str(path).endswith(".geojson")):
                 continue
-            safe = _contained_output_path(path)
+            safe = _contained_output_path(path, owner_scope=scope)
             if safe is None:
                 logger.warning(
-                    "modelops_publish_layers: rejected out-of-root path for role %s", role,
+                    "modelops_publish_layers: rejected out-of-scope path for role %s", role,
                 )
                 continue
             try:
@@ -559,8 +560,8 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         result = await publish_layers(
             outputs,
             manifest,
-            session_id=session_id,
-            project_id=project_id,
+            session_id=scope.get("session_id"),
+            project_id=scope.get("project_id"),
             feature_collections=feature_collections,
         )
         result["suggested_show_refs"] = [
@@ -572,7 +573,11 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         registry,
         name="modelops_cancel_inference",
         description="取消一次进行中的推理（取消键 = 提交返回的 run_id）",
-        param_descriptions={"cancel_key": "取消键（modelops_run_inference 返回的 run_id）"},
+        param_descriptions={
+            "cancel_key": "取消键（modelops_run_inference 返回的 run_id）",
+            "project_id": "项目 scope（与 session_id 二选一）",
+            "session_id": "会话 scope",
+        },
         tier=2,
         domains=["raster"],
         cost="light",
@@ -583,14 +588,22 @@ def register_modelops_tools(registry: ToolRegistry) -> None:
         result_size_policy="inline_small",
         capabilities=['modelops_governance'],
     )
-    async def modelops_cancel_inference(cancel_key: str) -> dict:
-        from app.services.modelops.service import get_modelops_service
+    async def modelops_cancel_inference(
+        cancel_key: str,
+        project_id: Optional[str] = None,
+        session_id: Optional[str] = None,
+    ) -> dict:
+        from app.services.modelops.service import get_modelops_service, normalize_scope
 
-        cancelled = get_modelops_service().cancel(cancel_key)
+        # Review F246: cancel tokens carry the owner scope; only the same
+        # owner scope may cancel (mismatch is indistinguishable from absent).
+        scope = normalize_scope(session_id=session_id, project_id=project_id)
+        cancelled = get_modelops_service().cancel(cancel_key, owner_scope=scope)
         return {"cancelled": bool(cancelled), "cancel_key": cancel_key}
 
 
 _PUBLISH_GEOJSON_MAX_BYTES = 64 * 1024 * 1024
+_MANIFEST_MAX_BYTES = 512 * 1024
 
 
 def _modelops_output_root() -> Path:
@@ -599,14 +612,38 @@ def _modelops_output_root() -> Path:
     return (Path(get_modelops_service()._settings.registry_dir) / "outputs").resolve()
 
 
-def _contained_output_path(path: Any) -> Optional[Path]:
-    """Review F7: resolve ``path`` and require it under the inference output root."""
+def _contained_output_path(
+    path: Any, *, owner_scope: Optional[Dict[str, str]] = None
+) -> Optional[Path]:
+    """Review F7/F215: resolve ``path`` and require it under *this owner's*
+    inference output root, with a matching server-written owner manifest."""
+    import json as _json
+
+    if not owner_scope:
+        return None
     try:
-        root = _modelops_output_root()
+        from app.services.modelops.registry import scope_key
+
+        root = (_modelops_output_root() / scope_key(owner_scope)).resolve()
         resolved = Path(str(path)).resolve()
     except Exception:  # noqa: BLE001
         return None
     if not resolved.is_relative_to(root) or not resolved.is_file():
+        return None
+    # Verify the server-written manifest in the run directory: an output path
+    # must belong to the same owner scope (defense in depth if directories
+    # are ever shared or a stale run was copied in).
+    manifest_path = resolved.parent / "inference_manifest.json"
+    try:
+        if manifest_path.stat().st_size > _MANIFEST_MAX_BYTES:
+            return None
+        manifest = _json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return None
+    if not isinstance(manifest, dict):
+        return None
+    manifest_scope = manifest.get("owner_scope")
+    if not isinstance(manifest_scope, dict) or dict(manifest_scope) != dict(owner_scope):
         return None
     return resolved
 

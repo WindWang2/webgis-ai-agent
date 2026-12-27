@@ -120,7 +120,7 @@ class ModelOpsService:
         )
         self._evaluation = EvaluationService()
         self._cancel_lock = threading.Lock()
-        self._cancel_tokens: Dict[str, CancellationToken] = {}
+        self._cancel_tokens: Dict[str, Tuple[CancellationToken, Dict[str, str]]] = {}
 
     def _settle_warm_pool(self) -> None:
         """启动时把 settings 声明的 warm pool 钉进 loaded cache（幂等）。"""
@@ -466,7 +466,7 @@ class ModelOpsService:
 
         key = cancel_key or _uuid.uuid4().hex[:16]
         request = _replace_request(request, run_key=key)
-        token = self._register_cancel(run_key=key)
+        token = self._register_cancel(run_key=key, owner_scope=request.owner_scope)
         try:
             return self._engine.run(request, cancel_token=token, progress=progress)
         finally:
@@ -487,7 +487,7 @@ class ModelOpsService:
             self._gate_source_uri(request.source_uri_b, allowed_roots=roots)
         key = cancel_key or _uuid.uuid4().hex[:16]
         request = _replace_request(request, run_key=key)
-        token = self._register_cancel(run_key=key)
+        token = self._register_cancel(run_key=key, owner_scope=request.owner_scope)
         try:
             return await asyncio.to_thread(
                 self._engine.run, request, cancel_token=token, progress=progress
@@ -495,27 +495,43 @@ class ModelOpsService:
         finally:
             self._unregister_cancel(key, token)
 
-    def cancel(self, key: str, *, reason: str = "cancelled by caller") -> bool:
+    def cancel(
+        self,
+        key: str,
+        *,
+        reason: str = "cancelled by caller",
+        owner_scope: Optional[Dict[str, str]] = None,
+    ) -> bool:
         with self._cancel_lock:
-            token = self._cancel_tokens.get(key)
-        if token is None:
+            entry = self._cancel_tokens.get(key)
+        if entry is None:
+            return False
+        token, token_scope = entry
+        # Review F246: a caller may only cancel its own owner-scoped run;
+        # mismatched scopes behave exactly like an unknown key (no existence
+        # oracle).
+        if owner_scope is not None and dict(token_scope) != dict(owner_scope):
             return False
         return token.cancel(reason)
 
-    def _register_cancel(self, *, run_key: str) -> CancellationToken:
+    def _register_cancel(
+        self, *, run_key: str, owner_scope: Optional[Dict[str, str]] = None
+    ) -> CancellationToken:
         token = CancellationToken(job_id=run_key)
+        scope = dict(owner_scope or {})
         with self._cancel_lock:
             if run_key in self._cancel_tokens:
                 raise ModelOpsError(
                     f"cancel key {run_key!r} already in flight "
                     "(pass a distinct cancel_key or omit it)"
                 )
-            self._cancel_tokens[run_key] = token
+            self._cancel_tokens[run_key] = (token, scope)
         return token
 
     def _unregister_cancel(self, run_key: str, token: CancellationToken) -> None:
         with self._cancel_lock:
-            if self._cancel_tokens.get(run_key) is token:
+            entry = self._cancel_tokens.get(run_key)
+            if entry is not None and entry[0] is token:
                 self._cancel_tokens.pop(run_key, None)
 
     async def check_compatibility_async(self, model_id: str, source_uri: str, **kw: Any) -> dict[str, object]:

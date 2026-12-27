@@ -87,6 +87,23 @@ def _err(code: str, detail: str = "", **extra: Any) -> dict:
     return out
 
 
+def _loads_json_object(value: Optional[str], *, field: str) -> "tuple[Dict[str, Any], str]":
+    """Parse a JSON-object tool argument; invalid input is a typed error.
+
+    Empty/omitted -> ``{}``. Malformed JSON or a non-object (list/scalar) must
+    not silently degrade to empty overrides/defaults.
+    """
+    if not value:
+        return {}, ""
+    try:
+        parsed = json.loads(value)
+    except (TypeError, ValueError) as exc:
+        return {}, f"{field} 不是合法 JSON 对象: {str(exc)[:160]}"
+    if not isinstance(parsed, dict):
+        return {}, f"{field} 必须是 JSON 对象"
+    return parsed, ""
+
+
 def _validate_document_dict(document: Dict[str, Any]) -> Any:
     from app.schemas.model_authoring_schema import ModelDocument
 
@@ -609,17 +626,14 @@ def register_model_authoring_tools(registry: ToolRegistry) -> None:
             return _err(session_error,
                         "数据绑定只允许使用桥接验证的当前会话上下文")
 
-        def _loads(v: Optional[str]) -> Dict[str, Any]:
-            if not v:
-                return {}
-            try:
-                out = json.loads(v)
-                return out if isinstance(out, dict) else {}
-            except (TypeError, ValueError):
-                return {}
-
-        bindings = _loads(input_bindings)
-        params = _loads(param_values)
+        bindings, bindings_error = _loads_json_object(
+            input_bindings, field="input_bindings")
+        if bindings_error:
+            return _err("INVALID_ARGS", bindings_error)
+        params, params_error = _loads_json_object(
+            param_values, field="param_values")
+        if params_error:
+            return _err("INVALID_ARGS", params_error)
         from app.services.model_authoring.service import (
             ModelAuthoringError,
             get_service,
@@ -837,14 +851,14 @@ def register_model_authoring_tools(registry: ToolRegistry) -> None:
         if session_error:
             return _err(session_error, "validation requires the verified current session")
 
-        def _loads(value: Optional[str]):
-            if not value:
-                return {}
-            try:
-                out = json.loads(value)
-                return out if isinstance(out, dict) else {}
-            except (TypeError, ValueError):
-                return {}
+        bindings, bindings_error = _loads_json_object(
+            input_bindings, field="input_bindings")
+        if bindings_error:
+            return _err("INVALID_ARGS", bindings_error)
+        params, params_error = _loads_json_object(
+            param_values, field="param_values")
+        if params_error:
+            return _err("INVALID_ARGS", params_error)
 
         from app.services.model_authoring.service import get_service
         from app.services import org_quota
@@ -856,8 +870,8 @@ def register_model_authoring_tools(registry: ToolRegistry) -> None:
                 project_id=project_id, model_slug=model_slug,
                 owner_scope=_owner_scope(user_id, sess), session_id=sess,
                 org_id=org_eff or (str(org_id) if org_id else None),
-                level=level, input_bindings=_loads(input_bindings),
-                param_values=_loads(param_values), deadline_s=deadline_s)
+                level=level, input_bindings=bindings,
+                param_values=params, deadline_s=deadline_s)
         except org_quota.QuotaExceededError:
             return _err("QUOTA_EXCEEDED", "组织运行配额已耗尽")
         except Exception as e:  # noqa: BLE001

@@ -36,6 +36,10 @@ from app.models.db_model import Conversation
 from app.schemas.python_exec_schema import (
     PythonArtifactPublishRequest,
     PythonArtifactPublishResponse,
+    PythonEnvLockGenerateResponse,
+    PythonEnvLockView,
+    PythonWorkflowPreviewRequest,
+    PythonWorkflowPreviewResponse,
     PythonFlowWorkflowRequest,
     PythonFlowWorkflowResponse,
     PythonNotebookExportRequest,
@@ -44,10 +48,12 @@ from app.schemas.python_exec_schema import (
     PythonNotebookImportResponse,
     PythonRunAcceptedResponse,
     PythonRunCancelResponse,
+    PythonRunCompareResponse,
     PythonRunCreateRequest,
     PythonRunDetailResponse,
     PythonRunHistoryResponse,
     PythonRunOutputsResponse,
+    PythonRunReplayDraftResponse,
     PythonRunResultResponse,
     PythonRunStateResponse,
     PythonWorkspaceResponse,
@@ -62,7 +68,10 @@ from app.services.python_exec.workspace import (
 )
 from app.services.python_exec import notebook as notebook_service
 from app.services.python_exec import env_check as env_check_service
+from app.services.python_exec import env_lock as env_lock_service
 from app.services.python_exec import publish as publish_service
+from app.services.python_exec import replay as replay_service
+from app.services.python_exec import run_compare as compare_service
 from app.services.python_exec import runs as run_store
 from app.services.python_exec import to_workflow as flow_service
 
@@ -114,6 +123,8 @@ async def create_python_run(
                 timeout_s=req.timeout_s,
                 owner_token=owner_token,
                 env_requirements=req.env_requirements,
+                verify_env_lock_run_id=req.verify_env_lock_run_id,
+                replay_of=req.replay_of,
             )
         except run_store.RunBusyError as exc:
             raise HTTPException(
@@ -126,6 +137,8 @@ async def create_python_run(
                 status_code=400,
                 detail=f"PYTHON_ENV_DECLARATION_INVALID: {exc.message}",
             ) from exc
+        except run_store.RunReferenceError as exc:
+            raise _http_from_run_reference_error(exc) from exc
     try:
         result = await run_store.create_run(
             db,
@@ -138,6 +151,8 @@ async def create_python_run(
             timeout_s=req.timeout_s,
             owner_token=owner_token,
             env_requirements=req.env_requirements,
+            verify_env_lock_run_id=req.verify_env_lock_run_id,
+            replay_of=req.replay_of,
         )
     except run_store.RunBusyError as exc:
         # 同会话已有在途运行 / 另一实例持有跨实例运行锁（ADR-0354 WP3）→ typed 409。
@@ -159,8 +174,16 @@ async def create_python_run(
             status_code=400,
             detail=f"PYTHON_ENV_DECLARATION_INVALID: {exc.message}",
         ) from exc
+    except run_store.RunReferenceError as exc:
+        raise _http_from_run_reference_error(exc) from exc
     response.status_code = 200
     return result
+
+
+def _http_from_run_reference_error(exc: "run_store.RunReferenceError") -> HTTPException:
+    """请求引用的运行不可用 → typed 4xx（404 不泄漏存在性；422 锁缺席）。"""
+    status = 422 if exc.reason_code.endswith("_UNAVAILABLE") else 404
+    return HTTPException(status_code=status, detail=f"{exc.reason_code}: {exc.message}")
 
 
 @router.get(
@@ -176,15 +199,20 @@ async def list_python_runs(
     status: Optional[str] = Query(default=None, max_length=120),
     since: Optional[datetime] = Query(default=None),
     until: Optional[datetime] = Query(default=None),
+    until_id: Optional[str] = Query(default=None, max_length=64),
 ) -> PythonRunHistoryResponse:
     """会话级运行历史（新→旧；200 条帽 + truncated 标记；WP6）。
 
     ADR-0348 WP6：``status``（逗号分隔闭词表子集）与 ``since``/``until``
-    （created_at 边界）过滤。
+    （created_at 边界）过滤。``until_id``（可选，R4 F194）与 ``until`` 组成
+    严格开区间 keyset 游标：只取 ``created_at < until`` 或
+    ``created_at == until 且 id < until_id`` 的行 —— 同一时刻超过一页的行
+    也不会重复或漏行；``until_id`` 缺席时保持既有闭区间 ``until`` 行为。
     """
     response.headers["Cache-Control"] = "private, no-store"
     rows, truncated = await run_store.list_run_rows(
         db, session_id, limit=limit, status=status, since=since, until=until,
+        until_id=until_id,
     )
     return PythonRunHistoryResponse(
         session_id=session_id,
@@ -370,9 +398,10 @@ async def save_python_flow_workflow(
 ) -> PythonFlowWorkflowResponse:
     """整条单元格流另存为工作流（ADR-0348 WP5）。
 
-    按单元格顺序生成步骤（execute_python / capability
-    python_code_execution）；单元格间变量引用 → input_bindings + 依赖边
-    （from_session 参数模板化口径）；DAG 校验 + 落 workflows 表。
+    单元格内代码原样落 ``args_template``；跨单元格变量引用不在运行期传递
+    （各步骤独立子进程执行）—— 含跨格变量依赖的流以 422
+    ``WORKFLOW_CROSS_CELL_VARIABLES`` typed 拒绝（F162）；会话属主组织与
+    目标项目组织不一致以 409 ``FLOW_TENANT_MISMATCH`` 拒绝（F196）。
     """
     response.headers["Cache-Control"] = "private, no-store"
     try:
@@ -385,6 +414,22 @@ async def save_python_flow_workflow(
             name=req.name,
             cells=[cell.model_dump() for cell in req.cells],
         )
+    except flow_service.CrossCellVariablesError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": exc.code,
+                "message": str(exc),
+                "action": exc.action,
+                "variables": sorted({v for names in exc.bindings.values() for v in names}),
+                "steps": sorted(exc.bindings),
+            },
+        ) from exc
+    except flow_service.TenantMismatchError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": exc.code, "message": str(exc), "action": exc.action},
+        ) from exc
     except flow_service.EmptyFlowError as exc:
         raise HTTPException(status_code=400, detail=f"单元格流没有可执行的代码单元格：{exc}") from exc
     except flow_service.TooManyStepsError as exc:
@@ -394,6 +439,135 @@ async def save_python_flow_workflow(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=f"工作流生成失败：{exc}") from exc
     return PythonFlowWorkflowResponse(**result)
+
+
+@router.post(
+    "/sessions/{session_id}/python/runs/{run_id}/env-lock",
+    response_model=PythonEnvLockGenerateResponse,
+)
+async def generate_python_run_env_lock(
+    session_id: str,
+    run_id: str,
+    response: Response,
+    _conv: Conversation = Depends(require_owned_session),
+    db: AsyncSession = Depends(get_async_db),
+) -> PythonEnvLockGenerateResponse:
+    """生成环境锁（ADR-0358 WP2）：把本次运行实际 import 的第三方包与
+    版本固化为可复现的环境锁（落运行记录，可在界面查看 / 复制）。
+
+    数据源是沙箱既有内省（``state.packages``：sys.modules 差集 +
+    ``importlib.metadata`` 版本）；内省缺席（cancelled/timeout/未收集）
+    → typed 422 ``PYTHON_ENV_LOCK_UNAVAILABLE``，不伪造锁。
+    **仍然不安装任何包**（生成是纯读投影 + 落库）。
+    """
+    response.headers["Cache-Control"] = "private, no-store"
+    row = await run_store.get_run_row(db, session_id, run_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="运行记录不存在")
+    lock = env_lock_service.build_env_lock_from_state(row.state)
+    if lock is None:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "PYTHON_ENV_LOCK_UNAVAILABLE: this run has no sandbox "
+                "introspection to build an environment lock from"
+            ),
+        )
+    row.env_lock = lock
+    await db.commit()
+    await db.refresh(row)
+    stored = row.env_lock if isinstance(row.env_lock, dict) else lock
+    view = PythonEnvLockView(
+        generated_at=str(stored.get("generated_at", "")),
+        packages=[
+            {"name": str(p.get("name")), "version": p.get("version")}
+            for p in (stored.get("packages") or [])
+            if isinstance(p, dict) and p.get("name")
+        ],
+    )
+    return PythonEnvLockGenerateResponse(
+        run_id=str(row.id),
+        session_id=session_id,
+        env_lock=view,
+        package_count=len(view.packages),
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/python/runs/{run_id}/compare/{other_run_id}",
+    response_model=PythonRunCompareResponse,
+)
+async def compare_python_runs(
+    session_id: str,
+    run_id: str,
+    other_run_id: str,
+    response: Response,
+    _conv: Conversation = Depends(require_owned_session),
+    db: AsyncSession = Depends(get_async_db),
+) -> PythonRunCompareResponse:
+    """两次运行对比（ADR-0358 WP3）：脚本指纹 / 输入引用 / 产物清单 /
+    变量摘要（名称与类型层面）/ 导入包 / 耗时的结构化差异。
+
+    两次读取都走 ``get_run_row`` 的会话域守卫（跨会话 run 不可见 → 404
+    不泄漏存在性）。只读端点，无任何写副作用。
+    """
+    response.headers["Cache-Control"] = "private, no-store"
+    source = await run_store.get_run_row(db, session_id, run_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="运行记录不存在")
+    target = await run_store.get_run_row(db, session_id, other_run_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="运行记录不存在")
+    return PythonRunCompareResponse(**compare_service.build_run_compare(source, target))
+
+
+@router.post(
+    "/sessions/{session_id}/python/runs/{run_id}/replay",
+    response_model=PythonRunReplayDraftResponse,
+)
+async def replay_python_run(
+    session_id: str,
+    run_id: str,
+    response: Response,
+    _conv: Conversation = Depends(require_owned_session),
+    db: AsyncSession = Depends(get_async_db),
+) -> PythonRunReplayDraftResponse:
+    """把一次历史运行回放为**只读草稿**（ADR-0358 WP4）。
+
+    不建行、不执行 —— 带入原脚本（script_path 运行读工作区文件；inline
+    运行代码从未落库，``code_available=false`` 诚实缺席）、输入引用与
+    环境声明。由用户确认后经 ``POST /runs`` 提交并携带 ``replay_of``，
+    运行记录回指标来源运行（``replay_of_run_id``）。
+    """
+    response.headers["Cache-Control"] = "private, no-store"
+    row = await run_store.get_run_row(db, session_id, run_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="运行记录不存在")
+    return PythonRunReplayDraftResponse(**replay_service.build_replay_draft(row))
+
+
+@router.post(
+    "/sessions/{session_id}/python/workflow/preview",
+    response_model=PythonWorkflowPreviewResponse,
+)
+async def preview_python_flow_graph(
+    session_id: str,
+    req: PythonWorkflowPreviewRequest,
+    response: Response,
+    _conv: Conversation = Depends(require_owned_session),
+) -> PythonWorkflowPreviewResponse:
+    """单元格流依赖图预览（ADR-0358 WP5，只读）：另存工作流将生成的
+    步骤与依赖边（与 ``POST /workflow`` 共用同一 AST 推导，不落库）。"""
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        graph = flow_service.preview_flow_graph([cell.model_dump() for cell in req.cells])
+    except flow_service.EmptyFlowError as exc:
+        raise HTTPException(status_code=400, detail=f"单元格流没有可执行的代码单元格：{exc}") from exc
+    except flow_service.TooManyStepsError as exc:
+        raise HTTPException(status_code=422, detail=f"WORKFLOW_TOO_MANY_STEPS: {exc}") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"依赖图预览失败：{exc}") from exc
+    return PythonWorkflowPreviewResponse(**graph)
 
 
 @router.post(

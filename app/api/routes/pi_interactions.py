@@ -265,13 +265,40 @@ async def send_turn_message(
     # 命令扫描器会把字面量 "steer" 误报为未登记地图命令。
     pi_control = "steer" if req.mode == "adjust" else "follow_up"
     gate = bridge._control_gate
+    # F267: wait_for(gate.acquire()) has a timeout race — if acquire wins the
+    # lock exactly as the timeout fires, the cancelled waiter can leak the
+    # slot forever. Shield the acquire task, cancel it explicitly on timeout,
+    # and release the gate if it turned out to have been acquired.
+    acquire_task = asyncio.ensure_future(gate.acquire())
     try:
-        await asyncio.wait_for(gate.acquire(), timeout=5.0)
+        await asyncio.wait_for(asyncio.shield(acquire_task), timeout=5.0)
     except asyncio.TimeoutError:
+        if not acquire_task.done():
+            acquire_task.cancel()
+        try:
+            late_acquired = await acquire_task
+        except asyncio.CancelledError:
+            late_acquired = False
+        except Exception:  # noqa: BLE001 — failed acquire owns no slot
+            late_acquired = False
+        if late_acquired:
+            gate.release()
         raise HTTPException(
             status_code=503,
             detail={"error": "CONTROL_GATE_BUSY", "message": "控制面忙，请稍后重试。"},
         )
+    except BaseException:
+        if not acquire_task.done():
+            acquire_task.cancel()
+            try:
+                late_acquired = await acquire_task
+            except asyncio.CancelledError:
+                late_acquired = False
+            except Exception:  # noqa: BLE001
+                late_acquired = False
+            if late_acquired:
+                gate.release()
+        raise
     issued = None
     _attach_receipts: list = []
     try:

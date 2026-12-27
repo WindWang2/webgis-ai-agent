@@ -119,6 +119,75 @@ describe("toMapLibrePaint — adapter 原生键直通", () => {
   });
 });
 
+describe("toMapLibrePaint — snake_case 方言降级（case07 实证缺口）", () => {
+  it("fill: fill_color/fill_opacity → fill-color/fill-opacity（整层色彩不再退化默认黑）", () => {
+    expect(
+      toMapLibrePaint(layer("fill", { fill_color: "#dbe7f3", fill_opacity: 0.32 })),
+    ).toEqual({
+      "fill-color": "#dbe7f3",
+      "fill-opacity": 0.32,
+    });
+  });
+
+  it("fill: fill_color 数据驱动 match 表达式原样直通", () => {
+    const expr = ["match", ["get", "sector"], "Fossil", "#4B5563", "Hydro", "#0072B2", "#999999"];
+    const out = toMapLibrePaint(layer("fill", { fill_color: expr }));
+    expect(out["fill-color"]).toEqual(expr);
+  });
+
+  it("circle: circle_color/circle_radius/circle_stroke_width 全族降级", () => {
+    const out = toMapLibrePaint(
+      layer("circle", { circle_color: "#e41a1c", circle_radius: 7, circle_stroke_width: 1.5 }),
+    );
+    expect(out["circle-color"]).toBe("#e41a1c");
+    expect(out["circle-radius"]).toBe(7);
+    expect(out["circle-stroke-width"]).toBe(1.5);
+  });
+
+  it("line: line_color/line_width/line_dasharray 降级", () => {
+    const out = toMapLibrePaint(
+      layer("line", { line_color: "#2563eb", line_width: 2, line_dasharray: [2, 2] }),
+    );
+    expect(out["line-color"]).toBe("#2563eb");
+    expect(out["line-width"]).toBe(2);
+    expect(out["line-dasharray"]).toEqual([2, 2]);
+  });
+
+  it("原生 kebab 键优先于同目标的 snake 键", () => {
+    expect(
+      toMapLibrePaint(layer("fill", { fill_color: "#111111", "fill-color": "#222222" })),
+    ).toEqual({
+      "fill-color": "#222222",
+      "fill-opacity": 0.8,
+    });
+  });
+
+  it("规范短键优先于同目标的 snake 键", () => {
+    expect(
+      toMapLibrePaint(layer("fill", { color: "#333333", fill_color: "#111111" })),
+    ).toEqual({
+      "fill-color": "#333333",
+      "fill-opacity": 0.8,
+    });
+  });
+
+  it("snake 降级写 snake-dialect-mapped evidence；真未映射键仍 unmapped", () => {
+    resetSymbolLawEvidence();
+    toMapLibrePaint(layer("fill", { fill_color: "#dbe7f3", some_unknown_prop: 1 }));
+    const snap = getSymbolLawEvidence();
+    expect(snap.counts["snake-dialect-mapped"]).toBe(1);
+    expect(snap.counts["unmapped-paint-key"]).toBe(1);
+    const snakeEv = snap.events.find((e) => e.kind === "snake-dialect-mapped");
+    expect((snakeEv?.detail as { native?: string }).native).toBe("fill-color");
+  });
+
+  it("跨类型 snake 键不越权（fill 层里的 line_color 不落 fill-color 以外的键）", () => {
+    const out = toMapLibrePaint(layer("fill", { line_color: "#111111" }));
+    expect(out["line-color"]).toBeUndefined();
+    expect(out["fill-color"]).toBeUndefined();
+  });
+});
+
 describe("toMapLibrePaint — 冲突与防御", () => {
   it("规范键优先于同目标的原生键(compiler 优先级语义)", () => {
     expect(

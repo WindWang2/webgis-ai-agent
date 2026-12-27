@@ -434,6 +434,15 @@ def apply_palette_to_layer(layer: Dict[str, object], colors: Sequence[str]) -> b
     color_list = list(colors)
     if not color_list:
         return False
+    # qa-classic-gis Open-13：位结构性色阵（bivariate/reliability 双通道）的
+    # 色值承载矩阵位置语义——色=类别坐标而非无序 ramp。对比修复的重写会
+    # 把混色对角阵换成定性 palette，语义全毁（r2 实证 Set1 覆写事故）。
+    # 此类层诚实拒改：对比问题应靠描边/透明度/底图通道而非毁色阵。
+    _ls = layer.get("legend_spec")
+    if isinstance(_ls, dict) and _ls.get("type") in (
+        "bivariate", "reliability_dual_channel",
+    ):
+        return False
     changed = False
     legend_spec = layer.get("legend_spec")
     if isinstance(legend_spec, dict):

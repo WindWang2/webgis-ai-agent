@@ -279,8 +279,10 @@ class MapProductService:
             except IntegrityError as exc:
                 last_err = exc
                 continue
-        # 重试耗尽：并发同号插入仍冲突 —— 按幂等语义重查（同 run+指纹的
-        # auto-record 竞态对手可能已落行）。
+        # 重试耗尽：并发同号插入仍冲突 —— 只有同一份证据（指纹 + 谱系
+        # 身份）的竞态对手已落行时才可按幂等语义复用；Review F244：若同号
+        # 行属于另一个并发请求（指纹/载荷不同），返回它会伪造版本归属，
+        # 必须按冲突拒绝（路由层 ValueError → 409）。
         db.rollback()
         existing = db.execute(
             select(MapProductVersion).where(
@@ -289,7 +291,16 @@ class MapProductService:
             )
         ).scalars().first()
         if existing is not None:
-            return existing
+            if (
+                existing.product_fingerprint == product_fingerprint
+                and existing.workflow_run_id == workflow_run_id
+                and existing.lineage_kind == lineage_kind
+            ):
+                return existing
+            raise ValueError(
+                f"map product version conflict at version_no={version_no} "
+                f"(project {project_id}): another request owns that version"
+            )
         raise last_err or RuntimeError(
             f"map product version insert failed after retries (project {project_id})"
         )

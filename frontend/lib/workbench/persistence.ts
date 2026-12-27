@@ -127,8 +127,30 @@ export function hydrateWorkbenchFromSpec(
 }
 
 /**
+ * F259：捕获本地未提交编辑（相对 lastCommittedJson 的结构化 diff）。
+ * `dirty=true, delta=null` 表示有脏编辑但 delta 不可表达（mode 变更/超限/
+ * 引用非法）—— 调用方进入显式冲突态而不是静默吞掉。
+ */
+function captureLocalDirty(): { dirty: boolean; delta: WorkbenchDelta | null } {
+  if (lastCommittedJson === '') return { dirty: false, delta: null };
+  try {
+    const baseline = normalizeWorkbenchDoc(JSON.parse(lastCommittedJson));
+    if (baseline == null) return { dirty: false, delta: null };
+    const local = buildWorkbenchDoc(useHudStore.getState());
+    if (JSON.stringify(local) === lastCommittedJson) return { dirty: false, delta: null };
+    return { dirty: true, delta: diffWorkbenchDocs(baseline, local) };
+  } catch {
+    return { dirty: false, delta: null };
+  }
+}
+
+/**
  * V6 协作通道落地口（adopt 调用）：远端**已提交** doc → 水合 + 基线对齐。
  * revision 单调门控：更旧 = 已被服务端 CAS 淘汰的写者，忽略。
+ *
+ * F259：水合前捕获本地脏编辑（相对已提交基线的 diff），远端真相水合后
+ * 在服务端 doc 上重放并重新调度提交 —— 防抖窗口内的本地编辑不被吞掉；
+ * 无法重放（mode 变更/引用漂移）则进入显式冲突态。
  */
 export function hydrateRemoteWorkbenchDoc(doc: WorkbenchDocV5, revision: number): boolean {
   const { sessionId } = getMapSpecSessionCursor();
@@ -145,6 +167,8 @@ export function hydrateRemoteWorkbenchDoc(doc: WorkbenchDocV5, revision: number)
   if (nextWorkbenchRev < lastWorkbenchRevision) return false; // 陈旧写者
   const normalized = normalizeWorkbenchDoc(doc);
   if (normalized == null) return false; // 非法远端载荷：保持当前态（防御）
+  // F259：先捕获本地脏态（水合会覆盖 store），再落地服务端真相为基线。
+  const localDirty = captureLocalDirty();
   const hydrated = useHudStore.getState().hydrateWorkbenchDoc(normalized);
   lastCommittedJson = currentDocJson();
   lastWorkbenchRevision = nextWorkbenchRev;
@@ -152,13 +176,28 @@ export function hydrateRemoteWorkbenchDoc(doc: WorkbenchDocV5, revision: number)
   // 会在两次提交之间到达并清零计数器，使「单次 rebase」限定失效。重置点
   // 只保留：提交成功（handleCommitResult）与会话切换（notify）。
   armed = true;
+  if (localDirty.dirty) {
+    if (localDirty.delta == null) {
+      void collabSetConflictAsync(t('workbench.persistConflict'));
+    } else {
+      try {
+        const rebased = applyWorkbenchDelta(normalized, localDirty.delta);
+        useHudStore.getState().hydrateWorkbenchDoc(rebased);
+        scheduleCommit();
+      } catch {
+        // 引用漂移：本地脏态无法重放 → 显式冲突态（服务端真相保留）。
+        void collabSetConflictAsync(t('workbench.persistConflict'));
+      }
+    }
+  }
   return hydrated;
 }
 
 /**
- * V6 协作通道落地口（delta 变体，adopt 调用）：远端 delta 在当前 store doc
- * 上应用 → hydrate。绝对值语义保证重放幂等；引用漂移（delta 引用本地没有
- * 的组）返回 false（调用方回退权威对账）。armed 门与 hydrateRemote 一致。
+ * V6 协作通道落地口（delta 变体，adopt 调用）：远端 delta 在**服务端基线**
+ * 上应用 → hydrate（F259：不能应用到本地脏 doc，否则把本地未提交编辑误标为
+ * 已提交基线）。本地脏编辑由 hydrateRemoteWorkbenchDoc 作为 dirty diff 重放。
+ * 引用漂移（delta 引用基线没有的组）返回 false（调用方回退权威对账）。
  */
 export function applyRemoteWorkbenchDelta(
   delta: WorkbenchDelta,
@@ -167,8 +206,11 @@ export function applyRemoteWorkbenchDelta(
   const { sessionId } = getMapSpecSessionCursor();
   if (sessionId == null || !armed || targetSessionId !== sessionId) return false;
   try {
-    const current = buildWorkbenchDoc(useHudStore.getState());
-    const next = applyWorkbenchDelta(current, delta);
+    const baseline = lastCommittedJson === ''
+      ? null
+      : normalizeWorkbenchDoc(JSON.parse(lastCommittedJson));
+    const baseDoc = baseline ?? buildWorkbenchDoc(useHudStore.getState());
+    const next = applyWorkbenchDelta(baseDoc, delta);
     return hydrateRemoteWorkbenchDoc(next, revision);
   } catch {
     return false; // 引用漂移等 → 调用方 refetch

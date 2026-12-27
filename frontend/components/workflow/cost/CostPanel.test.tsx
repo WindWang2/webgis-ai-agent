@@ -194,3 +194,21 @@ describe('CostPanel', () => {
     });
   });
 });
+
+describe('CostPanel — F232 按 usageScope 选择预算', () => {
+  it('切到 chat_sessions/all 时展示项目级预算而非隐藏', async () => {
+    const user = userEvent.setup();
+    const projectBudget = {
+      id: 'pbud-1', scope: 'project', project_id: 'p1', workflow_id: null,
+      threshold_micro_usd: 20_000_000, usage_scope: 'all', pause_scheduling: false,
+      enabled: true, created_by: 'alice', created_at: '2026-12-12T00:00:00', updated_at: '2026-12-12T00:00:00',
+    };
+    apiMock.getWorkflowCosts.mockResolvedValue({ ...COSTS, budgets: [...COSTS.budgets, projectBudget] });
+    render(<CostPanel projectId="p1" workflowId="wf-a" />);
+    await user.click(screen.getByTestId('wf-cost-load'));
+    await waitFor(() => expect(screen.getByTestId('wf-cost-budget')).toHaveTextContent('$10.0000'));
+    await user.selectOptions(screen.getByTestId('wf-cost-usage-scope'), 'all');
+    await waitFor(() => expect(screen.getByTestId('wf-cost-budget')).toHaveTextContent('$20.0000'));
+    expect(screen.getByTestId('wf-cost-budget-disable-pbud-1')).toBeInTheDocument();
+  });
+});

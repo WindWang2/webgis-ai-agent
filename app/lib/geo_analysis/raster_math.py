@@ -585,6 +585,18 @@ def raster_calculator(
                         f"raster B cannot be aligned to A: {decision.reason}",
                         decision,
                     )
+                if not decision.aligned and grid_b.has_gcps:
+                    # R4 F179（与 raster_change 同闸）：GCP-only B 走不了
+                    # WarpedVRT（恒等仿射 → 足迹全 NaN，#2239），aligned_reader
+                    # 会回退成**原始未对齐**数据集；此时仍按 A 的网格窗口读 B
+                    # 就是拿错位像元做运算并返回成功（静默错误）。结构化拒绝：
+                    # 先对 B 做显式 reproject（GDAL GCP warp）再来做栅格运算。
+                    raise RasterAlignmentError(
+                        "raster B is GCP-georeferenced and not aligned to A's grid; "
+                        "reproject B explicitly (GDAL GCP-based warp) before "
+                        "raster calculation",
+                        decision,
+                    )
                 # Guard raster B's own footprint before any warped reads: a
                 # huge B paired with a small A must still fit the resource
                 # budget (R-F04).

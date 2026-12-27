@@ -448,10 +448,13 @@ export function FeatureLayerEditor({ mapRef }: { mapRef: React.RefObject<MapRef 
   const completeDraft = useCallback(async () => {
     const draft = draftRef.current;
     if (!draft || !refId) return;
-    draftRef.current = null;
-    bump();
+    const clearDraft = () => {
+      draftRef.current = null;
+      bump();
+    };
     if (draft.kind === 'split') {
-      if (!splitTarget || draft.points.length < 2) { setSplitTarget(null); return; }
+      if (!splitTarget || draft.points.length < 2) { clearDraft(); setSplitTarget(null); return; }
+      clearDraft();
       await submit(
         [{ op: 'split_feature', wfid: splitTarget, line: { type: 'LineString', coordinates: draft.points } }],
         { labelKey: 'map.edit.splitFeature', what: t('map.edit.splitFeature') },
@@ -459,8 +462,11 @@ export function FeatureLayerEditor({ mapRef }: { mapRef: React.RefObject<MapRef 
       return;
     }
     if (draft.kind === 'line' && draft.points.length >= 2) {
+      // F290：属性/表单校验失败时保留草稿（旧实现在校验前清空 → 用户画的
+      // 几何被无提示丢弃，需从头重画）。
       const attrs = collectCreateAttrs();
       if (typeof attrs === 'string') { setStatus({ state: 'failed', message: attrs }); return; }
+      clearDraft();
       await submit(
         [{ op: 'create_features', features: [{ geometry: { type: 'LineString', coordinates: draft.points }, ...(Object.keys(attrs).length ? { properties: attrs } : {}) }] }],
         { labelKey: 'map.edit.createLine', what: t('map.edit.createLine') },
@@ -470,11 +476,15 @@ export function FeatureLayerEditor({ mapRef }: { mapRef: React.RefObject<MapRef 
     if (draft.kind === 'polygon' && draft.points.length >= 3) {
       const attrs = collectCreateAttrs();
       if (typeof attrs === 'string') { setStatus({ state: 'failed', message: attrs }); return; }
+      clearDraft();
       await submit(
         [{ op: 'create_features', features: [{ geometry: { type: 'Polygon', coordinates: [closeRing(draft.points)] }, ...(Object.keys(attrs).length ? { properties: attrs } : {}) }] }],
         { labelKey: 'map.edit.createPolygon', what: t('map.edit.createPolygon') },
       );
+      return;
     }
+    // 不完整草稿（点数不足）：丢弃（不提交、不残留在预览层）。
+    clearDraft();
   }, [refId, submit, collectCreateAttrs, splitTarget, t, bump]);
 
   /* ─── 点击手势：create / delete / vertex-select / split ─── */

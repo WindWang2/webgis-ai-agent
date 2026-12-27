@@ -112,8 +112,9 @@ def test_vector_layer_package_requires_feature_collection(service, tmp_path):
 
 
 def test_publish_layers_rejects_paths_outside_output_root_review_f7(service, tmp_path, monkeypatch):
-    """Review F7: LLM-supplied ``outputs[*].path`` must be contained in the
-    modelops inference output root; arbitrary host geojson is never read."""
+    """Review F7/F215: LLM-supplied ``outputs[*].path`` must be contained in
+    *this owner's* inference output root with a matching owner manifest;
+    arbitrary host geojson or another tenant's run is never read."""
     import asyncio
     import json
 
@@ -124,10 +125,25 @@ def test_publish_layers_rejects_paths_outside_output_root_review_f7(service, tmp
 
     monkeypatch.setattr(svc_mod, "get_modelops_service", lambda *a, **k: service)
     fc = {"type": "FeatureCollection", "features": []}
-    inside_dir = tmp_path / "modelops" / "outputs" / "run-1"
+    outputs_root = service._settings.registry_dir / "outputs"
+    inside_dir = outputs_root / "session_id-s-f7" / "run-1"
     inside_dir.mkdir(parents=True)
+    (inside_dir / "inference_manifest.json").write_text(
+        json.dumps({"owner_scope": {"session_id": "s-f7"}}), encoding="utf-8")
     inside = inside_dir / "detections.geojson"
     inside.write_text(json.dumps(fc), encoding="utf-8")
+    # Same path shape but a different tenant's scope + matching manifest.
+    foreign_dir = outputs_root / "session_id-victim" / "run-2"
+    foreign_dir.mkdir(parents=True)
+    (foreign_dir / "inference_manifest.json").write_text(
+        json.dumps({"owner_scope": {"session_id": "victim"}}), encoding="utf-8")
+    foreign = foreign_dir / "detections.geojson"
+    foreign.write_text(json.dumps(fc), encoding="utf-8")
+    # No owner manifest → cannot prove ownership (fail closed).
+    no_manifest_dir = outputs_root / "session_id-s-f7" / "run-3"
+    no_manifest_dir.mkdir(parents=True)
+    no_manifest = no_manifest_dir / "detections.geojson"
+    no_manifest.write_text(json.dumps(fc), encoding="utf-8")
     outside = tmp_path / "other_tenant_upload.geojson"
     outside.write_text(json.dumps(fc), encoding="utf-8")
     traversal = str(inside_dir / ".." / ".." / ".." / "other_tenant_upload.geojson")
@@ -145,6 +161,8 @@ def test_publish_layers_rejects_paths_outside_output_root_review_f7(service, tmp
     asyncio.run(fn(
         outputs={
             "detections": {"path": str(inside)},
+            "foreign": {"path": str(foreign)},
+            "no_manifest": {"path": str(no_manifest)},
             "evil": {"path": str(outside)},
             "evil2": {"path": traversal},
         },

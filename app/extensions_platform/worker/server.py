@@ -333,6 +333,9 @@ class WorkerServer:
                     # provider mixin 流（如 stream_features）→ 流帧协议。
                     self._handle_stream_call(call_id, value)
                     return
+                # F241：provider 非流式 RPC 与工具面同一输出预算（此前绕过
+                # max_output_bytes，4 MiB 对象可穿过 manifest 的 1 KiB 上限）。
+                self._check_output_size(value)
                 write_frame(
                     self._outfile,
                     {"type": "result", "id": call_id, "ok": True, "value": value},

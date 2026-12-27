@@ -212,11 +212,17 @@ test.describe('journey-70 工作流续跑 UI/日历/导出 @smoke', () => {
     await page.getByLabel('选择失败节点').selectOption('step_2');
     const confirm = page.getByTestId('wf-resume-from-node-confirm');
     await confirm.click(); // arm
-    // ConfirmAction 的 250ms 双击保护窗是**时间基守卫**，无 DOM 信号表达
-    // 「窗口已过」（确认文案在 arm 即出现，早于窗口结束）——有界
-    // waitForTimeout（400ms < 3s 自动还原）是唯一可行等待；已豁免登记
-    // no-fixed-sleep-budget.json（含证明）。
-    await page.waitForTimeout(400);
+    // arm 生效的确定性信号：aria-label 切到确认文案（含节点名，初始文案
+    // 「从此节点续跑」不含）。
+    await expect(confirm).toHaveAttribute('aria-label', /step_2/, { timeout: 5_000 });
+    // ConfirmAction 的 250ms 双击保护窗原为时间基守卫（无 DOM 信号，曾以
+    // 400ms 盲等豁免登记）；组件现暴露 data-confirm-guard-passed——arm
+    // 后窗口未过为 false，窗口一过翻 true。确定性等待替代固定 sleep。
+    await expect(confirm).toHaveAttribute('data-confirm-guard-passed', 'true', { timeout: 5_000 });
+    // 点击前复核仍处确认态（review P3-3：病态慢下 3s 自动还原会让守卫
+    // 属性翻回「未 arm = true」的二义值；aria-label 复核保证此刻语义仍是
+    // confirm 而非重新 arm）。
+    await expect(confirm).toHaveAttribute('aria-label', /step_2/, { timeout: 5_000 });
     await confirm.click(); // confirm（两段式）
     // withActionLock 跳转新 run（runDetail('completed', 'run-j70-c')）。
     await expect(page.getByText('run-j70-c').first()).toBeVisible({ timeout: 30_000 });

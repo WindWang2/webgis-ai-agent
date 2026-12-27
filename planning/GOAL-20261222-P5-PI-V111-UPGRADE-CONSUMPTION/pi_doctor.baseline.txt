@@ -1,0 +1,47 @@
+/home/kevin/projects/webgis/wt-20261222-p5/.venv/lib/python3.14/site-packages/pydantic/main.py:280: UserWarning: JWT_SECRET_KEY is not set. A random secret has been generated. Set JWT_SECRET_KEY in .env for persistent sessions.
+  validated_self = self.__pydantic_validator__.validate_python(data, self_instance=self)
+JWT_SECRET_KEY not set, generated random secret for this session
+LLM_API_KEY is set to placeholder value 'your-api-key-here'. LLM calls will fail. Set LLM_API_KEY in .env for full functionality.
+/home/kevin/projects/webgis/wt-20261222-p5/app/services/chat/pi_rpc_client.py:1566: SyntaxWarning: 'return' in a 'finally' block
+  return
+Skipping README.md: no 'name' in frontmatter
+Skipping README.md: no 'name' in frontmatter
+Could not reach the Hub ([SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)). Using cached commit hash for 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'.
+Loading weights:   0%|          | 0/199 [00:00<?, ?it/s]Loading weights: 100%|██████████| 199/199 [00:00<00:00, 8900.64it/s]
+'[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)' thrown while requesting GET https://huggingface.co/api/models/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/main/additional_chat_templates
+Retrying in 1s [Retry 1/5].
+'[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)' thrown while requesting GET https://huggingface.co/api/models/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/main/additional_chat_templates
+Retrying in 2s [Retry 2/5].
+'[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)' thrown while requesting GET https://huggingface.co/api/models/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/main/additional_chat_templates
+Retrying in 4s [Retry 3/5].
+'[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)' thrown while requesting GET https://huggingface.co/api/models/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/main/additional_chat_templates
+Retrying in 8s [Retry 4/5].
+'[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)' thrown while requesting GET https://huggingface.co/api/models/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/main/additional_chat_templates
+Retrying in 8s [Retry 5/5].
+'[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)' thrown while requesting GET https://huggingface.co/api/models/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/main/additional_chat_templates
+'[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)' thrown while requesting GET https://huggingface.co/api/models/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/main
+Retrying in 1s [Retry 1/5].
+'[Errno 104] Connection reset by peer' thrown while requesting GET https://huggingface.co/api/models/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/main
+Retrying in 2s [Retry 2/5].
+'[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)' thrown while requesting GET https://huggingface.co/api/models/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/main
+Retrying in 4s [Retry 3/5].
+'[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)' thrown while requesting GET https://huggingface.co/api/models/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/main
+Retrying in 8s [Retry 4/5].
+'[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)' thrown while requesting GET https://huggingface.co/api/models/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/main
+Retrying in 8s [Retry 5/5].
+'[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)' thrown while requesting GET https://huggingface.co/api/models/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/main
+Skipping README.md: no 'name' in frontmatter
+/home/kevin/projects/webgis/wt-20261222-p5/app/schemas/session_context_views_schema.py:217: UserWarning: Field name "schema" in "SourcePolicyView" shadows an attribute in parent "BaseModel"
+  class SourcePolicyView(BaseModel):
+/home/kevin/projects/webgis/wt-20261222-p5/app/schemas/session_context_views_schema.py:251: UserWarning: Field name "schema" in "ContextPreviewResponse" shadows an attribute in parent "BaseModel"
+  class ContextPreviewResponse(BaseModel):
+✔ vendor     PASS  pin ok (v1.10.0-0-g23b38e60d); floor v1.5.1; version 1.10.0 (entry_probe); manifest consistent; capabilities 17/17
+✔ build      PASS  rpc entry ready (bundle); node v24.21.0; manifest consistent
+✔ extension  PASS  loads clean; registers 2 tools; constrained_sampling=1
+✔ surface    PASS  686 tools; native 7/7; proxy=webgis_execute; abi=v3; fingerprints=686; exposure direct=7 deferred=679; strict_ratio=640/686 (93.3%); strict_upload_eligible=640 optout_transform_unsafe=0; strict_upload_eligible_ratio=0.933; constrained_sampling_enabled=true; constrained_sampling_ratio=640/640 (100.0%); provider_strict_upload=enabled; strict_fallbacks_observed=0; fallback_signal_precision=1.0 (chaos 55/55; sample_source=chaos); cache_hit_rate=unavailable (OperationalError); provider_switch_count=0 (decision_log); provider_switch_attributed_ratio=unavailable; tier2_budget=16910/18432 (headroom=1522, evicted=11); surface_budget=31408/32768 (headroom=1360, dropped=8); probe_samples=1
+✔ rpc        PASS  handshake/turn/settled ok; events: agent_start,turn_start,message_start,message_end,message_update,tool_execution_start,tool_execution_end,turn_end,agent_end,agent_settled
+✔ env        PASS  bridge secret resolvable; entry self-contained
+✔ continuation PASS  restore seam supported (entries: 4); export_import_check=ok; fork_seam=supported
+
+runtime mode: native — vocabulary shared with /health.agent_runtime_mode
+pi_doctor: no FAIL (WARN allowed) — vendored Pi runtime healthy

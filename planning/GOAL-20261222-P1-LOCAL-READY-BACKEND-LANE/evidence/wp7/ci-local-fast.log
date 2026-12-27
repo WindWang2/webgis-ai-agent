@@ -1,0 +1,14 @@
+
+=== ruff (repo-wide, lint job) ===
+
+=== mypy (allowlist ratchet, lint job) ===
+app/core/rate_limiter.py:171: note: By default the bodies of untyped functions are not checked, consider using --check-untyped-defs  [annotation-unchecked]
+app/core/rate_limiter.py:173: note: By default the bodies of untyped functions are not checked, consider using --check-untyped-defs  [annotation-unchecked]
+app/core/rate_limiter.py:174: note: By default the bodies of untyped functions are not checked, consider using --check-untyped-defs  [annotation-unchecked]
+Success: no issues found in 41 source files
+
+=== debt ratchet (lint job) ===
+debt ratchet FAILED — 债务只减不增：
+  x unannotated_defs: app/services/workflow_runtime/notification_delivery.py 1 > baseline 0 (+1)；定位: L664
+  x unannotated_defs 总量: 1867 > baseline 1866 (+1)
+CI_LOCAL_FAST_RC=1

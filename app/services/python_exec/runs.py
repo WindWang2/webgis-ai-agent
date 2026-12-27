@@ -28,7 +28,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Sequence, Union
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,10 +42,12 @@ from app.schemas.python_exec_schema import (
     PythonRunResultResponse,
     PythonStagedInputView,
 )
+from app.services import export_storage
 from app.services.python_exec import env_check as env_check_service
+from app.services.python_exec import env_lock as env_lock_service
 from app.services.python_exec import executor
 from app.services.python_exec import run_lock
-from app.services.python_exec.models import PythonExecOutcome
+from app.services.python_exec.models import PythonExecLimits, PythonExecOutcome
 from app.services.python_exec.runner import run_python_in_session
 
 logger = logging.getLogger(__name__)
@@ -56,10 +58,18 @@ WORKSPACE_LIST_CAP = 200
 _TERMINAL_STATUSES = frozenset({"succeeded", "failed", "cancelled", "timeout"})
 _ALL_STATUSES = frozenset({"queued", "running", *_TERMINAL_STATUSES})
 
+#: 产物登记时下载 URL 的 ref 前缀（``artifacts.collect_and_register_outputs``）；
+#: 读时重签从 ref 还原导出名。
+_EXPORT_REF_PREFIX = "ref:export/"
+
 #: 孤儿 queued 行清扫的宽限窗（刚插入、尚未入队的新行不被误扫）。
 ORPHAN_SWEEP_GRACE_S = 15.0
 #: running 行租约（沙箱上限 120s + 排队/回收余量；失联后有界恢复）。
 RUN_LEASE_S = 150.0
+#: running 行租约续租间隔（租约的 1/5，与跨实例运行锁看门狗同比例）。F13 残留：
+#: 执行期（等沙箱工作区锁 + 运行上限 + 输入暂存/产物登记开销）不续租时，他实例
+#: 的清扫器在 150s 后把仍在执行的行扫成 ``PYTHON_RUN_EXECUTOR_LOST``。
+RUN_LEASE_RENEW_INTERVAL_S = RUN_LEASE_S / 5
 #: cancel 端点轮询执行体收口的对询间隔。
 _CANCEL_POLL_INTERVAL_S = 0.15
 
@@ -89,6 +99,46 @@ class RunLockUnavailableError(RuntimeError):
     故障不是「锁被占用」，旧实现把它吞成假 409 —— 503 才是诚实的码，
     客户端按可重试处理。
     """
+
+
+class RunReferenceError(Exception):
+    """请求引用的运行不存在 / 引用目标不可用（路由层按 reason_code 翻译）。
+
+    ``PYTHON_ENV_LOCK_SOURCE_NOT_FOUND`` / ``PYTHON_REPLAY_SOURCE_NOT_FOUND``
+    → 404（同会话找不到 = 不可见，不泄漏存在性）；
+    ``PYTHON_ENV_LOCK_UNAVAILABLE``（来源运行无锁）→ 422。
+    """
+
+    def __init__(self, reason_code: str, message: str) -> None:
+        super().__init__(message)
+        self.reason_code = reason_code
+        self.message = message
+
+
+class ScriptTooLargeError(Exception):
+    """``script_path`` 指向的脚本超过工作区脚本字节帽（review F165）。
+
+    typed ``PYTHON_RUN_SCRIPT_TOO_LARGE``：提交面落 failed 行、执行前复核拒绝
+    执行。帽 = ``PythonExecLimits.max_code_bytes`` —— inline 代码与工作区文本
+    写入的既有上限。指纹读取在任何读之前先 stat：超帽文件一个字节都不读
+    （此前 268 MB 脚本被整读入内存）。
+    """
+
+    def __init__(self, script_path: str, *, size_bytes: int, limit_bytes: int) -> None:
+        super().__init__(
+            f"Script '{script_path}' exceeds the maximum script size "
+            f"({size_bytes} > {limit_bytes} bytes)."
+        )
+        self.script_path = script_path
+        self.size_bytes = size_bytes
+        self.limit_bytes = limit_bytes
+
+
+#: 脚本超帽的作者引导（与 runner 对 inline 代码超限的引导同一口径）。
+SCRIPT_TOO_LARGE_HINT = (
+    "工作区脚本超过大小上限（与内联代码同一上限，256 KiB）："
+    "请把大段逻辑拆成工作区内的辅助模块后 import，或删减脚本后重新运行。"
+)
 
 
 #: 异步排队等待他实例持锁时，给 queued 行续租约的间隔（跨实例清扫对账面：
@@ -186,6 +236,14 @@ def _detail_response(row: PythonExecRun) -> PythonRunDetailResponse:
             correction_hint=row.correction_hint,
             result_data=row.result_data,
             result_images=row.result_images if isinstance(row.result_images, list) else [],
+            env_lock=row.env_lock if isinstance(row.env_lock, dict) else None,
+            env_requirements=(
+                [str(r) for r in row.env_requirements]
+                if isinstance(row.env_requirements, list) else []
+            ),
+            replay_of_run_id=(
+                str(row.replay_of_run_id) if row.replay_of_run_id else None
+            ),
             created_at=row.created_at,
             finished_at=row.finished_at,
         )
@@ -241,6 +299,19 @@ def _session_factory() -> AsyncSession:
     if factory is None:
         raise RuntimeError("async session factory unavailable (database not initialized)")
     return factory()
+
+
+async def _queued_rows_count(db: AsyncSession, session_id: str) -> int:
+    """跨实例异步排队容量口径（F252）：DB 中该会话仍处于 ``queued`` 的行数。"""
+    result = await db.execute(
+        select(func.count())
+        .select_from(PythonExecRun)
+        .where(
+            PythonExecRun.session_id == session_id,
+            PythonExecRun.status == "queued",
+        )
+    )
+    return int(result.scalar_one() or 0)
 
 
 async def _watch_run_lock(
@@ -416,26 +487,62 @@ def _script_fingerprint(
 
     inline 用代码文本；script_path 读工作区脚本文件（工作区权威）。
     读取失败返回空指纹（审计增值面缺失，不阻断——复核时同样缺席则放行）。
+    review F165：脚本文件**先 stat 后读**，至多读 ``limit + 1`` 字节 —— 超帽
+    抛 typed ``ScriptTooLargeError``（不整读入内存；stat 与 read 之间文件被
+    写大仍有界）。本函数是同步的阻塞 IO：事件循环上的调用方一律经
+    ``_script_fingerprint_async``。
     """
     if code is not None and code != "":
         return code_fingerprint(code)
     if script_path and script_path.strip():
         try:
-            from app.services.python_exec.workspace import ensure_workspace, resolve_workspace_path
+            from app.services.python_exec.workspace import (
+                ensure_workspace,
+                read_single_link_bytes,
+                resolve_workspace_path,
+            )
 
             script_file = resolve_workspace_path(
                 ensure_workspace(session_id), script_path, allow_internal=False)
             if script_file.is_file():
+                limit = PythonExecLimits().max_code_bytes
+                size = script_file.stat().st_size
+                if size > limit:
+                    raise ScriptTooLargeError(
+                        script_path, size_bytes=size, limit_bytes=limit
+                    )
+                # F01 止血：硬链接脚本的内容可能属于工作区外；不读取、不哈希、
+                # 不回显。执行入口会以 PermissionError 拒绝，指纹如实留空。
+                raw = read_single_link_bytes(script_file, limit=limit + 1)
+                if raw is None:
+                    return "", 0
                 # review P2-12：按**字节**指纹 —— decode(errors="replace")
                 # 会把不同的非法 UTF-8 序列折叠成同一 U+FFFD，改动不可检。
-                raw = script_file.read_bytes()
+                if len(raw) > limit:
+                    raise ScriptTooLargeError(
+                        script_path, size_bytes=len(raw), limit_bytes=limit
+                    )
                 return hashlib.sha256(raw).hexdigest(), len(raw)
+        except ScriptTooLargeError:
+            raise  # typed 拒绝不并入「指纹不可用」兜底（否则超帽脚本照常执行）
         except Exception:  # noqa: BLE001 — 指纹是审计增值面，读取失败不阻断
             logger.warning(
                 "[python_exec_runs] script fingerprint unavailable session=%s script_path=%s",
                 session_id[:16], script_path, exc_info=True,
             )
     return "", 0
+
+
+async def _script_fingerprint_async(
+    session_id: str,
+    *,
+    code: Optional[str],
+    script_path: Optional[str],
+) -> tuple[str, int]:
+    """事件循环外的指纹读取（review F165）：文件 IO 与 sha256 都在工作线程。"""
+    return await asyncio.to_thread(
+        _script_fingerprint, session_id, code=code, script_path=script_path
+    )
 
 
 async def _build_run_row(
@@ -450,9 +557,20 @@ async def _build_run_row(
     mode: str,
     status: str,
     run_id: Optional[str] = None,
+    env_requirements: Optional[Sequence[str]] = None,
+    replay_of_run_id: Optional[str] = None,
+    fingerprint: Optional[tuple[str, int]] = None,
 ) -> PythonExecRun:
-    """运行行构造（同步 / 异步共用）：指纹 + 归属投影（代码不落原文）。"""
-    code_sha, code_len = _script_fingerprint(session_id, code=code, script_path=script_path)
+    """运行行构造（同步 / 异步共用）：指纹 + 归属投影（代码不落原文）。
+
+    ``fingerprint``：调用方已算好的 ``(sha256, 字节数)`` 时直传 —— 提交面的
+    尺寸预检与建行共用同一次（有界、off-loop）读取；拒绝行显式置空。
+    """
+    if fingerprint is None:
+        fingerprint = await _script_fingerprint_async(
+            session_id, code=code, script_path=script_path
+        )
+    code_sha, code_len = fingerprint
     row = PythonExecRun(
         id=run_id or uuid.uuid4().hex,
         session_id=session_id,
@@ -463,6 +581,9 @@ async def _build_run_row(
         code_bytes=code_len if (code_sha) else 0,
         input_refs=[str(r) for r in (input_refs or [])] or None,
         owner_token=owner_token,
+        # ADR-0358 WP2/WP4：环境声明原文（回放数据面）与回放来源标注。
+        env_requirements=[str(r) for r in (env_requirements or [])] or None,
+        replay_of_run_id=replay_of_run_id,
         lease_until=_utcnow() + timedelta(
             seconds=ORPHAN_SWEEP_GRACE_S if status == "queued" else RUN_LEASE_S
         ),
@@ -471,6 +592,90 @@ async def _build_run_row(
     await db.commit()
     await db.refresh(row)
     return row
+
+
+async def _reject_run_for_oversized_script(
+    db: AsyncSession,
+    session_id: str,
+    *,
+    exc: ScriptTooLargeError,
+    code: Optional[str],
+    script_path: Optional[str],
+    save_as: Optional[str],
+    input_refs: Optional[Sequence[str]],
+    owner_token: Optional[str],
+    mode: str,
+    env_requirements: Optional[Sequence[str]],
+    replay_of_run_id: Optional[str],
+) -> PythonRunResultResponse:
+    """脚本超帽：落 failed 行（typed ``PYTHON_RUN_SCRIPT_TOO_LARGE``；review F165）。
+
+    与环境声明拒绝同款形状：不取运行锁、不排队、不进沙箱。超帽文件不读 ——
+    拒绝行的指纹显式置空；声明原文与回放来源随行落库（拒绝行保持完整回放面）。
+    """
+    row = await _build_run_row(
+        db, session_id,
+        code=code, script_path=script_path, save_as=save_as,
+        input_refs=input_refs, owner_token=owner_token,
+        mode=mode, status="running",
+        env_requirements=env_requirements,
+        replay_of_run_id=replay_of_run_id,
+        fingerprint=("", 0),
+    )
+    await _finalize_row(
+        db, str(row.id),
+        status="failed",
+        exit_code=-1,
+        error_code="PYTHON_RUN_SCRIPT_TOO_LARGE",
+        error_message=str(exc),
+        correction_hint=SCRIPT_TOO_LARGE_HINT,
+    )
+    await db.refresh(row)
+    return PythonRunResultResponse(
+        run_id=str(row.id),
+        session_id=session_id,
+        status=str(row.status),
+        mode=mode,
+        ok=False,
+        exit_code=-1,
+        script=str(row.script_label or "<inline>"),
+        error_code=row.error_code,
+        error_message=row.error_message,
+        correction_hint=row.correction_hint,
+        created_at=row.created_at,
+        finished_at=row.finished_at,
+    )
+
+
+async def _submission_fingerprint(
+    db: AsyncSession,
+    session_id: str,
+    *,
+    code: Optional[str],
+    script_path: Optional[str],
+    save_as: Optional[str],
+    input_refs: Optional[Sequence[str]],
+    owner_token: Optional[str],
+    mode: str,
+    env_requirements: Optional[Sequence[str]],
+    replay_of_run_id: Optional[str],
+) -> Union[tuple[str, int], PythonRunResultResponse]:
+    """提交面指纹（review F165）：有界读取 + 工作线程，先于取锁 / 入队。
+
+    返回 ``(sha256, 字节数)`` 供建行直传（同一次读取）；脚本超帽时返回
+    failed 行响应 —— 调用方原样返回（``isinstance`` 判别）。
+    """
+    try:
+        return await _script_fingerprint_async(
+            session_id, code=code, script_path=script_path
+        )
+    except ScriptTooLargeError as exc:
+        return await _reject_run_for_oversized_script(
+            db, session_id, exc=exc,
+            code=code, script_path=script_path, save_as=save_as,
+            input_refs=input_refs, owner_token=owner_token, mode=mode,
+            env_requirements=env_requirements, replay_of_run_id=replay_of_run_id,
+        )
 
 
 def _env_check_view(result: env_check_service.EnvCheckResult) -> PythonEnvCheckView:
@@ -499,13 +704,21 @@ async def _reject_run_for_env(
     input_refs: Optional[Sequence[str]],
     owner_token: Optional[str],
     mode: str,
+    env_requirements: Optional[Sequence[str]] = None,
+    replay_of_run_id: Optional[str] = None,
 ) -> PythonRunResultResponse:
-    """环境声明不满足：落 failed 行（结构化缺失清单进 result_data / env_check）。"""
+    """环境声明不满足：落 failed 行（结构化缺失清单进 result_data / env_check）。
+
+    声明原文与回放来源随行落库（review F203：与锁拒绝路径同口径 —— 被拒绝
+    的声明正是回放 / 修正声明时需要带回的数据面）。
+    """
     row = await _build_run_row(
         db, session_id,
         code=code, script_path=script_path, save_as=save_as,
         input_refs=input_refs, owner_token=owner_token,
         mode=mode, status="running",
+        env_requirements=env_requirements,
+        replay_of_run_id=replay_of_run_id,
     )
     missing_desc = "; ".join(
         f"{item.declared}"
@@ -540,6 +753,133 @@ async def _reject_run_for_env(
     )
 
 
+async def _reject_run_for_env_lock(
+    db: AsyncSession,
+    session_id: str,
+    *,
+    lock: dict[str, object],
+    verify_result: "env_lock_service.EnvLockVerifyResult",
+    code: Optional[str],
+    script_path: Optional[str],
+    save_as: Optional[str],
+    input_refs: Optional[Sequence[str]],
+    owner_token: Optional[str],
+    mode: str,
+    env_requirements: Optional[Sequence[str]] = None,
+    replay_of_run_id: Optional[str] = None,
+) -> PythonRunResultResponse:
+    """按锁校验不通过：落 failed 行（逐项差异进 result_data / env_lock_verify）。
+
+    与 ``_reject_run_for_env`` 同款形状：结构化差异是拒绝理由，不进沙箱、
+    不取运行锁、**不安装任何包**。声明原文随行落库（拒绝行保持完整回放面，
+    review P3-3）。
+    """
+    row = await _build_run_row(
+        db, session_id,
+        code=code, script_path=script_path, save_as=save_as,
+        input_refs=input_refs, owner_token=owner_token,
+        mode=mode, status="running",
+        env_requirements=env_requirements,
+        replay_of_run_id=replay_of_run_id,
+    )
+    diff_desc = "; ".join(
+        f"{item.name}: {item.reason}"
+        + (f"（锁内 {item.locked}，当前 {item.installed}）" if item.installed else "（缺失）")
+        for item in verify_result.diffs
+    )
+    await _finalize_row(
+        db, str(row.id),
+        status="failed",
+        exit_code=-1,
+        error_code="PYTHON_ENV_LOCK_MISMATCH",
+        error_message=f"Environment lock verification failed: {diff_desc[:1000]}",
+        correction_hint="当前环境与所选环境锁不一致：请按差异清单修正环境，或选择其他锁（校验只读，不安装包）。",
+        result_data={"env_lock_verify": verify_result.to_dict(), "env_lock_source": lock.get("generated_at")},
+    )
+    await db.refresh(row)
+    return PythonRunResultResponse(
+        run_id=str(row.id),
+        session_id=session_id,
+        status=str(row.status),
+        mode=mode,
+        ok=False,
+        exit_code=-1,
+        script=str(row.script_label or "<inline>"),
+        result_data=row.result_data,
+        error_code=row.error_code,
+        error_message=row.error_message,
+        correction_hint=row.correction_hint,
+        created_at=row.created_at,
+        finished_at=row.finished_at,
+    )
+
+
+async def _verify_env_lock_reference(
+    db: AsyncSession,
+    session_id: str,
+    verify_env_lock_run_id: Optional[str],
+    *,
+    mode: str,
+    code: Optional[str],
+    script_path: Optional[str],
+    save_as: Optional[str],
+    input_refs: Optional[Sequence[str]],
+    owner_token: Optional[str],
+    env_requirements: Optional[Sequence[str]] = None,
+    replay_of_run_id: Optional[str] = None,
+) -> Optional[PythonRunResultResponse]:
+    """按锁校验前置（ADR-0358 WP2）：返回 None = 放行；否则为拒绝响应。
+
+    - 引用运行同会话不存在 → ``RunReferenceError``（404 面）；
+    - 来源运行无锁 → ``PYTHON_ENV_LOCK_UNAVAILABLE``（422 面）；
+    - 校验一致 → 放行（返回 None）；不一致 → 落 failed 行（typed 逐项差异）。
+    """
+    if not verify_env_lock_run_id:
+        return None
+    source_row = await get_run_row(db, session_id, verify_env_lock_run_id)
+    if source_row is None:
+        raise RunReferenceError(
+            "PYTHON_ENV_LOCK_SOURCE_NOT_FOUND",
+            f"Referenced run {verify_env_lock_run_id} does not exist in this session.",
+        )
+    lock = source_row.env_lock if isinstance(source_row.env_lock, dict) else None
+    if not lock:
+        raise RunReferenceError(
+            "PYTHON_ENV_LOCK_UNAVAILABLE",
+            f"Referenced run {verify_env_lock_run_id} has no environment lock to verify against.",
+        )
+    verify_result = env_lock_service.verify_env_lock_against_runtime(lock)
+    if verify_result.ok:
+        return None
+    return await _reject_run_for_env_lock(
+        db, session_id,
+        lock=lock,
+        verify_result=verify_result,
+        code=code, script_path=script_path, save_as=save_as,
+        input_refs=input_refs, owner_token=owner_token,
+        mode=mode,
+        env_requirements=env_requirements,
+        replay_of_run_id=replay_of_run_id,
+    )
+
+
+async def _validate_replay_source(
+    db: AsyncSession, session_id: str, replay_of: Optional[str]
+) -> None:
+    """回放来源校验（ADR-0358 WP4）：同会话必须存在，否则 typed 404 面。
+
+    标注只是审计回指（不改执行语义），但指向不存在的运行会制造不可追溯
+    的来源链 —— 提交面拒绝（与锁引用同款会话域守卫）。
+    """
+    if not replay_of:
+        return
+    if await get_run_row(db, session_id, replay_of) is None:
+        raise RunReferenceError(
+            "PYTHON_REPLAY_SOURCE_NOT_FOUND",
+            f"Replay source run {replay_of} does not exist in this session.",
+        )
+
+
 async def create_run(
     db: AsyncSession,
     session_id: str,
@@ -552,6 +892,8 @@ async def create_run(
     timeout_s: Optional[int] = None,
     owner_token: Optional[str] = None,
     env_requirements: Optional[Sequence[str]] = None,
+    verify_env_lock_run_id: Optional[str] = None,
+    replay_of: Optional[str] = None,
 ) -> PythonRunResultResponse:
     """落 running 记录 → 转发既有沙箱 → 终态收口（含产物登记投影）。
 
@@ -575,6 +917,20 @@ async def create_run(
         if busy.scalars().first() is not None:
             raise RunBusyError(f"session {session_id} already has a running python run")
 
+        # ADR-0358 WP4：回放来源校验（同会话存在性；typed 404 面）。
+        await _validate_replay_source(db, session_id, replay_of)
+
+        # review F165：脚本尺寸帽先于一切副作用（取锁 / 建行）—— 有界读取、
+        # 工作线程；超帽 → typed failed 行。算好的指纹建行时直传（同一次读取）。
+        fingerprint = await _submission_fingerprint(
+            db, session_id,
+            code=code, script_path=script_path, save_as=save_as,
+            input_refs=input_refs, owner_token=owner_token, mode="sync",
+            env_requirements=env_requirements, replay_of_run_id=replay_of,
+        )
+        if isinstance(fingerprint, PythonRunResultResponse):
+            return fingerprint
+
         # ADR-0354 WP4：环境声明可用性检查（只检查不安装；声明不进沙箱）。
         # 不满足 → 落 failed 行 + 结构化缺失清单，不进沙箱、不取运行锁。
         _, env_result = env_check_service.check_declaration_lines(
@@ -586,7 +942,22 @@ async def create_run(
                 env_result=env_result,
                 code=code, script_path=script_path, save_as=save_as,
                 input_refs=input_refs, owner_token=owner_token, mode="sync",
+                env_requirements=env_requirements,
+                replay_of_run_id=replay_of,
             )
+
+        # ADR-0358 WP2：按锁校验（引用同会话持锁运行；一致放行、不一致
+        # 落 failed 行 + 逐项差异）。仍然不安装任何包。
+        lock_rejection = await _verify_env_lock_reference(
+            db, session_id, verify_env_lock_run_id,
+            mode="sync",
+            code=code, script_path=script_path, save_as=save_as,
+            input_refs=input_refs, owner_token=owner_token,
+            env_requirements=env_requirements,
+            replay_of_run_id=replay_of,
+        )
+        if lock_rejection is not None:
+            return lock_rejection
 
         # ADR-0354 WP3：跨实例会话运行锁（DB 租约行）。另一实例持有 →
         # typed 409（PYTHON_RUN_LOCK_BUSY）；单实例锁空闲即取得，行为不变。
@@ -628,6 +999,9 @@ async def create_run(
                 code=code, script_path=script_path, save_as=save_as,
                 input_refs=input_refs, owner_token=owner_token,
                 mode="sync", status="running", run_id=run_id,
+                env_requirements=env_requirements,
+                replay_of_run_id=replay_of,
+                fingerprint=fingerprint,
             )
         except BaseException:
             executor.unregister_active(run_id)
@@ -640,6 +1014,12 @@ async def create_run(
         lock_watcher = asyncio.create_task(
             _watch_run_lock(session_id, run_id, lock_owner, handle),
             name=f"pyexec-lockwatch-{run_id[:12]}",
+        )
+        # running 行租约续租（F13 残留）：同步路径的执行开销（输入暂存 / 产物
+        # 登记）同样可能吃掉 150s 租约余量；与看门狗同生命周期、同一 finally 收尾。
+        lease_renewer = asyncio.create_task(
+            _renew_running_row_lease(run_id),
+            name=f"pyexec-runlease-{run_id[:12]}",
         )
 
     try:
@@ -715,6 +1095,7 @@ async def create_run(
         return _result_response(row, outcome)
     finally:
         executor.unregister_active(str(row.id))
+        await _stop_side_task(lease_renewer, what="lease renewer", run_id=str(row.id))
         lock_watcher.cancel()
         try:
             await lock_watcher
@@ -742,6 +1123,8 @@ async def create_run_async(
     timeout_s: Optional[int] = None,
     owner_token: Optional[str] = None,
     env_requirements: Optional[Sequence[str]] = None,
+    verify_env_lock_run_id: Optional[str] = None,
+    replay_of: Optional[str] = None,
 ) -> Union[PythonRunAcceptedResponse, PythonRunResultResponse]:
     """异步提交临界区（P1 review：并发 POST 的 FIFO 原子分配点）。
 
@@ -760,6 +1143,8 @@ async def create_run_async(
             timeout_s=timeout_s,
             owner_token=owner_token,
             env_requirements=env_requirements,
+            verify_env_lock_run_id=verify_env_lock_run_id,
+            replay_of=replay_of,
         )
 
 
@@ -775,6 +1160,8 @@ async def _create_run_async_locked(
     timeout_s: Optional[int] = None,
     owner_token: Optional[str] = None,
     env_requirements: Optional[Sequence[str]] = None,
+    verify_env_lock_run_id: Optional[str] = None,
+    replay_of: Optional[str] = None,
 ) -> Union[PythonRunAcceptedResponse, PythonRunResultResponse]:
     """异步模式（ADR-0348 WP1）：行落 ``queued`` → 入执行器队列 → 立即返回。
 
@@ -783,6 +1170,18 @@ async def _create_run_async_locked(
     代码不落库（payload 驻留执行器内存，隐私口径与同步一致）。
     """
     await sweep_stale_runs(db, session_id)
+    # ADR-0358 WP4：回放来源校验（同会话存在性；typed 404 面）。
+    await _validate_replay_source(db, session_id, replay_of)
+    # review F165：脚本尺寸帽先于入队 —— 有界读取、工作线程；超帽 → typed
+    # failed 终态（不排队）。算好的指纹建行时直传（同一次读取）。
+    fingerprint = await _submission_fingerprint(
+        db, session_id,
+        code=code, script_path=script_path, save_as=save_as,
+        input_refs=input_refs, owner_token=owner_token, mode="async",
+        env_requirements=env_requirements, replay_of_run_id=replay_of,
+    )
+    if isinstance(fingerprint, PythonRunResultResponse):
+        return fingerprint
     # ADR-0354 WP4：环境声明不满足 → 直接落 failed 终态（不排队、不执行）。
     _, env_result = env_check_service.check_declaration_lines(
         [str(r) for r in (env_requirements or [])]
@@ -793,41 +1192,67 @@ async def _create_run_async_locked(
             env_result=env_result,
             code=code, script_path=script_path, save_as=save_as,
             input_refs=input_refs, owner_token=owner_token, mode="async",
+            env_requirements=env_requirements,
+            replay_of_run_id=replay_of,
         )
-    if executor.queued_count(session_id) >= executor.MAX_QUEUE_PER_SESSION:
-        raise RunBusyError(f"session {session_id} async queue is full")
-    row = await _build_run_row(
-        db, session_id,
+    # ADR-0358 WP2：按锁校验（异步同口径；不一致落 failed 行，不排队）。
+    lock_rejection = await _verify_env_lock_reference(
+        db, session_id, verify_env_lock_run_id,
+        mode="async",
         code=code, script_path=script_path, save_as=save_as,
         input_refs=input_refs, owner_token=owner_token,
-        mode="async", status="queued",
+        env_requirements=env_requirements,
+        replay_of_run_id=replay_of,
     )
-    payload = executor.QueuedPayload(
-        run_id=str(row.id),
-        session_id=session_id,
-        code=code,
-        script_path=script_path,
-        save_as=save_as,
-        args=[str(a) for a in (args or [])] or None,
-        input_refs=[str(r) for r in (input_refs or [])] or None,
-        timeout_s=timeout_s,
-    )
+    if lock_rejection is not None:
+        return lock_rejection
+    # F252：队列容量准入跨实例原子化 —— 容量检查（DB queued 行数）+ 建行 +
+    # 入队在同一 DB 租约锁临界区内完成，两个 API 实例不会同时通过
+    # MAX_QUEUE_PER_SESSION 检查。锁仅覆盖短临界区，不与运行锁互相阻塞。
     try:
-        position = executor.enqueue(payload)
-    except executor.QueueFullError as exc:
-        # DB 提交期间其他请求可能已填满队列 —— 统一翻译为路由可捕获的
-        # typed 409，不能漏成 500；未受理行立即收口 failed，不留孤儿 queued。
-        await db.execute(
-            update(PythonExecRun)
-            .where(PythonExecRun.id == str(row.id), PythonExecRun.status == "queued")
-            .values(
-                status="failed",
-                finished_at=_utcnow(),
-                error_code="PYTHON_QUEUE_FULL",
-                error_message="Async queue filled before dispatch; run was not accepted.",
+        async with run_lock.hold_queue_admission_lock(db, session_id):
+            if executor.queued_count(session_id) >= executor.MAX_QUEUE_PER_SESSION:
+                raise RunBusyError(f"session {session_id} async queue is full")
+            queued_total = await _queued_rows_count(db, session_id)
+            if queued_total >= executor.MAX_QUEUE_PER_SESSION:
+                raise RunBusyError(f"session {session_id} async queue is full")
+            row = await _build_run_row(
+                db, session_id,
+                code=code, script_path=script_path, save_as=save_as,
+                input_refs=input_refs, owner_token=owner_token,
+                mode="async", status="queued",
+                env_requirements=env_requirements,
+                replay_of_run_id=replay_of,
+                fingerprint=fingerprint,
             )
-        )
-        await db.commit()
+            payload = executor.QueuedPayload(
+                run_id=str(row.id),
+                session_id=session_id,
+                code=code,
+                script_path=script_path,
+                save_as=save_as,
+                args=[str(a) for a in (args or [])] or None,
+                input_refs=[str(r) for r in (input_refs or [])] or None,
+                timeout_s=timeout_s,
+            )
+            try:
+                position = executor.enqueue(payload)
+            except executor.QueueFullError as exc:
+                # DB 提交期间其他请求可能已填满队列 —— 统一翻译为路由可捕获的
+                # typed 409，不能漏成 500；未受理行立即收口 failed，不留孤儿 queued。
+                await db.execute(
+                    update(PythonExecRun)
+                    .where(PythonExecRun.id == str(row.id), PythonExecRun.status == "queued")
+                    .values(
+                        status="failed",
+                        finished_at=_utcnow(),
+                        error_code="PYTHON_QUEUE_FULL",
+                        error_message="Async queue filled before dispatch; run was not accepted.",
+                    )
+                )
+                await db.commit()
+                raise RunBusyError(f"session {session_id} async queue is full") from exc
+    except run_lock.SessionRunLockBusy as exc:
         raise RunBusyError(f"session {session_id} async queue is full") from exc
     logger.info(
         "[python_exec_runs] async run accepted run=%s session=%s queue_position=%d",
@@ -926,6 +1351,7 @@ async def execute_queued_run(payload: executor.QueuedPayload) -> None:
             # rowcount 0 的 return 与 claim 的 DB 异常都必须走 finally 释放，
             # 否则锁行残留至租约过期，会话被跨实例互斥阻塞 150s）。
             lock_watcher: Optional[asyncio.Task[None]] = None
+            lease_renewer: Optional[asyncio.Task[None]] = None
             try:
                 claim = await db.execute(
                     update(PythonExecRun)
@@ -935,6 +1361,12 @@ async def execute_queued_run(payload: executor.QueuedPayload) -> None:
                 await db.commit()
                 if not claim.rowcount:
                     return
+                # F13 残留：认领即开始续租 running 行（执行期可能远超 150s 租约：
+                # 等沙箱工作区锁 + 运行上限 + 输入暂存/产物登记），finally 收尾。
+                lease_renewer = asyncio.create_task(
+                    _renew_running_row_lease(run_id),
+                    name=f"pyexec-runlease-{run_id[:12]}",
+                )
                 lock_watcher = asyncio.create_task(
                     _watch_run_lock(payload.session_id, run_id, lock_owner, handle),
                     name=f"pyexec-lockwatch-{run_id[:12]}",
@@ -945,8 +1377,21 @@ async def execute_queued_run(payload: executor.QueuedPayload) -> None:
                 row = await db.get(PythonExecRun, run_id)
                 recorded_sha = str(getattr(row, "code_sha256", "") or "") if row is not None else ""
                 if recorded_sha:
-                    fresh_sha, _ = _script_fingerprint(
-                        payload.session_id, code=payload.code, script_path=payload.script_path)
+                    try:
+                        fresh_sha, _ = await _script_fingerprint_async(
+                            payload.session_id, code=payload.code, script_path=payload.script_path)
+                    except ScriptTooLargeError as exc:
+                        # 提交后脚本被写大超帽：同属「提交后被改」，不运行；
+                        # typed 披露尺寸原因（F165）。
+                        await _finalize_row(
+                            db, run_id,
+                            status="failed",
+                            exit_code=-1,
+                            error_code="PYTHON_RUN_SCRIPT_TOO_LARGE",
+                            error_message=f"{exc} The script was not run.",
+                            correction_hint=SCRIPT_TOO_LARGE_HINT,
+                        )
+                        return
                     if fresh_sha and fresh_sha != recorded_sha:
                         await _finalize_row(
                             db, run_id,
@@ -1002,6 +1447,9 @@ async def execute_queued_run(payload: executor.QueuedPayload) -> None:
                     )
                     await db.commit()
             finally:
+                # 续租与释放锁同一出口收尾：行已离开 running 时续租自然零行，
+                # 这里保证终态后不再有后台任务在跑。
+                await _stop_side_task(lease_renewer, what="lease renewer", run_id=run_id)
                 if lock_watcher is not None:
                     lock_watcher.cancel()
                     try:
@@ -1018,6 +1466,105 @@ async def execute_queued_run(payload: executor.QueuedPayload) -> None:
                 )
     finally:
         executor.unregister_active(run_id)
+
+
+async def _renew_running_row_lease(
+    run_id: str,
+    *,
+    lease_s: Optional[float] = None,
+    interval_s: Optional[float] = None,
+) -> None:
+    """running 行租约续租循环（F13 残留修复；与排队心跳同一动机）。
+
+    ``RUN_LEASE_S``（150s）只是失联后的有界恢复窗：执行期（等沙箱工作区锁 +
+    运行上限 120s + 输入暂存 / 产物登记开销）超过它时，**他实例**的
+    ``sweep_stale_runs`` 看不到本进程白名单，会把仍在执行的行扫成
+    ``PYTHON_RUN_EXECUTOR_LOST``。每 ``RUN_LEASE_RENEW_INTERVAL_S`` 条件续租
+    （仅 ``status='running'`` 且 id 匹配）—— 行被取消 / 清扫收口后零行即
+    退出，绝不复活；本进程失联则心跳停止、租约自然过期（孤儿仍可被扫）。
+    独立会话：不与执行体共用正在收口的那个 ``AsyncSession``。
+    """
+    lease = RUN_LEASE_S if lease_s is None else lease_s
+    interval = RUN_LEASE_RENEW_INTERVAL_S if interval_s is None else interval_s
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            async with _session_factory() as rdb:
+                renewed = await rdb.execute(
+                    update(PythonExecRun)
+                    .where(PythonExecRun.id == run_id, PythonExecRun.status == "running")
+                    .values(lease_until=_utcnow() + timedelta(seconds=lease))
+                )
+                await rdb.commit()
+        except RuntimeError:
+            return  # 测试/未初始化环境：无工厂即无跨实例语义，行为同前
+        except Exception:  # 瞬时 DB 抖动下一轮重试；租约本身兜底
+            logger.warning(
+                "[python_exec_runs] running lease renew failed run=%s", run_id, exc_info=True,
+            )
+            continue
+        if not renewed.rowcount:
+            return  # 行已离开 running（终态 / 取消 / 被扫）—— 停止续租
+
+
+async def _stop_side_task(
+    task: Optional[asyncio.Task[None]], *, what: str, run_id: str
+) -> None:
+    """收尾取消一个后台续租 / 看门狗 task（清理出口共用；不取代主流程的原始结果）。"""
+    if task is None:
+        return
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        logger.debug("[python_exec_runs] %s cancelled run=%s", what, run_id)
+    except Exception:  # 后台任务收尾不阻断
+        logger.warning("[python_exec_runs] %s failed run=%s", what, run_id, exc_info=True)
+
+
+async def renew_queued_rows_lease_loop(session_id: str) -> None:
+    """排队行租约续租循环（ADR-0358 WP1；v3 review R3-2 的修复）。
+
+    问题：``_build_run_row`` 给 queued 行的租约只有 ``ORPHAN_SWEEP_GRACE_S``
+    （15s）；本进程 FIFO 队列里**尚未出队**的行（同会话连发多个异步运行时
+    第 2 行起）没有任何心跳，而清扫白名单是进程内的 —— 多实例下该会话的
+    任意读/写被路由到另一实例时，对方 ``sweep_stale_runs`` 会把它们扫成
+    ``PYTHON_RUN_EXECUTOR_LOST``（单实例不受影响）。
+
+    语义：
+    - 每 ``QUEUE_HEARTBEAT_INTERVAL_S``（宽限期 1/3）给仍在 ``executor``
+      队列里的全部 queued 行续 15s 租约（条件 UPDATE：仅 ``status='queued'``
+      —— 行被认领后由 ``execute_queued_run`` 的等待环心跳接手，被取消后
+      ``remove_queued`` 使其从队列消失，都不会被本循环碰）；
+    - 队列清空（全部出队/被取消）→ 立即返回；``enqueue`` 再次入队时由
+      ``executor._ensure_lease_renewer`` 重新拉起 —— 与执行调度器同生命周期；
+    - 取消语义：本协程被 task.cancel() 时 ``CancelledError`` 直接上抛，
+      绝不吞掉（v3 review 实测的「清理路径吞取消 → 进程挂起」同类风险）；
+    - 进程退出 → task 随事件循环消亡 → 续租停止 → 行由其他实例按既有
+      宽限期收敛（这是期望行为，不是缺陷）；
+    - DB 工厂缺席（部分测试/未初始化环境）→ 静默退出：单实例语义不变
+      （本进程清扫白名单覆盖），与 ``_watch_run_lock`` 同款退化。
+    """
+    while True:
+        queued_ids = [payload.run_id for payload in executor.queue_of(session_id)]
+        if not queued_ids:
+            return
+        try:
+            async with _session_factory() as db:
+                await db.execute(
+                    update(PythonExecRun)
+                    .where(PythonExecRun.id.in_(queued_ids), PythonExecRun.status == "queued")
+                    .values(lease_until=_utcnow() + timedelta(seconds=ORPHAN_SWEEP_GRACE_S))
+                )
+                await db.commit()
+        except RuntimeError:
+            return  # 测试/未初始化环境：无工厂即无跨实例语义，行为同前
+        except Exception:  # noqa: BLE001 — 瞬时 DB 抖动下一轮重试；宽限期兜底
+            logger.warning(
+                "[python_exec_runs] queued lease renew failed session=%s (%d rows)",
+                session_id[:16], len(queued_ids), exc_info=True,
+            )
+        await asyncio.sleep(QUEUE_HEARTBEAT_INTERVAL_S)
 
 
 async def sweep_stale_runs(db: AsyncSession, session_id: str) -> int:
@@ -1079,6 +1626,18 @@ async def get_run_row(db: AsyncSession, session_id: str, run_id: str) -> Optiona
     return row
 
 
+def _as_naive_utc(value: datetime) -> datetime:
+    """时间过滤边界归一到 naive UTC（列即 naive UTC，F-04 仓内惯例）。
+
+    review F202：带时区偏移的输入必须先换算到 UTC 再去 tzinfo —— 直接绑
+    进比较时 SQLite（及部分方言）按**钟面字段**比较，``08:00+08:00`` 被当成
+    08:00 UTC；naive 输入按 UTC 解释（与列同一口径）。
+    """
+    if value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
 async def list_run_rows(
     db: AsyncSession,
     session_id: str,
@@ -1087,11 +1646,16 @@ async def list_run_rows(
     status: Optional[str] = None,
     since: Optional[datetime] = None,
     until: Optional[datetime] = None,
+    until_id: Optional[str] = None,
 ) -> tuple[list[PythonExecRun], bool]:
     """会话级运行历史（新→旧；200 条帽 + truncated 标记；ADR-0348 WP6 过滤）。
 
     ``status``：逗号分隔闭词表子集（未知词忽略，全未知 = 不过滤）；
-    ``since``/``until``：created_at 闭区间边界。
+    ``since``/``until``：created_at 边界 —— aware 输入换算到 UTC，naive 输入
+    按 UTC 解释（``_as_naive_utc``）。同时给定 ``until`` 与 ``until_id``
+    （review F194）时用严格开区间 keyset 游标
+    ``(created_at, id) < (until, until_id)``（按 ``created_at DESC, id DESC``
+    排序），同时间戳的行跨页也不重不漏；``until_id`` 缺席 = 原闭区间行为。
     """
     capped = max(1, min(int(limit), RUN_HISTORY_CAP))
     await sweep_stale_runs(db, session_id)
@@ -1101,9 +1665,18 @@ async def list_run_rows(
         if words:
             stmt = stmt.where(PythonExecRun.status.in_(words))
     if since is not None:
-        stmt = stmt.where(PythonExecRun.created_at >= since)
+        stmt = stmt.where(PythonExecRun.created_at >= _as_naive_utc(since))
     if until is not None:
-        stmt = stmt.where(PythonExecRun.created_at <= until)
+        bound = _as_naive_utc(until)
+        if until_id:
+            stmt = stmt.where(
+                or_(
+                    PythonExecRun.created_at < bound,
+                    and_(PythonExecRun.created_at == bound, PythonExecRun.id < until_id),
+                )
+            )
+        else:
+            stmt = stmt.where(PythonExecRun.created_at <= bound)
     result = await db.execute(
         stmt.order_by(PythonExecRun.created_at.desc(), PythonExecRun.id.desc())
         .limit(capped + 1)
@@ -1240,6 +1813,25 @@ async def cancel_run(db: AsyncSession, session_id: str, run_id: str) -> tuple[bo
     return (True, "cancelled_best_effort") if flipped else (False, "already_finished")
 
 
+def _refresh_download_url(stored_url: str, ref_id: str, *, session_id: str) -> str:
+    """产物下载 URL 读时重签（review F192 后端半边）。
+
+    落库的签名 URL 有效期 3600s、冻结在 ``outputs`` 快照里 —— 运行结束一小时后
+    再读就是必然 403 的死链。按产物登记时的同一 principal
+    （``session:{session_id}``，同 ``artifacts._safe_download_url``）重签：归属
+    不变，其他会话仍拿不到能力签名；签发不可用（无密钥 → ``RuntimeError``）
+    时回落落库 URL。HMAC 一次微秒级，读路径每次都签（最简单也最稳）。
+    """
+    if not ref_id.startswith(_EXPORT_REF_PREFIX):
+        return stored_url
+    try:
+        return export_storage.export_download_url(
+            ref_id[len(_EXPORT_REF_PREFIX):], f"session:{session_id}"
+        )
+    except RuntimeError:
+        return stored_url
+
+
 def outputs_view(row: PythonExecRun) -> dict[str, object]:
     """运行记录 → 产物清单投影（WP2 入库 / 上图接线的只读面）。"""
     raw_outputs = row.outputs if isinstance(row.outputs, list) else []
@@ -1258,7 +1850,10 @@ def outputs_view(row: PythonExecRun) -> dict[str, object]:
                         workspace_path=str(item.get("workspace_path", "")),
                         filename=filename,
                         ref_id=ref_id,
-                        download_url=download_url,
+                        # 落库签名会过期（3600s）：读时按同一属主 principal 重签。
+                        download_url=_refresh_download_url(
+                            download_url, ref_id, session_id=str(row.session_id)
+                        ),
                         media_type=str(item.get("media_type", "application/octet-stream")),
                         bytes=int(item.get("bytes", 0)),
                         geojson_ref=item.get("geojson_ref") or None,

@@ -39,6 +39,7 @@ from app.services.publication.contract import (
     PublicationSnapshotDocument,
     PublicationSourceInfo,
     build_snapshot_document,
+    projected_content_sha256,
 )
 from app.services.publication.plan import (
     LayerPlan,
@@ -252,6 +253,9 @@ def build_publication_snapshot(
             source_id=lp.source_id,
             field_whitelist=tuple(lp.field_whitelist),
             feature_count=len(projected.get("features") or []),
+            # F186：冻结草稿时刻的投影内容哈希 —— 物化逐位复核，覆盖无
+            # content_revision 的源（属性改/几何挪而要素数不变的编辑也能发现）。
+            content_sha256=projected_content_sha256(projected),
             data_mode=DataMode.materialized,
             reader_visibility_allowed=True,
         ))

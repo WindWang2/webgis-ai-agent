@@ -1,0 +1,16 @@
+bringing up nodes...
+bringing up nodes...
+
+.                                                                        [100%]LLM_API_KEY is set to placeholder value 'your-api-key-here'. LLM calls will fail. Set LLM_API_KEY in .env for full functionality.
+
+=============================== warnings summary ===============================
+tests/perf/test_g03_ingest_bounded.py::TestIngestBoundedTiers::test_tier_100k_scaling_bounded
+  /home/kevin/projects/webgis/wt-20261222-p1/app/schemas/session_context_views_schema.py:217: UserWarning: Field name "schema" in "SourcePolicyView" shadows an attribute in parent "BaseModel"
+    class SourcePolicyView(BaseModel):
+
+tests/perf/test_g03_ingest_bounded.py::TestIngestBoundedTiers::test_tier_100k_scaling_bounded
+  /home/kevin/projects/webgis/wt-20261222-p1/app/schemas/session_context_views_schema.py:251: UserWarning: Field name "schema" in "ContextPreviewResponse" shadows an attribute in parent "BaseModel"
+    class ContextPreviewResponse(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 passed, 2 warnings in 79.34s (0:01:19)

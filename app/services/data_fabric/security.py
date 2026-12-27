@@ -10,9 +10,10 @@ import ipaddress
 import logging
 import re
 import socket
+import time
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote_plus, urlparse
 from typing import Dict, Any, Optional
 
 import requests.adapters
@@ -105,6 +106,22 @@ def _assert_not_metadata(hostname: str) -> None:
             )
 
 
+def _trusted_private_entry(
+    hostname_lower: str, ip_str: str, *, honor_trusted_private: bool
+) -> Optional[str]:
+    """受信私网出口的命中项；未命中或 ``honor_trusted_private=False`` → None。
+
+    ``NETWORK_EGRESS_TRUSTED_PRIVATE_TARGETS`` 是给**数据源**（自托管
+    Nominatim / PostGIS 等）的部署方出口。用户提供的 webhook 目标
+    （workflow 通知出站）不得继承它：预检门 ``validate_url``、逐跳门
+    ``SSRFSafeHTTPAdapter.send`` 与连接期钉扎 ``_SafeConnectionMixin``
+    三处都经本函数取命中项，调用方传 ``False`` 即整条链路不再豁免。
+    默认 ``True`` = 既有调用方语义逐字节不变。"""
+    if not honor_trusted_private:
+        return None
+    return _trusted_private_match(hostname_lower, ip_str)
+
+
 class DataFabricSecurity:
     # #2233：query 串常驻凭证（token/key/signature…）。错误 details 与
     # egress 展示只脱敏**值**：键名与 URL 结构保留，非敏感参数（如
@@ -115,6 +132,11 @@ class DataFabricSecurity:
         r"([^=&#;]*(?:token|key|secret|passw|signature|sig|credential|auth)[^=&#;]*)"
         r"=([^&#;]*)"
     )
+    # F217：百分号编码参数名（access_%74oken=…）绕过旧正则；键名解码后再判定。
+    _QUERY_SECRET_KEY_RE = re.compile(
+        r"(?i)(?:token|key|secret|passw|signature|sig|credential|auth)"
+    )
+    _QUERY_PAIR_SEPARATOR_RE = re.compile(r"([&;])")
 
     @classmethod
     def _redact_query_values(cls, url: str) -> str:
@@ -123,14 +145,29 @@ class DataFabricSecurity:
             return url
         query = match.group(1)
 
-        def _sub(m: "re.Match[str]") -> str:
-            # 保留 =（token=********）—— 可读性：键与遮蔽值的边界清晰。
-            return m.group(1) + m.group(2) + "=********"
-
-        return url[: match.start(1)] + cls._QUERY_SECRET_NAME_RE.sub(_sub, query) + url[match.end(1):]
+        redacted_parts = []
+        for index, part in enumerate(cls._QUERY_PAIR_SEPARATOR_RE.split(query)):
+            if index % 2 == 1 or "=" not in part:
+                redacted_parts.append(part)
+                continue
+            key, _sep, _value = part.partition("=")
+            # 反复解码直到稳定（覆盖双重百分号编码）；只解码键名，原键保留。
+            decoded_key = key
+            for _ in range(3):
+                next_key = unquote_plus(decoded_key)
+                if next_key == decoded_key:
+                    break
+                decoded_key = next_key
+            if cls._QUERY_SECRET_KEY_RE.search(decoded_key):
+                redacted_parts.append(f"{key}=********")
+            else:
+                redacted_parts.append(part)
+        return url[: match.start(1)] + "".join(redacted_parts) + url[match.end(1):]
 
     @staticmethod
-    def validate_url(url: str, allow_private: bool = False) -> str:
+    def validate_url(
+        url: str, allow_private: bool = False, *, honor_trusted_private: bool = True
+    ) -> str:
         """
         SSRF Defense: Validates remote data source URLs.
         Blocks loopback, RFC1918 private subnets, IPv6 loopback/ULA/link-local,
@@ -144,6 +181,10 @@ class DataFabricSecurity:
         Note: this validates at request time. For full DNS-rebinding defense the
         HTTP client should pin the resolved IP at connect; this covers the
         pre-flight gate used by the adapter probe path.
+
+        ``honor_trusted_private=False`` opts this call out of the
+        ``NETWORK_EGRESS_TRUSTED_PRIVATE_TARGETS`` exception (see
+        ``_trusted_private_entry``); the default keeps it in force.
         """
         if not url or not isinstance(url, str):
             raise DataFabricSecurityError("Invalid URL provided")
@@ -203,8 +244,10 @@ class DataFabricSecurity:
             # → warn+allow 语义不变；解析到私网 IP 的主机名一律拒绝。
             literal_ip = DataFabricSecurity._try_parse_ip(hostname)
             if literal_ip is not None and not allow_private:
-                if _is_blocked_ip(literal_ip) and _trusted_private_match(
-                    hostname_lower, literal_ip
+                if _is_blocked_ip(literal_ip) and _trusted_private_entry(
+                    hostname_lower,
+                    literal_ip,
+                    honor_trusted_private=honor_trusted_private,
                 ) is None:
                     raise DataFabricSecurityError(
                         f"SSRF Protection: Access to private IP '{hostname}' is blocked"
@@ -213,7 +256,11 @@ class DataFabricSecurity:
                     _audit_trusted_private_allow(
                         hostname_lower,
                         literal_ip,
-                        _trusted_private_match(hostname_lower, literal_ip) or "",
+                        _trusted_private_entry(
+                            hostname_lower,
+                            literal_ip,
+                            honor_trusted_private=honor_trusted_private,
+                        ) or "",
                         "validate_url_literal",
                     )
             elif not allow_private:
@@ -224,8 +271,10 @@ class DataFabricSecurity:
                         f"private-IP gate will still apply if it later resolves."
                     )
                 for ip_str in resolved:
-                    if _is_blocked_ip(ip_str) and _trusted_private_match(
-                        hostname_lower, ip_str
+                    if _is_blocked_ip(ip_str) and _trusted_private_entry(
+                        hostname_lower,
+                        ip_str,
+                        honor_trusted_private=honor_trusted_private,
                     ) is None:
                         raise DataFabricSecurityError(
                             f"SSRF Protection: hostname '{hostname}' resolves to blocked IP '{ip_str}'"
@@ -234,7 +283,11 @@ class DataFabricSecurity:
                         _audit_trusted_private_allow(
                             hostname_lower,
                             ip_str,
-                            _trusted_private_match(hostname_lower, ip_str) or "",
+                            _trusted_private_entry(
+                                hostname_lower,
+                                ip_str,
+                                honor_trusted_private=honor_trusted_private,
+                            ) or "",
                             "validate_url_resolve",
                         )
             return url
@@ -253,8 +306,10 @@ class DataFabricSecurity:
             # and IPv4-mapped addresses — getaddrinfo covers all families.
             literal = DataFabricSecurity._try_parse_ip(hostname)
             if literal is not None:
-                if _is_blocked_ip(literal) and _trusted_private_match(
-                    hostname_lower, literal
+                if _is_blocked_ip(literal) and _trusted_private_entry(
+                    hostname_lower,
+                    literal,
+                    honor_trusted_private=honor_trusted_private,
                 ) is None:
                     raise DataFabricSecurityError(
                         f"SSRF Protection: Access to private IP '{hostname}' is blocked"
@@ -263,7 +318,11 @@ class DataFabricSecurity:
                     _audit_trusted_private_allow(
                         hostname_lower,
                         literal,
-                        _trusted_private_match(hostname_lower, literal) or "",
+                        _trusted_private_entry(
+                            hostname_lower,
+                            literal,
+                            honor_trusted_private=honor_trusted_private,
+                        ) or "",
                         "validate_url_literal",
                     )
             else:
@@ -279,7 +338,11 @@ class DataFabricSecurity:
                         if _public_source_fake_ip_allowed(hostname_lower, ip_str):
                             continue
                         # 受信私网目标（R5 配置出口）：命中白名单 → 放行 + 审计。
-                        entry = _trusted_private_match(hostname_lower, ip_str)
+                        entry = _trusted_private_entry(
+                            hostname_lower,
+                            ip_str,
+                            honor_trusted_private=honor_trusted_private,
+                        )
                         if entry is not None:
                             _audit_trusted_private_allow(
                                 hostname_lower, ip_str, entry, "validate_url_resolve"
@@ -413,6 +476,40 @@ class DataFabricSecurity:
         return DataFabricSecurity._redact_query_values(
             match.group(1) + hostport + url[match.end():])
 
+    # F219：查询结果 metadata 可携带嵌套 URL；出口递归脱敏（URL 凭证/敏感键）。
+    _METADATA_SENSITIVE_KEY_RE = re.compile(
+        r"(?i)(token|secret|passw|signature|credential|authorization|"
+        r"api[_-]?key|access[_-]?key|private[_-]?key|session[_-]?token|cookie|"
+        r"(?:^|[_-])auth(?:$|[_-])|(?:^|[_-])pwd(?:$|[_-]))"
+    )
+
+    @classmethod
+    def sanitize_metadata(cls, value: Any) -> Any:
+        """Recursively redact credentials embedded in metadata (F219).
+
+        Builds a copy: strings pass through ``redact_url`` (userinfo + sensitive
+        query values); dicts/lists recurse; credential-shaped dict keys are
+        masked regardless of value type. Non-URL strings are unchanged.
+        """
+        def _walk(item: Any) -> Any:
+            if isinstance(item, dict):
+                out: Dict[str, Any] = {}
+                for key, val in item.items():
+                    if isinstance(key, str) and cls._METADATA_SENSITIVE_KEY_RE.search(key):
+                        out[key] = "********"
+                    else:
+                        out[key] = _walk(val)
+                return out
+            if isinstance(item, list):
+                return [_walk(v) for v in item]
+            if isinstance(item, tuple):
+                return [_walk(v) for v in item]
+            if isinstance(item, str):
+                return DataFabricSecurity.redact_url(item)
+            return item
+
+        return _walk(value)
+
     @staticmethod
     def sanitize_profile_dict(profile_dict: Dict[str, Any]) -> Dict[str, Any]:
         """Redacts credentials before returning a profile to LLM or frontend.
@@ -501,6 +598,10 @@ class DataFabricSecurity:
 class _SafeConnectionMixin:
     """Pin only this connection to a vetted address; preserve the TLS hostname."""
 
+    #: 是否认 ``NETWORK_EGRESS_TRUSTED_PRIVATE_TARGETS`` 出口（见
+    #: ``_trusted_private_entry``）；由 ``_safe_pool_classes`` 按连接类注入。
+    _honor_trusted_private: bool = True
+
     def _new_conn(self) -> socket.socket:
         original_host = self._dns_host
         try:
@@ -518,7 +619,11 @@ class _SafeConnectionMixin:
                 return False
             # 受信私网目标（R5 配置出口，与 aiohttp 侧 SafeResolver 同口径）：
             # 命中 NETWORK_EGRESS_TRUSTED_PRIVATE_TARGETS → 放行 + 审计。
-            entry = _trusted_private_match(original_host.lower(), ip_str)
+            entry = _trusted_private_entry(
+                original_host.lower(),
+                ip_str,
+                honor_trusted_private=self._honor_trusted_private,
+            )
             if entry is not None:
                 _audit_trusted_private_allow(original_host.lower(), ip_str, entry, "requests_mixin")
                 return False
@@ -557,15 +662,20 @@ async def safe_fsspec_http_client(*, allow_private: bool = False, **kwargs: Any)
     return aiohttp.ClientSession(**kwargs)
 
 
-def _safe_pool_classes(ip_blocked: Callable[[str], bool] = _is_blocked_ip) -> dict[str, type]:
+def _safe_pool_classes(
+    ip_blocked: Callable[[str], bool] = _is_blocked_ip,
+    honor_trusted_private: bool = True,
+) -> dict[str, type]:
     from urllib3.connection import HTTPConnection, HTTPSConnection
     from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 
     class SafeHTTPConnection(_SafeConnectionMixin, HTTPConnection):
         _ip_blocked = staticmethod(ip_blocked)
+        _honor_trusted_private = honor_trusted_private
 
     class SafeHTTPSConnection(_SafeConnectionMixin, HTTPSConnection):
         _ip_blocked = staticmethod(ip_blocked)
+        _honor_trusted_private = honor_trusted_private
 
     class SafeHTTPPool(HTTPConnectionPool):
         ConnectionCls = SafeHTTPConnection
@@ -583,8 +693,15 @@ class SSRFSafeHTTPAdapter(requests.adapters.HTTPAdapter):
     initial requests AND every redirect hop are validated.
     """
 
-    def __init__(self, *args: Any, allow_private: bool = False, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *args: Any,
+        allow_private: bool = False,
+        honor_trusted_private: bool = True,
+        **kwargs: Any,
+    ) -> None:
         self._allow_private = allow_private
+        self._honor_trusted_private = honor_trusted_private
         super().__init__(*args, **kwargs)
 
     def _ip_predicate(self) -> Callable[[str], bool]:
@@ -592,11 +709,15 @@ class SSRFSafeHTTPAdapter(requests.adapters.HTTPAdapter):
 
     def init_poolmanager(self, *args: Any, **kwargs: Any) -> None:
         super().init_poolmanager(*args, **kwargs)
-        self.poolmanager.pool_classes_by_scheme = _safe_pool_classes(self._ip_predicate())
+        self.poolmanager.pool_classes_by_scheme = _safe_pool_classes(
+            self._ip_predicate(), honor_trusted_private=self._honor_trusted_private
+        )
 
     def proxy_manager_for(self, proxy: str, **proxy_kwargs: Any) -> Any:
         manager = super().proxy_manager_for(proxy, **proxy_kwargs)
-        manager.pool_classes_by_scheme = _safe_pool_classes(self._ip_predicate())
+        manager.pool_classes_by_scheme = _safe_pool_classes(
+            self._ip_predicate(), honor_trusted_private=self._honor_trusted_private
+        )
         return manager
 
     def send(self, request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:  # type: ignore[override]
@@ -618,7 +739,11 @@ class SSRFSafeHTTPAdapter(requests.adapters.HTTPAdapter):
 
             if current_policy().mode == "allowlist":
                 assert_egress_allowed(str(url), dependency_id="data_fabric")
-            DataFabricSecurity.validate_url(url, allow_private=self._allow_private)
+            DataFabricSecurity.validate_url(
+                url,
+                allow_private=self._allow_private,
+                honor_trusted_private=self._honor_trusted_private,
+            )
 
         return super().send(request, **kwargs)
 
@@ -705,9 +830,15 @@ def safe_httpx_get(
 
 
 def make_safe_session(allow_private: bool = False,
-                      rate_limit: Optional[tuple[str, int]] = None) -> requests.Session:
+                      rate_limit: Optional[tuple[str, int]] = None, *,
+                      honor_trusted_private: bool = True) -> requests.Session:
     """Return a ``requests.Session`` whose every request (incl. redirects) is
     SSRF-validated. Adapters MUST use this instead of a bare ``requests.Session``.
+
+    ``honor_trusted_private=False``（keyword-only，默认 True = 既有行为）：
+    本会话不认 ``NETWORK_EGRESS_TRUSTED_PRIVATE_TARGETS`` 出口——预检、
+    逐跳与连接期钉扎三处同口径。给**用户提供的**目标地址（workflow 通知
+    webhook）用；数据源自托管端点保持默认。
 
     G3D-V2-A A5（#1771 D11 清偿）：``rate_limit=(key, rpm)`` 给**每一次出站
     HTTP 往返**（含重定向的每一跳 —— requests 的 resolve_redirects 逐跳经
@@ -719,7 +850,8 @@ def make_safe_session(allow_private: bool = False,
     planning/g3dv2-a-geo-data-supply/RISKS.md。
     """
     session = requests.Session()
-    adapter = SSRFSafeHTTPAdapter(allow_private=allow_private)
+    adapter = SSRFSafeHTTPAdapter(
+        allow_private=allow_private, honor_trusted_private=honor_trusted_private)
     session.mount("http://", adapter)
     session.mount("https://", adapter)
     if rate_limit is not None:
@@ -749,16 +881,24 @@ _MIN_HTTP_BODY_CAP = 16 * 1024 * 1024
 
 def bounded_get(session: requests.Session, url: str, *, params: Optional[Mapping[str, Any]] = None,
                 timeout: Any = 15, max_bytes: Optional[int] = None,
-                headers: Optional[Mapping[str, str]] = None) -> bytes:
-    """流式 + 有界 GET：Content-Length 预检 + 解压后逐块字节上限。
+                headers: Optional[Mapping[str, str]] = None,
+                deadline_s: Optional[float] = None) -> bytes:
+    """流式 + 有界 GET：Content-Length 预检 + 解压后逐块字节上限 + 总墙钟。
 
-    返回 ``bytes``；超限抛 ``SourceBadResponseError``（typed）。
-    所有 HTTP adapter 的 GET 都应经此（禁止裸 ``resp.content``）。
+    返回 ``bytes``；超限抛 ``SourceBadResponseError``，总墙钟超时抛
+    ``SourceTimeoutError``（均为 typed）。所有 HTTP adapter 的 GET 都应经此
+    （禁止裸 ``resp.content``）。``deadline_s`` 缺省取全局
+    ``total_query_timeout()``（慢滴源不得长期占用 worker）。
     """
-    from app.services.data_fabric.errors import SourceBadResponseError
-    from app.services.data_fabric.limits import max_response_bytes
+    from app.services.data_fabric.errors import SourceBadResponseError, SourceTimeoutError
+    from app.services.data_fabric.limits import max_response_bytes, total_query_timeout
 
     cap = max_bytes or max(max_response_bytes(), _MIN_HTTP_BODY_CAP)
+    overall_deadline_s = (
+        float(total_query_timeout()) if deadline_s is None
+        else max(float(deadline_s), 0.0)
+    )
+    deadline_at = time.monotonic() + overall_deadline_s
     resp = session.get(
         url, params=params, timeout=timeout, stream=True,
         headers=headers, allow_redirects=True,
@@ -781,6 +921,14 @@ def bounded_get(session: requests.Session, url: str, *, params: Optional[Mapping
     total = 0
     try:
         for chunk in resp.iter_content(chunk_size=256 * 1024):
+            if time.monotonic() > deadline_at:
+                raise SourceTimeoutError(
+                    f"response exceeded overall deadline ({overall_deadline_s:.1f}s)",
+                    details={
+                        "deadline_s": overall_deadline_s,
+                        "bytes_so_far": total,
+                    },
+                )
             if not chunk:
                 continue
             total += len(chunk)
@@ -797,12 +945,14 @@ def bounded_get(session: requests.Session, url: str, *, params: Optional[Mapping
 
 def safe_json_get(session: requests.Session, url: str, *, params: Optional[Mapping[str, Any]] = None,
                   timeout: Any = 15, max_bytes: Optional[int] = None,
-                  headers: Optional[Mapping[str, str]] = None) -> Any:
+                  headers: Optional[Mapping[str, str]] = None,
+                  deadline_s: Optional[float] = None) -> Any:
     """bounded_get + JSON 解析（depth/size 由字节上限间接约束）。"""
     import json as _json
 
     body = bounded_get(session, url, params=params, timeout=timeout,
-                       max_bytes=max_bytes, headers=headers)
+                       max_bytes=max_bytes, headers=headers,
+                       deadline_s=deadline_s)
     return _json.loads(body.decode("utf-8", errors="strict"))
 
 

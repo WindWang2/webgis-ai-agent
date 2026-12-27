@@ -176,15 +176,24 @@ describe('网格图幅编辑器（ADR-0330）', () => {
     expect(screen.getAllByTestId('grid-editor-cell')).toHaveLength(6);
   });
 
-  it('拆分（x/y）：子格铺贴父格、格数 +1', async () => {
+  it('拆分：单格拆分被拒（不得产生空 cells），合并格可拆分且格数 +1', async () => {
     const user = await renderWithPreview();
     await user.click(cell('B-02'));
     await user.click(screen.getByTestId('grid-edit-split-x'));
-    expect(screen.getAllByTestId('grid-editor-cell')).toHaveLength(7);
+    // 单格无列可二分 → grid_edit_invalid，计划不变（旧实现产出 cells: [] 幽灵图幅）。
+    expect(screen.getAllByTestId('grid-editor-cell')).toHaveLength(6);
+    expect(screen.getByTestId('grid-edit-issue')).toBeInTheDocument();
+    // 被拒操作保留原选择 —— 先取消 B-02 选中，再合并相邻两格后拆分：
+    // 两个子格各自持有非空 cells，格数 +1。
+    await user.click(cell('B-02'));
+    await user.click(cell('B-01'));
+    await user.click(cell('B-02'));
+    await user.click(screen.getByTestId('grid-edit-merge'));
+    expect(screen.getAllByTestId('grid-editor-cell')).toHaveLength(5);
+    await user.click(cell('B-01'));
+    await user.click(screen.getByTestId('grid-edit-split-x'));
+    expect(screen.getAllByTestId('grid-editor-cell')).toHaveLength(6);
     expect(screen.getByDisplayValue).toBeDefined();
-    await user.click(screen.getByTestId('grid-editor-cells').querySelector('[data-sheet-id="B-02"]')!);
-    await user.click(screen.getByTestId('grid-edit-split-y'));
-    expect(screen.getAllByTestId('grid-editor-cell')).toHaveLength(8);
   });
 
   it('重命名 + 重名拒绝', async () => {

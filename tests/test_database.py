@@ -42,10 +42,11 @@ def test_to_sync_url_bare_postgres():
 
 
 def test_to_sync_url_keeps_explicit_driver():
-    """已带 '+' 驱动后缀的 URL 原样返回"""
+    """已带 '+' 驱动后缀：psycopg2 原样，asyncpg 同步侧改写为 psycopg2（F234）。"""
     from app.core.database import _to_sync_url
     assert _to_sync_url("postgresql+psycopg2://user@host/db") == "postgresql+psycopg2://user@host/db"
-    assert _to_sync_url("postgresql+asyncpg://user@host/db") == "postgresql+asyncpg://user@host/db"
+    assert _to_sync_url("postgresql+asyncpg://user@host/db") == "postgresql+psycopg2://user@host/db"
+    assert _to_sync_url("postgres+asyncpg://user@host/db") == "postgresql+psycopg2://user@host/db"
 
 
 def test_to_sync_url_sqlite_unchanged():

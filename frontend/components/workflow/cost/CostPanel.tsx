@@ -88,7 +88,9 @@ export function CostPanel({
     }
   };
 
-  const budget = data?.budgets.find((b) => b.scope === 'workflow') ?? null;
+  // F232：按 usageScope 选择预算 —— workflow_runs 看 workflow 作用域，
+  // chat_sessions/all 只由项目级预算承载（否则切换口径后项目预算不可见）。
+  const budget = data?.budgets.find((b) => b.scope === (projectBasis ? 'project' : 'workflow')) ?? null;
   const used = data?.cost_total_micro_usd ?? null;
   const ratio = budget && used != null && budget.threshold_micro_usd > 0
     ? Math.min(1, used / budget.threshold_micro_usd)

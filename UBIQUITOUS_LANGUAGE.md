@@ -365,6 +365,11 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **订阅规则 (Notification subscription)** | 项目级通知出站订阅（ADR-0356）：`workflow_notification_subscriptions`——可选 workflow 过滤 × 事件类型/严重程度词表过滤（空集=全部）× channel 词表（webhook 唯一可投递；email_digest 登记未实现 typed 拒收）× 每项目上限 20 条 × 密钥 SHA-256 digest 落库（明文仅创建/轮换回吐一次）。匹配矩阵 = enabled ∧ handshake=verified ∧ webhook，再过滤三维；非归属访问一律 404。 | 入站 webhook（那是 0115 触发钩——方向相反）、推送订阅（无 WebSocket 面） |
 | **投递记录 (Notification delivery)** | 出站投递账本行（ADR-0356）：`workflow_notification_deliveries`——`(subscription_id, notification_id, chain_seq)` 唯一索引即幂等锚（fanout 恒 chain 0=同一事件对同一订阅自动至多一次）× **append-only 账本**（手动重投追加 chain_seq+1 新行，前行审计绝不改写；被取代行转 superseded 终态）× 状态机 pending→delivering→success/retrying/failed/superseded × `attempt_count` 上限 5 × 指数退避 30s×4^(n-1)（celery countdown 链式自我重投——仓内无 beat）× 原因码词表（ok/http_error/timeout/connection_error/disabled/row_missing/url_rejected/superseded）× 新鲜在途拒投（DELIVERY_IN_FLIGHT）+ 超龄卡死（120s）重投即恢复路径。 | 入站 deliveries（0115 触发钩账本——重放防御语义不同）、消息队列（行是账不是 broker） |
 | **握手验证 (Webhook handshake)** | 订阅启用门控（ADR-0356）：创建或 url/密钥变更（或从未 verified 的启用请求）时向目标 POST 挑战 `{"type":"workflow_notification_handshake","challenge":"<hex>"}`——**2xx 且回显 challenge** 才置 verified；未过即 failed 且强制禁用（spec 硬约束：握手未通过不启用）。防误投（地址写错/非接收端不至于静默吞事件）与防滥用（不向不声明接收的端点发事件流）双目的。 | 健康检查（一次性语义不同——握手是启用的前置门）、CAPTCHA（无人机校验语义） |
+| **在途租约 (Delivery lease)** | `delivering` 行的在途占用凭证（ADR-0359 WP1）：认领即提交（`deliver_one` 认领 UPDATE 后立即 commit——租约可持久，崩溃不回滚成幻影）；租约时长 = `updated_at` 龄 vs `STUCK_DELIVERING_S=120s`（与手动重投超龄判定同源，无独立列）。 | 心跳（无周期续租——发送是连接 5s + 读取 10s 的有界动作）、attempt_count（那是重试次数凭证，不是时间窗） |
+| **租约清扫 (Lease sweep)** | worker 崩溃断链的自动恢复面（ADR-0359 WP1）：`sweep_stuck_deliveries` 把 `delivering ∧ updated_at < now−120s` 的行判「结果未知」→ 条件转移 retrying（原因码 `lease_expired`，既有结果字段不改写）→ 以**同一投递标识**（`X-WebGIS-Delivery-Id` 不变）交既有重试链再投——接收方按标识去重即安全。结果回写是条件 UPDATE（仅行仍在途时落账）：清扫与回写双向交错零覆盖。 | 手动重投（那是换 id 开新链的人为动作）、失败（lease_expired 是「结果未知」，不是已观测到的失败） |
+| **入队失败自愈 (Enqueue-loss self-heal)** | 已入账但首发任务丢失的行的自动补队（ADR-0359 WP3）：`pending ∧ attempt_count=0 ∧ created_at < now−60s ∧ self_heal_count < 3`（迁移 0128 列）→ 先扣预算再入队（入队再失败也计入）；预算耗尽转手动重投。 | 重试链入队失败（retrying 行有 next_attempt_at 账面——不在自愈面）、无限重投（每行上限 3 次） |
+| **投递健康 (Delivery health)** | 每订阅只读体检投影（ADR-0359 WP4）：最近窗口成功率（窗口内无投递 = None，不虚构 100%）× 最近失败原因码 × 滞留投递中行数（与租约清扫同源判定）× 下次重试时间；`GET …/notification-deliveries/health`（项目归属守卫，不含密钥材料）。 | 监控大盘（无时序聚合——窗口是最近 N 条投递）、握手状态（那是订阅启停门，不是投递结果） |
+| **签名固定向量 (Signature test vectors)** | 接收方自测用的固定输入与期望签名（ADR-0359 WP5）：明文密钥 / 时间戳 / 请求体 / 期望 `v1`——仓库参考实现与用户指南的独立 stdlib 示例对同一向量都必须通过（测试提取指南代码块 exec 验证）。 | 示例密钥（向量是测试数据，不得用于真实订阅）、真实凭据 |
 
 ## Python Execution Workbench (ADR-0345 / ADR-0348)
 
@@ -389,6 +394,16 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **审批会签 (Approval countersign)** | N 个不同评审者批准才可进入 approved / 允许发布（ADR-0346 WP6）：active 会签配置（`(domain, target_id)` 部分唯一索引——cancelled 行留账不占位）是唯一事实源；approve = 记账式（每评审者一行，重复批准 typed 409），达阈值才翻转状态；人数不足发布 typed 409（进度 n/N 披露）；单审批语义零变化（无配置 = 既有四动作）。 | 联合签发（无文档签名语义）、多数投票（是「恰 N 个」不是过半） |
 | **评审委派 (Review delegation)** | reviewer 把本评审周期的批准权**转移**给同项目另一 reviewer 授权成员（或 owner）（ADR-0346 WP7）：理由必填、活跃委派唯一、原评审者自批 409（批准权已转移）；被委派者批准计入会签（delegated_by 委派链入账）；撤回 = active→withdrawn 行态翻转（行不删，审计只增不减）。 | 代理投票（无权重语义）、转发（非通知语义）、跨组织评审（边界外——资格锚定同 project） |
 
+## Workflow notification channels (ADR-0361)
+
+| Term | Definition | Aliases to avoid |
+| ---- | ---------- | ---------------- |
+| **渠道适配器 (Channel adapter)** | 每渠道只实现「构造请求」（build_request/probe_request）与「判定响应」（classify）两个动作的对象（`notification_channels/`，ADR-0361 WP3）：零网络 IO——出站统一经既有 `http_post_signed`（make_safe_session 会话）；`CHANNEL_ADAPTERS` 注册表按渠道词表索引，词表与注册表失同步即测试红。 | 渠道客户端（适配器不做连接管理）、webhook 处理器（那是入站面） |
+| **平台加签密钥 (Platform sign key)** | 钉钉/飞书机器人「加签」安全设置的密钥（ADR-0361 WP2）：发送侧必须持明文（HMAC 算法要求），存 `channel_config.sign_key`；视图一律掩码（`SEC****abcd`），任何接口不回显明文。与 webhook 的「摘要即密钥」（digest-as-key）模型并存——自签对称可验、平台加签非对称。 | 加密密钥（无加密语义）、webhook secret（那是自签密钥） |
+| **主机白名单 (Host allowlist)** | IM 渠道目标地址限定各平台官方主机（钉钉 oapi.dingtalk.com / 飞书 open.feishu.cn / 企业微信 qyapi.weixin.qq.com，ADR-0361 WP4）：精确 host 匹配，与既有 SSRF/egress 校验双门串联；白名单外 typed TARGET_URL_REJECTED。 | 域名后缀匹配（是精确 host 不是 suffix）、出站策略（那是 ADR-0202 的另一道门） |
+| **摘要节奏 (Digest cadence)** | 邮件摘要的**正文窗口**定义（ADR-0361 WP5）：daily=UTC 当日零点起、weekly=近 7×24h——不是定时任务（仓内无 beat），每条命中投递行照常走既有 attempt 链，正文为窗口内命中事件的汇总。 | 定时发送（无调度语义）、批量重试（attempt 链语义不变） |
+| **重试链行自愈 (Retry-chain self-heal)** | 「retrying ∧ next_attempt_at 已过期（+60s 余量窗）∧ self_heal 预算未耗尽」行的自动重入队（ADR-0361 WP6，ADR-0359 首发自愈的续篇）：先扣预算再入队、入队再失败也计入、next_attempt_at 同步推进防重复烧预算、失败证据字段不改写。 | 租约清扫（那是 delivering 行的面）、手动重投（预算耗尽后的兜底） |
+
 ## Visual loop closing（ADR-0349）
 
 | 术语 | 定义 | 不混淆 |
@@ -396,6 +411,15 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **自动取景（auto framing）** | 宿主随产品结果下发 `zoom_to_bbox`，由前端地图命令桥执行并回报 ACK；只移动相机，不改 desired view。 | 模型取景建议 `viewport_hint`；用户手动取景 |
 | **收尾豁免（closing exemption）** | 收尾窗口打开后，对产品已组装后的最后一次 `webgis_map_product` 落层调用放行，每回合至多一次（可配）。 | 不是关闭收尾窗口；不覆盖落层以外调用 |
 | **表达修复（expression repair）** | 声明比例圆却落成 fill 时，宿主在有界终验中执行一次 fill→circle 与数值半径修复。 | 不改写用户明确指定的填色/热力表达 |
+
+## StoryMap Tour Editor (ADR-0360)
+
+| 术语 | 定义 | 不混淆 |
+|---|---|---|
+| **导览编辑器 (Tour editor)** | 会话属主在 `/story` 页的可视化导览编辑抽屉（ADR-0360）：章节顺序/增删（按钮 + `Alt+↑/↓` 键盘）、标题/正文/时长、配图（http(s) ≤2048 + 预览）与替代文本（≤512）、可见图层（当前地图图层列表多选 ≤32）、相机关键帧（t 0–1、zoom 0–18、pitch 0–60、bearing ±180、缓动）。保存走**既有**覆盖式规格接口（revision 单调 +1），成功后 GET 回读逐字段比对一致才算保存；422 逐字段回显、草稿保留可重试。入口仅属主可见（owner 令牌，或登录态且当前凭证**成功读取到已保存资产**——GET 与 POST 同挂归属守卫，读取成功即属主实证；compile 兜底不产生证据）；匿名回放只读、播放器行为零变化。 | storymap_author（对话式一次落成的工具面，不冲突）、故事简报面板（ADR-0298 证据化简报，另一数据面）、本地章节编排面板（非编排模式的 localStorage 覆盖面） |
+| **当前视角设为关键帧 (Capture current view)** | 从真实内嵌地图实例读取 center/zoom/pitch/bearing 写入**选中的**相机关键帧（该章无关键帧时新建一枚 t=0 落点帧）；数值范围按后端规格在前端先行校验回显。 | 「跳到这一帧」（反向：关键帧 → 地图 fly_to 预览）、地图接管暂停（播放中手势语义） |
+| **删章级联 (Chapter delete cascade)** | 删除章节时同步清理：该章全部相机关键帧删除；`linked_widgets[].chapter_id` 指向它的摘回默认空串（widget 本体与数据**保留**——widget 数据是只读面）；该章解说词条（audio_narrative）随章同删（章节是解说唯一锚点，无锚即悬空脏数据）。保存前规格自身自洽（关键帧必须引用真实章节）。 | 删除 widget（不做——会毁只读数据）、图层隐藏（visible_layer_ids 是另一机制） |
+| **回读比对 (Read-back verification)** | 保存成功后 GET 规格与发送草稿**逐字段**比对（规范化剥 `asset_revision`/null/缺省差异、两侧同补契约默认），不一致按保存失败处理（草稿保留、错误披露、可重试）；一致才把回读规格写回播放视图。 | 「保存成功即完成」（旧语义的覆盖盲区）、乐观更新（无本地先行落库） |
 
 ## Python 执行工作台 v3（ADR-0354）
 
@@ -406,3 +430,16 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **执行时指纹复核 (Execution-time fingerprint recheck)** | 异步 script_path 运行在认领后、执行前重算工作区脚本指纹与行上 `code_sha256` 比对（ADR-0354 WP2）：不一致 → typed `PYTHON_RUN_FINGERPRINT_MISMATCH` 拒绝执行（不运行被改过的脚本）。inline 代码随内存 payload 不漂移（重算必然一致）；指纹缺席的行诚实放行。 | 代码签名（无身份语义）、审计指纹（同源但复核有拒绝语义） |
 | **产物直接出版 (Direct artifact publish)** | 工作台 GeoJSON 产物经既有出版链出版（ADR-0354 WP5）：`POST /python/runs/{run_id}/publish` 转发 `create_draft` + durable publish job + 血缘补边（`publication:{id}`，inputs=导出 ref + geojson ref）。fresh 会话先离线预演（不落盘）再落最小 spec；已有 spec 不含图层 → typed 422 引导先走制图面板。**出版范围恰为所选产物**：spec 还有其他可投影层 → 422 `PYTHON_PUBLISH_SPEC_HAS_OTHER_LAYERS`（引导地图出版面板选范围）；所选层源失效 → 422 不建任务。表格 / 图表产物 typed 422（无出版按钮）。license 必须由作者显式声明（前端确认表单；后端 `license_unknown` 门与地图出版同一道）。 | 第二套出版流程（不存在——全转发既有链）、导出（download 短时引用 ≠ 对外出版物）、用于制图（生成制图草稿而非出版物）、地图出版面板（多图层范围选择的权威面——工作台入口只出版单个产物） |
 | **轮询恢复 (Polling restore)** | 切 tab / 整页刷新后对在途异步运行的轮询接续（ADR-0354 WP6）：在途清单 `{runId, cellId, sessionId}` 进程内 ref + sessionStorage 双写；挂载时合并恢复——仍 queued/running 以记录自带会话 id 恢复轮询、已终态直接合成结果，两条路径同一数据面（产物经 outputs 端点补齐）；只轮询、不重复提交；完成结果直接落会话缓存（卸载期间完成也不丢）。 | 重新提交（明确禁止）、会话恢复（单元格流跨整页刷新不恢复——模块缓存只覆盖 tab 切换） |
+| **导览站点 (Tour station)** | 受控导览的最小单元（ADR-0357 WP5）：必填 `title` / `narrative` / `center`，可选配图（仅 http(s) 公开图源）与机位（center/zoom/pitch/bearing——越界夹取 zoom [0,18]、pitch [0,60]、bearing [-180,180]，缺省自动补 15/45/0）；1~32 站一次落成会话 StoryMap 资产（`build_tour_spec`），每站一章 + 一枚 t=0 落点关键帧；读取走 `GET /storymap/sessions/{id}/spec`（归属守卫 + `session:read` scope + StoryMapSpec 响应模型）。 | 图层（站点不是地图图层）、章节（chapter 是站点在 spec 中的投影）、POI（无叙事/机位语义） |
+| **取数白名单 (Public fetch allowlist)** | `fetch_external_json` 的主机白名单门（ADR-0357 WP2）：唯一事实源 = kernel `public_data_hosts()`（内置免 Key 公开数据源清单 ∪ `DATA_FABRIC_PUBLIC_HOSTS` 环境扩展，`*.suffix` 通配）；仅 https 且主机在名单内才放行，重定向逐跳过同一道门（白名单外不跟随，跳数帽 5）。默认清单**不扩大**（扩面属运维配置），清单内容被测试逐项钉住——扩大多数必须同时改测试。 | SSRF 私网拒绝（正交且更前置：白名单放行也过不了私网/元数据门）、fake-ip 豁免清单（同一数据源、只服务代理保留段豁免谓词）、egress 策略 allowlist（URL/host 级策略闸，另一层） |
+
+## Python 执行工作台 v4（ADR-0358）
+
+| 术语 | 定义 | 不混淆 |
+|---|---|---|
+| **排队行续租 (Queued-row lease renewal)** | 仍在进程内 FIFO 队列里未出队的运行行的租约保活（ADR-0358 WP1；R3-2 修复）：每会话一个续租 task（宽限期 1/3 周期），条件 UPDATE（仅 `status='queued'`）把 `lease_until` 推到 now+宽限期。队列空即退出、enqueue 再启；task 取消直接上抛（不吞取消）；进程退出即停 → 行按既有宽限期被他实例收敛。修复「多实例下他实例清扫器把排队行扫成 EXECUTOR_LOST」。 | 等待环心跳（只覆盖已出队、等跨实例锁的行——两段接力口径）、孤儿清扫（宽限期本身不变长）、看门狗续锁（那是 python_exec_session_locks 的续约） |
+| **环境锁 (Environment lock)** | 一次运行**实际 import** 的第三方包与版本的固化（ADR-0358 WP2）：数据源 = 沙箱内省的 sys.modules 差集 + importlib.metadata 版本（帽 100），落 `python_exec_runs.env_lock`；可查看 / 复制；再次运行可 `verify_env_lock_run_id` 引用持锁运行做只读校验（缺失 / 版本不符逐项列出，`PYTHON_ENV_LOCK_MISMATCH` 拒绝）。内省缺席 typed 422 不伪造锁。**只读，绝不安装。** | 环境声明（那是提交前的声明检查）、锁文件格式（不导出 pip格式文件——只在界面查看/复制）、包管理器（无安装接口） |
+| **运行对比 (Run comparison)** | 两次运行的结构化差异只读投影（ADR-0358 WP3）：脚本指纹（相等且非空才 same）、输入引用、产物清单、变量摘要（名/类型层面）、导入包（名/版本层面）、耗时 delta。`GET /runs/{a}/compare/{b}` 双 get_run_row 会话域守卫。 | 审计日志比对（不比较输出文本）、diff 工具（无代码文本可比——原文不落库）、state 面板（那是单运行投影） |
+| **回放草稿 (Replay draft)** | 历史运行 → 只读运行草稿（ADR-0358 WP4）：带入原脚本 / 输入引用 / 环境声明，**不建行、不自动执行**；用户确认后提交并携带 `replay_of` → 新运行记录落 `replay_of_run_id` 标注来源。代码来源三级如实披露：工作区脚本（服务端读文件）→ 本机草稿记忆（工作台 inline 运行提交时本机记住 run_id→代码；横幅注明「取自本机」）→ 诚实空码格（inline 原文未落库且本机无记忆）。 | 重新运行（回放零副作用）、代码落库（隐私口径不变）、模板 / 参数化（草稿是普通单元格） |
+| **依赖图预览 (Dependency graph preview)** | 单元格流 → 另存工作流将生成的步骤与依赖边的只读投影（ADR-0358 WP5）：与 `save_flow_as_workflow` 共用同一 AST 推导（`preview_flow_graph`）；前端原生 SVG 呈现，节点键盘可达（↑↓/Home/End + aria）。动态 globals / eval 无法静态捕获的口径不变。 | 工作流保存（preview 不落库不校验 DAG）、运行记录血缘（那是 publication 链）、变量查看器（那是 state 面板） |
+| **本地草稿 (Local draft)** | 未保存单元格草稿的浏览器本地存储（ADR-0358 WP6）：按会话键控（`geoagent-python-workbench-drafts:{sid}`）、帽 30 格 / 256KB（超帽丢最旧）、可清除；整页刷新后恢复并横幅披露（服务器历史仍是权威视图）。会话未选中时仅当**恰一个**会话有草稿才恢复（横幅注明来源会话；多会话不猜）。恢复守卫不覆盖用户已输入内容。 | 模块缓存（tab 切换面）、sessionStorage 在途清单（轮询恢复面）、运行历史（服务器权威视图） |

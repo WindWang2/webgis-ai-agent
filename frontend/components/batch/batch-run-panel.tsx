@@ -143,6 +143,7 @@ export function BatchRunPanel({ ownerToken, sessionId }: BatchRunPanelProps) {
   const [retryNote, setRetryNote] = useState<string | null>(null);
 
   const parsed = useMemo(() => parseChildList(listText), [listText]);
+  const effectiveSessionId = (sessionId ?? '').trim();
   const parsedAxes = useMemo(
     () =>
       axes.map((axis) => ({
@@ -161,6 +162,7 @@ export function BatchRunPanel({ ownerToken, sessionId }: BatchRunPanelProps) {
   const formValid =
     modelSlug.trim() !== '' &&
     projectId.trim() !== '' &&
+    effectiveSessionId !== '' &&
     (mode === 'list'
       ? parsed.rows.length > 0 && parsed.errors.length === 0
       : axesValid);
@@ -168,7 +170,7 @@ export function BatchRunPanel({ ownerToken, sessionId }: BatchRunPanelProps) {
   const buildRequest = (): BatchRunRequest => ({
     model_slug: modelSlug.trim(),
     project_id: projectId.trim(),
-    source_session_id: sessionId ?? '',
+    source_session_id: effectiveSessionId,
     expand_mode: expandMode,
     failure_policy: failurePolicy,
     max_concurrency: clamp(maxConcurrency, 1, MAX_CONCURRENCY),

@@ -31,7 +31,7 @@ import hashlib
 import re
 import struct
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 # ── 支持词表 ────────────────────────────────────────────────────────────
 SUPPORT_FULL = "supported"
@@ -540,6 +540,146 @@ def _verify_pdf(data: bytes) -> Tuple[ArtifactCheckRow, ...]:
 #: 图形原始字节探测（防把 HTML 错误页当产物入库）。
 _MAGIC_BYTES_MAX = 4 * 1024 * 1024
 
+# ── 产物证据信任词表（F257）─────────────────────────────────────────────
+#: 服务端导出产物：字节从 exports 目录读取，并与同代 receipt/manifest
+#: 的 revision/format/fingerprint/checksum 对账通过。
+TRUST_SERVER_EXPORT = "server_export"
+#: 调用方自报字节：只做了结构实测，未与真实导出绑定 —— 不得升 verified。
+TRUST_CALLER_ASSERTED = "caller_asserted"
+
+#: 服务端回执对账检查名（封闭词表；供审计/测试断言）。
+_RECEIPT_CHECKS_MAX = 12
+
+
+def normalize_export_format(value: Any) -> str:
+    """格式词归一（jpg → jpeg；小写去空白）。"""
+    fmt = str(value or "").strip().lower().lstrip(".")
+    return "jpeg" if fmt == "jpg" else fmt
+
+
+def _int_or_none(value: Any) -> Optional[int]:
+    if isinstance(value, bool):
+        return None
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def reconcile_export_artifact_receipt(
+    verification: ArtifactVerification,
+    *,
+    format_: str,
+    revision: int,
+    fingerprint: str,
+    receipt: Optional[Dict[str, Any]] = None,
+    manifest: Optional[Dict[str, Any]] = None,
+    filename: str = "",
+    server_checksum: str = "",
+) -> Dict[str, Any]:
+    """产物实测 ↔ 服务端导出 receipt/manifest 对账（F257，纯函数）。
+
+    只有**同时满足**下列条件才返回 ``trust=server_export``：
+
+    - receipt 在场，format / revision 与冻结代次一致（fingerprint 在场时
+      也必须一致）；
+    - 服务端 exports 文件 checksum 与 receipt / manifest / 本次实测
+      checksum 全部一致；
+    - manifest 在场时其 revision / fingerprint / format / filename 不矛盾。
+
+    任一条件不满足 → ``trust=caller_asserted``（客户端字节只能自证，
+    不得进入 verified 证据）。缺席的可选字段（旧 receipt 无 checksum /
+    fingerprint）不虚构失败，但已提供就必须一致。
+    """
+    fmt = normalize_export_format(format_)
+    rev = _int_or_none(revision) or 0
+    fp = str(fingerprint or "")[:96]
+    server_cs = str(server_checksum or "")[:80]
+    artifact_cs = str(
+        verification.get("checksum")
+        if isinstance(verification, dict)
+        else getattr(verification, "checksum", "")
+        or ""
+    )[:80]
+    checks: List[Dict[str, Any]] = []
+
+    def _check(name: str, ok: bool, detail: Optional[Dict[str, Any]] = None) -> None:
+        checks.append({
+            "check": name,
+            "ok": bool(ok),
+            "detail": detail or {},
+        })
+
+    receipt_dict = receipt if isinstance(receipt, dict) else None
+    _check("receipt_present", receipt_dict is not None)
+    if receipt_dict is not None:
+        r_fmt = normalize_export_format(receipt_dict.get("format"))
+        _check("receipt_format", r_fmt == fmt,
+               {"expected": fmt, "actual": r_fmt[:32]})
+        r_rev = _int_or_none(receipt_dict.get("revision"))
+        _check("receipt_revision", r_rev == rev,
+               {"expected": rev, "actual": r_rev})
+        r_fp = str(
+            receipt_dict.get("fingerprint")
+            or receipt_dict.get("mapspec_fingerprint") or ""
+        )[:96]
+        if r_fp:
+            _check("receipt_fingerprint", r_fp == fp,
+                   {"expected": fp[:32], "actual": r_fp[:32]})
+        r_cs = str(receipt_dict.get("checksum") or "")[:80]
+        if r_cs:
+            _check("receipt_checksum", bool(server_cs) and r_cs == server_cs,
+                   {"expected": server_cs[:32], "actual": r_cs[:32]})
+        r_name = str(receipt_dict.get("filename") or "")[:96]
+        if r_name and filename:
+            _check("receipt_filename", r_name == str(filename)[:96],
+                   {"expected": str(filename)[:96], "actual": r_name})
+
+    _check("server_artifact_checksum",
+           bool(server_cs) and bool(artifact_cs) and server_cs == artifact_cs,
+           {"server": server_cs[:32], "artifact": artifact_cs[:32]})
+
+    manifest_dict = manifest if isinstance(manifest, dict) else None
+    if manifest_dict is not None:
+        m_cs = str(manifest_dict.get("checksum") or "")[:80]
+        if m_cs:
+            _check("manifest_checksum",
+                   bool(server_cs) and m_cs == server_cs,
+                   {"expected": server_cs[:32], "actual": m_cs[:32]})
+        m_rev = manifest_dict.get("mapspec_revision")
+        if m_rev is not None:
+            m_rev_i = _int_or_none(m_rev)
+            _check("manifest_revision", m_rev_i == rev,
+                   {"expected": rev, "actual": m_rev_i})
+        m_fp = str(manifest_dict.get("mapspec_fingerprint") or "")[:96]
+        if m_fp:
+            _check("manifest_fingerprint", m_fp == fp,
+                   {"expected": fp[:32], "actual": m_fp[:32]})
+        m_fmt = normalize_export_format(
+            manifest_dict.get("format")
+            or ((manifest_dict.get("export") or {}).get("format")
+                if isinstance(manifest_dict.get("export"), dict) else "")
+        )
+        if m_fmt:
+            _check("manifest_format", m_fmt == fmt,
+                   {"expected": fmt, "actual": m_fmt[:32]})
+        m_name = str(manifest_dict.get("filename") or "")[:96]
+        if m_name and filename:
+            _check("manifest_filename", m_name == str(filename)[:96],
+                   {"expected": str(filename)[:96], "actual": m_name})
+
+    binding_ok = all(c["ok"] for c in checks)
+    return {
+        "trust": TRUST_SERVER_EXPORT if binding_ok else TRUST_CALLER_ASSERTED,
+        "binding_ok": binding_ok,
+        "checks": checks[:_RECEIPT_CHECKS_MAX],
+        "receipt_ref": str(
+            (receipt_dict or {}).get("ref")
+            or (f"ref:export/{filename}" if filename else "")
+        )[:200],
+        "filename": str(filename or "")[:200],
+    }
+
 
 def verify_export_artifact(
     format_: str, data: bytes, *, require_nonblank: bool = False,
@@ -609,10 +749,14 @@ __all__ = [
     "LIMITATION_INHERENT",
     "LOSS_REAL",
     "DELIVERY_FORMATS",
+    "TRUST_SERVER_EXPORT",
+    "TRUST_CALLER_ASSERTED",
     "FormatSupportRow",
     "ArtifactCheckRow",
     "ArtifactVerification",
     "format_support_rows",
+    "normalize_export_format",
     "verify_export_artifact",
+    "reconcile_export_artifact_receipt",
     "preview_export_checks",
 ]

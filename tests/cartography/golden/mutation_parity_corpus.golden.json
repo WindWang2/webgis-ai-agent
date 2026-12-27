@@ -4796,7 +4796,7 @@
     "correction_hint": "该意图会引入无效的 source 引用或非法 stops，已拒绝；last-known-good MapSpec 保持不变。",
     "has_mapspec": false,
     "layer_ids": [],
-    "message": "MapSpec 校验失败: scene.terrain references missing raster-dem source 'no-such-dem'",
+    "message": "MapSpec 校验失败: scene.terrain references missing raster-dem source 'no-such-dem'; no raster-dem source exists in the spec yet — register one first (e.g. webgis_layer_upsert with inline source {type: raster-dem, tiles: [...]}; the derived source id is '<layer-id>-source' unless the source object carries an explicit id)",
     "origin": "agent",
     "success": false
    },

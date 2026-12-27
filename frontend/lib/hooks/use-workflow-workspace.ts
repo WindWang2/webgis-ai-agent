@@ -56,6 +56,9 @@ import { useHudStore } from '@/lib/store/useHudStore';
 
 export const RUN_POLL_INTERVAL_MS = 3000;
 export const RUN_POLL_MAX = 40;
+/** F275：短时预算（RUN_POLL_MAX × RUN_POLL_INTERVAL_MS）用尽后转低频续轮询，
+ *  不再直接停摆（长运行此前在 120s 后永远停在 running 状态）。 */
+export const RUN_POLL_SLOW_INTERVAL_MS = 15_000;
 
 export type WorkspaceView = 'project' | 'workflow' | 'editor' | 'run' | 'compare';
 
@@ -168,6 +171,9 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
   const compareAbort = useRef<AbortController | null>(null);
   const editorAbort = useRef<AbortController | null>(null);
   const editorGen = useRef(0);
+  /** F231/F275：编辑器保存在飞序号 —— 切换项目/工作流后的迟到响应不得
+   *  覆盖新编辑器状态，也不得清除新一次保存的 busy/错误态。 */
+  const editorSaveSeq = useRef(0);
   const actionLock = useRef(false);
   const actionEpoch = useRef(0);
   const selectedProjectIdRef = useRef('');
@@ -326,24 +332,37 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
   const saveEditor = useCallback(
     async (graph: WorkflowGraph, name: string): Promise<boolean> => {
       if (!selectedProjectId || !selectedWorkflowId) return false;
+      // F231/F275: bind the save response to the project/workflow/editor
+      // generation it was issued for. Switching project/workflow (or starting
+      // a newer save) while this request is in flight makes the response stale.
+      const projectId = selectedProjectId;
+      const workflowId = selectedWorkflowId;
+      const gen = editorGen.current;
+      const saveSeq = ++editorSaveSeq.current;
+      const isCurrent = () =>
+        mounted.current
+        && saveSeq === editorSaveSeq.current
+        && gen === editorGen.current
+        && selectedProjectIdRef.current === projectId
+        && selectedWorkflowIdRef.current === workflowId;
       setEditorSaveBusy(true);
       setEditorSaveError(null);
       setEditorSaveConflict(false);
       try {
         // P3-5：条件修订发布（base_revision 过期 → 409 → 冲突提示）。
         const updated = editorVersion >= 1
-          ? await saveWorkflowRevision(
-              selectedProjectId, selectedWorkflowId, { name, graph }, editorVersion)
-          : await saveWorkflowDraft(selectedProjectId, selectedWorkflowId, { name, graph });
-        if (!mounted.current) return false;
+          ? await saveWorkflowRevision(projectId, workflowId, { name, graph }, editorVersion)
+          : await saveWorkflowDraft(projectId, workflowId, { name, graph });
+        if (!isCurrent()) return false;
         setEditorWorkflow(updated);
-        // 列表摘要（version/step_count）best-effort 刷新。
-        const list = await fetchProjectWorkflows(selectedProjectId, { forceRefresh: true })
+        // 列表摘要（version/step_count）best-effort 刷新；仅当仍停留在同一项目
+        // 时写回列表（否则旧项目的摘要会覆盖新项目的列表）。
+        const list = await fetchProjectWorkflows(projectId, { forceRefresh: true })
           .catch(() => null);
-        if (list && mounted.current) setWorkflows(list);
+        if (list && isCurrent()) setWorkflows(list);
         return true;
       } catch (err: unknown) {
-        if (!mounted.current) return false;
+        if (!isCurrent()) return false;
         if (err instanceof ApiError && err.status === 409) {
           // 有更新版本：另一标签已发布新修订。
           setEditorSaveConflict(true);
@@ -352,7 +371,7 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
         setEditorSaveError(parseApiErrorDetail(err, t('workbench.wfErrSaveWorkflow')));
         return false;
       } finally {
-        if (mounted.current) setEditorSaveBusy(false);
+        if (mounted.current && saveSeq === editorSaveSeq.current) setEditorSaveBusy(false);
       }
     },
     [selectedProjectId, selectedWorkflowId, editorVersion],
@@ -470,7 +489,10 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
     if (!selectedProjectId || !selectedRunId) return;
     if (!isActiveRunStatus(runDetail?.status)) return;
     if (typeof document !== 'undefined' && document.hidden) return;
-    if (pollCount.current >= RUN_POLL_MAX) return;
+    // F275：短时预算用尽后不停止轮询，转低频续轮询直到终态/离开视图。
+    const interval = pollCount.current >= RUN_POLL_MAX
+      ? RUN_POLL_SLOW_INTERVAL_MS
+      : RUN_POLL_INTERVAL_MS;
 
     pollTimer.current = setTimeout(() => {
       pollCount.current += 1;
@@ -485,7 +507,7 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
         .finally(() => {
           setPollTick((tick) => tick + 1);
         });
-    }, RUN_POLL_INTERVAL_MS);
+    }, interval);
 
     return () => {
       if (pollTimer.current) clearTimeout(pollTimer.current);
@@ -506,7 +528,6 @@ export function useWorkflowWorkspace(): UseWorkflowWorkspaceResult {
       if (document.hidden) return;
       if (!selectedProjectId || !selectedRunId) return;
       if (!isActiveRunStatus(runDetail?.status)) return;
-      if (pollCount.current >= RUN_POLL_MAX) return;
       const ac = new AbortController();
       runAbort.current = ac;
       const gen = runGen.current;

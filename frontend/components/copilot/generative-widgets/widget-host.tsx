@@ -13,6 +13,7 @@ import { useT } from '@/lib/i18n/useT';
 import type { WidgetSpec } from '@/lib/copilot/affordance';
 import { WIDGET_KINDS } from '@/lib/copilot/affordance';
 import { HistogramSliderWidget } from './histogram-slider';
+import { McdaWeightsWidget } from './mcda-weights';
 import { SwipeCompareWidget } from './swipe-compare';
 import { CandidatePickerWidget } from './candidate-picker';
 import { SketchBoxWidget } from './sketch-box';
@@ -22,6 +23,7 @@ const WIDGET_REGISTRY: Record<
   ComponentType<{ spec: WidgetSpec; onReply?: (value: unknown) => void }>
 > = {
   histogram_slider: HistogramSliderWidget,
+  mcda_weights: McdaWeightsWidget,
   swipe_compare: SwipeCompareWidget,
   candidate_picker: CandidatePickerWidget,
   sketch_box: SketchBoxWidget,
@@ -32,6 +34,7 @@ const KIND_LABEL_KEYS: Record<WidgetSpec['kind'], string> = {
   swipe_compare: 'kindSwipe',
   candidate_picker: 'kindCandidate',
   sketch_box: 'kindSketchBox',
+  mcda_weights: 'kindMcdaWeights',
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -82,6 +85,14 @@ function hasRenderablePayload(spec: WidgetSpec): boolean {
       );
     case 'sketch_box':
       return typeof payload.prompt === 'string';
+    case 'mcda_weights':
+      return (
+        Array.isArray(payload.factors) &&
+        payload.factors.length > 0 &&
+        payload.factors.every(
+          (f) => isRecord(f) && typeof f.name === 'string' && isFiniteNumber(f.weight),
+        )
+      );
     default:
       return false;
   }

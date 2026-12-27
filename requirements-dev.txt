@@ -20,14 +20,14 @@ jsonschema>=4.26.0
 # 类型契约回归会通过当前解释器运行 mypy（正/负 fixture）；backend lane
 # 也必须显式安装，不能依赖 quality job 的独立工具环境。保持已验证的
 # 2.3 minor 线，与 production.yml 的工具 pin（2.3.1）同步评审。
-mypy>=2.4.1,<2.5
+mypy>=2.5.0,<2.6
 
 # In-memory Redis fake for unit tests (tests/test_async_session_data.py 等使用)
 fakeredis[lua]>=2.41.0
 
 # Excel parsing for local stats / yearbook ingest tests
 openpyxl>=3.1.5
-python-calamine>=0.10.0
+python-calamine>=0.11.0
 
 # 与 requirements.txt / requirements.lock 同步，避免 CI 约束安装冲突。
-pypdf>=7.3.1,<7.4  # WeasyPrint 70 ObjStm 页对象结构化读取（test_report_service_vector_svg）；与 requirements.txt 同窗
+pypdf>=7.4.2,<7.5  # WeasyPrint 70 ObjStm 页对象结构化读取（test_report_service_vector_svg）；与 requirements.txt 同窗

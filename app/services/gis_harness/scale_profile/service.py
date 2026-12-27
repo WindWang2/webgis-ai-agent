@@ -41,6 +41,7 @@ from app.lib.cartography.multiscale.profile import (
     ScaleRepresentationProfile,
     SourceRevision,
     UserScaleOverride,
+    profile_fingerprint,
     representation_windows_of_profile,
     to_mapspec_layer_block,
     validate_profile,
@@ -487,13 +488,41 @@ async def apply_scale_representation(
     ctx, result = await _build_profile(
         session_id, layer_target, keep_ranks=keep_ranks,
         overrides=_parse_overrides(overrides))
+    profile = result.profile
+    # F269：请求语义指纹（源修订 + 带计划 + 覆盖参数 + 内容）—— partial
+    # 回执据此校验；语义变化时绝不复用旧 ref（否则旧 ref 被写入新内容指纹）。
+    request_fp = profile_fingerprint(profile)
+    artifact_fps = {
+        tier: _fc_content_fingerprint(gen.feature_collection)
+        for tier, gen in result.artifacts.items()
+    }
     # 断点续链（评审 R1-P2-3）：同 op_id 的 partial 回执携带已提交 slot
     # 与已存工件 ref —— 重放复用（不重跑已提交 intent、不产孤儿 ref）。
     partial = await _find_receipt(session_id, op_id, statuses=("partial",))
+    if partial is not None:
+        partial_req_fp = str(partial.get("request_fingerprint") or "")
+        mismatch = bool(partial_req_fp) and partial_req_fp != request_fp
+        partial_art_fps = partial.get("artifact_fingerprints")
+        if not mismatch and isinstance(partial_art_fps, dict):
+            for tier, fp in artifact_fps.items():
+                stored_fp = str(partial_art_fps.get(tier) or "")
+                if stored_fp and stored_fp != fp:
+                    mismatch = True
+                    break
+        if mismatch:
+            return {
+                "status": "error",
+                "code": "resume_request_mismatch",
+                "error": "resume request semantics changed（partial 回执基于"
+                         "不同 profile/参数；不得复用旧工件 ref）",
+                "operation_id": op_id,
+                "committed_slots": int(partial.get("committed_slots") or 0),
+                "request_fingerprint": request_fp,
+                "partial_request_fingerprint": partial_req_fp or None,
+            }
     resume_slots = int(partial.get("committed_slots") or 0) if partial else 0
     resume_refs = partial.get("artifact_refs") if partial else None
     resume_source_ids = partial.get("artifact_source_ids") if partial else None
-    profile = result.profile
     if not result.artifacts:
         # 平凡计划（无取舍无简化）：落声明但不产工件（诚实 no-op commit）
         profile2 = profile
@@ -600,6 +629,8 @@ async def apply_scale_representation(
                 "chain_revision": chain_rev,
                 "artifact_refs": {t: r[0] for t, r in ref_map.items()},
                 "artifact_source_ids": {t: r[1] for t, r in ref_map.items()},
+                "request_fingerprint": request_fp,
+                "artifact_fingerprints": artifact_fps,
                 "error": res.error_msg or (
                     "superseded: MapSpec revision moved during apply"),
                 "at": round(time.time(), 3),
@@ -633,6 +664,8 @@ async def apply_scale_representation(
         "mapspec_revision": int(res.mutation_revision) if res else None,
         "bands": _band_preview_rows(profile2),
         "artifact_refs": {t: r[0] for t, r in ref_map.items()},
+        "artifact_source_ids": {t: r[1] for t, r in ref_map.items()},
+        "request_fingerprint": request_fp,
         "source_untouched": profile2.source.ref,
         "classification_basis": profile2.classification_basis,
         "semantic_checks": [c.model_dump() for c in profile2.semantic_checks],

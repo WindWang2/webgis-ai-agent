@@ -285,14 +285,33 @@ class _CancelWatchdog:
     def _heartbeat(self) -> None:
         try:
             with self._session_factory() as db:
-                DurableJobStore.heartbeat_sync(
+                ok = DurableJobStore.heartbeat_sync(
                     db, self._job_id,
                     worker_id=self._worker_id, attempt=self._attempt,
                 )
                 db.commit()
-            self.heartbeats += 1
         except Exception:
             logger.warning("[jobs] heartbeat failed job_id=%s", self._job_id, exc_info=True)
+            # F250(c): 心跳失败 = 租约可能已失效（或即将过期被接管）；
+            # 不能只记日志让旧执行体继续产生副作用 —— 立即点燃取消 token，
+            # 下一个 checkpoint/ensure_not_cancelled 在副作用前退出。
+            self._cancel_lost_lease("heartbeat failed")
+            return
+        if not ok:
+            logger.warning(
+                "[jobs] heartbeat rejected (lease lost) job_id=%s worker=%s attempt=%s",
+                self._job_id, self._worker_id, self._attempt,
+            )
+            self._cancel_lost_lease("lease lost")
+            return
+        self.heartbeats += 1
+
+    def _cancel_lost_lease(self, reason: str) -> None:
+        if self._token.cancelled:
+            return
+        self._token.cancel(f"lease lost: {reason}")
+        logger.info("[jobs] cancel token fired after %s job_id=%s",
+                    reason, self._job_id)
 
     def _run(self) -> None:
         last_heartbeat = time.monotonic()

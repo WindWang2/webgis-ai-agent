@@ -66,6 +66,7 @@ export const DEFAULT_COMPONENT_ANCHOR: Record<string, ChromeAnchor> = {
   // G46：联合探索图表控件（与 backend registry defaultPosition top-left 同表；
   // 缺行 → resolver 落 'none' 静默隐藏）。
   exploration_chart_panel: 'top-left',
+  param_slider: 'bottom-right',
 };
 
 /** 解析后的 normalized 组件模型（live 渲染与导出共同消费）。 */

@@ -1,0 +1,86 @@
+{
+ "base": "origin/master",
+ "branches": [
+  "zcode/p1-local-ready-backend-lane-20261222-5b4e8b45",
+  "origin/zcode/p4-notification-channels-im-email-20261222-5b4e8b45"
+ ],
+ "ok": true,
+ "checked": [
+  {
+   "axis": "migration_same_file",
+   "severity": "clear",
+   "items": []
+  },
+  {
+   "axis": "migration_sequence_collision",
+   "severity": "clear",
+   "items": []
+  },
+  {
+   "axis": "migration_forked_down",
+   "severity": "clear",
+   "items": []
+  },
+  {
+   "axis": "registry_id_collision",
+   "severity": "clear",
+   "items": []
+  },
+  {
+   "axis": "algorithm_id_collision",
+   "severity": "clear",
+   "items": []
+  },
+  {
+   "axis": "capability_id_collision",
+   "severity": "clear",
+   "items": []
+  },
+  {
+   "axis": "shared_single_writer",
+   "severity": "clear",
+   "items": []
+  },
+  {
+   "axis": "shared_regenerate",
+   "severity": "clear",
+   "items": []
+  },
+  {
+   "axis": "allocator_collision",
+   "severity": "clear",
+   "items": []
+  },
+  {
+   "axis": "coordinated_cochange",
+   "severity": "clear",
+   "items": []
+  },
+  {
+   "axis": "events_vocabulary",
+   "severity": "clear",
+   "items": []
+  },
+  {
+   "axis": "api_route_cochange",
+   "severity": "clear",
+   "items": []
+  },
+  {
+   "axis": "frontend_contract_cochange",
+   "severity": "clear",
+   "items": []
+  }
+ ],
+ "unknown": [],
+ "not_checked": [
+  {
+   "axis": "semantic_api_breaking",
+   "reason": "跨分支函数签名/路由语义 breaking 需要语言级语义分析；V2 api_compat 快照在合并后 master 上兜底"
+  },
+  {
+   "axis": "runtime_behavior_conflicts",
+   "reason": "运行时行为冲突（算法数值/并发语义）只能靠合并后的 integration lane 捕获"
+  }
+ ]
+}

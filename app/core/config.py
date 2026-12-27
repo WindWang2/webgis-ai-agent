@@ -137,10 +137,11 @@ class Settings(BaseSettings):
     # 保持默认。当前签发路径均写入 type+ver（access TTL 30min）。
     JWT_REJECT_LEGACY_TOKENS: bool = True
 
-    # #2388 M1：raster/terrain ``?token=`` query 日落开关。默认 False = 观测期
-    # （接受并打点）；指标归零后运维置 true，拒绝 query 明文 owner_token，
-    # 仅保留 X-Session-Token 头与 exp/sig 签名 URL。
-    OWNER_TOKEN_QUERY_REJECT: bool = False
+    # #2388 M1 / F288：raster/terrain ``?token=`` query 日落开关。默认 True =
+    # 拒绝 query 明文 owner_token（仅保留 X-Session-Token 头与 exp/sig 签名
+    # URL），避免凭证明文进入访问日志/浏览器历史/Referer；需要过渡兼容的
+    # 部署显式设 false（观测期），并依赖 nginx $request_no_query 日志剥离。
+    OWNER_TOKEN_QUERY_REJECT: bool = True
 
     # #2388 M3：optional 认证对「出示了 Bearer 但校验失败」的行为。
     # True（默认）→ 401（与 with_version 强一致）；False → 旧软降级匿名。
@@ -565,7 +566,8 @@ class Settings(BaseSettings):
             # CONFIG-01：生产环境禁止 sqlite —— 文件型 DB 无并发/无 HA，且
             # 默认 ./data/webgis.db 在容器内不可靠。必须用 Postgres。
             # 显式驱动形态（postgresql+psycopg2:// / postgresql+asyncpg:// 等）
-            # 由 _to_sync_url/_to_async_url 支持，生产门禁同样接受。
+            # 由 _to_sync_url/_to_async_url 支持：asyncpg 在同步侧被规范化为
+            # psycopg2（F234），生产门禁同样接受。
             _db_scheme = self.DATABASE_URL.split("://", 1)[0]
             if not (
                 _db_scheme in ("postgresql", "postgres")

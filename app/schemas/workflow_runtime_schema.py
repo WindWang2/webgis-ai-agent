@@ -40,10 +40,13 @@ class PublishRequest(BaseModel):
     """POST /workflow-runtime/packages/{package_id}/publish 请求体。"""
 
     model_config = ConfigDict(
-        json_schema_extra={"examples": [{"version": "1.0.0"}]}
+        json_schema_extra={"examples": [{"version": "1.0.0", "project_id": ""}]}
     )
 
     version: str = Field(min_length=1, max_length=16)
+    #: R5 F248：发布作用域必须与注册作用域一致（空串 = 未归属项目）；
+    #: 非空项目由路由校验写权限，杜绝跨项目批量改发布态。
+    project_id: str = Field(default="", max_length=255)
 
 
 class InstantiateRequest(BaseModel):

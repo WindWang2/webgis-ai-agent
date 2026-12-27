@@ -522,6 +522,28 @@
       }
     },
     {
+      "type": "param_slider",
+      "variants": [
+        "default"
+      ],
+      "defaultVariant": "default",
+      "defaultPosition": "bottom-right",
+      "category": "analysis.param_slider",
+      "runtimeStatus": "native",
+      "rendererRequired": true,
+      "rendererSupport": [
+        "interactive"
+      ],
+      "exporterSupport": [],
+      "semanticRole": "statistics",
+      "deprecated": false,
+      "deprecatedBy": "",
+      "preview": {
+        "glyph": "⇄",
+        "accent": "#7c3aed"
+      }
+    },
+    {
       "type": "scale_bar",
       "variants": [
         "minimal",
@@ -1570,6 +1592,13 @@
       "liveEngine": "recharts",
       "exportLevel": "full",
       "selectionLinkage": false
+    },
+    {
+      "id": "parallel_coordinates",
+      "dataShape": "table",
+      "liveEngine": "custom-svg",
+      "exportLevel": "degraded",
+      "selectionLinkage": true
     },
     {
       "id": "pie",

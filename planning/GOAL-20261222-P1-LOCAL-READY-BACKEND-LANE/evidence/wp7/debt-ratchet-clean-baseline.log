@@ -1,0 +1,10 @@
+debt ratchet FAILED — 债务只减不增：
+  x assertless_tests: tests/unit/python_exec/test_runs_queued_lease_renewer.py 2 > baseline 0 (+2)；定位: L164, L429
+  x assertless_tests 总量: 59 > baseline 57 (+2)
+  x unannotated_defs: app/services/python_exec/replay.py 2 > baseline 0 (+2)；定位: L30, L43
+  x unannotated_defs: app/services/python_exec/run_compare.py 5 > baseline 0 (+5)；定位: L19, L24, L35, L44, L61
+  x unannotated_defs: app/services/workflow_runtime/notification_delivery.py 1 > baseline 0 (+1)；定位: L664
+  x unannotated_defs 总量: 1874 > baseline 1866 (+8)
+  x unannotated_defs_pct: 6.95 > baseline 6.93 (+0.02)
+  x dict_str_any: 9477 > baseline 9474 (+3)
+RC=1

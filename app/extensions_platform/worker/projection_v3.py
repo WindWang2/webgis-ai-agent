@@ -114,6 +114,7 @@ def make_worker_provider_class(
     entry: dict[str, Any],
     *,
     stream_budget: Optional[dict[str, Any]] = None,
+    max_output_bytes: Optional[int] = None,
 ) -> type:
     """为握手申报的 worker provider 构造动态代理适配器类。
 
@@ -194,7 +195,13 @@ def make_worker_provider_class(
                     f"(queued > {acquire_timeout}s)"
                 )
             try:
-                return worker_ref.call(f"provider:{source_type}:{method}", kwargs)
+                # F241：宿主代理显式传输出预算（worker 侧已有第一道检查，
+                # client.call 的第二道检查兜底不可信自报）。
+                call_kwargs: dict[str, Any] = {}
+                if max_output_bytes is not None:
+                    call_kwargs["max_output_bytes"] = max_output_bytes
+                return worker_ref.call(
+                    f"provider:{source_type}:{method}", kwargs, **call_kwargs)
             except ExtensionPlatformError as exc:
                 raise _fabric_error_from(exc) from exc
             finally:
@@ -323,7 +330,14 @@ def project_worker_providers(
                 "max_events": min(execution.max_stream_events, host._policy.max_stream_events),
                 "per_frame_max_bytes": execution.max_output_bytes,
             }
-        adapter_cls = make_worker_provider_class(worker, entry, stream_budget=stream_budget)
+        adapter_cls = make_worker_provider_class(
+            worker,
+            entry,
+            stream_budget=stream_budget,
+            max_output_bytes=(
+                execution.max_output_bytes if execution is not None else None
+            ),
+        )
         spec = AdapterSpec(
             canonical=canonical,
             adapter_cls=adapter_cls,

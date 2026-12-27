@@ -35,6 +35,8 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.lib.cartography.component_graph import LEGEND_FAMILY_TYPES
+from app.lib.cartography.export_acceptance import TRUST_CALLER_ASSERTED
+from app.lib.cartography.render_scene import _layer_visible
 
 #: 契约版本（additive 演进）。
 ACCEPTANCE_SCHEMA_VERSION = "cartography_acceptance.v1"
@@ -294,8 +296,9 @@ def _inline_feature_count(source: Any) -> Optional[int]:
 
 
 def _desired_visible(layer: dict[str, object]) -> bool:
-    # 与信封同语义：缺席 ≠ False（MapLibre layout.visibility 默认可见）。
-    return layer.get("visible") is not False
+    # 复用权威可见性 resolver：layout.visibility == "none" 与顶层
+    # visible is False 同为隐藏（MapLibre 缺省可见；脏值照常渲染）。
+    return _layer_visible(layer)
 
 
 def _sources_of(spec: dict[str, object]) -> dict[str, object]:
@@ -1006,6 +1009,22 @@ def _format_item(fmt: str, spec: dict[str, object], *, revision: int,
                      f"{fmt} artifact verified against manifest",
                      observed="receipt present but artifact not re-verified",
                      reason="artifact_not_verified")
+    # F257：调用方自报字节（caller_asserted）不是服务端导出实测证据 ——
+    # 不得升 verified；全部不可信时如实 degraded 披露。
+    trusted_artifacts = [
+        a for a in fmt_artifacts
+        if str(a.get("evidence_trust") or "") != TRUST_CALLER_ASSERTED
+    ]
+    if not trusted_artifacts:
+        evidence.append(_evidence(
+            EVIDENCE_STRUCTURAL, SOURCE_ARTIFACT, revision,
+            "caller_asserted"))
+        return _base(STATUS_DEGRADED, EVIDENCE_STRUCTURAL,
+                     f"{fmt} artifact verified against manifest",
+                     observed="artifact bytes are caller-asserted "
+                              "(not bound to a server export)",
+                     reason="artifact_caller_asserted")
+    fmt_artifacts = trusted_artifacts
     # GOAL-20261129-04：行级 severity 对齐 ArtifactCheckRow 契约 ——
     # warning 级失败是**披露**（如纯几何 PDF 无文本层），不推翻产物结构
     # 有效性；只有 error 级失败才 blocking。旧「任何失败行 → blocking」
@@ -1113,8 +1132,12 @@ def project_acceptance_report(
 
     invalidation = _invalidation_of(work_envelope)
     sources = _sources_of(mapspec)
-    spec_layers = _spec_layers(mapspec)[:MAX_CONTENT_ITEMS]
-    spec_components = _spec_components(mapspec)[:MAX_LAYOUT_ITEMS]
+    all_layers = _spec_layers(mapspec)
+    all_components = _spec_components(mapspec)
+    spec_layers = all_layers[:MAX_CONTENT_ITEMS]
+    spec_components = all_components[:MAX_LAYOUT_ITEMS]
+    layers_truncated = len(all_layers) > MAX_CONTENT_ITEMS
+    components_truncated = len(all_components) > MAX_LAYOUT_ITEMS
 
     obs_layers = _observation_layers_by_id(obs_effective if obs_ok else None)
     obs_components: Dict[str, dict[str, object]] = {}
@@ -1153,8 +1176,50 @@ def project_acceptance_report(
 
     # WP1 加性：缺位必需组件（出版三件套/专题图例）——确定性 spec 面检查，
     # 与组件挂载/布局条目正交（不覆盖任何既有条目）。
+    # F263(b)：必需组件存在性按完整 spec 判定（截断后的前 32 个不能代表
+    # 全量 → 否则第 33 个已启用组件会被误报缺失）；投影预算截断另行
+    # 显式 blocking 披露（见下）。
     items.extend(_required_component_items(
-        mapspec, spec_components, revision=revision))
+        mapspec, all_components, revision=revision))
+
+    # F263(b)：超过投影预算的层/组件不得静默丢弃 —— 显式 blocking 披露，
+    # 否则第 129 层/第 33 组件的阻塞或缺失会从报告里消失。
+    if layers_truncated:
+        items.append(AcceptanceItem(
+            id="content:truncated:layers",
+            check="content_layer_budget",
+            layer_class=LAYER_CONTENT,
+            scope=_bounded_scope(),
+            status=STATUS_BLOCKING,
+            evidence_class=EVIDENCE_DETERMINISTIC,
+            evidence=(_evidence(EVIDENCE_DETERMINISTIC, SOURCE_MAPSPEC,
+                                revision),),
+            expected=f"<= {MAX_CONTENT_ITEMS} layers within acceptance budget",
+            observed=f"{len(all_layers)} layers; only first "
+                     f"{MAX_CONTENT_ITEMS} projected",
+            reason_code="content_layers_truncated",
+            repairability=REPAIR_NONE,
+            suggested_action="reduce_layer_count_or_review_truncated_layers",
+            severity="error",
+        ))
+    if components_truncated:
+        items.append(AcceptanceItem(
+            id="layout:truncated:components",
+            check="layout_component_budget",
+            layer_class=LAYER_LAYOUT,
+            scope=_bounded_scope(),
+            status=STATUS_BLOCKING,
+            evidence_class=EVIDENCE_DETERMINISTIC,
+            evidence=(_evidence(EVIDENCE_DETERMINISTIC, SOURCE_MAPSPEC,
+                                revision),),
+            expected=f"<= {MAX_LAYOUT_ITEMS} components within acceptance budget",
+            observed=f"{len(all_components)} components; only first "
+                     f"{MAX_LAYOUT_ITEMS} projected",
+            reason_code="layout_components_truncated",
+            repairability=REPAIR_NONE,
+            suggested_action="reduce_component_count_or_review_truncated_components",
+            severity="error",
+        ))
 
     for fmt in FORMATS[:MAX_FORMAT_ITEMS]:
         items.append(_format_item(
@@ -1184,6 +1249,10 @@ def project_acceptance_report(
         "frame_observation": bool(frame_ok),
         "export_receipts": len(tuple(export_receipts)),
         "artifact_verifications": len(tuple(artifact_verifications)),
+        "layers_truncated": layers_truncated,
+        "components_truncated": components_truncated,
+        "layers_total": len(all_layers),
+        "components_total": len(all_components),
     }
 
     return AcceptanceReport(

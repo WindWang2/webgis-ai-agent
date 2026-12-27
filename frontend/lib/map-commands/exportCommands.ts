@@ -1,5 +1,5 @@
 import type { CommandEntry, MapCommandResult } from './types';
-import type { ExportRequest } from '@/lib/map-kit/exporter';
+import type { ExportDeps, ExportRequest } from '@/lib/map-kit/exporter';
 import { idleTimeoutWithinWatchdog } from '@/lib/export/highdpi';
 import { devOnly } from '@/lib/utils/logger';
 
@@ -86,6 +86,9 @@ export const exportCommands: Record<string, CommandEntry> = {
           timer?: ReturnType<typeof setTimeout>;
           onRender?: () => void;
         } = {};
+        // F274：看门狗超时必须贯穿到引擎/上传（AbortSignal），否则超时后
+        // 引擎仍会继续上传并发出成功系统消息（队列已 settle 'timeout'）。
+        const abort = new AbortController();
 
         const settle = (result: MapCommandResult) => {
           if (settled) return;
@@ -101,8 +104,31 @@ export const exportCommands: Record<string, CommandEntry> = {
         // the GL context is gone), the queue must not stall forever — same
         // holder pattern as runCameraCommand.
         handles.timer = setTimeout(() => {
+          abort.abort();
           settle({ status: 'failed', error: 'timeout' });
         }, EXPORT_RENDER_TIMEOUT_MS);
+
+        // F274：引擎未消费 signal 时，超时后仍可能调用 setPendingSystemMessage /
+        // addExport —— 包裹 getHudState 在 abort 后抑制迟到副作用，避免
+        // 已返回 timeout 的命令又弹出成功消息/伪造导出记录。
+        const guardedGetHudState = () => {
+          const state = getHudState();
+          return new Proxy(state, {
+            get(target, prop) {
+              if (prop === 'setPendingSystemMessage' || prop === 'addExport') {
+                return (...args: unknown[]) => {
+                  if (abort.signal.aborted) return undefined;
+                  const fn = (target as Record<string, unknown>)[prop as string];
+                  return typeof fn === 'function'
+                    ? (fn as (...a: unknown[]) => unknown).apply(target, args)
+                    : undefined;
+                };
+              }
+              const value = Reflect.get(target, prop, target);
+              return typeof value === 'function' ? value.bind(target) : value;
+            },
+          });
+        };
 
         // F5: 异步 export 必须等 map.once('render') 真正回调完再 settle，否则
         // 连续触发 export 会让后一次在前一次还没合成完时覆盖 canvas。Handler
@@ -137,8 +163,15 @@ export const exportCommands: Record<string, CommandEntry> = {
             // DPI/oversample, vector SVG/PDF generation, layout). Load on demand.
             const { MapExporterEngine } = await import('@/lib/map-kit/exporter');
             if (settled) return;
+            const engineDeps: ExportDeps & { signal?: AbortSignal } = {
+              map,
+              getHudState: guardedGetHudState,
+              idleTimeoutMs: ENGINE_IDLE_TIMEOUT_MS,
+              frozenCanvas,
+              signal: abort.signal,
+            };
             const outcome = await MapExporterEngine.export(
-              { map, getHudState, idleTimeoutMs: ENGINE_IDLE_TIMEOUT_MS, frozenCanvas },
+              engineDeps,
               (params || {}) as ExportRequest,
             );
             if (settled) return;

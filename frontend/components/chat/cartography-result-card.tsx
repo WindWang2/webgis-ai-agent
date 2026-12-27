@@ -159,8 +159,11 @@ export function CartographyResultCard({ result, layerId, onFocus }: Props) {
                 : t('chat.carto.review.needsWork')}
             </span>
           </div>
-          {failedChecks.map((check) => (
-            <p key={`${check.rule}-${check.message}`} className="mt-1 text-caption text-status-critical">
+          {failedChecks.map((check, checkIdx) => (
+            // qa-rep5：rule+message 不构成唯一键——多图层共源时同一
+            // SOURCE_ADDRESSABILITY  finding 逐层重复且文本全同（React
+            // duplicate-key 刷屏 775 条实证）。并入序号保唯一。
+            <p key={`${checkIdx}-${check.rule}-${check.message}`} className="mt-1 text-caption text-status-critical">
               {check.message || check.rule}
             </p>
           ))}

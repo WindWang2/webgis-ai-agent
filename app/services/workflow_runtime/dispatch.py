@@ -26,6 +26,7 @@ from app.contracts.workflow import (
 )
 
 import asyncio
+import contextlib
 import weakref
 import logging
 import os
@@ -246,15 +247,51 @@ class LocalDispatcher:
                 p: i.get("fp", "") for p, i in port_idents.items()},
             session_id=session_id, owner_scope=self.owner_scope)
         engine = self._engine or get_engine()
+        sem = get_slots_semaphore()
+        loop = asyncio.get_running_loop()
+        await sem.acquire()
         global _slots_in_use
-        async with get_slots_semaphore():
-            _slots_in_use += 1
+        _slots_in_use += 1
+        released = False
+
+        def _release_slot() -> None:
+            nonlocal released
+            if released:
+                return
+            released = True
+            global _slots_in_use
+            _slots_in_use -= 1
             try:
-                return await asyncio.to_thread(
-                    _execute_plan_sync, engine, plan, session_id,
-                    self.caller, cancel_token)
+                loop.call_soon_threadsafe(sem.release)
+            except RuntimeError:
+                # Event loop closed while the abandoned thread was still
+                # running: its semaphore can no longer be awaited. The
+                # in-use counter is still balanced above.
+                pass
+
+        def _run_plan() -> GeoComputeNodeOutcome:
+            try:
+                return _execute_plan_sync(
+                    engine, plan, session_id, self.caller, cancel_token)
             finally:
-                _slots_in_use -= 1
+                # F249: 槽位由实际执行线程在退出时归还 —— asyncio.to_thread
+                # 被取消只结束 await，底层线程仍在跑；若在取消路径的
+                # finally 里提前 release，后台线程会突破全局槽位上限。
+                _release_slot()
+
+        task = asyncio.create_task(asyncio.to_thread(_run_plan))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # shield 保护内层任务继续收尾（线程退出时释放槽位）；外层的
+            # 取消仍然按原语义传播。消费内层异常避免 "never retrieved"。
+            def _consume(t: asyncio.Task) -> None:
+                with contextlib.suppress(BaseException):
+                    if not t.cancelled():
+                        t.exception()
+
+            task.add_done_callback(_consume)
+            raise
 
 
 class DurableDispatcher:

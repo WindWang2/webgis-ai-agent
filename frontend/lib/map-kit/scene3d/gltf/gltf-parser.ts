@@ -33,6 +33,12 @@ export const MAX_NODES_PER_ASSET = 8192;
 export const MAX_DECODED_BYTES_PER_ASSET = 256 * 1024 * 1024;
 /** 单 accessor 展开后上限（无 bufferView accessor 的 count 谎报防线）。 */
 export const MAX_DECODED_BYTES_PER_ACCESSOR = 64 * 1024 * 1024;
+/**
+ * 纹理载荷预算（review F274）：按**去重后的 bufferView** 累计内嵌图片字节，
+ * 并在复制前检查 —— 否则同一 64MiB bufferView 被大量 images/textures 共享
+ * 时逐张 `new Uint8Array` 会把输入放大到数 GB。
+ */
+export const MAX_TEXTURE_BYTES_PER_ASSET = 128 * 1024 * 1024;
 
 export type GltfRejectCode =
   | 'not_gltf'
@@ -284,12 +290,29 @@ export async function parseGltf(
   // 映射到 image。旧实现按 images 顺序建表、把 texture 索引当 image 索引，
   // textures/images 顺序不一致或多 texture 共享一 image 时贴错图/无贴图。
   const images: ParsedTexture[] = [];
+  const textureBytesByView = new Map<number, Uint8Array>();
+  let textureBytes = 0;
   for (const img of doc.images ?? []) {
     if (typeof img.bufferView !== 'number') {
       throw new GltfParseError('unsupported_feature', 'external image URI not supported');
     }
-    const bytes = sliceBufferView(buffers, doc.bufferViews, img.bufferView);
-    images.push({ mimeType: img.mimeType ?? 'image/png', bytes: new Uint8Array(bytes) });
+    const viewIndex = img.bufferView;
+    let bytes = textureBytesByView.get(viewIndex);
+    if (!bytes) {
+      const view = sliceBufferView(buffers, doc.bufferViews, viewIndex);
+      // 去重后累计预算（先检查再复制）：共享 bufferView 只物化一次，
+      // 重叠/多 view 的放大形态在分配前 typed 拒绝。
+      if (textureBytes + view.byteLength > MAX_TEXTURE_BYTES_PER_ASSET) {
+        throw new GltfParseError(
+          'budget_exceeded',
+          `texture bytes ${textureBytes + view.byteLength} > ${MAX_TEXTURE_BYTES_PER_ASSET}`,
+        );
+      }
+      bytes = new Uint8Array(view);
+      textureBytes += bytes.byteLength;
+      textureBytesByView.set(viewIndex, bytes);
+    }
+    images.push({ mimeType: img.mimeType ?? 'image/png', bytes });
   }
   const textures: ParsedTexture[] = (doc.textures ?? []).map((t, i) => {
     const src = t.source;
@@ -714,8 +737,9 @@ export async function parseGltf(
       vertices: totalVertices,
       meshes: meshCount,
       geometryBytes,
-      // H13：字节账按唯一 image 计（多 texture 共享一 image 不重复计数）。
-      textureBytes: images.reduce((n, t) => n + t.bytes.byteLength, 0),
+      // H13：字节账按唯一 image 计（多 texture 共享一 image 不重复计数）；
+      // F274：按去重 bufferView 计 —— 共享 bufferView 只复制一次，不再逐张放大。
+      textureBytes,
       materialCount: materials.length,
     },
     warnings,

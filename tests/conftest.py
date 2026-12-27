@@ -69,6 +69,9 @@ _ENV_BASELINE = {
     "NETWORK_EGRESS_MODE": "unrestricted",
     "NETWORK_EGRESS_ALLOW": "",
     "NETWORK_EGRESS_ALLOW_PRIVATE": "true",
+    # ADR-0202 扩展面：代码直接读 env，缺省空串 = 不扩展公开主机/可信私网目标。
+    "DATA_FABRIC_PUBLIC_HOSTS": "",
+    "NETWORK_EGRESS_TRUSTED_PRIVATE_TARGETS": "",
     # #1675 可信代理跳数（代码默认 0；套件钉 1 以覆盖「经代理」语义）与 #1673 /metrics
     # Bearer token（Settings 默认空串 = fail-closed 401）的 .env.example 钉扎。
     "TRUSTED_PROXY_HOPS": "1",
@@ -243,6 +246,15 @@ _ENV_BASELINE = {
         "GIS_SPATIAL_EVENT_INVALIDATION": "0",
         "GIS_SPATIAL_EVENT_GOVERNOR_GATE": "0",
         "GIS_SPATIAL_EVENT_WEBHOOK_SECRET": "",
+        # ADR-0361 WP5 邮件摘要渠道 SMTP 配置：测试进程钉空串/0（未配置
+        # ——测试绝不持真实 SMTP 凭据，也不发真邮件）；专项测试经
+        # monkeypatch 或进程内 SMTP 桩自行提供。
+        "GIS_SMTP_HOST": "",
+        "GIS_SMTP_PORT": "0",
+        "GIS_SMTP_FROM": "",
+        "GIS_SMTP_USER": "",
+        "GIS_SMTP_PASSWORD": "",
+        "GIS_SMTP_TLS": "0",
 }
 for _key, _value in _ENV_BASELINE.items():
     os.environ.setdefault(_key, _value)

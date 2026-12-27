@@ -71,7 +71,18 @@ _CEILINGS = {
     # 69fded76b 定钉树与本树 unbacked 集合逐名比对 +2/-0（新增仅此两
     # 工具，无移除、无漂移），254+2=256。沿用披露进位先例；新增算法链
     # 后应由各自波次回推。
-    "binding_unbacked": 256,
+    # 256→258（qa-classic-gis Open-13/15）：suitability_grid（spatial_stats，
+    # MCDA 网格适宜性）与 bivariate_choropleth（cartography，双变量装配）
+    # —— 均为 deterministic_compute 纯计算面，ABI 元数据完备、声明家族
+    # 语义与既有同型；新增算法链后由对应波次回推。
+    # 258→259（qa-open-api-master Open-16）：valhalla_isochrone（valhalla_tools，
+    # 公开实例真实路网等时圈取数+归一化+授权）——网络取数型与既有
+    # route_with_poi/gbif_occurrences 同型无独立算法链；同批披露进位。
+    # 259→262（qa-open-api-master Wave4 批量）：stac_imagery_search（STAC 检索）、
+    # dorling_cartogram（直用 solve_dorling 求解核——求解器即算法链但
+    # 未注册 capability 绑定，沿用披露进位）、building_solar_shadow
+    # （天文+投影几何纯计算面）——三新工具同批登记。
+    "binding_unbacked": 262,
 }
 
 

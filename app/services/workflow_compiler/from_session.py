@@ -52,6 +52,21 @@ class EmptyTraceError(Exception):
     """会话轨迹里没有可编译的成功工具调用（或账本不可读）。"""
 
 
+class MissingToolCallArgsError(ValueError):
+    """成功调用缺少记录的参数（tool_calls 消息缺失/不可读）→ 拒绝编译落库。"""
+
+    code = "WORKFLOW_COMPILE_MISSING_ARGS"
+
+    def __init__(self, call_ids: Sequence[str]) -> None:
+        self.call_ids = list(call_ids)
+        detail = ", ".join(str(cid) for cid in self.call_ids[:8])
+        more = f" (+{len(self.call_ids) - 8} more)" if len(self.call_ids) > 8 else ""
+        super().__init__(
+            "successful tool calls have no recorded arguments; "
+            f"refusing to compile a workflow with empty args: {detail}{more}"
+        )
+
+
 @dataclass
 class CompiledCall:
     """一次成功工具调用的编译视图。"""
@@ -68,6 +83,7 @@ class CompiledCall:
 class CompileTrace:
     calls: List[CompiledCall]
     warnings: List[Dict[str, str]] = field(default_factory=list)
+    missing_args_call_ids: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -114,6 +130,7 @@ def extract_successful_calls(
     wanted_turns = set(turn_ids or [])
     args_index = args_by_call_id or {}
     calls: List[CompiledCall] = []
+    missing_args_call_ids: List[str] = []
     for event in events:
         if not isinstance(event, dict):
             continue
@@ -133,6 +150,7 @@ def extract_successful_calls(
         if call_id and call_id in args_index and isinstance(args_index[call_id], dict):
             args = dict(args_index[call_id])
         elif call_id:
+            missing_args_call_ids.append(call_id)
             _warn(warnings, "missing_args",
                   f"tool call {call_id} has no recorded arguments; "
                   f"compiled with empty args", step_id=tool)
@@ -144,7 +162,11 @@ def extract_successful_calls(
             capability=capability))
     if not calls:
         raise EmptyTraceError("no successful tool calls in session trace")
-    return CompileTrace(calls=calls, warnings=warnings)
+    return CompileTrace(
+        calls=calls,
+        warnings=warnings,
+        missing_args_call_ids=missing_args_call_ids,
+    )
 
 
 def dedupe_consecutive(
@@ -351,23 +373,30 @@ async def _read_journal(
 
 
 def _load_tool_call_args(db: Any, session_id: str) -> Dict[str, Dict[str, Any]]:
-    """assistant 消息 tool_calls JSON → {call_id: arguments}（同步、有界）。"""
+    """assistant 消息 tool_calls JSON → {call_id: arguments}（同步、有界）。
+
+    F228：读取**最近** ``_MAX_MESSAGE_ROWS`` 条带 tool_calls 的消息（倒序
+    LIMIT 后反转回因果序），而非最早的 500 条 —— 长会话里 journal 选中的
+    最近调用必须能配对到参数。
+    """
     from sqlalchemy import select
 
     from app.models.db_model import Message
 
-    rows = db.execute(
-        select(Message.tool_calls)
-        .where(
-            Message.conversation_id == session_id,
-            Message.role == "assistant",
-            Message.tool_calls.isnot(None),
-        )
-        .order_by(Message.id)
-        .limit(_MAX_MESSAGE_ROWS)
-    ).scalars().all()
+    rows = list(
+        db.execute(
+            select(Message.tool_calls)
+            .where(
+                Message.conversation_id == session_id,
+                Message.role == "assistant",
+                Message.tool_calls.isnot(None),
+            )
+            .order_by(Message.id.desc())
+            .limit(_MAX_MESSAGE_ROWS)
+        ).scalars().all()
+    )
     index: Dict[str, Dict[str, Any]] = {}
-    for payload in rows:
+    for payload in reversed(rows):
         if not isinstance(payload, list):
             continue
         for call in payload:
@@ -431,6 +460,9 @@ async def compile_session_to_workflow(
     args_index = await asyncio.to_thread(_load_tool_call_args, db, session_id)
     trace = extract_successful_calls(
         events, turn_ids=turn_ids, args_by_call_id=args_index)
+    # F228：缺参不再仅告警后落一个 args_template={} 的坏工作流 —— 阻断保存。
+    if trace.missing_args_call_ids:
+        raise MissingToolCallArgsError(trace.missing_args_call_ids)
     calls, dedup_warnings = dedupe_consecutive(trace.calls)
     trace = CompileTrace(calls=calls, warnings=trace.warnings + dedup_warnings)
     steps, inputs_schema, warnings = build_steps(trace)

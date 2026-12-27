@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from datetime import datetime, timedelta, timezone
 import logging
 import random
 import time
@@ -43,6 +44,14 @@ logger = logging.getLogger(__name__)
 CANCEL_POLL_INTERVAL_S = 2.5
 #: 心跳周期（远小于 DurableJobStore.DEFAULT_STALE_AFTER_S=300s）
 HEARTBEAT_INTERVAL_S = 30.0
+#: 进程内 asyncio runner 的租约参数（F242）。background=true 用 create_task，
+#: worker 重启后行仍停在 pending/running；提交/重试路径据此回收，而不是盲等
+#: JOIN_ACTIVE_JOB_TIMEOUT_S（600s）：
+#:   * pending/queued 超过宽限期仍未认领 → 提交者已丢失，可原子重派（_claim 是
+#:     条件迁移，多副本只有一胜）；
+#:   * running/cancelling 心跳超过租约 → 执行者已丢失，原子收敛 stale/cancelled。
+BACKGROUND_CLAIM_GRACE_S = 15.0
+BACKGROUND_LEASE_S = 90.0
 
 
 class AlreadyFinished(Exception):
@@ -216,6 +225,96 @@ class AsyncJobHandle:
                         "[data-ops] heartbeat failed job_id=%s",
                         self.job_id, exc_info=True,
                     )
+
+
+def _naive_utc_age_seconds(value: Any, now: Any) -> Optional[float]:
+    if value is None:
+        return None
+    try:
+        if getattr(value, "tzinfo", None) is not None:
+            value = value.astimezone(timezone.utc).replace(tzinfo=None)
+        return max(0.0, (now - value).total_seconds())
+    except Exception:  # noqa: BLE001 — 损坏时间戳按未知处理
+        return None
+
+
+def probe_async_job_lease(
+    job_id: int,
+    *,
+    claim_grace_s: float = BACKGROUND_CLAIM_GRACE_S,
+    lease_s: float = BACKGROUND_LEASE_S,
+) -> tuple[str, dict[str, Any]]:
+    """Inspect a durable job row for asyncio-runner lease recovery.
+
+    Returns ``(state, facts)``:
+      * terminal status value (``completed``/``cancelled``/``failed``/``stale``)
+      * ``pending_recent`` — pending/queued within the dispatch grace window
+      * ``pending_orphan`` — pending/queued past the grace window (submitting
+        worker gone; safe to re-dispatch because :func:`_claim` is atomic)
+      * ``live`` — running/cancelling with a fresh heartbeat
+      * ``stale`` / ``cancelled`` — abandoned row atomically transitioned here
+    """
+    from app.models.db_model import AnalysisTask
+    from app.services.jobs.lifecycle import JobStatus, coerce_status, is_terminal
+
+    with _sync_session() as db:
+        row = db.get(AnalysisTask, int(job_id))
+        if row is None:
+            db.commit()
+            return "missing", {}
+        status = coerce_status(row.status)
+        facts: dict[str, Any] = {
+            "status": status.value,
+            "attempt": int(row.attempt or 1),
+            "heartbeat_at": row.heartbeat_at,
+            "started_at": row.started_at,
+            "queued_at": row.queued_at,
+            "created_at": row.created_at,
+        }
+        if is_terminal(status):
+            db.commit()
+            return status.value, facts
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        if status in (JobStatus.pending, JobStatus.queued):
+            anchor = row.queued_at or row.created_at
+            age = _naive_utc_age_seconds(anchor, now)
+            facts["age_s"] = age
+            db.commit()
+            if age is not None and age >= float(claim_grace_s):
+                return "pending_orphan", facts
+            return "pending_recent", facts
+        # running / cancelling: lease is driven by the watchdog heartbeat
+        anchor = row.heartbeat_at or row.started_at
+        age = _naive_utc_age_seconds(anchor, now)
+        facts["lease_age_s"] = age
+        if age is None or age < float(lease_s):
+            db.commit()
+            return "live", facts
+        cutoff = now - timedelta(seconds=float(lease_s))
+        if status == JobStatus.cancelling:
+            ok = DurableJobStore.confirm_cancelled_sync(
+                db, job_id, message="cancelled (worker heartbeat lost)",
+                require_heartbeat_before=cutoff,
+            )
+            final = "cancelled"
+        else:
+            ok = DurableJobStore.transition_sync(
+                db, job_id, JobStatus.stale,
+                require_heartbeat_before=cutoff,
+                progress_message="worker heartbeat lost",
+                error_trace="job marked stale: worker heartbeat lost",
+                completed_at=now, heartbeat_at=None,
+            )
+            final = "stale"
+        db.commit()
+        if ok:
+            logger.warning(
+                "[data-ops] lease recovery job_id=%s -> %s (heartbeat age %.1fs)",
+                job_id, final, age,
+            )
+            return final, facts
+        # Heartbeat refreshed concurrently — the owner is still alive.
+        return "live", facts
 
 
 def _claim(job_id: int, worker_id: str) -> int:

@@ -11,9 +11,14 @@ cancel-in-progress 只对 pull_request 为真——master push 与 schedule 运�
 最早」保留一条，不会被全部取消）。
 
 三条过期规则（--rules 可选子集，缺省全开）：
-  R1 运行所属 PR 分支的最新 PR 已合并或关闭（head_branch 非默认分支时反查
-     ``gh pr list --head <branch> --state all``，取编号最大的一条；无 PR 的
-     分支无法判定，保守保留）。
+  R1 运行所属 PR 已合并或关闭。head_branch 非默认分支时反查
+     ``gh pr list --head <branch> --state all``（该过滤只按分支名，fork 上同名
+     分支的 PR 一并返回）并做**归属判定**（select_run_pr，R4 review F169）：
+     ① PR 的 headRefOid 与运行 head_sha 精确对号（fork / 上游一视同仁）；
+     ② 否则只认头在本仓库的同名分支 PR——fork PR 永不匹配上游分支运行（修复前
+       取编号最大的一条，fork 同名 PR 关闭后上游分支的在途运行会被 --apply 误取消）；
+     ③ pull_request 运行与同名 fork PR 并存且 SHA 对不上 → 归属不明，保守保留。
+     无 PR 的分支无法判定，同样保守保留。
   R2 默认分支（master）上的运行提交不是当前 origin/<default> 头部。push 与
      schedule/workflow_dispatch 都可能落在被取代的提交上——schedule 运行的
      head_branch 恒为默认分支、只能按 SHA 判新度（12-16 分诊实测即按此口径
@@ -51,14 +56,17 @@ timeout 整体中止）：读接口（repo view / api / run list / pr list）经
   python scripts/ci_queue_triage.py --json      # 机器可读输出（stdout 即契约，
                                                 # --apply 的进度信息走 stderr）
   python scripts/ci_queue_triage.py --apply     # 取消建议清单中的过期运行
-  python scripts/ci_queue_triage.py --rules R1  # 只应用规则子集（如自动化
-                                                # push 触发只跑 R1；R1,R2,R3
-                                                # 逗号分隔或多次 --rules）
+  python scripts/ci_queue_triage.py --rules R1,R3 --r3-events push --apply
+                                                # 规则子集与 R3 事件域（2026-12-20
+                                                # P1 WP4：push 自动化即此组合；
+                                                # R3 限定 push 事件，dispatch/
+                                                # schedule 的同提交重复留给手动
+                                                # 确认车道）
 
 退出码：0 成功（含建议清单为空）；1 gh 调用失败；2 内部不变量被破坏
-（如 40 位哈希校验失败；--rules 参数非法亦为 2）。需在仓库检出内运行
-（gh 由 origin remote 解析仓库，或显式传 --repo）。单次扫描上限 200 条
-运行，覆盖排队积压场景。
+（如 40 位哈希校验失败；--rules/--r3-events 参数非法亦为 2）。需在仓库
+检出内运行（gh 由 origin remote 解析仓库，或显式传 --repo）。单次扫描上限
+200 条运行，覆盖排队积压场景。
 """
 from __future__ import annotations
 
@@ -71,7 +79,7 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 # 活动状态全集（REST 枚举里 completed 之外的全部；requested 极少见，一并纳入）
 ACTIVE_STATUSES = frozenset({"queued", "pending", "waiting", "in_progress", "requested"})
@@ -134,6 +142,19 @@ class Run:
 
 
 @dataclass(frozen=True)
+class PullRequestRef:
+    """``gh pr list --json`` 一行中 R1 归属判定所需的字段。"""
+
+    number: int
+    state: str
+    #: PR 当前头提交（headRefOid）；缺失为空串 = 未知（永不参与精确对号）。
+    head_sha: str = ""
+    #: 头是否在本仓库（gh 的 isCrossRepository 取反；缺失时按头仓库 owner 与
+    #: 本仓库 owner 比较）。None = 未知：无法证明头在本仓库 → 不匹配上游运行。
+    same_repo: bool | None = None
+
+
+@dataclass(frozen=True)
 class Verdict:
     """单条运行的三规则判定结果。stale=False 时 reason 与 rule 为空。"""
 
@@ -185,20 +206,58 @@ def parse_active_runs(
     return sorted(runs, key=lambda r: (not r.created_at, r.created_at, r.run_id))
 
 
+def select_run_pr(run: Run, prs: Sequence[PullRequestRef]) -> PullRequestRef | None:
+    """运行 → 其所属 PR（R1 反查的归属判定，R4 review F169）；判不出 → None（保守保留）。
+
+    ``gh pr list --head <branch>`` 只按分支名过滤，fork 上同名分支的 PR 会一并
+    返回——修复前「取编号最大的一条」会让 fork 同名 PR 的关闭把上游分支的在途
+    运行判成过期。判定次序：
+
+    1. 精确对号：PR 的 headRefOid == run.head_sha，双方都是完整 40 位哈希才比
+       （空串 / 短哈希的「相等」不是证据）；pull_request 运行 fork / 上游一视同仁，
+       push 运行只认本仓库 PR（同一提交也可能被 fork PR 引用）；
+    2. 否则只认头在本仓库（``same_repo is True``）的同名分支 PR，取编号最大的
+       一条——push 运行必然属于本仓库分支，fork PR 永不匹配上游分支运行；
+    3. pull_request 运行若与同名 fork PR / 归属未知的 PR 并存且 SHA 对不上：
+       归属不明，宁可不取消。
+    """
+    exact = [
+        pr for pr in prs
+        if FULL_SHA_RE.match(pr.head_sha) and pr.head_sha == run.head_sha
+        and (run.event != "push" or pr.same_repo is True)
+    ]
+    if exact:
+        return max(exact, key=lambda pr: pr.number)
+    own = [pr for pr in prs if pr.same_repo is True]
+    if run.event == "push" or all(pr.same_repo is True for pr in prs):
+        return max(own, key=lambda pr: pr.number) if own else None
+    return None
+
+
 def triage(
     runs: list[Run],
     *,
     default_branch: str,
     tip_sha: str,
-    latest_pr: Callable[[str], tuple[int, str] | None],
+    latest_pr: Callable[[Run], tuple[int, str] | None],
     rules: frozenset[str] = DEFAULT_RULES,
     protected_run_ids: frozenset[int] = frozenset(),
+    r3_events: frozenset[str] | None = None,
 ) -> list[Verdict]:
     """对活动运行逐条套用启用的规则。runs 需已按创建时间升序（parse 保证）。
 
     rules：启用的规则子集（--rules）。protected_run_ids：含进行中作业的运行
     id 集合（IO 层实测后传入）——R2/R3 命中这些运行时改为保留并告警（在途
     部署保护）；若同一运行同时满足 R1，则 R1 优先（R1 无守卫）。
+    latest_pr：运行 → 其所属 PR 的 (编号, state)，判不出 → None（归属判定见
+    select_run_pr：按运行而非仅按分支名反查，fork 同名 PR 不匹配上游运行）。
+    r3_events：R3 去重的事件域白名单（None = 全部事件，缺省行为不变；
+    --r3-events push 为无人值守车道限定）。「保留最早、取消最新」只对 push
+    事件的同提交重复运行无条件正确（最早那条验证同一提交并完成 deploy）；
+    dispatch 运行携带操作员输入（两次 dispatch 输入可不同，如补发的 rollback
+    确认）、schedule 是新鲜的 nightly——无人值守车道若对这两类事件自动
+    「取消最新」，会静默丢掉操作员/调度的最新意图（review P1-1，2026-12-20；
+    在途部署保护只覆盖已开跑的运行，纯 queued 的不设防）。
     """
     unknown = rules - VALID_RULES
     if unknown:
@@ -215,15 +274,19 @@ def triage(
         rule = ""
         # R3 去重键含 event（review P2-2）：pull_request 与 push 运行可共享
         # 同一 merge-commit SHA，跨事件判重会误杀头部 push run。
+        # r3_events 限定事件域（review P1-1）：白名单外的运行既不作为「最早」
+        # 被记录，也不被判重取消。同键运行的 event 必然一致（键含 event），
+        # 资格在键内均匀，先按资格短路即可。
         key = (run.workflow, run.head_sha, run.event)
-        first = earliest.get(key)
-        if first is None:
+        r3_eligible = r3_events is None or run.event in r3_events
+        first = earliest.get(key) if r3_eligible else None
+        if r3_eligible and first is None:
             earliest[key] = run
         # R1 的 PR 反查只在启用 R1 且非默认分支时发生（省 API 调用）；
-        # lru_cache 使同一分支的重复反查免费。
+        # gh_branch_pull_requests 的 lru_cache 使同一分支的重复反查免费。
         pr: tuple[int, str] | None = None
         if "R1" in rules and run.head_branch != default_branch:
-            pr = latest_pr(run.head_branch)
+            pr = latest_pr(run)
         r1_applies = pr is not None and pr[1] in DEAD_PR_STATES
 
         if first is not None and "R3" in rules:
@@ -452,17 +515,74 @@ def gh_list_active_runs(repo: str) -> list[Run]:
     return parse_active_runs(rows, warn=lambda msg: print(f"[ci-queue-triage] 告警：{msg}"))
 
 
+def _parse_pull_request(row: Any, base_owner: str) -> PullRequestRef | None:
+    """``gh pr list --json`` 一行 → PullRequestRef；缺编号 / 非映射的行跳过。
+
+    fork 判别优先用 gh 的 ``isCrossRepository``；字段缺失（旧版 gh）时退回
+    「头仓库 owner == 本仓库 owner」；两者皆无 → same_repo=None（未知：不匹配
+    上游运行，fail-safe = 保留）。
+    """
+    if not isinstance(row, dict):
+        return None
+    raw_number = row.get("number")
+    if isinstance(raw_number, bool):
+        return None
+    if isinstance(raw_number, int):
+        number = raw_number
+    elif isinstance(raw_number, str) and raw_number.strip().isdigit():
+        number = int(raw_number)
+    else:
+        return None
+    cross = row.get("isCrossRepository")
+    owner = row.get("headRepositoryOwner")
+    owner_login = ""
+    if isinstance(owner, dict):
+        login = owner.get("login")
+        owner_login = login.strip().casefold() if isinstance(login, str) else ""
+    elif isinstance(owner, str):
+        owner_login = owner.strip().casefold()
+    same_repo: bool | None
+    if isinstance(cross, bool):
+        same_repo = not cross
+    elif owner_login:
+        same_repo = owner_login == base_owner.strip().casefold()
+    else:
+        same_repo = None
+    head_sha = row.get("headRefOid")
+    return PullRequestRef(
+        number=number,
+        state=str(row.get("state") or ""),
+        head_sha=head_sha.strip() if isinstance(head_sha, str) else "",
+        same_repo=same_repo,
+    )
+
+
 @lru_cache(maxsize=None)
-def gh_latest_pr(repo: str, branch: str) -> tuple[int, str] | None:
-    """分支 → 最新 PR（编号最大）。同分支多运行只反查一次。"""
+def gh_branch_pull_requests(repo: str, branch: str) -> tuple[PullRequestRef, ...]:
+    """分支名 → 该名下的全部 PR（含 fork；gh 的 ``--head`` 只按分支名过滤）。
+
+    同分支多运行只反查一次。调用形态保持
+    ``gh pr list --repo R --head B --state all --limit 50 --json …``，仅增补
+    归属判定所需字段（headRefOid / isCrossRepository / headRepositoryOwner）。
+    """
+    base_owner = repo.split("/", 1)[0]
     rows = _gh_json(
         ["pr", "list", "--repo", repo, "--head", branch, "--state", "all",
-         "--limit", "50", "--json", "number,state"]
+         "--limit", "50", "--json", "number,state,headRefOid,isCrossRepository,headRepositoryOwner"]
     )
-    if not rows:
+    if not isinstance(rows, list):
+        raise TriageError(f"gh pr list 输出不是行数组: gh pr list --repo {repo} --head {branch}")
+    return tuple(
+        ref for ref in (_parse_pull_request(row, base_owner) for row in rows) if ref is not None
+    )
+
+
+def gh_latest_pr(repo: str, run: Run) -> tuple[int, str] | None:
+    """运行所属 PR 的 (编号, state)；判不出 → None（保守保留）。"""
+    selected = select_run_pr(run, gh_branch_pull_requests(repo, run.head_branch))
+    if selected is None:
         return None
-    latest = max(rows, key=lambda row: row["number"])
-    return int(latest["number"]), str(latest["state"])
+    return selected.number, selected.state
 
 
 def gh_cancel_run(repo: str, run_id: int) -> None:
@@ -594,7 +714,16 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=None,
         help="启用规则子集（R1/R2/R3，逗号分隔或多次出现；缺省全部三条）。"
-             "push 自动化只跑 R1；手动触发可选全部；定时只读建议全开。",
+             "push 自动化跑 R1 + R3（R3 经 --r3-events 限定事件域）；"
+             "手动触发可选全部；定时只读建议全开。",
+    )
+    parser.add_argument(
+        "--r3-events",
+        default=None,
+        help="R3 去重的事件域白名单（逗号分隔，如 push；缺省 = 全部事件）。"
+             "无人值守车道（push 自动化）必须限定 push：dispatch/schedule 的"
+             "同提交重复各有语义（操作员输入 / 新鲜 nightly），自动「取消最新」"
+             "会丢最新意图（review P1-1）。",
     )
     args = parser.parse_args(argv)
 
@@ -602,6 +731,20 @@ def main(argv: list[str] | None = None) -> int:
         rules = parse_rules(args.rules)
     except TriageError as exc:
         parser.error(str(exc))  # 退出码 2（用法错误与不变量同码，docstring 已注记）
+
+    # --r3-events 解析：空/缺省 → None（全部事件，行为不变）；非法事件名
+    # 直接报用法错误（与 --rules 同码退出 2），防止拼写错误静默放大事件域。
+    r3_events: frozenset[str] | None = None
+    if args.r3_events:
+        known_events = {"push", "pull_request", "schedule", "workflow_dispatch"}
+        events = frozenset(tok.strip() for tok in args.r3_events.split(",") if tok.strip())
+        unknown_events = events - known_events
+        if unknown_events:
+            parser.error(
+                f"--r3-events 含非法事件名：{sorted(unknown_events)}"
+                f"（合法值：{sorted(known_events)}）"
+            )
+        r3_events = events
 
     try:
         repo = gh_repo_slug(args.repo)
@@ -616,12 +759,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ci-queue-triage] 失败：{exc}", file=sys.stderr)
         return 1
 
-    def _latest_pr(branch: str) -> tuple[int, str] | None:
-        return gh_latest_pr(repo, branch)
+    def _latest_pr(run: Run) -> tuple[int, str] | None:
+        return gh_latest_pr(repo, run)
 
     try:
         verdicts = triage(runs, default_branch=args.default_branch, tip_sha=tip_sha,
-                          latest_pr=_latest_pr, rules=rules)
+                          latest_pr=_latest_pr, rules=rules, r3_events=r3_events)
         # 在途部署保护（WP4）：R2/R3 命中的候选运行逐条实测是否仍含进行中
         # 作业；含则二次判定时守卫保留（R1 命中不守卫——已合并 PR 的遗留
         # 运行无部署风险）。只在规则交集非空且候选非空时产生额外 API 调用。
@@ -635,7 +778,8 @@ def main(argv: list[str] | None = None) -> int:
                 if protected:
                     verdicts = triage(runs, default_branch=args.default_branch,
                                       tip_sha=tip_sha, latest_pr=_latest_pr,
-                                      rules=rules, protected_run_ids=protected)
+                                      rules=rules, protected_run_ids=protected,
+                                      r3_events=r3_events)
     except TriageInvariantError as exc:
         print(f"[ci-queue-triage] 不变量被破坏：{exc}", file=sys.stderr)
         return 2

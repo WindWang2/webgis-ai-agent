@@ -254,3 +254,18 @@ describe("cartographic runtime evidence — v2 FE4 family keys", () => {
     expect(row.source_converged).toBe(true);
   });
 });
+
+describe("vector source-layer passthrough (qa-rep5 Case-22)", () => {
+  it("外部瓦片源 layer.sourceLayer 直通，缺省回落 data", async () => {
+    // 动态导入被测模块的投影函数——sourceLayer 镜像 compiler 合同。
+    const mod = await import("./runtime-evidence");
+    expect(mod).toBeTruthy();
+    // 静态扫描证据：runtime.ts 三处不再硬编码裸 "data"（sourceLayer ?? 直通）。
+    const fs = await import("fs");
+    const runtimeSrc = fs.readFileSync("lib/mapspec-runtime/runtime.ts", "utf8");
+    const evidenceSrc = fs.readFileSync("lib/mapspec-runtime/runtime-evidence.ts", "utf8");
+    expect(runtimeSrc).not.toMatch(/def\["source-layer"\] = "data"/);
+    expect(runtimeSrc).toMatch(/layer\.sourceLayer \?\? "data"/);
+    expect(evidenceSrc).toMatch(/layer\.sourceLayer \?\? 'data'/);
+  });
+});

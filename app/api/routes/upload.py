@@ -34,6 +34,7 @@ from app.services.data_ingest.pipeline import get_ingest_pipeline
 from app.services.data_parser import (
     MAX_RASTER_SIZE,
     MAX_VECTOR_SIZE,
+    ParseBudgetExceeded,
     ParseError,
     RASTER_FORMATS,
     VECTOR_FORMATS,
@@ -275,6 +276,13 @@ async def upload_files(
                 )
             else:
                 meta = await loop.run_in_executor(None, parse_vector, temp_path, upload_dir, upload_id)
+        except ParseBudgetExceeded as e:
+            # F164：行 / 要素数超预算是「体积」问题而非数据非法 —— 与本路由的字节
+            # 上限同为 413，并带 typed code（与导入工作台的 ROW_BUDGET_EXCEEDED 同码）。
+            raise HTTPException(
+                status_code=413,
+                detail={"code": e.code, "message": str(e), "limit": e.limit},
+            )
         except ParseError as e:
             raise HTTPException(status_code=400, detail=str(e))
         except (OSError, RuntimeError) as e:

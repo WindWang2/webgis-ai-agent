@@ -297,6 +297,7 @@ def register_component_update_tool(registry: ToolRegistry) -> None:
         # 保持既有 evidence 契约（change.from/to）。
         from app.services.gis_harness.components import (
             CartographyComponent,
+            ComponentPayloadError,
             mutate_component,
         )
         parsed: list = []
@@ -373,18 +374,32 @@ def register_component_update_tool(registry: ToolRegistry) -> None:
                             "必填 bbox=[w,s,e,n]；可选 mainBbox / boundary(≤512 点) / label"
                         ),
                     }
-        _, change = mutate_component(
-            parsed,
-            component_id=component_id,
-            component_type=component_type,
-            enabled=enabled,
-            position=position,
-            placement=placement,
-            variant=variant,
-            style=style,
-            options=merged_options,
-            upsert=create,
-        )
+        try:
+            _, change = mutate_component(
+                parsed,
+                component_id=component_id,
+                component_type=component_type,
+                enabled=enabled,
+                position=position,
+                placement=placement,
+                variant=variant,
+                style=style,
+                options=merged_options,
+                upsert=create,
+            )
+        except ComponentPayloadError as exc:
+            # R4 F195：合并后的 options 未过载荷校验（elevation_profile 的
+            # points/profileRef）—— 与上方 annotation / inset_map 分支同款
+            # 错误信封；非法合并结果不进 MapSpec。
+            return {
+                "success": False,
+                "message": str(exc),
+                "correction_hint": (
+                    "elevation_profile options: points=[{distance_m, elevation_m, "
+                    "lon?, lat?}]（≥2 点、里程单调不减且非负、lon/lat 成对且在 "
+                    "合法域内）或 profileRef='ref:profile-*'，二选一。"
+                ),
+            }
         if change is None:
             current = ", ".join(
                 f"{c.get('id')}({c.get('type')})" for c in raw_components if isinstance(c, dict)

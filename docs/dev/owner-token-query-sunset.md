@@ -1,7 +1,8 @@
 # raster/terrain `?token=` query sunset（#2388 M1）
 
 > 能力（开关、拒绝路径、观测指标）在 `app/core/owner_token_query.py` /
-> `app/core/auth_metrics.py` 落地。默认值不变：`OWNER_TOKEN_QUERY_REJECT=false`。
+> `app/core/auth_metrics.py` 落地。默认值：`OWNER_TOKEN_QUERY_REJECT=true`
+>（R5 F288 起默认拒绝 query 凭证；本地兼容演练可显式置 `false`）。
 
 ## 背景
 
@@ -14,7 +15,7 @@ nginx/uvicorn 访问日志、浏览器历史与 Referer。
 
 | 能力 | 位置 | 行为 |
 | --- | --- | --- |
-| sunset 开关 | `OWNER_TOKEN_QUERY_REJECT`（默认 `False`） | `True` 时仅 query 呈交 → 401 |
+| sunset 开关 | `OWNER_TOKEN_QUERY_REJECT`（默认 `True`） | `True` 时仅 query 呈交 → 401 |
 | 合并路径 | `coalesce_owner_token` | 头优先；接受 query 时打点 |
 | 观测指标 | `auth_owner_token_query_accepted_total` | 每接受一次 query token +1 |
 

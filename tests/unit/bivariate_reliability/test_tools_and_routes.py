@@ -132,10 +132,30 @@ async def test_preview_and_apply_tools_share_service_with_ui(session_id, seeded)
 
 
 @pytest.mark.asyncio
-async def test_apply_tool_rejects_stale_preview(session_id, seeded):
+async def test_apply_tool_restores_drifted_plan_from_preview_cache(session_id, seeded):
+    """digest 是内容寻址承诺令牌（预览缓存语义，case08 死亡循环修复）：
+    重传漂移的计划在缓存命中时被复原——提交精确等于已预览内容并成功。"""
     reg = _registry()
     prev = await reg._tools[TOOL_NAMES[1]](
         layer_id="L1", plan=bivariate_plan(), session_id=session_id)
+    changed = bivariate_plan()
+    changed["bivariate"]["n"] = 2
+    out = await reg._tools[TOOL_NAMES[2]](
+        layer_id="L1", plan=changed,
+        expected_revision=await current_revision(session_id),
+        preview_digest=prev["candidate_digest"], session_id=session_id)
+    assert out["success"] is True and out["committed"] is True
+
+
+@pytest.mark.asyncio
+async def test_apply_tool_cache_miss_still_rejects_stale(session_id, seeded):
+    """缓存 miss 退化路径（重启/逐出后权威计划不可得）：漂移计划 +
+    旧 digest 必须 STALE_PREVIEW 拒绝——防篡改底线不退化。"""
+    reg = _registry()
+    prev = await reg._tools[TOOL_NAMES[1]](
+        layer_id="L1", plan=bivariate_plan(), session_id=session_id)
+    from app.services.bivariate_reliability_authoring import cache as cache_mod
+    cache_mod.clear_preview_plans()
     changed = bivariate_plan()
     changed["bivariate"]["n"] = 2
     out = await reg._tools[TOOL_NAMES[2]](

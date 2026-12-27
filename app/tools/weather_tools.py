@@ -101,6 +101,8 @@ def parse_stations(
     """
     stations: List[JsonDict] = []
     if points:
+        if len(points) > MAX_POINTS:
+            return [], f"站点数 {len(points)} 超过上限 {MAX_POINTS}（请减少点或增大 grid_step）"
         for p in points:
             if isinstance(p, str):
                 name = p.strip()
@@ -118,25 +120,42 @@ def parse_stations(
     elif bbox and grid_step:
         if len(bbox) != 4:
             return [], "bbox 需为 [w, s, e, n]"
-        w, s, e, n = (float(v) for v in bbox)
-        step = float(grid_step)
+        try:
+            w, s, e, n = (float(v) for v in bbox)
+            step = float(grid_step)
+        except (TypeError, ValueError):
+            return [], "bbox/grid_step 需为数值"
+        if not all(math.isfinite(v) for v in (w, s, e, n, step)):
+            return [], "bbox/grid_step 需为有限数值"
         if not (step > 0 and s < n):
             return [], "grid_step 需 > 0 且 bbox 南纬 < 北纬"
         if w > e:  # 跨日期变更线：东界 +360° 归一
             e += 360.0
         if not (-90 <= s <= 90 and -90 <= n <= 90 and -180 <= w <= 180 and e - w <= 360):
             return [], "bbox 经纬度越界"
-        lat = s
-        while lat <= n + 1e-9:
-            lon = w
-            while lon <= e + 1e-9:
+        # 循环前先按网格规模封顶：极小 grid_step 若先生成再查点数，会在
+        # MAX_POINTS 检查前阻塞事件循环并耗尽内存（F221）。
+        lat_span = (n - s + 1e-9) / step
+        lon_span = (e - w + 1e-9) / step
+        if not (math.isfinite(lat_span) and math.isfinite(lon_span)):
+            return [], f"网格点数超过上限 {MAX_POINTS}（请减少点或增大 grid_step）"
+        n_lat = int(math.floor(lat_span)) + 1
+        n_lon = int(math.floor(lon_span)) + 1
+        if n_lat * n_lon > MAX_POINTS:
+            return [], f"网格点数 {n_lat * n_lon} 超过上限 {MAX_POINTS}（请减少点或增大 grid_step）"
+        for i in range(n_lat):
+            lat = s + i * step
+            if lat > n + 1e-9:
+                break
+            for j in range(n_lon):
+                lon = w + j * step
+                if lon > e + 1e-9:
+                    break
                 name = f"{lon:.1f}E {lat:.1f}N" if lon <= 180 else f"{lon - 360:.1f}E {lat:.1f}N"
                 stations.append({
                     "name": name, "lat": round(lat, 4), "lon": round(lon, 4),
                     "grid": True,
                 })
-                lon += step
-            lat += step
     else:
         return [], "需提供 points（站点列表）或 bbox + grid_step（网格采样）"
     if not stations:

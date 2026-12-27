@@ -133,6 +133,8 @@ async def effective_org_id(
 
     - 已登录用户 → 数据库实时 org（忽略 token 中可能已过时的组织）；
     - 已删除或停用身份 → 空 scope，拒绝任何组织域匹配；
+    - 所属组织已停用/缺失 → 空 scope（F287：Organization.is_active 参与
+      租户解析，停用组织用户不得继续访问）；
     - 无 org 用户 / 匿名 owner_token 会话 → default 桶。匿名桶内的
       会话级隔离仍由既有 owner_scope / owner_token 过滤承担——org 谓词
       是**叠加的硬边界**，不是共享授权。
@@ -145,11 +147,18 @@ async def effective_org_id(
         uid = user.get("user_id") or user.get("id") or user.get("sub")
         anonymous = uid is None or str(uid).lower() in {"anonymous", "anon"}
         if not anonymous:
-            from app.models.db_model import User
-            identity = (await db.execute(select(User.org_id, User.is_active).where(User.id == str(uid)))).first()
+            from app.models.db_model import Organization, User
+            identity = (await db.execute(
+                select(User.org_id, User.is_active,
+                       Organization.id, Organization.is_active)
+                .outerjoin(Organization, Organization.id == User.org_id)
+                .where(User.id == str(uid))
+            )).first()
             if identity is None or not identity[1]:
                 return ""
             if identity[0] is not None:
+                if identity[2] is None or identity[3] is False:
+                    return ""
                 return str(identity[0])
     return await get_or_create_default_org_id(db)
 
@@ -217,11 +226,18 @@ def effective_org_id_sync(user: Optional[dict], db) -> str:
         uid = user.get("user_id") or user.get("id") or user.get("sub")
         anonymous = uid is None or str(uid).lower() in {"anonymous", "anon"}
         if not anonymous:
-            from app.models.db_model import User
-            identity = (db.execute(select(User.org_id, User.is_active).where(User.id == str(uid)))).first()
+            from app.models.db_model import Organization, User
+            identity = (db.execute(
+                select(User.org_id, User.is_active,
+                       Organization.id, Organization.is_active)
+                .outerjoin(Organization, Organization.id == User.org_id)
+                .where(User.id == str(uid))
+            )).first()
             if identity is None or not identity[1]:
                 return ""
             if identity[0] is not None:
+                if identity[2] is None or identity[3] is False:
+                    return ""
                 return str(identity[0])
     return get_or_create_default_org_id_sync(db)
 

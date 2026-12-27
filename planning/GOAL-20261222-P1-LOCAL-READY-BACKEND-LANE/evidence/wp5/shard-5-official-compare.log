@@ -1,0 +1,28 @@
+[reverse] pytest exit=0 modules=515 log=/tmp/p1-wp5/shard-5/shard5-reverse.log
+a(junit-shard-5.xml) testcases=6015
+b(shard5-reverse.xml) testcases=6026
+a(junit-shard-5.xml) failed/errored: 2
+b(shard5-reverse.xml) failed/errored: 0
+PROBLEM: testcase count mismatch: a=6015 b=6026
+ORDER-INDEPENDENCE FAILED: evidence invalid
+{
+ "shard": 5,
+ "forward_source": "WP3 junit-shard-5.xml (exit=1)",
+ "reverse_exit": 0,
+ "modules": 515,
+ "cases_forward": 6015,
+ "cases_reverse": 6026,
+ "failed_forward": [
+  "tests.unit.feature_edit.test_shared_edit_quality.TestPerfCurve::test_index_and_preview_scaling[100-60.0]",
+  "tests.unit.test_geocompute_v6_scheduler.TestDurableScheduling::test_standby_coordinator_never_double_executes"
+ ],
+ "failed_reverse": [],
+ "only_in_forward": [
+  "tests.unit.feature_edit.test_shared_edit_quality.TestPerfCurve::test_index_and_preview_scaling[100-60.0]",
+  "tests.unit.test_geocompute_v6_scheduler.TestDurableScheduling::test_standby_coordinator_never_double_executes"
+ ],
+ "only_in_reverse": [],
+ "compare_rc": 2,
+ "raw_log": "/tmp/p1-wp5/shard-5/shard5-reverse.log",
+ "raw_junit": "/tmp/p1-wp5/shard-5/shard5-reverse.xml"
+}

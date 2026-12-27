@@ -26,7 +26,7 @@ dependencies = [
     # （test_dependency_bounds，#1512 实测 2.1.1 击穿）拒绝 2.1.x 放行；greenlet
     # 自 2.1.x 起移出核心依赖，缺 [asyncio] 时 sqlalchemy.ext.asyncio 不可用
     # （#1592 干净环境 390 collection errors 的第一类根因）。
-    "sqlalchemy[asyncio]>=2.0.25,<2.1",
+    "sqlalchemy[asyncio]>=2.0.25,<2.2",
     "alembic>=1.13.0",
     "geopandas>=1.1.4",
     "shapely>=2.1.2",
@@ -184,6 +184,7 @@ ignore = ["E402"]
 "tests/unit/spatial_events/test_contracts.py" = ["DTZ001"]
 "tests/unit/spatial_events/test_service.py" = ["DTZ001"]
 "tests/unit/turn_journal/test_clock.py" = ["DTZ001"]
+"tests/unit/workflow_runtime/test_v8_notification_channels.py" = ["DTZ001"]
 
 # #1377 ISSUE-057：mypy 引入 —— 白名单棘轮模式。
 # files= 列出必须保持干净的模块（当前 app/core 24 文件全绿起步），

@@ -1,0 +1,28 @@
+[reverse-attempt3] pytest exit=0 modules=516 log=/tmp/p1-wp5/shard-2/shard2-reverse-attempt3.log
+a(junit-shard-2.xml) testcases=6148
+b(shard2-reverse-attempt3.xml) testcases=6142
+a(junit-shard-2.xml) failed/errored: 1
+b(shard2-reverse-attempt3.xml) failed/errored: 0
+PROBLEM: testcase count mismatch: a=6148 b=6142
+ORDER-INDEPENDENCE FAILED: evidence invalid
+{
+ "shard": 2,
+ "attempt": 3,
+ "forward_source": ".agent-work/quality-v2/junit-shard-2.xml (WP3 exit=1)",
+ "reverse_exit": 0,
+ "modules": 516,
+ "raw_log": "/tmp/p1-wp5/shard-2/shard2-reverse-attempt3.log",
+ "raw_junit": "/tmp/p1-wp5/shard-2/shard2-reverse-attempt3.xml",
+ "complete": true,
+ "cases_forward": 6148,
+ "cases_reverse": 6142,
+ "failed_forward": [
+  "tests.perf.test_g03_ingest_bounded.TestIngestBoundedTiers::test_tier_100k_scaling_bounded"
+ ],
+ "failed_reverse": [],
+ "only_in_forward": [
+  "tests.perf.test_g03_ingest_bounded.TestIngestBoundedTiers::test_tier_100k_scaling_bounded"
+ ],
+ "only_in_reverse": [],
+ "compare_rc": 2
+}

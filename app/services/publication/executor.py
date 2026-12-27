@@ -14,7 +14,7 @@ result_summary）；取消/重复投递沿 durable_job 框架语义。
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +26,80 @@ class PublicationMaterializeError(RuntimeError):
         super().__init__(message)
         self.reason = reason
         self.message = message
+
+
+def _source_ref(entry: Mapping[str, object]) -> Optional[str]:
+    """geojson 源的会话 ref（解析口径与 ``hydrate_geojson_sources`` 一致）。
+
+    ``inlineData`` 的内容就在冻结 spec 里（无漂移面）→ None。
+    """
+    if isinstance(entry.get("inlineData"), dict):
+        return None
+    ref = entry.get("ref") or entry.get("ref_id")
+    if not (isinstance(ref, str) and ref.startswith("ref:")):
+        url = entry.get("url")
+        if isinstance(url, str) and url.startswith("ref:"):
+            ref = url
+        else:
+            return None
+    return str(ref)
+
+
+def _revision_number(value: object) -> Optional[int]:
+    """数值型 content_revision（bool 不算）；其它 = 不可得。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return int(value)
+
+
+def _frozen_source_revisions(
+    spec: Mapping[str, object], targets: Sequence[Mapping[str, object]],
+) -> Dict[str, Tuple[str, Optional[int]]]:
+    """可物化层 → (ref, 冻结在 spec 源上的 ``content_revision``）。
+
+    MapSpec pipeline 在建源时把 ref 的 content_revision 盖到源条目上
+    （feature-edit 改写后同样盖新值），草稿把它原样冻结进 ``spec`` ——
+    即草稿时刻的数据身份。只收 ``type=geojson``、经 ``ref:`` 引用会话
+    数据且盖了数值 revision 的源；未盖 revision 的源无从比对内容（如实
+    降级为仅要素数核对）。
+    """
+    sources = spec.get("sources")
+    sources = sources if isinstance(sources, Mapping) else {}
+    out: Dict[str, Tuple[str, Optional[int]]] = {}
+    for lyr in targets:
+        entry = sources.get(str(lyr.get("source_id") or ""))
+        if not isinstance(entry, Mapping) or entry.get("type") != "geojson":
+            continue
+        ref = _source_ref(entry)
+        frozen = _revision_number(entry.get("content_revision"))
+        if ref is None or frozen is None:
+            continue
+        out[str(lyr.get("layer_id") or "")] = (ref, frozen)
+    return out
+
+
+async def _live_ref_revisions(
+    session_id: str, ref_ids: Sequence[str],
+) -> Dict[str, Optional[int]]:
+    """各 ref 的**当前** content_revision（描述符不可得 / 非数值 = None）。"""
+    from app.services.session_data import session_data_manager
+
+    out: Dict[str, Optional[int]] = {}
+    getter = getattr(session_data_manager, "get_ref_descriptor", None)
+    if getter is None:
+        return {ref: None for ref in ref_ids}
+    for ref in ref_ids:
+        try:
+            descriptor = await getter(session_id, ref)
+        except Exception as exc:  # 探测失败不阻断物化 —— 该 ref 退回要素数核对
+            logger.info(
+                "publication: content revision probe failed ref=%s: %s",
+                ref, type(exc).__name__)
+            descriptor = None
+        out[ref] = (
+            _revision_number(descriptor.get("content_revision"))
+            if isinstance(descriptor, Mapping) else None)
+    return out
 
 
 def materialize_publication(publication_id: str) -> Dict[str, Any]:
@@ -43,7 +117,9 @@ def materialize_publication(publication_id: str) -> Dict[str, Any]:
         MapPublication,
         utcnow_naive,
     )
-    from app.services.publication.contract import DataMode, PublicationBlockerReason
+    from app.services.publication.contract import (
+        DataMode, PublicationBlockerReason, projected_content_sha256,
+    )
     from app.services.publication.projection import (
         PUBLICATION_TOTAL_BUDGET_BYTES,
         project_feature_collection,
@@ -86,6 +162,19 @@ def materialize_publication(publication_id: str) -> Dict[str, Any]:
             "hydration_failed", f"会话数据水合失败：{type(exc).__name__}"
         ) from exc
 
+    # review F186：要素数之外的**内容**一致性证据 —— 冻结 spec 的 geojson 源
+    # 带着草稿时刻的 ref content_revision；这里读各 ref 的当前值（不可得
+    # = None，退回要素数核对）。
+    frozen_revisions = _frozen_source_revisions(spec, targets)
+    live_revisions: Dict[str, Optional[int]] = {}
+    if frozen_revisions:
+        try:
+            live_revisions = run_sync(_live_ref_revisions(
+                session_id, sorted({ref for ref, _frozen in frozen_revisions.values()})))
+        except Exception as exc:  # 探测失败不阻断物化（降级为要素数核对）
+            logger.info("publication: content revision probe unavailable: %s",
+                        type(exc).__name__)
+
     total_bytes = 0
     written: Dict[str, int] = {}
     counts: Dict[str, int] = {}
@@ -98,10 +187,13 @@ def materialize_publication(publication_id: str) -> Dict[str, Any]:
                 "source_data_unavailable",
                 f"层 {layer_id} 的源 {source_id} 数据不可用（会话数据可能已失效）",
             )
+        scope_meta = snapshot.get("scope") or {}
+        precision_raw = scope_meta.get("geometry_precision") if isinstance(scope_meta, dict) else None
+        precision = int(6 if precision_raw is None else precision_raw)
         projected, blocker = project_feature_collection(
             fc,
             field_whitelist=list(lyr.get("field_whitelist") or []),
-            precision=int((snapshot.get("scope") or {}).get("geometry_precision") or 6),
+            precision=precision,
             bbox=None,
         )
         if blocker is not None or projected is None:
@@ -118,6 +210,29 @@ def materialize_publication(publication_id: str) -> Dict[str, Any]:
                 "snapshot_data_drift",
                 f"层 {layer_id} 物化要素数 {actual_count} 与冻结快照 {frozen_count} 不一致"
                 "（数据在草稿后被编辑）—— 请重新创建草稿",
+            )
+        # review F186：要素数不变的内容编辑（改属性 / 挪几何）不会改变计数，
+        # 却会静默替换发布内容 —— 以草稿时刻冻结的 content_revision 比对
+        # ref 当前值，不符即同一 typed 失败。
+        frozen_rev = frozen_revisions.get(layer_id)
+        if frozen_rev is not None:
+            live_rev = live_revisions.get(frozen_rev[0])
+            if live_rev is not None and live_rev != frozen_rev[1]:
+                raise PublicationMaterializeError(
+                    "snapshot_data_drift",
+                    f"层 {layer_id} 的源数据在草稿后被编辑（content_revision "
+                    f"冻结 {frozen_rev[1]} → 当前 {live_rev}，要素数未变）"
+                    "—— 请重新创建草稿",
+                )
+        # review F186：投影后内容的 canonical sha256 —— 草稿时冻结（含白名单与
+        # 精度投影之后的真实待发布内容），不依赖源是否盖 content_revision；无
+        # revision 的源同样能发现「要素数不变但属性/几何已改」。空串 = 存量快照。
+        frozen_hash = str(lyr.get("content_sha256") or "")
+        if frozen_hash and projected_content_sha256(projected) != frozen_hash:
+            raise PublicationMaterializeError(
+                "snapshot_data_drift",
+                f"层 {layer_id} 的投影内容与草稿冻结时不一致（要素数未变，内容已改）"
+                "—— 请重新创建草稿",
             )
         counts[layer_id] = actual_count
         size = pub_store.write_layer_artifact(publication_id, layer_id, projected)

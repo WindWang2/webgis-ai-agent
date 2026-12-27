@@ -17,7 +17,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
@@ -40,6 +43,208 @@ VERIFICATIONS_KEY = "export_artifact_verifications"
 #: 持久预算：latest-wins per (fmt, targets) 展开 ≤16 条（有界披露）。
 MAX_VERIFICATIONS = 16
 
+#: F257：服务端导出 manifest sidecar 读取预算。
+_MAX_MANIFEST_BYTES = 1024 * 1024
+
+
+def _safe_export_filename(filename: Any) -> str:
+    """受控导出文件名（basename 白名单；路径分隔符/越界一律拒绝）。"""
+    name = str(filename or "").strip()
+    if not name or len(name) > 200:
+        return ""
+    if name != Path(name).name or "/" in name or "\\" in name or ".." in name:
+        return ""
+    return name
+
+
+async def _read_server_export_artifact(filename: str) -> Optional[Dict[str, Any]]:
+    """从 exports 根读取服务端导出成品（含可选 manifest sidecar）。"""
+    from app.services.artifact_registry import export_file_path
+
+    name = _safe_export_filename(filename)
+    if not name:
+        return None
+    path = export_file_path(f"ref:export/{name}")
+    if path is None:
+        return None
+
+    def _read() -> Optional[Dict[str, Any]]:
+        try:
+            if not path.is_file():
+                return None
+            with open(path, "rb") as handle:
+                data = handle.read(MAX_ARTIFACT_BYTES + 1)
+            if not data or len(data) > MAX_ARTIFACT_BYTES:
+                return None
+            manifest: Optional[Dict[str, Any]] = None
+            manifest_path = path.with_name(path.name + ".manifest.json")
+            try:
+                raw = manifest_path.read_bytes()
+                if 0 < len(raw) <= _MAX_MANIFEST_BYTES:
+                    parsed = json.loads(raw.decode("utf-8"))
+                    if isinstance(parsed, dict):
+                        manifest = parsed
+            except Exception:  # noqa: BLE001 — manifest 是增值证据
+                manifest = None
+            return {"filename": name, "data": data, "manifest": manifest}
+        except OSError:
+            return None
+
+    return await asyncio.to_thread(_read)
+
+
+async def _load_export_receipts(session_id: str) -> Tuple[Dict[str, Any], ...]:
+    """gis_chapter.export_receipts 读取（失败 = 无回执证据）。"""
+    try:
+        from app.services.session_plan import load_session_plan
+
+        plan = await load_session_plan(session_id)
+        chapter = getattr(plan, "gis_chapter", None) if plan is not None else None
+        raw = chapter.get("export_receipts") if isinstance(chapter, dict) else None
+    except Exception:  # noqa: BLE001 — 读失败按无回执处理
+        return ()
+    if not isinstance(raw, list):
+        return ()
+    return tuple(entry for entry in raw[-16:] if isinstance(entry, dict))
+
+
+def _receipt_matches(
+    receipt: Any, fmt: str, revision: int, filename: str = "",
+) -> bool:
+    from app.lib.cartography.export_acceptance import normalize_export_format
+
+    if not isinstance(receipt, dict):
+        return False
+    if normalize_export_format(receipt.get("format")) != normalize_export_format(fmt):
+        return False
+    try:
+        if int(str(receipt.get("revision") or 0)) != int(revision or 0):
+            return False
+    except (TypeError, ValueError):
+        return False
+    if filename:
+        r_name = str(receipt.get("filename") or "")
+        if r_name and r_name != filename:
+            return False
+    return True
+
+
+async def _bind_result_to_server_export(
+    session_id: str,
+    *,
+    fmt: str,
+    result: Dict[str, Any],
+    filename: str,
+    revision: int,
+    fingerprint: str,
+    receipts: Tuple[Dict[str, Any], ...],
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """将实测结果绑定到真实服务端导出（F257）。
+
+    只有 exports 文件字节 + 同代 receipt/manifest 对账全部通过才标
+    ``server_export``；否则一律 ``caller_asserted``（不得升 verified）。
+    传入受控 filename 时以服务端文件字节为准（客户端字节不参与信任）。
+    """
+    from app.lib.cartography.export_acceptance import (
+        TRUST_CALLER_ASSERTED,
+        TRUST_SERVER_EXPORT,
+        normalize_export_format,
+        reconcile_export_artifact_receipt,
+        verify_export_artifact,
+    )
+
+    name = _safe_export_filename(filename)
+    caller_binding = {
+        "trust": TRUST_CALLER_ASSERTED,
+        "binding_ok": False,
+        "checks": [],
+        "receipt_ref": "",
+        "filename": name,
+    }
+    candidates = [
+        receipt for receipt in receipts
+        if _receipt_matches(receipt, fmt, revision, name)
+    ]
+    if not candidates:
+        return {**result, "evidence_trust": TRUST_CALLER_ASSERTED}, caller_binding
+
+    first_failure: Optional[Dict[str, Any]] = None
+    seen_names: set[str] = set()
+    client_cs = str(result.get("checksum") or "")[:80]
+    for receipt in reversed(candidates):
+        receipt_name = _safe_export_filename(receipt.get("filename"))
+        target_name = name or receipt_name
+        if not target_name or target_name in seen_names:
+            continue
+        seen_names.add(target_name)
+        server = await _read_server_export_artifact(target_name)
+        if server is None:
+            continue
+        server_data = server["data"]
+        server_cs = "sha256:" + hashlib.sha256(server_data).hexdigest()
+        if name:
+            # 受控 filename：以服务端文件为准重新实测（忽略调用方字节）。
+            server_verification = await asyncio.to_thread(
+                verify_export_artifact, normalize_export_format(fmt), server_data)
+            artifact_for_binding: Any = server_verification
+            merged = {**result, **server_verification.to_dict()}
+            if client_cs and client_cs != server_cs:
+                merged["client_checksum"] = client_cs
+        else:
+            # REST 客户端字节路径：必须与真实导出字节逐字节一致才可绑定。
+            if not client_cs or client_cs != server_cs:
+                continue
+            artifact_for_binding = result
+            merged = {**result}
+        binding = reconcile_export_artifact_receipt(
+            artifact_for_binding,
+            format_=fmt,
+            revision=revision,
+            fingerprint=fingerprint,
+            receipt=receipt,
+            manifest=server.get("manifest"),
+            filename=target_name,
+            server_checksum=server_cs,
+        )
+        if binding.get("trust") != TRUST_SERVER_EXPORT:
+            if first_failure is None:
+                first_failure = binding
+            if name:
+                # 服务端文件已实测但回执绑定失败：保留真实字节实测结果，
+                # 但信任标记如实降级为 caller_asserted（不升 verified）。
+                merged = {
+                    **merged,
+                    "evidence_trust": TRUST_CALLER_ASSERTED,
+                    "receipt_ref": binding.get("receipt_ref") or "",
+                    "artifact_filename": target_name,
+                    "receipt_checks": binding.get("checks"),
+                }
+                return merged, binding
+            continue
+        merged = {
+            **merged,
+            "format": normalize_export_format(fmt),
+            "checksum": server_cs,
+            "size_bytes": len(server_data),
+            "evidence_trust": TRUST_SERVER_EXPORT,
+            "receipt_ref": binding.get("receipt_ref") or "",
+            "artifact_filename": target_name,
+            "receipt_checks": binding.get("checks"),
+        }
+        return merged, binding
+
+    failure = first_failure or caller_binding
+    return (
+        {
+            **result,
+            "evidence_trust": TRUST_CALLER_ASSERTED,
+            "receipt_ref": failure.get("receipt_ref") or "",
+            **({"receipt_checks": failure.get("checks")}
+               if failure.get("checks") else {}),
+        },
+        failure,
+    )
+
 
 class AcceptanceServiceError(Exception):
     """typed 服务错误（code / message / status_code；REST 与 Pi 共用）。"""
@@ -51,6 +256,9 @@ class AcceptanceServiceError(Exception):
         self.message = message
         self.status_code = status_code
         self.details = details or {}
+
+
+#: lineage receipt 的 format 词 + 链身份 → 投影格式条目映射（R1-P2-6）。
 
 
 async def _frozen_session(session_id: str) -> Tuple[int, Dict[str, Any], str]:
@@ -149,6 +357,12 @@ def _normalize_verifications(raw: Any) -> Tuple[Dict[str, Any], ...]:
             "revision": entry.get("revision"),
             "fingerprint": str(entry.get("fingerprint") or "")[:96],
             "filename": str(entry.get("filename") or "")[:96],
+            # F257：旧记录无信任标记 → 默认 caller_asserted（不得升 verified）。
+            "evidence_trust": str(
+                entry.get("evidence_trust") or "caller_asserted"
+            )[:32],
+            **({"receipt_ref": str(entry.get("receipt_ref") or "")[:200]}
+               if entry.get("receipt_ref") else {}),
         }
         for target in targets:
             if isinstance(target, str) and target:
@@ -208,6 +422,11 @@ async def persist_artifact_verification(
         "revision": int(revision or 0),
         "fingerprint": str(fingerprint or "")[:96],
         "filename": str(filename or "")[:96],
+        "evidence_trust": str(
+            verification.get("evidence_trust") or "caller_asserted"
+        )[:32],
+        **({"receipt_ref": str(verification.get("receipt_ref") or "")[:200]}
+           if verification.get("receipt_ref") else {}),
         "verified_at": time.time(),
     }
     persisted = False
@@ -273,7 +492,13 @@ async def _attach_and_persist(
     session_id: str, *, fmt: str, result: Dict[str, Any], filename: str,
     revision: int, fingerprint: str, persist: bool,
 ) -> Dict[str, Any]:
-    """链身份查找 + （默认）持久关联 —— verify 与 REST 面共用。"""
+    """服务端绑定 + 链身份查找 + （默认）持久关联 —— verify 与 REST 面共用。"""
+    from app.lib.cartography.export_acceptance import TRUST_CALLER_ASSERTED
+
+    receipts = await _load_export_receipts(session_id)
+    result, _binding = await _bind_result_to_server_export(
+        session_id, fmt=fmt, result=result, filename=filename,
+        revision=revision, fingerprint=fingerprint, receipts=receipts)
     vector = await _chain_vector_for(session_id, fmt, revision)
     persisted, targets = (False, ())
     if persist:
@@ -287,6 +512,7 @@ async def _attach_and_persist(
         "vector_chain": vector,
         "targets": list(targets),
         "persisted": persisted,
+        "evidence_trust": result.get("evidence_trust", TRUST_CALLER_ASSERTED),
     }
 
 
@@ -432,8 +658,91 @@ def verify_artifact_bytes(
         "session_id": session_id,
         "expected_revision": int(revision or 0),
         "expected_fingerprint": str(fingerprint or "")[:96],
+        # F257：纯调用方字节只做结构实测；是否绑定服务端导出由
+        # _attach_and_persist 对账后改写。
+        "evidence_trust": "caller_asserted",
         **verification.to_dict(),
     }
+
+
+async def verify_server_export_artifact(
+    session_id: str,
+    *,
+    filename: str,
+    format_: str = "",
+    persist: bool = True,
+    revision: Optional[int] = None,
+    fingerprint: Optional[str] = None,
+) -> Dict[str, Any]:
+    """服务端导出成品实测 + receipt/manifest 对账（F257，受控 filename）。
+
+    与客户端 ``data_b64`` 路径不同：字节只从 exports 目录读取，且必须
+    命中同会话同代导出 receipt（format/revision/fingerprint/checksum 与
+    manifest 交叉核对），对账失败 typed 拒绝而非降级盖章。
+    """
+    from app.lib.cartography.export_acceptance import (
+        TRUST_SERVER_EXPORT,
+        normalize_export_format,
+        reconcile_export_artifact_receipt,
+        verify_export_artifact,
+    )
+
+    name = _safe_export_filename(filename)
+    if not name:
+        raise AcceptanceServiceError(
+            "ARTIFACT_INVALID", "invalid export filename",
+            status_code=422, details={"filename": str(filename)[:64]})
+    fmt = normalize_export_format(format_ or Path(name).suffix)
+    if fmt not in VERIFIABLE_FORMATS:
+        raise AcceptanceServiceError(
+            "FORMAT_UNSUPPORTED",
+            f"format must be one of {VERIFIABLE_FORMATS}",
+            status_code=422, details={"format": fmt[:32]})
+    server = await _read_server_export_artifact(name)
+    if server is None:
+        raise AcceptanceServiceError(
+            "ARTIFACT_NOT_FOUND", "server export artifact not found",
+            status_code=404, details={"filename": name})
+    if revision is not None:
+        rev = int(revision)
+        fp = str(fingerprint or "")[:96]
+    else:
+        rev, _doc, fp = await _frozen_session(session_id)
+    receipts = await _load_export_receipts(session_id)
+    receipt = next(
+        (r for r in reversed(receipts)
+         if _receipt_matches(r, fmt, rev, name)),
+        None,
+    )
+    if receipt is None:
+        raise AcceptanceServiceError(
+            "RECEIPT_MISSING", "no matching server export receipt",
+            status_code=409,
+            details={"filename": name, "format": fmt, "revision": rev})
+    verification = await asyncio.to_thread(
+        verify_export_artifact, fmt, server["data"])
+    server_cs = "sha256:" + hashlib.sha256(server["data"]).hexdigest()
+    binding = reconcile_export_artifact_receipt(
+        verification, format_=fmt, revision=rev, fingerprint=fp,
+        receipt=receipt, manifest=server.get("manifest"), filename=name,
+        server_checksum=server_cs)
+    if binding.get("trust") != TRUST_SERVER_EXPORT:
+        raise AcceptanceServiceError(
+            "RECEIPT_MISMATCH",
+            "server export artifact does not match receipt",
+            status_code=409,
+            details={"filename": name,
+                     "checks": binding.get("checks", [])[:8]})
+    result = {
+        **verification.to_dict(),
+        "evidence_trust": TRUST_SERVER_EXPORT,
+        "receipt_ref": binding.get("receipt_ref") or "",
+        "artifact_filename": name,
+        "receipt_checks": binding.get("checks"),
+    }
+    return await _attach_and_persist(
+        session_id, fmt=fmt, result=result, filename=name,
+        revision=rev, fingerprint=fp, persist=persist)
 
 
 async def preview_session_exports(
@@ -455,6 +764,7 @@ __all__ = [
     "build_acceptance_report",
     "verify_artifact_bytes",
     "verify_and_persist_artifact",
+    "verify_server_export_artifact",
     "persist_artifact_verification",
     "preview_session_exports",
 ]
