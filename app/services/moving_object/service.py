@@ -206,15 +206,23 @@ def _cache_alias(kind: str, key: str) -> str:
 
 
 def _filter_entities(
-    feats: List[Dict[str, Any]], entity_ids: Optional[List[str]]
+    feats: List[Dict[str, Any]], entity_ids: Optional[List[str]],
+    entity_id_field: str = "entity_id",
 ) -> List[Dict[str, Any]]:
+    """按实体 ID 过滤源要素。
+
+    F405：过滤读取的属性名必须与 ingest 配置的 ``entity_id_field`` 一致——此前
+    硬编码 ``entity_id``，调用方配置 ``entity_id_field="vehicle_id"`` 并给出
+    ``entity_filter`` 时所有要素都被滤掉，稳定返回空轨迹（误导为无观测数据）。
+    """
     if not entity_ids:
         return feats
     wanted = set(entity_ids)
+    field = entity_id_field or "entity_id"
     out = []
     for f in feats:
         props = f.get("properties") or {}
-        if props.get("entity_id") in wanted:
+        if props.get(field) in wanted:
             out.append(f)
     return out
 
@@ -329,7 +337,9 @@ async def preview_trajectory_product(
             session_id, config.regions_ref
         )
         regions_revision = int(regions_desc.get("content_revision") or 0)
-    feats = _filter_entities(_extract_features(payload), config.entity_filter)
+    feats = _filter_entities(
+        _extract_features(payload), config.entity_filter, config.entity_id_field,
+    )
     feats = _apply_window(feats, config)
     source_revision = int(descriptor.get("content_revision") or 0)
     # Serializing 500k-row feature lists is CPU-bound: keep it off the loop.

@@ -5,7 +5,7 @@ import re
 import secrets
 import warnings
 from typing import Any, List, Optional
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import field_validator, model_validator
@@ -577,12 +577,17 @@ class Settings(BaseSettings):
                 _db_scheme in ("postgresql", "postgres")
                 or _db_scheme.startswith("postgresql+")
             ):
+                # F392：错误消息只披露解析出的 scheme 名——绝不拼接 URL 原文前缀
+                # （前 60 字符足以带出口令：``mysql+pymysql://appuser:S3cr3t...``），
+                # 该消息会进 stdout、部署平台日志与崩溃报告。无 scheme 的误配
+                # 只说「无 scheme」，同样不回显原文。
+                _shown_scheme = urlsplit(self.DATABASE_URL).scheme
                 raise RuntimeError(
                     "DATABASE_URL must use PostgreSQL in production "
                     "(e.g. postgresql://user:pass@host/db; a +driver suffix "
                     "such as postgresql+asyncpg:// is allowed). "
-                    f"Current value does not use a postgresql scheme: "
-                    f"'{self.DATABASE_URL[:60]}...'."
+                    "Current value does not use a postgresql scheme: "
+                    + (f"scheme={_shown_scheme!r}." if _shown_scheme else "no scheme.")
                 )
             # audit ISSUE-037（#1349）：DATABASE_URL 内嵌密码为 change_me*
             # 模板占位符同样 fail-fast（照抄 .env.prod.example 即带公开

@@ -267,10 +267,24 @@ async def commit_lakehouse_dataset_version(
         )
         from app.services.lakehouse import dataset_registry as reg
         from app.services.lakehouse.dataset_registry import DatasetRegistryError
-        from app.services.lakehouse.data_object import resolve_data_object
-        manifest = await asyncio.to_thread(resolve_data_object, req.data_object_id)
-        if manifest is None:
-            raise HTTPException(status_code=404, detail="data object not found")
+
+        # F394：先校验数据集归属，再解析候选对象与计量配额。此前顺序相反——
+        # 持有合法会话与自有数据集者提交他租户的对象 ID，可凭「404 对象不存在」
+        # 与「400 越权」的差异区分对象存在性，并借配额阈值探出对象大小档位。
+        def _owned(sync_db: Session) -> None:
+            _owned_dataset_or_404(sync_db, dataset_id, str(conv.id))
+
+        await _call_in_thread(_owned)
+
+        # 内容解析 + owner-scope 校验与 commit_version 内同一判据（本路由的
+        # 数据集恒为 session 域）；不可归属的对象统一 DATASET_CONTENT_UNRESOLVED，
+        # 不进入配额判定。
+        try:
+            manifest = await asyncio.to_thread(
+                reg._resolved_content, req.data_object_id, session_id=str(conv.id),
+            )
+        except DatasetRegistryError as e:
+            raise _dataset_http_from(e)
         await org_quota.enforce_for_principal(_user, include_concurrency=False,
             include_storage=True, storage_incoming=int(manifest.get("byte_size") or 0))
 

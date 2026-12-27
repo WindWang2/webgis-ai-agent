@@ -768,22 +768,23 @@ def _resolved_content(
     session_id: Optional[str] = None,
     project_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """内容 DataObject 解析 + owner 校验（跨 owner 内容 = 越权拒绝）。"""
+    """内容 DataObject 解析 + owner 校验（跨 owner 内容 = 越权拒绝）。
+
+    F394：不存在与不可归属给出**同一**拒绝（同码同文案）——消息不得让调用方
+    区分「对象不存在」与「存在但不属于当前 owner scope」。
+    """
     from app.services.lakehouse.data_object import (
         owner_scope_allows,
         resolve_data_object,
     )
 
     manifest = resolve_data_object(data_object_id)
-    if manifest is None:
-        raise DatasetContentUnresolved(
-            f"data object not resolvable: {str(data_object_id)[:12]}"
-        )
-    if not owner_scope_allows(
+    if manifest is None or not owner_scope_allows(
         manifest, session_id=session_id, project_id=project_id
     ):
         raise DatasetContentUnresolved(
-            "data object belongs to a different owner scope"
+            "data object not resolvable in this owner scope: "
+            f"{str(data_object_id)[:12]}"
         )
     return dict(manifest)
 

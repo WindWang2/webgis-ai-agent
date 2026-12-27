@@ -6,6 +6,7 @@ od_matrix) are rejected as flow weights.
 """
 from __future__ import annotations
 
+import math
 from typing import Annotated, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, Field, WithJsonSchema, field_validator, model_validator
@@ -14,6 +15,10 @@ from pydantic import BaseModel, Field, WithJsonSchema, field_validator, model_va
 MAX_INPUT_ROWS = 500_000
 MAX_OUTPUT_EDGES = 5_000
 MAX_OUTPUT_NODES = 5_000
+#: ``curvature`` 是「控制点偏移 / 弦长」的无量纲比值，二次 Bezier 顶点弓高 =
+#: curvature × 弦长 / 2 —— 1.0 即半圆等价弓高。更大的值只会让曲线绕回，并使
+#: Web Mercator 反投影 ``exp()`` 溢出（R6 review F400）。
+MAX_CURVATURE = 1.0
 
 SUPPORTED_CRS = {"epsg:4326", "wgs84", "crs84", "ogc:crs84"}
 
@@ -131,8 +136,14 @@ class FlowProductConfig(BaseModel):
     @field_validator("curvature")
     @classmethod
     def _curvature_non_negative(cls, v: float) -> float:
+        # F400：有限性与上限一并在此拒绝——此前 1e308 / inf / nan 可进入几何层，
+        # 水平长边上 ``0 × inf → NaN`` 后 ``math.floor`` 抛 ValueError 逃逸为 500。
+        if not math.isfinite(v):
+            raise ValueError("curvature 必须是有限数")
         if v < 0:
             raise ValueError("curvature 不能为负")
+        if v > MAX_CURVATURE:
+            raise ValueError(f"curvature 不能大于 {MAX_CURVATURE}")
         return v
 
     @field_validator("dimension_fields")

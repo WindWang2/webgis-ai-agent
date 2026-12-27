@@ -16,6 +16,7 @@ preview 与 commit 使用同一解释器，提交按成员幂等并产出收据�
 """
 from __future__ import annotations
 
+import codecs
 import hashlib
 import json
 import re
@@ -23,7 +24,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # 解释器版本：解释语义变化（类型规则/几何构造/CRS 处理）时必须递增，
 # 使旧 plan_hash 失配（任务书场景 12 的机制基础）。
@@ -154,6 +155,31 @@ class MemberRecord(BaseModel):
     selected: bool = False                # 用户勾选导入
 
 
+def normalize_text_encoding(value: Optional[str], *, strict: bool = False) -> Optional[str]:
+    """编码名 → codecs 规范名（``UTF8``→``utf-8``、``latin-1``→``iso8859-1``）。
+
+    F403：``pd.read_csv`` 只接受本机已注册的**文本**编码——未知 codec 与 base64/hex
+    这类字节变换 codec 都会抛 LookupError 逃逸为 500。空串视同未声明（走探测回退链）。
+
+    ``strict=False``（合同层 / 持久化状态加载）：未知 codec 原样保留——历史批次里
+    已存的非法编码名不得让整个状态加载失败（``ImportBatchState.model_validate``），
+    由服务写入边界（``_interpretation_model``）与解释层（``_read_csv_rows``）以 typed
+    错误拒绝。``strict=True``（API 写入边界）：未知 codec 抛 ``ValueError``。
+    """
+    if value is None:
+        return None
+    name = str(value).strip()
+    if not name:
+        return None
+    try:
+        "".encode(name)  # 未知 codec 与非文本编码同为 LookupError
+    except LookupError as exc:
+        if strict:
+            raise ValueError(f"未知或不支持的文本编码 {name!r}") from exc
+        return name
+    return codecs.lookup(name).name
+
+
 class TableInterpretation(BaseModel):
     """csv / xlsx sheet 的解释参数（用户可配置项的合同面）。"""
 
@@ -168,6 +194,13 @@ class TableInterpretation(BaseModel):
     source_crs_declared: Optional[str] = None
     field_types: Dict[str, str] = Field(default_factory=dict)  # col -> text|number|boolean|date
     keep_fields: Optional[List[str]] = None                   # None=全部
+
+    @field_validator("encoding")
+    @classmethod
+    def _encoding_is_text_codec(cls, v: Optional[str]) -> Optional[str]:
+        # F403：合同层只归一化、不拒绝——持久化状态的加载也走这里，历史批次里已存
+        # 的非法编码名若在此抛错，整个批次将无法加载（用户连改都改不了）。
+        return normalize_text_encoding(v)
 
 
 class VectorInterpretation(BaseModel):

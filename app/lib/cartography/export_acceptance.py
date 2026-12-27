@@ -391,8 +391,7 @@ def _verify_svg(data: bytes, *, require_nonblank: bool = False) -> Tuple[Artifac
                 "{http://www.w3.org/1999/xlink}href")
             if not value:
                 continue
-            lowered = value.strip().lower()
-            if lowered.startswith(("http://", "https://", "//", "file:")):
+            if not _is_self_contained_ref(value):
                 external.append(f"{attr}:{value[:80]}")
         # R1-P2-7：style 属性与 <style> 文本的 CSS 外链（@import/url()）
         # 同样破坏自包含 —— 属性扫描不足以拦 CSS 通道。
@@ -401,8 +400,7 @@ def _verify_svg(data: bytes, *, require_nonblank: bool = False) -> Tuple[Artifac
                 (element.text or "") if str(element.tag).endswith("style") else "",
         ):
             for token in _css_url_tokens(css_source):
-                lowered = token.strip().lower()
-                if lowered.startswith(("http://", "https://", "//", "file:")):
+                if token and not _is_self_contained_ref(token):
                     external.append(f"css:{token[:80]}")
     rows.append(ArtifactCheckRow("svg_no_external_refs", not external,
                                  {"refs": external[:8]}))
@@ -445,6 +443,20 @@ def _verify_svg(data: bytes, *, require_nonblank: bool = False) -> Tuple[Artifac
 
 
 _CSS_URL_MAX_SCAN = 64 * 1024
+
+
+def _is_self_contained_ref(value: str) -> bool:
+    """href / xlink:href / src 与 CSS ``url()`` 目标是否自包含（F410）。
+
+    只有两类：文档内 ``#fragment`` 与 ``data:`` 载荷。其余一律不是——包括任何
+    带 scheme 的活动链接（``javascript:`` / ``vbscript:`` / ``blob:`` …）与
+    相对路径外链。此前按前缀黑名单只拦 ``http(s)://``、协议相对与 ``file:``，
+    ``<a href="javascript:...">`` 可拿到 ``svg_no_external_refs=true``。
+    判定前剥掉全部空白与控制字符：浏览器解析 URL 时会忽略它们，
+    ``java\\tscript:`` 不得借拆字绕过。
+    """
+    normalized = "".join(ch for ch in value if ord(ch) > 0x20).lower()
+    return normalized.startswith(("#", "data:"))
 
 
 def _css_url_tokens(css: str) -> List[str]:

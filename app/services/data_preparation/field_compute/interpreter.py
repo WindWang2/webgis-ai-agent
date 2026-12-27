@@ -169,12 +169,28 @@ _TZ_OFFSET_RE = re.compile(r"^([+-])(\d{2}):?(\d{2})$")
 _TZ_IANA_RE = re.compile(r"^[A-Za-z_]+/[A-Za-z0-9_+\-]+$")
 
 
+def _offset_timezone(m: re.Match) -> timezone:
+    sign = 1 if m.group(1) == "+" else -1
+    delta = timedelta(hours=int(m.group(2)), minutes=int(m.group(3)))
+    return timezone(sign * delta)
+
+
 def is_supported_timezone(tz: str) -> bool:
     """时区必须显式且可解析；IANA 名需本机 zoneinfo 可用（否则拒，不猜本地时区）。"""
     t = str(tz or "").strip()
     if t in ("UTC", "Z"):
         return True
-    if _TZ_OFFSET_RE.match(t):
+    m = _TZ_OFFSET_RE.match(t)
+    if m:
+        # F401：正则只限两位数字，+24:00 / +12:99 也能匹配——这里实际构造一次
+        # timezone 校验范围（分钟 0–59、总偏移严格 < 24h），否则运行期
+        # ``timedelta(hours=24)`` 抛未捕获 ValueError → 预览 500 / 任务失败。
+        if int(m.group(3)) >= 60:
+            return False
+        try:
+            _offset_timezone(m)
+        except ValueError:
+            return False
         return True
     if _TZ_IANA_RE.match(t):
         try:
@@ -192,9 +208,7 @@ def _tz_object(tz: str):
         return timezone.utc
     m = _TZ_OFFSET_RE.match(t)
     if m:
-        sign = 1 if m.group(1) == "+" else -1
-        delta = timedelta(hours=int(m.group(2)), minutes=int(m.group(3)))
-        return timezone(sign * delta)
+        return _offset_timezone(m)
     from zoneinfo import ZoneInfo
     return ZoneInfo(t)
 

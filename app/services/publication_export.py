@@ -70,6 +70,7 @@ from app.lib.cartography.publication_ir import (  # noqa: E402
     AtlasPolicy,
     PageLayoutIR,
     PublicationIR,
+    atlas_category_matches,
     enabled_frames,
     page_geometry as _page_geometry_lib,
     plan_publication_pages,
@@ -1267,7 +1268,8 @@ def _page_filtered_doc(doc: dict[str, object], page: PageLayoutIR) -> dict[str, 
             # 与 planner 分组判据对齐（review P3）：bool/容器值不入任何类别页
             if val is None or isinstance(val, (bool, dict, list)):
                 continue
-            if str(val)[:160] == page.filter_value:
+            # F411：与 planner 的 atlas_category_key 同一判据（不再按 160 前缀比较）。
+            if atlas_category_matches(val, page.filter_value):
                 kept.append(f)
         new_payload["features"] = kept
     else:

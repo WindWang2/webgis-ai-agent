@@ -27,6 +27,31 @@ from app.models.map_brief import MapBrief
 #: spec 序列化上限（与 story asset 同预算）。
 MAX_BRIEF_SPEC_BYTES = 512 * 1024
 
+#: F414：会被客户端当作对象键使用的实体 id 不得是 JS 保留键。
+_RESERVED_JS_OBJECT_KEYS = frozenset({"__proto__", "constructor", "prototype"})
+
+
+def reject_reserved_entity_ids(spec: MapBriefSpec) -> MapBriefSpec:
+    """写入边界：章节 / 块 / 联动组件的 id 不得是 JS 保留键（F414）。
+
+    导出的 HTML 查看器与前端都按 id 把实体放进对象索引；``__proto__`` /
+    ``constructor`` / ``prototype`` 作为键命中的是原型链而不是自有条目
+    （``byChapter["__proto__"].push`` 抛 TypeError，整份查看器报损坏）。
+    只在**写入**时拒绝，不放进模型校验器：校验器在 ``load_brief`` 也会跑，
+    历史里已存的此类 id 会让整份简报加载失败（用户连删都删不掉）；查看器
+    自身已改用无原型字典，旧数据照常可看、可改、可删。
+    """
+    for kind, ids in (
+        ("chapter", (c.id for c in spec.chapters)),
+        ("block", (b.id for b in spec.blocks)),
+        ("widget", (w.id for w in spec.linked_widgets)),
+    ):
+        bad = sorted({i for i in ids if i in _RESERVED_JS_OBJECT_KEYS})
+        if bad:
+            raise ValueError(
+                f"reserved {kind} id not allowed: {', '.join(repr(i) for i in bad)}")
+    return spec
+
 
 def _revalidated(candidate: MapBriefSpec) -> MapBriefSpec:
     """编辑产物的写库前复验。
@@ -37,6 +62,7 @@ def _revalidated(candidate: MapBriefSpec) -> MapBriefSpec:
     端点 422 锁死）。经 dump 复验（model_validate 对模型实例默认不重跑
     校验器，必须走 dict 输入）把不变式拉回写库前。
     """
+    reject_reserved_entity_ids(candidate)  # F414
     return MapBriefSpec.model_validate(candidate.model_dump(mode="json"))
 
 
@@ -56,6 +82,7 @@ async def create_brief(
     db: AsyncSession, conv: Conversation, spec: MapBriefSpec
 ) -> Dict[str, Any]:
     """创建新简报（会话内唯一 —— 已存在则冲突提示替换语义）。"""
+    reject_reserved_entity_ids(spec)  # F414：写入边界
     existing = await db.scalar(select(MapBrief).where(
         MapBrief.conversation_id == conv.id))
     if existing is not None:

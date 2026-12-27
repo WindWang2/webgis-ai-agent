@@ -371,7 +371,10 @@ _VIEWER_JS = r"""
     }
     html += '</header>';
     // 块按 chapter 分组、组内按 order 排序后渲染（章节序保持 spec 序）。
-    var byChapter = {};
+    // F414：无原型字典——章节 id 为 "__proto__" 时，普通对象的
+    // byChapter["__proto__"] 读到的是 Object.prototype（truthy），随后 .push 抛
+    // TypeError 让整份查看器报损坏；constructor / prototype 同理。
+    var byChapter = Object.create(null);
     (spec.blocks || []).forEach(function (b) {
       (byChapter[b.chapter_id] = byChapter[b.chapter_id] || []).push(b);
     });

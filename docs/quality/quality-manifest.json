@@ -6272,7 +6272,8 @@
     "tests/unit/test_flow_product_node_names.py",
     "tests/unit/test_flow_product_service.py",
     "tests/unit/test_od_flow_runtime.py",
-    "tests/unit/test_r6_p2_cache_fixes.py"
+    "tests/unit/test_r6_p2_cache_fixes.py",
+    "tests/unit/test_r6_p3_val_fixes.py"
    ]
   },
   {
@@ -7184,6 +7185,7 @@
     "tests/unit/gis/test_native_surface_bindings.py",
     "tests/unit/test_field_compute_tools_v1.py",
     "tests/unit/test_ogc_service_tools_v1.py",
+    "tests/unit/test_r6_p3_val_fixes.py",
     "tests/unit/test_review_p3_api_routes_00.py"
    ]
   },
@@ -7410,6 +7412,7 @@
     "tests/unit/gis_harness/test_capability_abi_profile.py",
     "tests/unit/gis_harness/test_goal_satisfaction_finalizer_wiring.py",
     "tests/unit/test_field_compute_tools_v1.py",
+    "tests/unit/test_r6_p3_val_fixes.py",
     "tests/unit/test_review_p3_api_routes_00.py"
    ]
   },
@@ -9775,7 +9778,8 @@
     "tests/unit/survey_sampling/test_design.py",
     "tests/unit/survey_sampling/test_estimation_oracle.py",
     "tests/unit/survey_sampling/test_frame.py",
-    "tests/unit/survey_sampling/test_selection.py"
+    "tests/unit/survey_sampling/test_selection.py",
+    "tests/unit/test_r6_p3_val_fixes.py"
    ]
   },
   {
@@ -10592,7 +10596,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "a5e8d1cb1c6503f6e8a2be8db7e88734a6510bbefcabcf779fa32d960cf7972b",
+ "fingerprint": "c35b9c1402e244d9d8e57e5d44a65522d6d3ec5aa81f9d7b755a9dd75e692cc4",
  "gate": {
   "fields": {
    "capabilities": {
@@ -11261,7 +11265,8 @@
     "tests/unit/gis/test_platform_capabilities.py",
     "tests/unit/gis_tool_conformance/test_presentation_audit_regressions.py",
     "tests/unit/test_brief_tools.py",
-    "tests/unit/test_mapbrief_security.py"
+    "tests/unit/test_mapbrief_security.py",
+    "tests/unit/test_r6_p3_val_fixes.py"
    ],
    "tier": 2
   },

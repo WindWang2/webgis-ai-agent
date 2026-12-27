@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -82,6 +82,18 @@ def _transform_points(
         ) from exc
 
 
+def _band_scale_offset(meta: Mapping[str, Any]) -> Tuple[float, float]:
+    """波段物理换算系数（``scaled = raw × scale + offset``）。
+
+    F409：按 ``*_declared`` 判定，与 raster_sampling/kernel.apply_physical_once
+    同口径（声明值可为 0 / 负）。此前 ``meta.get("scale") or 1.0`` 的 truthy 回退
+    把显式声明的 ``scale=0`` 静默改成 1，probe 回报的 scale / scaled 均失真。
+    """
+    scale = float(meta.get("scale")) if meta.get("scale_declared") else 1.0
+    offset = float(meta.get("offset")) if meta.get("offset_declared") else 0.0
+    return scale, offset
+
+
 def _read_pixel(
     source: RasterSource,
     bands: Sequence[int],
@@ -129,8 +141,7 @@ def _read_pixel(
                 finite = bool(np.isfinite(raw_value))
                 valid = bool(finite and not bool(mask[i, 0, 0]))
                 meta = source.band(int(band))
-                scale = float(meta.get("scale") or 1.0)
-                offset = float(meta.get("offset") or 0.0)
+                scale, offset = _band_scale_offset(meta)
                 scaled = float(raw_value) * scale + offset if valid else None
                 channel_values.append({
                     "band": int(band),
