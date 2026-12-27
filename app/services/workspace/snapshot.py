@@ -823,6 +823,7 @@ class WorkspaceSnapshotService:
         *,
         mode: str = "verify",       # verify | register
         project_id: str = "",
+        owner_id: str = "",
     ) -> Dict[str, Any]:
         """快照恢复。
 
@@ -832,10 +833,18 @@ class WorkspaceSnapshotService:
           读 → 原位写回同一 ref**（audit §6.4 verify-before-write）——
           写回失败保持诚实 ``expired`` 并进 ``degraded`` 披露，绝不把
           死 ref 标成 valid。Map/样式回放仍归 checkpoint 体系。
+        - ``owner_id``（F371）：给出调用方身份时与 clone/delete 同一所有者
+          语义——快照必须记录非空 ``created_by`` 且与之一致，否则按不存在
+          处理（不泄露存在性）。未给出身份的调用方（如会话域工具路径，
+          由会话归属鉴权）行为不变。
         """
         snapshot = await asyncio.to_thread(
             self._load_snapshot, session_id, snapshot_id, project_id=project_id
         )
+        if snapshot is not None and owner_id:
+            created_by = str(getattr(snapshot, "created_by", "") or "")
+            if not created_by or created_by != str(owner_id):
+                snapshot = None
         verification = await self._verify_loaded_snapshot(session_id, snapshot_id, snapshot)
         result: Dict[str, Any] = {
             "mode": mode,

@@ -282,6 +282,11 @@
       "title": "Deployment Profile",
       "type": "string"
     },
+    "DESKTOP_LOCAL_TOKEN": {
+      "default": "",
+      "title": "Desktop Local Token",
+      "type": "string"
+    },
     "ENV": {
       "default": "development",
       "title": "Env",
@@ -768,6 +773,11 @@
     "USE_REDIS": {
       "default": true,
       "title": "Use Redis",
+      "type": "boolean"
+    },
+    "WS_QUERY_TOKEN_REJECT": {
+      "default": true,
+      "title": "Ws Query Token Reject",
       "type": "boolean"
     }
   },

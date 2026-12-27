@@ -71,6 +71,10 @@ def _make_app_with_session(session_id: str = "sess-valid", user_id: str = "user-
         login_count INTEGER, token_version INTEGER DEFAULT 0,
         created_at TEXT, updated_at TEXT
     )""")
+    # F368：WS 认证与 HTTP 共用带组织状态的实时身份查询（LEFT JOIN organizations）。
+    conn.execute("""CREATE TABLE IF NOT EXISTS organizations (
+        id INTEGER PRIMARY KEY, is_active INTEGER
+    )""")
     conn.execute("""CREATE TABLE IF NOT EXISTS conversations (
         id TEXT PRIMARY KEY, user_id TEXT, title TEXT, owner_token TEXT,
         created_at TEXT, updated_at TEXT
@@ -132,7 +136,7 @@ def test_ws_connect_with_empty_token_is_rejected():
     app = _make_app_with_session()
     client = TestClient(app)
     with pytest.raises(WebSocketDisconnect) as exc_info:
-        with client.websocket_connect("/api/v1/ws/sess-valid?token="):
+        with client.websocket_connect("/api/v1/ws/sess-valid", subprotocols=["bearer"]):
             pass
     assert exc_info.value.code == 4001
 
@@ -142,7 +146,7 @@ def test_ws_connect_with_invalid_token_is_rejected():
     app = _make_app_with_session()
     client = TestClient(app)
     with pytest.raises(WebSocketDisconnect) as exc_info:
-        with client.websocket_connect("/api/v1/ws/sess-valid?token=invalid_jwt"):
+        with client.websocket_connect("/api/v1/ws/sess-valid", subprotocols=["bearer", "invalid_jwt"]):
             pass
     assert exc_info.value.code == 4001
 
@@ -152,7 +156,7 @@ def test_ws_connect_with_valid_token_and_owned_session_is_accepted():
     app = _make_app_with_session()
     client = TestClient(app)
     valid_token = create_access_token({"sub": "user-123", "role": "viewer"})
-    with client.websocket_connect(f"/api/v1/ws/sess-valid?token={valid_token}") as websocket:
+    with client.websocket_connect("/api/v1/ws/sess-valid", subprotocols=["bearer", valid_token]) as websocket:
         websocket.send_json({"event": "ping"})
         resp = websocket.receive_json()
         assert resp == {"event": "pong"}
@@ -164,7 +168,7 @@ def test_ws_connect_with_valid_token_but_unowned_session_rejected():
     client = TestClient(app)
     other_token = create_access_token({"sub": "user-456", "role": "viewer"})
     with pytest.raises(WebSocketDisconnect) as exc_info:
-        with client.websocket_connect(f"/api/v1/ws/sess-valid?token={other_token}"):
+        with client.websocket_connect("/api/v1/ws/sess-valid", subprotocols=["bearer", other_token]):
             pass
     assert exc_info.value.code == 4003
 
@@ -175,7 +179,7 @@ def test_ws_connect_with_nonexistent_session_rejected():
     client = TestClient(app)
     valid_token = create_access_token({"sub": "user-123", "role": "viewer"})
     with pytest.raises(WebSocketDisconnect) as exc_info:
-        with client.websocket_connect(f"/api/v1/ws/nonexistent?token={valid_token}"):
+        with client.websocket_connect("/api/v1/ws/nonexistent", subprotocols=["bearer", valid_token]):
             pass
     assert exc_info.value.code == 4003
 
@@ -202,7 +206,7 @@ def test_ws_connect_with_revoked_token_version_rejected():
     client = TestClient(app)
     # 拒绝发生在 accept 之前 —— TestClient 在握手处即抛 WebSocketDisconnect(4001)
     with pytest.raises(WebSocketDisconnect) as exc_info:
-        with client.websocket_connect(f"/api/v1/ws/sess-valid?token={stale_token}"):
+        with client.websocket_connect("/api/v1/ws/sess-valid", subprotocols=["bearer", stale_token]):
             pass
     assert exc_info.value.code == 4001
 
@@ -212,7 +216,7 @@ def test_ws_connect_with_current_token_version_accepted():
     app = _make_app_with_session(user_token_version=2)
     fresh_token = create_access_token({"sub": "user-123", "role": "viewer"}, token_version=2)
     client = TestClient(app)
-    with client.websocket_connect(f"/api/v1/ws/sess-valid?token={fresh_token}") as websocket:
+    with client.websocket_connect("/api/v1/ws/sess-valid", subprotocols=["bearer", fresh_token]) as websocket:
         websocket.send_json({"event": "ping"})
         assert websocket.receive_json() == {"event": "pong"}
 
@@ -246,7 +250,7 @@ def test_ws_connect_rejects_legacy_token_when_kill_switch_on(monkeypatch):
     client = TestClient(app)
     legacy = _mint_legacy_token()
     with pytest.raises(WebSocketDisconnect) as exc_info:
-        with client.websocket_connect(f"/api/v1/ws/sess-valid?token={legacy}"):
+        with client.websocket_connect("/api/v1/ws/sess-valid", subprotocols=["bearer", legacy]):
             pass
     assert exc_info.value.code == 4001
 
@@ -259,7 +263,7 @@ def test_ws_connect_accepts_legacy_token_when_kill_switch_off(monkeypatch):
     app = _make_app_with_session()
     client = TestClient(app)
     legacy = _mint_legacy_token()
-    with client.websocket_connect(f"/api/v1/ws/sess-valid?token={legacy}") as websocket:
+    with client.websocket_connect("/api/v1/ws/sess-valid", subprotocols=["bearer", legacy]) as websocket:
         websocket.send_json({"event": "ping"})
         assert websocket.receive_json() == {"event": "pong"}
 
@@ -286,7 +290,7 @@ def test_ws_connect_rejects_inactive_user(monkeypatch):
     client = TestClient(app)
     token = create_access_token({"sub": "user-123", "role": "viewer"})
     with pytest.raises(WebSocketDisconnect) as exc_info:
-        with client.websocket_connect(f"/api/v1/ws/sess-valid?token={token}"):
+        with client.websocket_connect("/api/v1/ws/sess-valid", subprotocols=["bearer", token]):
             pass
     assert exc_info.value.code == 4001
 
@@ -305,7 +309,7 @@ def test_ws_connect_treats_null_is_active_as_enabled():
 
     client = TestClient(app)
     token = create_access_token({"sub": "user-123", "role": "viewer"})
-    with client.websocket_connect(f"/api/v1/ws/sess-valid?token={token}") as websocket:
+    with client.websocket_connect("/api/v1/ws/sess-valid", subprotocols=["bearer", token]) as websocket:
         websocket.send_json({"event": "ping"})
         assert websocket.receive_json() == {"event": "pong"}
 
@@ -319,7 +323,7 @@ def test_ws_message_budget_exceeded_closes_4408():
     client = TestClient(app)
     valid_token = create_access_token({"sub": "user-123", "role": "viewer"})
     with pytest.raises(WebSocketDisconnect) as exc_info:
-        with client.websocket_connect(f"/api/v1/ws/sess-valid?token={valid_token}") as ws:
+        with client.websocket_connect("/api/v1/ws/sess-valid", subprotocols=["bearer", valid_token]) as ws:
             for _ in range(200):
                 ws.send_text('{"event":"noop"}')
             ws.receive_json()
@@ -330,7 +334,7 @@ def test_ws_oversized_and_nonfinite_frames_dropped():
     app = _make_app_with_session()
     client = TestClient(app)
     valid_token = create_access_token({"sub": "user-123", "role": "viewer"})
-    with client.websocket_connect(f"/api/v1/ws/sess-valid?token={valid_token}") as ws:
+    with client.websocket_connect("/api/v1/ws/sess-valid", subprotocols=["bearer", valid_token]) as ws:
         ws.send_text('{"event":"ping","pad":"' + "x" * (20 * 1024) + '"}')
         ws.send_text('{"event":"ping","v":NaN}')
         ws.send_json({"event": "ping"})
@@ -356,7 +360,7 @@ def test_ws_revoked_token_closed_on_reauth(monkeypatch):
 
     monkeypatch.setattr(ws_module, "authenticate_ws_token", _auth)
     with pytest.raises(WebSocketDisconnect) as exc_info:
-        with client.websocket_connect(f"/api/v1/ws/sess-valid?token={valid_token}") as ws:
+        with client.websocket_connect("/api/v1/ws/sess-valid", subprotocols=["bearer", valid_token]) as ws:
             ws.send_json({"event": "ping"})
             ws.receive_json()
     assert exc_info.value.code == 4401

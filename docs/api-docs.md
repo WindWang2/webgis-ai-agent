@@ -461,9 +461,16 @@ Pi host 的计划真相是 SessionPlan 信封（ADR-0076）。三个事件名**�
 
 | 协议 | 路径 | 认证 | 说明 |
 |------|-----|------|-----|
-| WS | `/api/v1/ws/{session_id}?token=<access_token>` | **必须 access token + 会话归属** | 双向实时感知通道 |
+| WS | `/api/v1/ws/{session_id}` | **必须 access token + 会话归属** | 双向实时感知通道 |
 
-连接建立：校验 token（拒绝 refresh token 冒用）与 session 归属；每 IP 连接限速 5 次/60 秒。失败关闭码：`4001`（token 缺失/无效/类型错误）、`4029`（限流）。
+连接建立：校验 token（拒绝 refresh token 冒用）与 session 归属；每 IP 连接限速 5 次/60 秒。失败关闭码：`4001`（token 缺失/无效/类型错误、账号或所属组织已停用）、`4029`（限流）。
+
+**token 传递方式**（access token 不得出现在 URL query —— 会随请求行进入代理/网关的访问日志）：
+
+1. 子协议（推荐，浏览器可用）：`new WebSocket(url, ["bearer", "<access_token>"])`，服务端回选 `Sec-WebSocket-Protocol: bearer`；
+2. 首帧认证：以 `auth-frame-v1` 子协议握手，连接后 5 秒内首条消息发送 `{"type": "auth", "mode": "bearer", "token": "<access_token>"}`（格式见 `app/core/ws_handshake.py`）。
+
+`?token=<access_token>` query 形式默认被拒绝（关闭码 `4001`）；仅在 `WS_QUERY_TOKEN_REJECT=false` 的部署上作为旧客户端的过渡兼容保留。
 
 客户端 → 服务端感知事件（`app/services/ws_service.py::PERCEPTION_HANDLERS`）：
 

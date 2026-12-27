@@ -18,6 +18,7 @@ from typing import NoReturn
 
 from app.services.ws_service import manager, PERCEPTION_HANDLERS
 from app.core.auth import authenticate_ws_token, WsAuthError
+from app.core.config import settings
 from app.core.rate_limiter import get_rate_limiter
 
 logger = logging.getLogger(__name__)
@@ -53,8 +54,12 @@ async def websocket_endpoint(
 
     审计 #757：token 优先取 Sec-WebSocket-Protocol 子协议（浏览器 WS 无法
     设置自定义 header，但可以传 subprotocol），避免 JWT 进入 URL query ——
-    nginx `log_format` 含 $request，query token 会原样落盘。query 形式保留
-    为兼容回退，未来移除。
+    nginx `log_format` 含 $request，query token 会原样落盘。
+
+    R6 F369：query 形式默认**拒绝**（``WS_QUERY_TOKEN_REJECT``，与 F288 的
+    ``OWNER_TOKEN_QUERY_REJECT`` 同一口径）——JWT 会进入代理/网关的访问日志。
+    认证只接受子协议 ``["bearer", "<jwt>"]`` 或首帧认证消息；确有旧客户端需要
+    过渡的部署显式设 false。
 
     审计 #758：与 HTTP 路径一致地校验 token_version —— logout（bump ver）
     后旧 access token 不得继续开 WS（此前仅签名+exp 校验，30min TTL 内
@@ -62,8 +67,9 @@ async def websocket_endpoint(
     """
     # #757: subprotocol 优先 —— 客户端以 new WebSocket(url, ["bearer", token])
     # 连接时，token 走握手 header（Sec-WebSocket-Protocol），不落入任何
-    # 访问日志。query 形式保留为兼容回退。握手不提前 accept：校验失败仍以
-    # close 拒绝（保持既有语义），校验通过后再带选中的 subprotocol accept。
+    # 访问日志。握手不提前 accept：校验失败仍以 close 拒绝（保持既有语义），
+    # 校验通过后再带选中的 subprotocol accept。
+    token_source = "query" if token else ""
     subproto_token = ""
     requested_subprotocols = [
         p.strip() for p in websocket.headers.get("sec-websocket-protocol", "").split(",") if p.strip()
@@ -75,6 +81,7 @@ async def websocket_endpoint(
             break
     if subproto_token:
         token = subproto_token
+        token_source = "subprotocol"
     selected_subprotocol = "bearer" if subproto_token and "bearer" in requested_subprotocols else None
 
     # Rate limit per client IP
@@ -98,10 +105,18 @@ async def websocket_endpoint(
             await websocket.close(code=4001, reason="Bearer authentication required")
             return
         selected_subprotocol = AUTH_FRAME_PROTOCOL
+        token_source = "auth-frame"
 
     # SEC-03 / #1412: 必须有合法 access token（含 legacy sunset + ver/is_active）
     if not token:
         await websocket.close(code=4001, reason="Access token required")
+        return
+    if token_source == "query" and settings.WS_QUERY_TOKEN_REJECT:
+        # F369：URL query 里的 JWT 会随请求行进入访问日志——默认拒绝（同 4001 关闭）。
+        await websocket.close(
+            code=4001,
+            reason="Token in URL query is not accepted; use Sec-WebSocket-Protocol or the auth frame",
+        )
         return
 
     try:

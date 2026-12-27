@@ -1278,12 +1278,15 @@ def get_artifact_lineage(
     from app.models.project import Artifact
     from sqlalchemy import select
     artifact = db.execute(select(Artifact).where(Artifact.id == artifact_id)).scalar_one_or_none()
-    if not artifact:
+    project = (
+        ProjectService.get_project_with_auth(
+            db=db, project_id=artifact.project_id, user_id=user_id, org_id=org_id)
+        if artifact else None
+    )
+    # F370：不存在与「存在但项目不可访问」必须给出同一个 404——此前两分支文案不同，
+    # 可借此区分高熵 artifact ID 是否存在（跨租户存在性 oracle）。
+    if not artifact or not project:
         raise HTTPException(status_code=404, detail="Artifact not found")
-
-    project = ProjectService.get_project_with_auth(db=db, project_id=artifact.project_id, user_id=user_id, org_id=org_id)
-    if not project:
-        raise HTTPException(status_code=404, detail="Artifact or project not found")
 
     # DATA-01: pass project.id so the traversal filters cross-tenant neighbors.
     graph = LineageService.get_lineage_graph(db=db, artifact_id=artifact_id, project_id=project.id)
@@ -1865,7 +1868,8 @@ async def restore_workspace_snapshot(
     from app.services.workspace.snapshot import get_workspace_snapshot_service
 
     result = await get_workspace_snapshot_service().restore_snapshot(
-        req.session_id, snapshot_id, mode=req.mode, project_id=project_id
+        req.session_id, snapshot_id, mode=req.mode, project_id=project_id,
+        owner_id=user_id or "",  # F371：与 clone/delete 同一所有者语义
     )
     error = str(result.get("error") or "")
     if error:
