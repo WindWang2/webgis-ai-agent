@@ -29,9 +29,9 @@ def _extract_heatmap_points(features: List[Dict]) -> tuple[list, list]:
             continue
         try:
             lon, lat = float(coords[0]), float(coords[1])
-            if not math.isnan(lon) and not math.isnan(lat):
+            if math.isfinite(lon) and math.isfinite(lat):
                 points.append((lon, lat))
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             continue
     return [p[0] for p in points], [p[1] for p in points]
 
@@ -57,12 +57,32 @@ def _build_heatmap_grid(xs, ys, cell_size: int):
     cell_deg = cell_deg_lng
     margin_lng = cell_deg_lng * 2
     margin_lat = cell_deg_lat * 2
-    x_min, x_max = min(xs) - margin_lng, max(xs) + margin_lng
-    y_min, y_max = min(ys) - margin_lat, max(ys) + margin_lat
+    if not xs or not ys or not math.isfinite(mean_lat):
+        raise ValueError("Invalid or non-finite point coordinates for heatmap grid")
+    x_lo, x_hi = min(xs), max(xs)
+    y_lo, y_hi = min(ys), max(ys)
+    if not all(math.isfinite(v) for v in (x_lo, x_hi, y_lo, y_hi)):
+        raise ValueError("Invalid or non-finite point coordinates for heatmap grid")
+    x_min, x_max = x_lo - margin_lng, x_hi + margin_lng
+    y_min, y_max = y_lo - margin_lat, y_hi + margin_lat
     if x_min == x_max:
         x_max += cell_deg_lng
     if y_min == y_max:
         y_max += cell_deg_lat
+    # F300：先纯浮点估算 bin 数并拦截，绝不先 np.arange 物化再检查长度
+    # （np.arange(S) 的元素数为 ceil(S)，S = (max - min)/step + 1）。
+    try:
+        nx_est = (x_max - x_min) / cell_deg_lng + 1.0
+        ny_est = (y_max - y_min) / cell_deg_lat + 1.0
+    except (ZeroDivisionError, OverflowError) as exc:
+        raise ValueError("Resolution too high for the data extent") from exc
+    if (
+        not math.isfinite(nx_est)
+        or not math.isfinite(ny_est)
+        or nx_est > 5000.0 + 1e-6
+        or ny_est > 5000.0 + 1e-6
+    ):
+        raise ValueError("Resolution too high for the data extent")
     x_bins = np.arange(x_min, x_max + cell_deg_lng, cell_deg_lng)
     y_bins = np.arange(y_min, y_max + cell_deg_lat, cell_deg_lat)
     if len(x_bins) > 5000 or len(y_bins) > 5000:

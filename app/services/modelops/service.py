@@ -426,11 +426,21 @@ class ModelOpsService:
         estimate = provider.estimate_resources(d, batch=1, device=device_plan.device)
         with RasterReader.open(source_uri) as reader:
             meta = reader.metadata()
-        from app.lib.modelops.planning import plan_tiles
+        # F303：资源估算只需要 tile 计数与 context 尺寸；先纯算术做
+        # MAX_TILES_PER_RUN 同口径预算拦截，绝不物化全量 TileSpec。
+        from app.lib.modelops.errors import PlanningError
+        from app.lib.modelops.planning import DEFAULT_MAX_TILES, estimated_tile_count
 
-        tile_plan = plan_tiles(d, raster_height=meta.height, raster_width=meta.width)
+        n_tiles = estimated_tile_count(d, raster_height=meta.height, raster_width=meta.width)
+        if n_tiles > DEFAULT_MAX_TILES:
+            raise PlanningError(
+                f"tile plan needs {n_tiles} tiles > per-run cap {DEFAULT_MAX_TILES}; "
+                "increase chip size / stride or tile the request externally",
+                correction_hint="increase chip size / stride or estimate on a smaller raster",
+            )
+        ctx_w, ctx_h = d.spatial.context_size
         batch = batch_for_budget(
-            chip_hw=(tile_plan.context_h, tile_plan.context_w),
+            chip_hw=(ctx_h, ctx_w),
             input_channels=d.input_bands,
             output_channels=len(d.class_schema.classes) + 1 if d.class_schema else 4,
             bytes_budget=max(1024, self._settings.vram_budget_bytes),
@@ -441,7 +451,7 @@ class ModelOpsService:
             "model_id": d.model_id,
             "device": device_plan.device,
             "batch": batch,
-            "tiles": len(tile_plan),
+            "tiles": n_tiles,
             "estimated_vram_bytes": estimate.vram_bytes * batch,
             "estimated_host_ram_bytes": estimate.host_ram_bytes * batch,
             "externally_enforced": estimate.externally_enforced,

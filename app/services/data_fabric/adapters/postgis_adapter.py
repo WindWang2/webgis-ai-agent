@@ -1461,14 +1461,12 @@ class PostGISAdapter(GeospatialDataSourceAdapter):
         )
         if v2.group_by:
             sql += " GROUP BY " + ", ".join(quote_ident(g) for g in v2.group_by)
-        # R2-m8：ORDER BY 列必须在 GROUP BY 内（否则 PG 报错）；无分组时用
-        # 第一排序键保证聚合页序稳定。
+        # R2-m8 / F305：ORDER BY 列必须在 GROUP BY 内（否则 PG 报 42803）；
+        # 无分组聚合结果恒一行，绝不附加裸列（如 PK）ORDER BY。
         if v2.group_by and order_cols:
             grouped_first = next((e for e, f in order_cols if f in v2.group_by), None)
             if grouped_first:
                 sql += " ORDER BY " + grouped_first
-        elif order_cols and not v2.group_by:
-            sql += " ORDER BY " + order_cols[0][0]
         sql += " LIMIT %s"
         page = v2.page
         # R1-P1-9：分组聚合用 limit+1 哨兵行证明组窗口完整性 —— 否则组数

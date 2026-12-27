@@ -11,7 +11,7 @@ import logging
 import re
 import socket
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from urllib.parse import unquote_plus, urlparse
 from typing import Dict, Any, Optional
@@ -931,17 +931,16 @@ def bounded_get(session: requests.Session, url: str, *, params: Optional[Mapping
     chunks = []
     total = 0
     try:
-        for chunk in resp.iter_content(chunk_size=256 * 1024):
-            if time.monotonic() > deadline_at:
-                raise SourceTimeoutError(
-                    f"response exceeded overall deadline ({overall_deadline_s:.1f}s)",
-                    details={
-                        "deadline_s": overall_deadline_s,
-                        "bytes_so_far": total,
-                    },
-                )
-            if not chunk:
-                continue
+        # F302：复用 read1 + 总墙钟迭代器（iter_content 攒满大块才返回，防不住慢滴）。
+        # 保留 deadline_at 预检兼容 deadline_s=0 的立即超时语义。
+        if time.monotonic() > deadline_at and overall_deadline_s <= 0:
+            raise SourceTimeoutError(
+                f"response exceeded overall deadline ({overall_deadline_s:.1f}s)",
+                details={"deadline_s": overall_deadline_s, "bytes_so_far": 0},
+            )
+        for chunk in iter_bounded_response_chunks(
+            resp, deadline_s=overall_deadline_s, chunk_size=256 * 1024
+        ):
             total += len(chunk)
             if total > cap:
                 raise SourceBadResponseError(
@@ -952,6 +951,95 @@ def bounded_get(session: requests.Session, url: str, *, params: Optional[Mapping
     finally:
         resp.close()
     return b"".join(chunks)
+
+
+def _tighten_raw_socket_timeout(raw: Any, remaining_s: float, cap_s: Optional[float]) -> None:
+    """尽力把底层 socket 读超时收紧到剩余总预算内（best-effort，不抛异常）。"""
+    budget = max(min(remaining_s, cap_s if cap_s is not None else remaining_s), 0.05)
+    for candidate in (
+        lambda: raw._fp.fp.raw._sock,
+        lambda: raw._fp.fp._sock,
+        lambda: raw._sock,
+    ):
+        try:
+            sock = candidate()
+            if sock is not None and hasattr(sock, "settimeout"):
+                sock.settimeout(budget)
+                return
+        except Exception:  # noqa: BLE001 — 测试桩或已关闭 socket 时静默跳过
+            continue
+
+
+def iter_bounded_response_chunks(
+    resp: Any,
+    *,
+    deadline_s: float,
+    chunk_size: int = 64 * 1024,
+    sock_timeout_cap: Optional[float] = None,
+) -> Iterator[bytes]:
+    """带**总墙钟**的响应体分块迭代器（F302 慢滴防护）。
+
+    - 真实 ``urllib3`` 响应（类上定义 ``read1``）走 ``resp.raw.read1``：
+      ``iter_content(chunk_size=N)`` 会阻塞攒满 N 字节才返回，慢滴源（每
+      29s 滴 1 字节）可让调用方数小时拿不到一块、永不触发循环内检查；
+      ``read1`` 每次底层到达即返回，逐次检查 ``time.monotonic()``，并把
+      底层 socket 读超时收紧到剩余预算内。
+    - 测试桩 / 自定义响应（无 ``raw.read1``）回退 ``resp.iter_content``，
+      每块仍检查总墙钟，兼容既有 fake session。
+    - 超墙钟抛 typed ``SourceTimeoutError``；调用方负责在 ``finally`` 中
+      ``resp.close()`` 关闭底层 socket 硬中断阻塞读。
+    """
+    from app.services.data_fabric.errors import SourceTimeoutError
+
+    budget_s = max(float(deadline_s), 0.0)
+    deadline_at = time.monotonic() + budget_s
+
+    def _check() -> None:
+        now = time.monotonic()
+        if now >= deadline_at:
+            raise SourceTimeoutError(
+                f"response exceeded overall deadline ({budget_s:.1f}s)",
+                details={"deadline_s": budget_s, "elapsed_s": round(now - (deadline_at - budget_s), 3)},
+            )
+
+    def _timeout_from(exc: BaseException) -> SourceTimeoutError:
+        return SourceTimeoutError(
+            f"stream read timed out within overall deadline ({budget_s:.1f}s): {type(exc).__name__}",
+            details={"deadline_s": budget_s},
+        )
+
+    raw = getattr(resp, "raw", None)
+    if raw is not None and hasattr(type(raw), "read1"):
+        while True:
+            _check()
+            remaining = deadline_at - time.monotonic()
+            _tighten_raw_socket_timeout(raw, remaining, sock_timeout_cap)
+            try:
+                chunk = raw.read1(chunk_size, decode_content=True)
+            except Exception as exc:  # noqa: BLE001 — 区分超时与连接错误
+                if time.monotonic() >= deadline_at or isinstance(
+                    exc, (TimeoutError, socket.timeout, requests.exceptions.Timeout)
+                ) or type(exc).__name__ in ("ReadTimeoutError", "ConnectTimeoutError"):
+                    raise _timeout_from(exc) from exc
+                raise
+            if not chunk:
+                break
+            _check()
+            yield chunk
+        return
+
+    try:
+        it = resp.iter_content(chunk_size=chunk_size)
+        for chunk in it:
+            _check()
+            if chunk:
+                yield chunk
+    except Exception as exc:  # noqa: BLE001
+        if isinstance(exc, SourceTimeoutError):
+            raise
+        if time.monotonic() >= deadline_at or isinstance(exc, requests.exceptions.Timeout):
+            raise _timeout_from(exc) from exc
+        raise
 
 
 def safe_json_get(session: requests.Session, url: str, *, params: Optional[Mapping[str, Any]] = None,

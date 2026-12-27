@@ -27,6 +27,10 @@ SAMPLE_COLUMNS_IN_PREVIEW = 64
 
 # ── 提交 ───────────────────────────────────────────────────────────────────
 COMMIT_ROW_LIMIT = 500_000                       # 单成员提交行预算（超出诚实失败）
+# F304：单元格数（rows × cols）与驻留字符串字符数双重预算 —— 50MB 宽 CSV
+# 在 50 万行 × 多列下可放大成数十亿 dict 单元格与二维 list（OOM）。
+COMMIT_MAX_CELLS = 2_000_000                     # 单成员提交单元格预算（超出 typed 失败）
+COMMIT_MAX_CELL_CHARS = 128_000_000              # 单成员单元格字符串总字符预算
 COMMIT_CANCEL_CHECK_ROWS = 1000                  # 逐行循环取消检查间隔
 MAX_MEMBER_OUTPUT_BYTES = 150 * 1024 * 1024      # 成员 GeoJSON 输出预算（序列化后）
 CONCURRENT_MEMBER_PARSE = 1                      # 默认同时解析 1 个成员

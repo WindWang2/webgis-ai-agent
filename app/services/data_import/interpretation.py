@@ -183,8 +183,29 @@ def infer_column_kinds(sample: Dict[str, List[str]], limit: int = 200) -> Dict[s
 # ── 表格读取（CSV / XLSX → 字符串行流） ───────────────────────────────────
 
 
+def _enforce_cell_budget(
+    *,
+    cells_so_far: int,
+    chars_so_far: int,
+    max_cells: Optional[int],
+    max_cell_chars: Optional[int],
+) -> None:
+    if max_cells is not None and cells_so_far > max_cells:
+        raise InterpretationError(
+            "CELL_BUDGET_EXCEEDED",
+            f"表格单元格数超过预算 {max_cells}（当前已超过 {cells_so_far}），"
+            "请减少列数/行数后分批导入",
+        )
+    if max_cell_chars is not None and chars_so_far > max_cell_chars:
+        raise InterpretationError(
+            "CELL_BUDGET_EXCEEDED",
+            f"表格单元格字符总量超过驻留预算 {max_cell_chars}，请减少数据量后分批导入",
+        )
+
+
 def _read_csv_rows(
-    path, interp: TableInterpretation, row_limit: int, cancel: CancelCheck
+    path, interp: TableInterpretation, row_limit: int, cancel: CancelCheck,
+    max_cells: Optional[int] = None, max_cell_chars: Optional[int] = None,
 ) -> Tuple[List[Dict[str, str]], Optional[int], bool, str, Optional[str]]:
     """返回 (rows, total_rows|None, truncated, encoding, delimiter)。"""
     import pandas as pd
@@ -199,6 +220,8 @@ def _read_csv_rows(
     for enc in chain:
         chunk_rows = []
         truncated = False
+        cells_so_far = 0
+        chars_so_far = 0
         try:
             reader = pd.read_csv(
                 path,
@@ -215,9 +238,16 @@ def _read_csv_rows(
             for chunk in reader:
                 cancel()
                 for rec in chunk.to_dict(orient="records"):
-                    chunk_rows.append(
-                        {str(k): ("" if v is None else str(v)) for k, v in rec.items()}
+                    row_dict = {str(k): ("" if v is None else str(v)) for k, v in rec.items()}
+                    # F304：在把行放入驻留列表之前检查累计单元格/字符预算。
+                    cells_so_far += len(row_dict)
+                    if max_cell_chars is not None:
+                        chars_so_far += sum(len(v) for v in row_dict.values())
+                    _enforce_cell_budget(
+                        cells_so_far=cells_so_far, chars_so_far=chars_so_far,
+                        max_cells=max_cells, max_cell_chars=max_cell_chars,
                     )
+                    chunk_rows.append(row_dict)
                     if len(chunk_rows) > row_limit:
                         truncated = True
                         break
@@ -272,7 +302,8 @@ def _dedupe_header(names: List[str]) -> List[str]:
 
 
 def _read_xlsx_rows(
-    path, sheet: str, interp: TableInterpretation, row_limit: int, cancel: CancelCheck
+    path, sheet: str, interp: TableInterpretation, row_limit: int, cancel: CancelCheck,
+    max_cells: Optional[int] = None, max_cell_chars: Optional[int] = None,
 ) -> Tuple[List[Dict[str, str]], Optional[int], bool, Optional[int], Optional[int]]:
     """read_only + data_only 有界读取。返回 (rows, total|None, truncated,
     formula_cells, uncached_formulas)。公式单元格给缓存值；无缓存按空披露。
@@ -297,6 +328,8 @@ def _read_xlsx_rows(
     data_abs_indices: List[int] = []
     header: List[str] = []
     truncated = False
+    cells_so_far = 0
+    chars_so_far = 0
     try:
         wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     except Exception as e:  # noqa: BLE001
@@ -323,10 +356,18 @@ def _read_xlsx_rows(
             if data_count > row_limit:
                 truncated = True
                 break
-            rows.append({
+            row_dict = {
                 header[i]: _cell_to_str(v)
                 for i, v in enumerate(row) if i < len(header)
-            })
+            }
+            cells_so_far += len(row_dict)
+            if max_cell_chars is not None:
+                chars_so_far += sum(len(v) for v in row_dict.values())
+            _enforce_cell_budget(
+                cells_so_far=cells_so_far, chars_so_far=chars_so_far,
+                max_cells=max_cells, max_cell_chars=max_cell_chars,
+            )
+            rows.append(row_dict)
             raw_rows.append(tuple(row))
             data_abs_indices.append(abs_idx)
     finally:
@@ -396,6 +437,8 @@ def interpret_table(
     row_limit: int,
     cancel: CancelCheck = lambda: None,
     cap_columns: bool = True,
+    max_cells: Optional[int] = None,
+    max_cell_chars: Optional[int] = None,
 ) -> InterpretResult:
     """表格解释（CSV/XLSX）—— preview 与 commit 的共同入口。
 
@@ -412,7 +455,8 @@ def interpret_table(
 
     if is_xlsx:
         rows, _total, trunc, formula_cells, uncached = _read_xlsx_rows(
-            path, sheet, interp, row_limit, _cancel
+            path, sheet, interp, row_limit, _cancel,
+            max_cells=max_cells, max_cell_chars=max_cell_chars,
         )
         result.truncated = trunc
         if formula_cells:
@@ -421,7 +465,10 @@ def interpret_table(
                 f"其中 {uncached} 个无缓存值将按空值处理）"
             )
     else:
-        rows, _total, trunc, enc, delim = _read_csv_rows(path, interp, row_limit, _cancel)
+        rows, _total, trunc, enc, delim = _read_csv_rows(
+            path, interp, row_limit, _cancel,
+            max_cells=max_cells, max_cell_chars=max_cell_chars,
+        )
         result.truncated = trunc
         result.encoding_used = enc
         result.delimiter_used = delim
@@ -437,6 +484,14 @@ def interpret_table(
                 columns.append(k)
             if len(seen[k]) < 200:
                 seen[k].append(r[k])
+    # F304：table_payload 会按 len(rows) × len(columns) 物化二维矩阵，兜底校验
+    # （在预览列帽截断 columns 之前检查真实宽度）。
+    if max_cells is not None and rows and len(rows) * max(len(columns), 1) > max_cells:
+        raise InterpretationError(
+            "CELL_BUDGET_EXCEEDED",
+            f"表格矩阵规模 {len(rows)}×{len(columns)} 超过单元格预算 {max_cells}，"
+            "请减少列数/行数后分批导入",
+        )
     if cap_columns:
         # 预览帽：仅预览有界（提交见 cap_columns=False；矢量路径无此帽）
         columns = columns[: budgets.SAMPLE_COLUMNS_IN_PREVIEW]

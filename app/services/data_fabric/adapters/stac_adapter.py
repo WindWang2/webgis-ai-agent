@@ -720,10 +720,11 @@ class STACAdapter(GeospatialDataSourceAdapter):
             if not isinstance(body, dict):
                 raise InvalidQueryError("STAC next body must be an object")
             payload = {**payload, **body} if cursor_request.get("merge") else body
+        stac_timeout = min(v2.execution.deadline_s, 30.0)
         if request_method == "GET":
-            resp = self.session.get(search_url, timeout=min(v2.execution.deadline_s, 30.0), stream=True)
+            resp = self.session.get(search_url, timeout=stac_timeout, stream=True)
         else:
-            resp = self.session.post(search_url, json=payload, timeout=min(v2.execution.deadline_s, 30.0), stream=True)
+            resp = self.session.post(search_url, json=payload, timeout=stac_timeout, stream=True)
         response_version_hint: Optional[str] = None
         try:
             if resp.status_code != 200:
@@ -735,7 +736,12 @@ class STACAdapter(GeospatialDataSourceAdapter):
                 raise QueryBudgetExceededError("STAC search body exceeds byte budget")
             chunks = []
             total = 0
-            for chunk in resp.iter_content(chunk_size=64 * 1024):
+            from app.services.data_fabric.security import iter_bounded_response_chunks
+
+            for chunk in iter_bounded_response_chunks(
+                resp, deadline_s=float(stac_timeout),
+                chunk_size=64 * 1024, sock_timeout_cap=float(stac_timeout),
+            ):
                 total += len(chunk)
                 if total > cap:
                     raise QueryBudgetExceededError("STAC search decompressed body exceeds byte budget")

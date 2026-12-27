@@ -191,6 +191,9 @@ async def commit_member(
                 cancel=_check_cancel,
                 # 提交不走预览列帽（评审 P1）：超帽列不得从产物中静默消失
                 cap_columns=False,
+                # F304：取消预览列帽后必须受单元格/驻留字符预算约束（防宽表 OOM）
+                max_cells=budgets.COMMIT_MAX_CELLS,
+                max_cell_chars=budgets.COMMIT_MAX_CELL_CHARS,
             )
     except InterpretationError as e:
         receipt.error_code = e.code

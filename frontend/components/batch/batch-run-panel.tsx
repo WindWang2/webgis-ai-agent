@@ -18,6 +18,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/useT';
 import { useHudStore } from '@/lib/store/useHudStore';
+import { getAccessToken } from '@/lib/auth/tokenStore';
 import { InlineNotice } from '@/components/shared/inline-notice';
 import { LoadingState } from '@/components/shared/loading-state';
 import { useBoundedPoll } from '@/lib/hooks/use-cluster-poll';
@@ -220,8 +221,11 @@ export function BatchRunPanel({ ownerToken, sessionId }: BatchRunPanelProps) {
 
   const doSubmit = async () => {
     if (!planOk || !confirmed) return;
-    if (!ownerToken) {
-      setSubmitError(t('submit.ownerRequired'));
+    // F306：登录会话不签发 owner_token，transport 会自动附带 Bearer；
+    // 后端 /batch-runs/submit 强制要求已认证 user_id，匿名会话即使带
+    // owner_token 也必返回 401 —— 本地明确提示需登录，不发必败请求。
+    if (!getAccessToken()) {
+      setSubmitError(t('submit.loginRequired'));
       return;
     }
     setSubmitting(true);

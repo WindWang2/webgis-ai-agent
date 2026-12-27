@@ -7124,7 +7124,8 @@
     "tests/unit/data_fusion_authoring/test_security.py",
     "tests/unit/data_fusion_authoring/test_service_flows.py",
     "tests/unit/data_fusion_authoring/test_tools_and_routes.py",
-    "tests/unit/gis_tool_conformance/test_live_registry_audit.py"
+    "tests/unit/gis_tool_conformance/test_live_registry_audit.py",
+    "tests/unit/test_r6_p0_p1_security_fixes.py"
    ]
   },
   {
@@ -10581,7 +10582,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "5e94be2f8fdd67b192df840eaa5366a0480631f58e396b88503d46522eb7e054",
+ "fingerprint": "f90756c827d67294a9428402278f2482d24f51d9d396beac25622ffe285d2064",
  "gate": {
   "fields": {
    "capabilities": {

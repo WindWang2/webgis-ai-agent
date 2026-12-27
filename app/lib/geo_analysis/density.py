@@ -812,6 +812,16 @@ def generate_heatmap_raster(features: list, cell_size: int = 500, radius: int = 
         xs, ys = _extract_heatmap_points(features)
         if not xs:
             return {"error": "No valid point features found"}
+        # F300：未声明 CRS 时网格数学按 WGS84 经纬度解释；明显为投影米制
+        # 坐标（超出 ±180/±90）的输入必须显式给 declared_crs，不得硬当度数。
+        if not declared_crs:
+            for x, y in zip(xs, ys):
+                if abs(x) > 180.0 or abs(y) > 90.0:
+                    raise ValueError(
+                        "Coordinates exceed WGS84 lon/lat bounds (±180/±90) "
+                        "without declared_crs; pass declared_crs (e.g. EPSG:3857 "
+                        "or UTM EPSG code) for projected inputs"
+                    )
 
         H, xedges, yedges, _ = _build_heatmap_grid(xs, ys, cell_size)
 
@@ -897,7 +907,7 @@ def generate_heatmap_raster(features: list, cell_size: int = 500, radius: int = 
                 },
                 "status_desc": f"Raster heatmap generated (palette: {palette}) covering {len(xs)} points."
             }
-    except (ValueError, TypeError, OSError, RuntimeError) as e:
+    except (ValueError, TypeError, OverflowError, OSError, RuntimeError, MemoryError) as e:
         logger.error(f"Heatmap generation failed: {e}", exc_info=True)
         return {
             "success": False,
