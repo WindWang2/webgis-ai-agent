@@ -25,7 +25,7 @@ import logging
 import os
 import socket
 from datetime import datetime, timedelta, timezone
-from typing import Any, Iterable, Optional, Sequence
+from typing import Any, Dict, Iterable, Optional, Sequence
 
 from sqlalchemy import ColumnElement, Select, and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -45,6 +45,22 @@ from app.services.jobs.lifecycle import (
 from app.services.jobs.progress import JobProgress
 
 logger = logging.getLogger(__name__)
+
+# F395：进程内 summary 合并串行锁（配合 PG 行锁跨进程互斥；保护同进程并发）。
+# 按事件循环分桶 —— 避免 asyncio.run / pytest 多循环场景下 asyncio.Lock 跨循环
+# 争用抛 "is bound to a different event loop"。
+_RESULT_SUMMARY_MERGE_LOCKS: Dict[Any, Any] = {}
+
+
+def _get_result_summary_merge_lock():
+    import asyncio as _asyncio
+
+    loop = _asyncio.get_running_loop()
+    lock = _RESULT_SUMMARY_MERGE_LOCKS.get(loop)
+    if lock is None:
+        lock = _asyncio.Lock()
+        _RESULT_SUMMARY_MERGE_LOCKS[loop] = lock
+    return lock
 
 #: running job 心跳超时。超过此时长未心跳的 running/cancelling job 被判定 stale。
 #: 取 5 分钟：远大于正常心跳周期（30s），又不会让用户面对无限 running。
@@ -319,6 +335,40 @@ class DurableJobStore:
                 select(AnalysisTask).where(AnalysisTask.celery_task_id == celery_task_id)
             )
         ).scalar_one_or_none()
+
+    @staticmethod
+    async def merge_result_summary_keys(
+        db: AsyncSession,
+        job_id: int,
+        *,
+        artifacts: Optional[Dict[str, Any]] = None,
+        fields: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """F395：在锁内按子键原子合并 ``result_summary.artifacts`` 及指定顶层字段。
+
+        绝不把调用方在慢导出/预检之前读到的旧 ``result_summary`` 快照整字段写回。
+        在进程内合并锁 + DB 行锁（PG ``FOR UPDATE``，提交前持有）内读取最新值合并；
+        调用方随后 ``commit()`` 提交并释放锁。
+        """
+        lock = _get_result_summary_merge_lock()
+        async with lock:
+            # 关键：路由会话此前已加载过本行 record（identity map），必须
+            # populate_existing=True 强制用锁定行的最新值覆盖内存旧对象，
+            # 否则读到的仍是慢导出前的旧 result_summary（合并形同虚设）。
+            row = await db.get(
+                AnalysisTask, int(job_id),
+                with_for_update=True, populate_existing=True,
+            )
+            if row is None:
+                return
+            fresh = dict(row.result_summary) if isinstance(row.result_summary, dict) else {}
+            if fields:
+                fresh.update(fields)
+            if artifacts:
+                cur = fresh.get("artifacts") if isinstance(fresh.get("artifacts"), dict) else {}
+                fresh["artifacts"] = {**cur, **artifacts}
+            row.result_summary = fresh
+            await db.flush()
 
     @staticmethod
     async def get_for_owner(

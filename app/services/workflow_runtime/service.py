@@ -200,8 +200,11 @@ class WorkflowRuntimeService:
                     self.store.update_instance(
                         old["instance_id"], owner_scope=owner_scope,
                         expected_revision=old["revision"],
+                        # F373：supersede 同时置取消旗标 —— 旧 driver 主循环
+                        # 立即取消在飞波并停止驱动，不继续把在飞节点跑到成功。
                         fields={"status": C.InstanceStatus.SUPERSEDED,
-                                "error_code": "SUPERSEDED_BY_NEW_INSTANCE"})
+                                "error_code": "SUPERSEDED_BY_NEW_INSTANCE",
+                                "cancel_requested": True})
         inst = self.store.create_instance(
             package_id=row["package_id"],
             package_version=row["version"],
@@ -572,30 +575,24 @@ class WorkflowRuntimeService:
         # 终态实例复活（CAS；竞争失败 = 他写手先行 → busy）。
         # CANCELLED/SUPERSEDED 已在入口吸收拒绝；仅 FAILED 需要显式复位
         # RUNNING（SUCCEEDED 由 run_instance 自己负责增量重驱复位）。
-        if inst["status"] == C.InstanceStatus.FAILED:
-            reset = await asyncio.to_thread(
-                self.store.update_instance, instance_id,
-                owner_scope=owner_scope,
-                expected_revision=inst["revision"],
-                fields={"status": C.InstanceStatus.RUNNING,
-                        "error_code": "", "error_detail": "",
-                        "cancel_requested": False, "terminal_at": None})
-            if reset is None:
-                raise InstanceBusy(instance_id, "concurrent rerun")
-        await asyncio.to_thread(
-            self.store.clear_node_cancel, instance_id, node_id)
-        r = await asyncio.to_thread(
-            self.store.transition_node, instance_id, node_id,
-            C.NodeState.READY, expected_from=state,
+        # F372：实例复位与节点 CAS 重排放进同一 DB 事务一次提交，恢复清扫在
+        # 事务外看不到「实例已 RUNNING 但节点未重排」的中间态。
+        res = await asyncio.to_thread(
+            self.store.retry_node_atomic,
+            instance_id, node_id,
+            owner_scope=owner_scope,
+            need_instance_reset=inst["status"] == C.InstanceStatus.FAILED,
+            expected_instance_revision=inst["revision"],
+            expected_from=state,
             reason="MANUAL_RETRY" if force else "NODE_RETRY",
-            event="inspect", patch={"next_ready_at": None})
-        if not r.ok:
-            raise InstanceBusy(instance_id, r.code)
-        await asyncio.to_thread(
-            self.store.append_event, instance_id,
-            kind=C.EventKind.NODES_REQUEUED, node_id=node_id,
-            reason="MANUAL_RETRY" if force else "NODE_RETRY", actor="api",
-            attempt=attempts)
+            event="inspect",
+        )
+        if not res.get("ok"):
+            code = str(res.get("code") or "CONCURRENT_RETRY")
+            if code == "NODE_NOT_RETRYABLE":
+                raise WorkflowRuntimeError(
+                    "NODE_NOT_RETRYABLE", f"state={res.get('state', '?')}")
+            raise InstanceBusy(instance_id, code)
         return {"node": node_id, "state": C.NodeState.READY,
                 "attempts": attempts, "force": bool(force)}
 

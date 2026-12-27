@@ -337,6 +337,7 @@ class InstanceStore:
         patch: Optional[Dict[str, Any]] = None,
         complete: bool = False,
         lease_ttl_s: Optional[float] = None,
+        require_not_superseded: bool = False,
     ) -> TransitionResult:
         """节点状态 CAS 转移（乐观锁 + 冲突重读重评 + busy 退避）。
 
@@ -377,6 +378,7 @@ class InstanceStore:
                     claim=claim, claimed_by=claimed_by,
                     require_claim=require_claim, patch=patch,
                     lease_ttl_s=lease_ttl_s,
+                    require_not_superseded=require_not_superseded,
                 )
             except OperationalError:
                 # SQLite busy：安全重试（事务未提交）
@@ -413,6 +415,7 @@ class InstanceStore:
         expected_from: Optional[str], reason: str, event: str,
         claim: bool, claimed_by: str, require_claim: bool,
         patch: Dict[str, Any], lease_ttl_s: Optional[float] = None,
+        require_not_superseded: bool = False,
     ) -> TransitionResult:
         with self._factory() as db:
             row = db.query(WorkflowInstanceNodeRow).filter(
@@ -516,6 +519,20 @@ class InstanceStore:
                 # 读与写之间的心跳：租约已不再过期则 0 行，不改状态。
                 update_stmt = update_stmt.where(
                     WorkflowInstanceNodeRow.lease_expires_at <= now)
+            if require_not_superseded:
+                # F373：完成 CAS 在 SQL 条件内附带校验父实例未 superseded/cancelled，
+                # 防止读后写间隙父实例被取代仍写入 SUCCEEDED 副作用。
+                update_stmt = update_stmt.where(
+                    WorkflowInstanceNodeRow.instance_id.in_(
+                        sa.select(WorkflowInstanceRow.instance_id).where(
+                            WorkflowInstanceRow.instance_id == instance_id,
+                            WorkflowInstanceRow.status.notin_((
+                                C.InstanceStatus.SUPERSEDED,
+                                C.InstanceStatus.CANCELLED,
+                            )),
+                        )
+                    )
+                )
             updated = db.execute(update_stmt.values(**values))
             if updated.rowcount == 0:
                 seen = row.state
@@ -746,6 +763,16 @@ class InstanceStore:
                         WorkflowInstanceNodeRow.node_id == node_id,
                         WorkflowInstanceNodeRow.state == C.NodeState.RUNNING,
                         WorkflowInstanceNodeRow.claimed_by == (token or "")[:64],
+                        # F373：父实例已被取代/取消时拒绝续租，迟到 worker 停止执行。
+                        WorkflowInstanceNodeRow.instance_id.in_(
+                            sa.select(WorkflowInstanceRow.instance_id).where(
+                                WorkflowInstanceRow.instance_id == instance_id,
+                                WorkflowInstanceRow.status.notin_((
+                                    C.InstanceStatus.SUPERSEDED,
+                                    C.InstanceStatus.CANCELLED,
+                                )),
+                            )
+                        ),
                     )
                     .values(
                         lease_expires_at=now + timedelta(
@@ -832,6 +859,136 @@ class InstanceStore:
             )
             db.commit()
             return bool(updated.rowcount)
+
+    def retry_node_atomic(
+        self,
+        instance_id: str,
+        node_id: str,
+        *,
+        owner_scope: Optional[str] = None,
+        need_instance_reset: bool,
+        expected_instance_revision: Optional[int],
+        expected_from: str,
+        reason: str,
+        event: str = "inspect",
+    ) -> Dict[str, Any]:
+        """F372：单节点重试的实例复位 + 清取消旗标 + 节点 CAS 重排 + journal 单事务提交。
+
+        实例 FAILED→RUNNING 与节点 FAILED/STALE→READY 之间不再暴露独立提交窗口
+        （否则并发恢复清扫会读到「RUNNING + 空租约 + 旧 created_at」半复位实例并
+        重新判 FAILED 卡死）。节点 CAS 内同时锁定并复核父实例行，确保节点重排
+        发生时父实例处于可驱动非终态。
+
+        返回 ``{"ok": bool, "code": str, ...}``，不在内部抛出业务竞争异常。
+        """
+        try:
+            with self._factory() as db:
+                now = _utcnow()
+                iq = db.query(WorkflowInstanceRow).filter(
+                    WorkflowInstanceRow.instance_id == instance_id)
+                if owner_scope is not None:
+                    iq = iq.filter(WorkflowInstanceRow.owner_scope == owner_scope)
+                inst_row = iq.with_for_update().first()
+                if inst_row is None:
+                    db.rollback()
+                    return {"ok": False, "code": "INSTANCE_NOT_FOUND"}
+                if inst_row.status in (C.InstanceStatus.CANCELLED, C.InstanceStatus.SUPERSEDED):
+                    db.rollback()
+                    return {"ok": False, "code": "INSTANCE_TERMINAL"}
+                inst_values: Dict[str, Any] = {}
+                if need_instance_reset:
+                    if (inst_row.status != C.InstanceStatus.FAILED
+                            or (expected_instance_revision is not None
+                                and inst_row.revision != expected_instance_revision)):
+                        db.rollback()
+                        return {"ok": False, "code": "CONCURRENT_RETRY"}
+                    inst_values = {
+                        "status": C.InstanceStatus.RUNNING,
+                        "error_code": "", "error_detail": "",
+                        "cancel_requested": False, "terminal_at": None,
+                    }
+                inst_rev = inst_row.revision
+                if inst_values:
+                    inst_values["revision"] = inst_rev + 1
+                    inst_values["updated_at"] = now
+                    upd_inst = db.execute(
+                        sa.update(WorkflowInstanceRow)
+                        .where(
+                            WorkflowInstanceRow.instance_id == instance_id,
+                            WorkflowInstanceRow.revision == inst_rev,
+                            WorkflowInstanceRow.status == C.InstanceStatus.FAILED,
+                        )
+                        .values(**inst_values)
+                    )
+                    if not upd_inst.rowcount:
+                        db.rollback()
+                        return {"ok": False, "code": "CONCURRENT_RETRY"}
+
+                node_row = db.query(WorkflowInstanceNodeRow).filter(
+                    WorkflowInstanceNodeRow.instance_id == instance_id,
+                    WorkflowInstanceNodeRow.node_id == node_id,
+                ).with_for_update().first()
+                if node_row is None:
+                    db.rollback()
+                    return {"ok": False, "code": "NO_SUCH_NODE"}
+                if node_row.state != expected_from:
+                    db.rollback()
+                    return {
+                        "ok": False, "code": "NODE_NOT_RETRYABLE",
+                        "state": node_row.state,
+                    }
+
+                new_rev = int(node_row.state_revision or 0) + 1
+                from_state = str(node_row.state)
+                attempts = int(node_row.attempts or 0)
+                new_trans = list(node_row.transitions or [])
+                new_trans.append(C.StateTransitionRecord(
+                    revision=new_rev, from_state=from_state, to_state=C.NodeState.READY,
+                    reason_code=str(reason)[:96], event=str(event)[:32],
+                ).to_bounded_dict())
+                node_values: Dict[str, Any] = {
+                    "state": C.NodeState.READY,
+                    "state_revision": new_rev,
+                    "cancel_requested": False,
+                    "claimed_by": None,
+                    "next_ready_at": None,
+                    "transitions": new_trans[-C.MAX_NODE_TRANSITIONS:],
+                    "updated_at": now,
+                }
+                upd_node = db.execute(
+                    sa.update(WorkflowInstanceNodeRow)
+                    .where(
+                        WorkflowInstanceNodeRow.instance_id == instance_id,
+                        WorkflowInstanceNodeRow.node_id == node_id,
+                        WorkflowInstanceNodeRow.state_revision
+                        == node_row.state_revision,
+                    )
+                    .values(**node_values)
+                )
+                if not upd_node.rowcount:
+                    db.rollback()
+                    return {"ok": False, "code": "CONCURRENT_RETRY"}
+
+                db.add(WorkflowEventRow(
+                    instance_id=instance_id, org_id=node_row.org_id,
+                    node_id=node_id[:64], kind=C.EventKind.STATE_TRANSITION,
+                    from_state=from_state[:16], to_state=C.NodeState.READY[:16],
+                    reason=str(reason)[:96], actor=str(event)[:64],
+                    attempt=attempts,
+                    payload={"next_ready_at": None, "source": "retry_node_atomic"},
+                ))
+                db.add(WorkflowEventRow(
+                    instance_id=instance_id, org_id=inst_row.org_id,
+                    node_id=node_id[:64], kind=C.EventKind.NODES_REQUEUED,
+                    reason=str(reason)[:96], actor="api", attempt=attempts,
+                ))
+                db.commit()
+                return {
+                    "ok": True, "code": "OK",
+                    "state": C.NodeState.READY, "attempts": attempts,
+                }
+        except OperationalError:
+            return {"ok": False, "code": "DB_BUSY"}
 
     # ── 事件日志（V6 journal）────────────────────────────────────────
 

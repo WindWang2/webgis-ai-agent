@@ -277,6 +277,9 @@ async def _run_import_job(job_id: str, zip_path: Path, actor,
     import_id = f"imp-{uuid.uuid4().hex[:16]}"
     staging_root = _imports_root() / import_id
     staging = staging_root / "staging"
+    # F408：在 try 外初始化 —— 即使解包/校验阶段取消，补偿分支也能安全引用。
+    mapping = ImportMapping()
+    created_files: List[Path] = []
 
     def _fail(code: str, message: str) -> None:
         from app.core.database import SessionLocal
@@ -342,12 +345,12 @@ async def _run_import_job(job_id: str, zip_path: Path, actor,
         _validate_manifest_paths(manifest, staging)
 
         _progress(55, "拓扑序注册（隔离新项目）")
-        created_files: List[Path] = []
+        # F408：外层持有同一 mapping 实例 —— DB 提交后任何取消/失败分支都能
+        # 凭 mapping.project_id / datasets 走 _compensate_project 补偿清场。
 
         def _register() -> ImportMapping:
             from app.core.database import SessionLocal
 
-            mapping = ImportMapping()
             with SessionLocal() as db:
                 try:
                     # R1 P1-2：mapping 引用传入、边注册边填充 —— 异常路径
@@ -387,6 +390,9 @@ async def _run_import_job(job_id: str, zip_path: Path, actor,
             return mapping
 
         mapping = await asyncio.to_thread(_register)
+        # F408：DB 提交点后先消费一次取消 —— 若已取消，走 OperationCancelled
+        # 补偿已提交项目后退出，不再执行会话写回与校验。
+        cancel_check()
         _progress(80, "会话引用恢复（尽力而为）")
         writebacks = await _restore_session_refs(
             mapping, manifest, staging, session_id, cancel_check)
@@ -445,6 +451,12 @@ async def _run_import_job(job_id: str, zip_path: Path, actor,
                     import_id, mapping.project_id)
     except OperationCancelled:
         shutil.rmtree(staging_root, ignore_errors=True)
+        # F408：越过 DB 提交点后取消同样补偿删除已创建的新项目、UploadRecord
+        # 与上传文件 —— 任务 cancelled 绝不残留孤立项目与配额占用。
+        try:
+            await asyncio.to_thread(_compensate_project, mapping, created_files)
+        except Exception:  # noqa: BLE001 — 补偿内部已自兜异常，此处双保险
+            logger.warning("[project-exchange] cancel compensation failed", exc_info=True)
         from app.core.database import SessionLocal
         from app.services.jobs.lifecycle import JobStatus
         from app.services.jobs.store import DurableJobStore, _utcnow

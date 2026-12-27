@@ -677,19 +677,10 @@ async def export_atlas_index_map(
             logger.warning("[atlas-index] lineage record failed job=%s: %s",
                            job_id, ex)
     try:
-        from sqlalchemy import update
-
-        from app.models.db_model import AnalysisTask
-
-        artifacts = summary.get("artifacts") if isinstance(summary.get("artifacts"), dict) else {}
-        new_summary = {
-            **summary,
-            "artifacts": {**artifacts, "index_map": info["filename"]},
-        }
-        await db.execute(
-            update(AnalysisTask)
-            .where(AnalysisTask.id == int(record.id))
-            .values(result_summary=new_summary)
+        # F395：行锁内按子键合并 artifacts，避免并发导出互相整字段覆盖丢键。
+        await DurableJobStore.merge_result_summary_keys(
+            db, int(record.id),
+            artifacts={"index_map": info["filename"]},
         )
         await db.commit()
     except Exception as ex:  # noqa: BLE001 — 回填失败不阻断交付（文件已落盘）

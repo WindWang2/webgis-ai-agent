@@ -345,10 +345,14 @@ async def start_repair_attempt(
         "evidence_signature": sig,
         "verdict_before": preview["verdict"],
     }
-    created = store.submit_attempt_row(
+    # F396：active/no_progress 准入与建行在串行临界区内完成（跨 worker 由 PG
+    # advisory lock 互斥），第二个并发请求在临界区内重读最新终态/活跃态。
+    created = await asyncio.to_thread(
+        store.admit_attempt,
         session_id=session_id,
         goal_id=preview["goal_id"],
         plan_version=preview["plan_version"],
+        evidence_signature=str(sig or ""),
         plan=plan_block if isinstance(plan_block, dict) else {},
         bindings=rows,
         prerequisites=prerequisites,
@@ -366,6 +370,8 @@ async def start_repair_attempt(
         from .runner import register_runner_task
         register_runner_task(int(created["job_id"]), task)
     view = dict(created["view"])
+    if created.get("already_running"):
+        view["already_running"] = True
     view["selected_action_ids"] = selected
     view["budget_denied"] = denied[:6]
     return view

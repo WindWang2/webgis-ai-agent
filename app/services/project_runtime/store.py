@@ -308,9 +308,13 @@ class ProjectRuntimeStore:
         with self._lease_guard:
             fd = self._lease_fds.pop(str(lease), None)
         if fd is not None:
+            # F398：绝不 unlink 锁文件 —— 否则他进程 open(O_CREAT) 会在旧 inode
+            # 仍持锁时于同名路径创建新 inode 并加锁成功（双持有者窗口）。
+            # 只解锁 + close，锁文件常驻（进程死亡由内核释放 flock）。
             try:
-                os.unlink(lease)
-            except OSError:
+                import fcntl as _fcntl
+                _fcntl.flock(fd, _fcntl.LOCK_UN)
+            except Exception:
                 pass
             os.close(fd)
 

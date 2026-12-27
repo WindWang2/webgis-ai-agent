@@ -481,12 +481,17 @@ async def _execute_prediction_async(
             "PREDICTION_VERIFICATION_FAILED",
             "prediction executor returned no verified product",
         )
-    if bool(getattr(cancel_token, "cancelled", False)):
-        raise OperationCancelled("prediction cancelled", job_id=getattr(cancel_token, "job_id", None))
 
     committed: dict[str, Any] = {}
     snapshots: dict[str, dict[str, Any]] = {}
     try:
+        # F397：取消检查放进 try 保护块 —— 若 cancel 恰在 execute_prediction
+        # 最后一次 _check_cancel 之后到达（此时 GeoTIFF/ref 已发布），下方
+        # OperationCancelled 会命中 except BaseException 走 _cleanup_product
+        # 回收刚返回的 product/ref，不再遗留孤儿文件与会话引用。
+        if bool(getattr(cancel_token, "cancelled", False)):
+            raise OperationCancelled(
+                "prediction cancelled", job_id=getattr(cancel_token, "job_id", None))
         if commit_layer:
             from app.services.raster_authoring.service import (
                 commit_expression,

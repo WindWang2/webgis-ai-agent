@@ -838,6 +838,24 @@ async def _execute_body(handle: Any, ctx: dict[str, object]) -> dict[str, object
 
     _mark_run(session_id, run_id, "running")
     staging = outputs.staging_dir(run_id)
+    published_registered_refs: list[str] = []
+
+    async def _discard_published_compensation() -> None:
+        await asyncio.get_running_loop().run_in_executor(
+            _EXEC_POOL, functools.partial(
+                outputs.discard_published_or_staging, run_id))
+        if published_registered_refs:
+            try:
+                from app.services.session_data import session_data_manager
+                for _ref in list(published_registered_refs):
+                    try:
+                        await session_data_manager.delete_ref(session_id, _ref)
+                    except Exception:  # noqa: BLE001 — 尽力清理不掩盖取消
+                        logger.debug("[coord-ops] cancel ref cleanup failed: %s", _ref)
+            except Exception:  # noqa: BLE001
+                logger.debug("[coord-ops] cancel session ref cleanup unavailable")
+            published_registered_refs.clear()
+
     try:
         handle.checkpoint()
         # 1. 源终复核（执行刻度）+ 冻结（C25/C26）
@@ -911,6 +929,9 @@ async def _execute_body(handle: Any, ctx: dict[str, object]) -> dict[str, object
         # 5. 原生交付 ref（C23/C24：G18 保持 CRS 交付的主成果载体）
         native_refs = await _register_native_delivery_refs(
             session_id, run_id, plan, stats)
+        for _rv in (native_refs or {}).values():
+            if isinstance(_rv, str) and _rv:
+                published_registered_refs.append(_rv)
 
         # 6. 台账 + DataObject + 显示副本（显示失败不伤主成果，C22）
         artifact_ref = await outputs.register_session_artifact(
@@ -920,6 +941,8 @@ async def _execute_body(handle: Any, ctx: dict[str, object]) -> dict[str, object
                         "rows": verified["rows"]},
             metadata={"plan_id": ctx["plan_id"],
                       "operation": op_meta["candidate"]["name"]})
+        if artifact_ref:
+            published_registered_refs.append(str(artifact_ref))
         data_object = await asyncio.get_running_loop().run_in_executor(
             _EXEC_POOL, functools.partial(
                 outputs.publish_data_object_for_run, run_id,
@@ -1000,8 +1023,9 @@ async def _execute_body(handle: Any, ctx: dict[str, object]) -> dict[str, object
         })
         return receipt
     except OperationCancelled:
-        await asyncio.get_running_loop().run_in_executor(
-            _EXEC_POOL, functools.partial(outputs.discard_staging, run_id))
+        # F404：发布完成后取消时 staging 已被 rename 成终态目录 —— 只清 staging
+        # 会留下无收据孤儿目录。同时补偿清理已发布目录与已登记会话 refs。
+        await _discard_published_compensation()
         _mark_run(session_id, run_id, "cancelled")
         raise
     except CoordinateOperationError as e:
@@ -1011,9 +1035,7 @@ async def _execute_body(handle: Any, ctx: dict[str, object]) -> dict[str, object
             cancelled = bool((e.details or {}).get("cancel_fact")) \
                 or "持久取消事实" in e.reason or handle.token.cancelled
             if cancelled or handle.token.cancelled:
-                await asyncio.get_running_loop().run_in_executor(
-                    _EXEC_POOL, functools.partial(
-                        outputs.discard_staging, run_id))
+                await _discard_published_compensation()
                 _mark_run(session_id, run_id, "cancelled")
                 raise OperationCancelled(
                     "publish blocked by durable cancel", job_id=ctx["job_id"]

@@ -228,7 +228,7 @@ def _atlas_member_defs(row: AnalysisTask) -> list[tuple[str, str]]:
     summary = row.result_summary if isinstance(row.result_summary, dict) else {}
     artifacts = summary.get("artifacts") if isinstance(summary.get("artifacts"), dict) else {}
     out: list[tuple[str, str]] = []
-    for key in ("pdf", "manifest", "index_map"):
+    for key in ("pdf", "manifest", "index_map", "qa_report"):
         filename = _safe_filename(artifacts.get(key))
         if filename:
             out.append((key, filename))

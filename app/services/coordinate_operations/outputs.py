@@ -66,6 +66,16 @@ def discard_final(run_id: str) -> None:
     shutil.rmtree(final_dir(run_id), ignore_errors=True)
 
 
+def discard_published_or_staging(run_id: str) -> None:
+    """F404：取消/失败补偿 —— 同时回收已原子发布的终态目录与残留 staging 目录。
+
+    纯目录级清理（不碰源数据/共享 blob）；调用方负责在取消分支随后更新运行
+    状态，已登记会话 ref 由服务层一并尽力回收。
+    """
+    shutil.rmtree(final_dir(run_id), ignore_errors=True)
+    shutil.rmtree(staging_dir(run_id), ignore_errors=True)
+
+
 def _sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:

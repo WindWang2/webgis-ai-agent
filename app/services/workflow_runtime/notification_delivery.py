@@ -112,6 +112,13 @@ WALL_CLOCK_TIMEOUT_S = 2 * (CONNECT_TIMEOUT_S + READ_TIMEOUT_S)
 _MAX_INFLIGHT_HTTP_POST = 32
 _INFLIGHT_HTTP_SLOTS = threading.BoundedSemaphore(_MAX_INFLIGHT_HTTP_POST)
 
+#: F376：「已中断未退出」worker 的独立隔离配额（与活跃出站 32 槽分开计量）。
+#: 超时后底层线程仍未退出（如阻塞在未返回的 DNS 解析）时，其许可原子移交到
+#: 本隔离池并释放活跃槽；隔离池也占满时保留活跃槽直到 worker 真退出（反压），
+#: 既不让少量卡点永久堵死全部新请求，也绝不无限堆叠超出配额的迟到线程。
+_MAX_INTERRUPTED_HTTP_SLOTS = _MAX_INFLIGHT_HTTP_POST
+_INTERRUPTED_HTTP_SLOTS = threading.BoundedSemaphore(_MAX_INTERRUPTED_HTTP_SLOTS)
+
 #: 过滤列表长度上限（R4 F177）：合法的不同取值不会多于词表本身——超过
 #: 即必然是重复或词表外项。路由模型 ``max_length`` 与服务层复核同值。
 MAX_EVENT_TYPES = len(NOTIFICATION_TYPES)
@@ -417,7 +424,11 @@ def _close_quietly(resource: object) -> None:
             )
 
 
-def _track_session_sockets(session: object, sockets: List[object]) -> None:
+def _track_session_sockets(
+    session: object,
+    sockets: List[object],
+    interrupted: Optional[List[bool]] = None,
+) -> None:
     """登记 session 底层 urllib3 连接创建的原生 socket（R5 F226a）。
 
     超时回调可对这些 socket 执行 ``shutdown(SHUT_RDWR)``，使阻塞在
@@ -437,10 +448,23 @@ def _track_session_sockets(session: object, sockets: List[object]) -> None:
                 continue
 
             def _make_pool(base_pool=pool_cls, base_conn=conn_cls,
-                           registry=sockets):
+                           registry=sockets, closed=interrupted):
                 class _TrackingConnection(base_conn):  # type: ignore[misc,valid-type]
                     def _new_conn(self):
                         sock = super()._new_conn()
+                        if closed and closed[0]:
+                            # F376：超时中断之后才完成 DNS/connect 的迟到 socket
+                            # 立即 shutdown/close 并报错 —— 绝不建立未跟踪的新出站。
+                            try:
+                                sock.shutdown(socket.SHUT_RDWR)
+                            except Exception:  # noqa: BLE001
+                                pass
+                            try:
+                                sock.close()
+                            except Exception:  # noqa: BLE001
+                                pass
+                            raise OSError(
+                                "webhook egress interrupted by wall-clock deadline")
                         registry.append(sock)
                         return sock
 
@@ -452,7 +476,13 @@ def _track_session_sockets(session: object, sockets: List[object]) -> None:
             pool_classes[scheme] = _make_pool()
 
 
-def _shutdown_sockets(sockets: List[object]) -> None:
+def _shutdown_sockets(
+    sockets: List[object],
+    interrupted: Optional[List[bool]] = None,
+) -> None:
+    if interrupted:
+        # 先置中断标志，后扫已有 socket —— 扫完才创建的连接由 _new_conn 兜底关闭。
+        interrupted[0] = True
     for sock in list(sockets):
         try:
             shutdown = getattr(sock, "shutdown", None)
@@ -480,25 +510,44 @@ def _run_http_with_deadline(
     永不返回。超时即抛 ``requests.exceptions.ReadTimeout``（调用方映射
     ``REASON_TIMEOUT``）。
 
-    R5 F226(a)：超时后调用方先触发中断（关闭响应/会话并 shutdown 底层
-    socket），再归还槽位；worker 退出时归还槽位是幂等的（双归还不会把
-    BoundedSemaphore 撑破）。被慢滴流对端卡住的 worker 因而能真正退出，
-    不会永久占满 32 个并发出站槽位。"""
+    F376 / R5 F226(a)：超时后调用方先触发中断（关闭响应/会话并 shutdown
+    底层 socket，迟到的 _new_conn 亦立即关闭）；worker 退出时归还槽位严格
+    一次。给 0.2s 协作退出窗口后仍未退出的线程把许可**原子移交**到独立的
+    ``_INTERRUPTED_HTTP_SLOTS`` 隔离配额（释放活跃 32 槽供新请求使用）；若
+    隔离配额已满则保留活跃槽直到 worker 真退出（反压，绝不超出配额堆线程）。"""
+    active_sem = _INFLIGHT_HTTP_SLOTS
     budget = max(0.05, float(budget_s))
     deadline = time.monotonic() + budget
     slot_wait = max(0.0, min(1.0, deadline - time.monotonic()))
-    if not _INFLIGHT_HTTP_SLOTS.acquire(timeout=slot_wait):
+    if not active_sem.acquire(timeout=slot_wait):
         raise requests.exceptions.Timeout("webhook outbound concurrency budget exhausted")
     done = threading.Event()
     box: List[Tuple[Optional[Tuple[int, str]], Optional[BaseException]]] = []
     slot_lock = threading.Lock()
     slot_held = [True]
+    held_sem = [active_sem]
 
     def _release_slot() -> None:
         with slot_lock:
             if slot_held[0]:
                 slot_held[0] = False
-                _INFLIGHT_HTTP_SLOTS.release()
+                held_sem[0].release()
+
+    def _transfer_to_interrupted() -> bool:
+        """把当前 worker 仍持有的活跃槽许可原子移交给中断隔离池。"""
+        interrupted_sem = _INTERRUPTED_HTTP_SLOTS
+        if done.is_set():
+            return False
+        if not interrupted_sem.acquire(blocking=False):
+            return False
+        with slot_lock:
+            if not slot_held[0]:
+                interrupted_sem.release()
+                return False
+            old_sem = held_sem[0]
+            held_sem[0] = interrupted_sem
+        old_sem.release()
+        return True
 
     def _worker() -> None:
         try:
@@ -521,10 +570,11 @@ def _run_http_with_deadline(
             logger.debug(
                 "[notification_delivery] on_timeout interrupt failed: %s", type(exc).__name__
             )
-        # 给协作退出（socket shutdown / close）一个短暂窗口；无论 worker
-        # 是否及时退出都归还槽位，避免 32 槽被永久耗尽。
+        # 给协作退出（socket shutdown / close）一个短暂窗口；超时仍未退出则
+        # 移交到「已中断未回收」隔离配额（隔离池满时保留活跃槽形成反压）。
         done.wait(timeout=0.2)
-        _release_slot()
+        if not done.is_set():
+            _transfer_to_interrupted()
         raise requests.exceptions.ReadTimeout(
             f"webhook request exceeded wall-clock budget of {budget:g}s"
         )
@@ -579,12 +629,17 @@ def http_post_signed(
     sessions: List[object] = []
     responses: List[object] = []
     sockets: List[object] = []
+    interrupted: List[bool] = [False]
 
     def _exchange() -> Tuple[int, str]:
+        if interrupted[0]:
+            raise OSError("webhook egress interrupted before session start")
         session = make_safe_session(allow_private=False, honor_trusted_private=False)
-        _track_session_sockets(session, sockets)
+        _track_session_sockets(session, sockets, interrupted)
         sessions.append(session)
         try:
+            if interrupted[0]:
+                raise OSError("webhook egress interrupted before post")
             resp = session.post(
                 url, data=body.encode("utf-8"), headers=headers,
                 timeout=(CONNECT_TIMEOUT_S, timeout_s), stream=True,
@@ -606,7 +661,7 @@ def http_post_signed(
             _close_quietly(session)
 
     def _interrupt() -> None:
-        _shutdown_sockets(sockets)
+        _shutdown_sockets(sockets, interrupted)
         for item in [*responses, *sessions]:
             _close_quietly(item)
 

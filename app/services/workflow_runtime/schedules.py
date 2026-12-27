@@ -734,6 +734,82 @@ def list_schedule_runs(
     return items, total
 
 
+#: 台账 pending 行超过该宽限期且**没有对应 durable job 行**即视为「认领已提交、
+#: 投递前进程硬崩」丢失派发，由补偿扫描补建（默认 60s，远长于正常投递毫秒窗口）。
+DEFAULT_PENDING_GRACE_S = 60.0
+
+
+def recover_orphan_pending_ticks(
+    factory: Optional[Callable[[], Session]] = None,
+    *,
+    now: Optional[datetime] = None,
+    grace_s: float = DEFAULT_PENDING_GRACE_S,
+    limit: int = 32,
+) -> int:
+    """F374：补偿扫描长期 pending 但缺少 durable job 行的调度台账，幂等补投递。
+
+    正常 durable 通路下台账行在 job 跑完前也是 ``pending`` —— 因此判据绝不只是
+    status=pending，必须同时满足 ``analysis_tasks`` 中不存在
+    ``idempotency_key = wf-schedule:{schedule_id}:{slot}`` 的 job 行（若 job 已建，
+    ``dispatch_schedule_fire`` 本身也会按唯一幂等键复用，双保险绝不重复执行 run）。
+    """
+    from app.models.db_model import AnalysisTask
+    from app.services.workflow_runtime.schedule_jobs import (
+        dispatch_schedule_fire, slot_idempotency_key,
+    )
+
+    if factory is None:
+        from app.core.database import SessionLocal as factory  # type: ignore[assignment]
+    now = _naive_utc(now or datetime.now(dt_timezone.utc))
+    cutoff = now - timedelta(seconds=max(1.0, float(grace_s)))
+
+    to_dispatch: List[Dict[str, Any]] = []
+    with factory() as db:
+        rows = list(db.execute(
+            select(WorkflowScheduleRun, WorkflowSchedule)
+            .join(WorkflowSchedule, WorkflowSchedule.id == WorkflowScheduleRun.schedule_id)
+            .where(
+                WorkflowScheduleRun.status == "pending",
+                WorkflowScheduleRun.triggered_at < cutoff,
+                WorkflowSchedule.enabled.is_(True),
+            )
+            .order_by(WorkflowScheduleRun.triggered_at.asc())
+            .limit(max(1, min(int(limit), 128)))
+        ).all())
+        for run_row, sched_row in rows:
+            key = slot_idempotency_key(str(run_row.schedule_id), str(run_row.slot))
+            has_job = db.execute(
+                select(AnalysisTask.id).where(AnalysisTask.idempotency_key == key).limit(1)
+            ).scalar_one_or_none()
+            if has_job is not None:
+                continue
+            to_dispatch.append({
+                "schedule_id": str(run_row.schedule_id),
+                "slot": str(run_row.slot),
+                "workflow_id": str(sched_row.workflow_id),
+                "project_id": str(sched_row.project_id),
+                "inputs_json": dict(sched_row.inputs_json or {}),
+                "created_by": sched_row.created_by,
+            })
+
+    recovered = 0
+    for claim in to_dispatch:
+        try:
+            outcome = dispatch_schedule_fire(claim, factory=factory)
+            if outcome.job_id is not None or outcome.reused:
+                recovered += 1
+                logger.info(
+                    "[workflow-schedule] compensated orphan pending slot schedule=%s slot=%s job_id=%s",
+                    claim["schedule_id"], claim["slot"], outcome.job_id,
+                )
+        except Exception as exc:  # noqa: BLE001 — 单行补投失败留待下一轮清扫
+            logger.warning(
+                "[workflow-schedule] orphan pending compensation failed schedule=%s slot=%s: %s",
+                claim["schedule_id"], claim["slot"], exc,
+            )
+    return recovered
+
+
 def tick(
     now: Optional[datetime] = None,
     *,
@@ -741,6 +817,7 @@ def tick(
     trigger: Optional[Callable[[ScheduleTriggerClaim], Optional[str]]] = None,
     dispatch: Optional[Callable[[ScheduleTriggerClaim], object]] = None,
     limit: int = TICK_BATCH_LIMIT,
+    pending_grace_s: float = DEFAULT_PENDING_GRACE_S,
 ) -> List[TickResult]:
     """轮询到期调度并触发（同步；async 调用方用 to_thread 卸载）。
 
@@ -754,6 +831,14 @@ def tick(
     if factory is None:
         from app.core.database import SessionLocal as factory  # type: ignore[assignment]
     now = _naive_utc(now or datetime.now(dt_timezone.utc))
+
+    # F374：每轮 tick 前先补偿扫描因硬崩丢在「台账已提交、job 未建」间隙的 pending 行。
+    # best-effort：缺表（精简单测库）或 DB 异常绝不阻断主 tick。
+    if pending_grace_s and pending_grace_s > 0 and trigger is None:
+        try:
+            recover_orphan_pending_ticks(factory, now=now, grace_s=pending_grace_s)
+        except Exception:  # noqa: BLE001 — 补偿扫描绝不阻断 tick 主流程
+            logger.debug("[workflow-schedule] pending compensation sweep skipped", exc_info=True)
 
     with factory() as db:
         rows = list(

@@ -474,8 +474,12 @@ def test_p3_duplicate_feature_ids_disable_exact_alignment():
     assert snap.truncated is True
 
 
-def test_p3_release_lease_removes_token_file():
-    """store.py:288 —— release 必须删除 lease 令牌文件（不是永久残留）。"""
+def test_p3_release_lease_keeps_token_file_for_inode_safety():
+    """F398（覆盖旧 R5 P3 断言）：release 只 LOCK_UN + close，锁文件常驻不 unlink。
+
+    unlink 后再 close 会让第三方在旧 inode 仍持锁/等待锁时对同名路径 open(O_CREAT)
+    建新 inode 并加锁成功 → 双持有租约。锁已释放的正确判据是「可重新 acquire」。
+    """
     from app.services.project_runtime.refresh import store as store_mod
 
     store = RefreshStore()
@@ -484,12 +488,15 @@ def test_p3_release_lease_removes_token_file():
     lease = store_mod._dir("proj-r1") / "g10p-x-exec.lease"
     assert lease.is_file()
     store.release_lease("proj-r1", "g10p-x-exec")
-    assert not lease.exists()
+    assert lease.exists(), "F398: lease inode must remain on disk after release"
+    ok2, _ = store.acquire_lease("proj-r1", "g10p-x-exec")
+    assert ok2, "released lease must be re-acquirable"
+    store.release_lease("proj-r1", "g10p-x-exec")
 
 
 @pytest.mark.asyncio
-async def test_p3_cap_sweep_removes_only_stale_unlocked_leases():
-    """store.py:301 —— cap 清理需回收陈旧 lease，且不得误删仍被持有的 lease。"""
+async def test_p3_cap_sweep_never_unlinks_lease_files():
+    """F398：cap 清理不再 unlink 任何 *.lease（含陈旧未持有的），避免 inode 复用双持有。"""
     import os
     import time
 
@@ -511,10 +518,11 @@ async def test_p3_cap_sweep_removes_only_stale_unlocked_leases():
 
     await store._enforce_cap("proj-r1")
 
-    assert not stale.exists()
+    assert stale.exists(), "F398: even stale lease files must not be unlinked by GC"
     assert fresh.exists()
     assert active.exists(), "actively held lease must never be swept"
     store.release_lease("proj-r1", "g10p-active-exec")
+    assert active.exists()
 
 
 @pytest.mark.asyncio
