@@ -636,7 +636,7 @@ def register_chart_tools(registry: ToolRegistry):
             "x_field": "GeoJSON 输入时的类目/名称字段（bar/line/pie 的类目，scatter 的 x 值字段）",
             "y_field": "GeoJSON 输入时的数值字段（bar/line/pie 的取值，scatter 的 y 值字段）",
             "name_field": "GeoJSON 输入时的名称字段（可选，缺省用 x_field）",
-            "axes_fields": "parallel_coordinates 专用：逗号分隔/数组的数值字段名列表（如 \"gdp_pps,unemployment,edu_high,pop_density\"）。服务端把要素这些字段透视为 series-per-axis —— 无需手工内联大体积 series；data 传 properties-only 记录数组/ref，name_field 指定行名键（须与图层 selectionField 同源才能刷选联动）",
+            "axes_fields": "parallel_coordinates 专用：数值字段名列表（逗号分隔或数组，如 \"gdp,edu\"），服务端透视为 series-per-axis；data 传 properties 记录或 ref，name_field 指定行名键（与 selectionField 同源）",
             "session_id": "当前会话 ID（attach_to_map 时必填）",
             "attach_to_map": "true 时图表同时作为地图浮动 chart_panel 组件写入 MapSpec（『在地图上显示统计图』场景；组件突变，不重查数据）；GeoJSON 字段映射路径会自动携带 selectionField/layerId —— 图表类别点击即过滤地图图层",
             "position": "地图面板位置（可选）：top-left/top-right/bottom-left/bottom-right 等槽位",

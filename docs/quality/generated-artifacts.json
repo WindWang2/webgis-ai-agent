@@ -56,7 +56,7 @@
    "content_fingerprint": "6076990091d306b72870d67608ed56ff3ed1c7a26f0476b49894b87369ec4f90",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "f060cd6407069c98bdb8e5a7c232a23982d3eea4c6a3b97163fb32b9a1b51fa8",
+   "input_fingerprint": "6f4670f11b610926b5410459977667d1195fd8abc4a00298823bab5e29e3544d",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -164,7 +164,7 @@
    "content_fingerprint": "ea19b8e023507e2d9c0998aaf36190d6b8b871da45a5b26fbfed77f3e2fa29bf",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "f060cd6407069c98bdb8e5a7c232a23982d3eea4c6a3b97163fb32b9a1b51fa8",
+   "input_fingerprint": "6f4670f11b610926b5410459977667d1195fd8abc4a00298823bab5e29e3544d",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
