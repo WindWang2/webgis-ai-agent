@@ -317,7 +317,12 @@ async def test_r2_p2_cap_counts_only_manifests_and_keeps_baseline_docs(monkeypat
                  if not f.name.endswith(".doc.json")]
     docs = list(store_mod._dir("proj-r1").glob("*.doc.json"))
     assert len(manifests) == 3, [f.name for f in manifests]
-    assert len(docs) == 5, "baseline docs must never be deleted by the cap sweep"
+    # F337：未被 GC 回收的存活提案的 baseline 文档保留（不被误删）；被回收提案
+    # 的孤儿 baseline 同步清理（旧断言 len(docs)==5 恰是 F337 报告的孤儿残留）。
+    docs_names = sorted(d.name for d in docs)
+    assert len(docs) == 3, f"surviving baselines kept, evicted baselines cleaned: {docs_names}"
+    for i in (2, 3, 4):
+        assert f"g10p-g10p-r2p{i:03d}-baseline.doc.json" in docs_names
 
 
 def test_r2_p2_revalidate_instance_reapplies_truncation():

@@ -53,10 +53,10 @@
    "scope": "global"
   },
   "docs/quality/QUALITY_MANIFEST.md": {
-   "content_fingerprint": "5b142d1fa33182d284f01006474b7ccba8e309d7e25b8bdd1f8f37b373bd6afa",
+   "content_fingerprint": "06934df6454a0ecf2fbe64ac0be54dfc529f9b29a977313115ba0ef8176c8a12",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "ac34b04d5c23039fd12b9e881c9f389b03bee9292ba7048af506c44210ca0214",
+   "input_fingerprint": "065e5ef664a262a78232fedf441fd73a82ba1addfd1724b81f3337a91d210825",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -71,7 +71,7 @@
    "content_fingerprint": "05e3c79eda2533733871180d6710fb84ae361a345fee352b59b516473666e262",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "e36858a0eb6289b497ea49394d56d0baa0a1c21dd126eeba4d308c463c874195",
+   "input_fingerprint": "9b981a28ad13cd862d344038dd3f81f28fee443e53343cbb40ad113e6b290fb1",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",
@@ -161,10 +161,10 @@
    "scope": "global"
   },
   "docs/quality/quality-manifest.json": {
-   "content_fingerprint": "79fa8e90637dfe5876cf7bae800db46795b719b6da0af647658e47ec88408486",
+   "content_fingerprint": "d0faaef9e6c808363d01b284b0d15aa230c85e5db14d73cf5e49a5d26e48fbd7",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "ac34b04d5c23039fd12b9e881c9f389b03bee9292ba7048af506c44210ca0214",
+   "input_fingerprint": "065e5ef664a262a78232fedf441fd73a82ba1addfd1724b81f3337a91d210825",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -179,7 +179,7 @@
    "content_fingerprint": "f8af36ad3997d4bb64c2cdf1d8b592740e1a5f01b6918c3a69552667c0db071a",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "e36858a0eb6289b497ea49394d56d0baa0a1c21dd126eeba4d308c463c874195",
+   "input_fingerprint": "9b981a28ad13cd862d344038dd3f81f28fee443e53343cbb40ad113e6b290fb1",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",

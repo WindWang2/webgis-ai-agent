@@ -58,7 +58,11 @@ _REV_SEQ = 0
 
 
 def _should_remove_layer(layer: Dict[str, Any], target_layer_id: str) -> bool:
-    """判断图层是否为目标图层或其伴随标签/派生子图层"""
+    """判断图层是否为目标图层或其伴随标签/派生子图层（F343 与锁谓词同口径）。
+
+    仅精确 ID + 专用 label 后缀（``-label``）+ ``__`` 层族；去掉泛化 ``-`` 前缀，
+    避免操作 ``roads`` 连带删除/修改无关或已锁定的 ``roads-background``。
+    """
     lid = str(layer.get("id") or "")
     if not lid:
         return False
@@ -66,7 +70,6 @@ def _should_remove_layer(layer: Dict[str, Any], target_layer_id: str) -> bool:
         lid == target_layer_id
         or lid == f"{target_layer_id}{LABEL_LAYER_SUFFIX}"
         or lid.startswith(f"{target_layer_id}__")
-        or lid.startswith(f"{target_layer_id}-")
     )
 
 

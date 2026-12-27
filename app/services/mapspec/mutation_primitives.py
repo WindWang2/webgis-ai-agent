@@ -426,6 +426,71 @@ def guard_intent_locks(
     )
 
 
+def guard_rollback_locks(
+    current_mapspec: Optional[Dict[str, Any]],
+    restored_mapspec: Optional[Dict[str, Any]],
+    *,
+    origin: MutationOrigin = "agent",
+) -> Optional[MapSpecResult]:
+    """F313：rollback 整份替换前的锁守卫（agent/system 不可借回滚绕过用户锁）。
+
+    `RollbackIntent` 的 lock_targets 无法静态预知（恢复内容在 checkpoint 里），
+    故在 handler 产出恢复后 spec、提交前以当前权威 spec 对比裁决：
+    - 锁列表（lockedLayerIds / lockedComponentIds）不得被回滚抹掉或改写；
+    - 任一当前被锁图层（含其 `__` 族与 `-label` 伴随层）在恢复前后发生删除或
+      内容变化即整笔拒绝（与 guard_intent_locks 同一 `layer_locked` 回执契约）。
+    `origin="user"` 豁免（用户本人确认回滚可解锁/覆盖）。
+    """
+    if origin == "user" or not isinstance(current_mapspec, dict) or not isinstance(restored_mapspec, dict):
+        return None
+    cur_locks = set(locked_layer_ids_of(current_mapspec))
+    new_locks = set(locked_layer_ids_of(restored_mapspec))
+    cur_comp_locks = set(locked_component_ids_of(current_mapspec))
+    new_comp_locks = set(locked_component_ids_of(restored_mapspec))
+    if cur_locks != new_locks or cur_comp_locks != new_comp_locks:
+        return MapSpecResult(
+            is_error=True,
+            origin=origin,
+            error_code=LOCK_CONFLICT_CODE,
+            error_msg="layer_locked: rollback 不得修改或清除图层/组件锁列表（lockedLayerIds）",
+            correction_hint="请先由用户解锁后再回滚，或改用不影响锁列表的操作",
+            locked_layer_ids=sorted(cur_locks | new_locks),
+            locked_component_ids=sorted(cur_comp_locks | new_comp_locks),
+        )
+    if cur_locks:
+        frozen = frozenset(cur_locks)
+        before_layers = {
+            str(lyr.get("id")): lyr for lyr in (current_mapspec.get("layers") or [])
+            if isinstance(lyr, dict) and is_entity_locked(str(lyr.get("id") or ""), frozen)
+        }
+        after_layers = {
+            str(lyr.get("id")): lyr for lyr in (restored_mapspec.get("layers") or [])
+            if isinstance(lyr, dict) and is_entity_locked(str(lyr.get("id") or ""), frozen)
+        }
+        changed = sorted(
+            k for k in (set(before_layers) | set(after_layers))
+            if before_layers.get(k) != after_layers.get(k)
+        )
+        if changed:
+            hit_locks = sorted({
+                lid for lid in cur_locks
+                for cid in changed if _lock_matches(lid, cid)
+            }) or sorted(cur_locks)
+            return MapSpecResult(
+                is_error=True,
+                origin=origin,
+                error_code=LOCK_CONFLICT_CODE,
+                error_msg=(
+                    f"layer_locked: rollback 将修改或删除被锁图层 {', '.join(changed[:8])}，"
+                    "已拒绝"
+                ),
+                correction_hint="请先由用户解锁对应图层后再回滚",
+                locked_layer_ids=hit_locks,
+                locked_component_ids=[],
+            )
+    return None
+
+
 def user_lock_pin_hit(
     mapspec: Optional[Dict[str, Any]],
     intent: "MutationIntent",

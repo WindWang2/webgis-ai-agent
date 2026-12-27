@@ -346,25 +346,46 @@ class RefreshStore:
                         continue
             # R2-P2：glob 会同时匹配隔离基线 doc（*.doc.json）。它们不是
             # proposal manifest，既不能计入配额，也不能被当作可回收项删除。
-            files = sorted(
-                (f for f in d.glob(f"{PROPOSAL_PREFIX}*.json")
-                 if not f.name.endswith(".doc.json")),
-                key=lambda p: p.stat().st_mtime,
-            )
-            overflow = len(files) - MAX_PROPOSALS_PER_PROJECT
-            for f in files[: max(0, overflow)]:
-                # 已采纳/有候选 pin 的 proposal 不回收（交付固定版本不可失效）
-                raw = _read_json_sync(f) or {}
-                if raw.get("adopted_revision") is not None:
-                    continue
-                # R1-P2：仍有隔离候选文件 = GC pin 生效，不得回收 proposal
-                stem = f.stem[len(PROPOSAL_PREFIX):]
-                if (d / f"{CANDIDATE_PREFIX}g10c-{stem}.doc.json").is_file():
+            # F337：proposal 是 owner 私有资源（service._require_proposal / list_proposals
+            # 均按 owner_id 隔离），GC 必须按 (project, owner) 分桶独立计数与淘汰，
+            # 绝不让用户 B 的第 26 个提案挤掉用户 A 未采纳的预览提案；淘汰提案时
+            # 同步清理其隔离 baseline 文档（g10p-<id>-baseline.doc.json），不留孤儿。
+            by_owner: dict[str, list] = {}
+            for p in d.glob(f"{PROPOSAL_PREFIX}*.json"):
+                if p.name.endswith(".doc.json"):
                     continue
                 try:
-                    f.unlink()
+                    mtime = p.stat().st_mtime
                 except OSError:
                     continue
+                raw_head = _read_json_sync(p) or {}
+                owner_key = str(raw_head.get("owner_id") or "")
+                by_owner.setdefault(owner_key, []).append((mtime, p))
+
+            for _owner_key, entries in by_owner.items():
+                entries.sort(key=lambda item: item[0])
+                files = [p for _mt, p in entries]
+                overflow = len(files) - MAX_PROPOSALS_PER_PROJECT
+                for f in files[: max(0, overflow)]:
+                    # 已采纳/有候选 pin 的 proposal 不回收（交付固定版本不可失效）
+                    raw = _read_json_sync(f) or {}
+                    if raw.get("adopted_revision") is not None:
+                        continue
+                    # R1-P2：仍有隔离候选文件 = GC pin 生效，不得回收 proposal
+                    stem = f.stem[len(PROPOSAL_PREFIX):]
+                    if (d / f"{CANDIDATE_PREFIX}g10c-{stem}.doc.json").is_file():
+                        continue
+                    try:
+                        f.unlink()
+                    except OSError:
+                        continue
+                    # F337：manifest 已回收 → 同步清理其 baseline 隔离文档
+                    try:
+                        (d / f"{PROPOSAL_PREFIX}{stem}-baseline.doc.json").unlink(
+                            missing_ok=True
+                        )
+                    except OSError:
+                        logger.debug("[G10] orphan baseline cleanup failed", exc_info=True)
 
         try:
             await asyncio.to_thread(_cap)

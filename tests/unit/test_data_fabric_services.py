@@ -258,7 +258,8 @@ def test_catalog_keyword_index_tracks_replacement_and_eviction():
     assert catalog.search(query="one\0")["total"] == 0
     catalog.register_dataset(DatasetDescriptor(id="two", source_type="geojson"))
     assert catalog.search(query="new title")["total"] == 0
-    assert set(catalog._search_text) == {"two"}
+    # F341：内部索引按 (owner, dataset_id) NUL 复合键分桶
+    assert {k.split("\x00", 1)[1] for k in catalog._search_text} == {"two"}
     catalog.unregister_dataset("two")
     assert catalog._search_text == {}
     catalog.register_dataset(descriptor)

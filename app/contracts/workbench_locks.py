@@ -47,10 +47,11 @@ def locked_component_ids_of(mapspec: Optional[Dict[str, Any]]) -> List[str]:
 
 
 def _lock_matches(locked_id: str, target_id: str) -> bool:
-    """锁命中判定（含层族语义，与 _should_remove_layer 谓词一致）。
+    """锁命中判定（与 `_should_remove_layer` 实际展开集合一致：F343）。
 
-    精确命中 + 双向显式 __ 族前缀（locked 存逻辑层、目标是物理层，或反之）——
-    任一方向命中即拒绝，不留「换个 id 拼法绕过用户锁」的缺口。
+    精确命中 + 双向 `__` 族前缀 + 专用 `-label` 伴随后缀（操作主层会连带其
+    `-label` 伴随层，故锁定任一方均保护该操作面）；绝不按泛化 `-` 前缀匹配
+    （`roads` 不命中 `roads-background`）。
     """
     if not isinstance(locked_id, str) or not target_id:
         return False
@@ -61,6 +62,10 @@ def _lock_matches(locked_id: str, target_id: str) -> bool:
             return True
         if locked_id.startswith(f"{target_id}{sep}"):
             return True
+    # store.LABEL_LAYER_SUFFIX = "-label"（contracts 不反向 import services）
+    label_suffix = "-label"
+    if target_id == f"{locked_id}{label_suffix}" or locked_id == f"{target_id}{label_suffix}":
+        return True
     return False
 
 

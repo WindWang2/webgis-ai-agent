@@ -10583,7 +10583,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "49a32efd036f1c3f256bff3bec009ee03cebdf49d5322af67904ee1e4a2ad387",
+ "fingerprint": "0f2267164b9eb0d94e82771b56bd31eeeb72dbacbe6037cd45496f36e78b0c47",
  "gate": {
   "fields": {
    "capabilities": {
@@ -31073,6 +31073,7 @@
    ],
    "tests": [
     "tests/unit/gis/test_platform_capabilities.py",
+    "tests/unit/test_r6_p2_sec_fixes.py",
     "tests/unit/test_worldbank_tools.py"
    ],
    "tier": 2

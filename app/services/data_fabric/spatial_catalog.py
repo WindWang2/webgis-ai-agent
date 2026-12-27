@@ -4,7 +4,7 @@ Provides lightweight catalog search, indexing, filtering by keyword, bbox, CRS, 
 """
 import logging
 from collections import OrderedDict
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from app.schemas.data_fabric_schema import DatasetDescriptor
 
 logger = logging.getLogger(__name__)
@@ -77,12 +77,25 @@ def _bbox_intersects(box1: List[float], box2: List[float]) -> bool:
     )
 
 
+def _skey(owner: Optional[str], dataset_id: str) -> str:
+    """内部复合桶键（F341）：``(owner_scope, dataset_id)``，用 NUL 分隔避免歧义。
+
+    旧实现直接以 ``descriptor.id`` 作唯一键并覆写 ``_owner_map``：会话 B 注册
+    同名自定义 dataset_id（如 ``roads``）会把 A 的 descriptor/profile 绑定与
+    owner 一并覆盖，导致 A 目录检索隐藏/失败或路由到 B 的数据源。
+    """
+    return f"{owner or ''}\x00{dataset_id}"
+
+
 class SpatialCatalogService:
     """Lightweight Spatial Catalog Service（agent 工具面会话级投影）。
 
     C4 修复（ADR-0094 §10 / 审计）：注册与查询支持 ``owner`` 作用域。owner=None
     表示全局/legacy 条目（单租户语义，旧行为保留）；带 owner 的查询只看到
     自己的 + 全局条目——跨会话（跨租户）数据不再互相可见。
+    F341：内部索引全部按 ``(owner, dataset_id)`` 复合键分桶，同名 dataset_id
+    在不同 owner 下各自独立注册/路由/清理，互不覆盖；owner 自己的条目优先于
+    同 id 的全局条目。
     并发：注册/查询在锁内进行（connect/search 并行时 dict 迭代不再 race）。
     有界（#1715）：条目数按 LRU 上限 ``max_entries`` 逐出，进程级单例不再
     无界累积；连接断连/逐出时 ``unregister_by_profile`` 回收其目录足迹。
@@ -107,44 +120,53 @@ class SpatialCatalogService:
         owner: Optional[str] = None,
     ) -> DatasetDescriptor:
         """Register or update a dataset descriptor in the catalog."""
+        key = _skey(owner, descriptor.id)
         with self._lock:
-            self._catalog[descriptor.id] = descriptor
-            self._catalog.move_to_end(descriptor.id)  # 重复注册刷新 LRU 序
+            self._catalog[key] = descriptor
+            self._catalog.move_to_end(key)  # 重复注册刷新 LRU 序
             if tags is not None:
-                self._tags[descriptor.id] = list(tags)
-            elif descriptor.id not in self._tags:
-                self._tags[descriptor.id] = []
+                self._tags[key] = list(tags)
+            elif key not in self._tags:
+                self._tags[key] = []
             # Normalize the keyword index once per registration, not once per
             # row on every search. NUL separates fields to prevent cross-field hits.
-            self._search_text[descriptor.id] = "\0".join(
+            self._search_text[key] = "\0".join(
                 [descriptor.id, descriptor.name or "", descriptor.title or "",
-                 descriptor.description or "", *self._tags[descriptor.id]]
+                 descriptor.description or "", *self._tags[key]]
             ).lower()
             if profile_id:
-                self._profile_map[descriptor.id] = profile_id
-            # 重复注册以最近一次 owner 为准（会话重连）
-            self._owner_map[descriptor.id] = owner
+                self._profile_map[key] = profile_id
+            else:
+                # 同一 owner 桶重新注册未给 profile_id 时不残留旧 profile 绑定
+                self._profile_map.pop(key, None)
+            self._owner_map[key] = owner
             # #1715：有界目录 —— 超容按 LRU 逐出（进程级单例绝不无界累积）。
             while len(self._catalog) > self._max_entries:
-                evicted_id, _ = self._catalog.popitem(last=False)
-                self._tags.pop(evicted_id, None)
-                self._search_text.pop(evicted_id, None)
-                self._profile_map.pop(evicted_id, None)
-                self._owner_map.pop(evicted_id, None)
+                evicted_key, _ = self._catalog.popitem(last=False)
+                self._tags.pop(evicted_key, None)
+                self._search_text.pop(evicted_key, None)
+                self._profile_map.pop(evicted_key, None)
+                self._owner_map.pop(evicted_key, None)
 
         logger.info("[SpatialCatalog] Registered dataset '%s' (owner=%s)", descriptor.id, owner)
         return descriptor
 
-    def unregister_dataset(self, dataset_id: str) -> bool:
-        """Remove a dataset descriptor from the catalog."""
+    def unregister_dataset(self, dataset_id: str, owner: Any = _ANY_OWNER) -> bool:
+        """Remove dataset descriptor(s) by id（可选限定 owner；默认清全部同名桶）。"""
         with self._lock:
-            return self._remove_locked(dataset_id)
+            victims = [
+                k for k in list(self._catalog.keys())
+                if k.endswith("\x00" + dataset_id)
+                and (owner is _ANY_OWNER or self._owner_map.get(k) == owner)
+            ]
+            removed = False
+            for k in victims:
+                if self._remove_locked(k):
+                    removed = True
+            return removed
 
     def unregister_by_profile(self, profile_id: str, owner: Any = _ANY_OWNER) -> int:
         """移除某数据源注册的全部目录条目（#1715 级联清理），返回移除条数。
-
-        连接断连/LRU 逐出时由 ``connection_manager`` 调用，回收该源的目录
-        足迹（此前 ``unregister_dataset`` 零调用点 → 目录只增不减）。
 
         ``owner`` 语义：
         - 缺省（``_ANY_OWNER``）：不限 owner —— 调用方已确认无存活连接引用
@@ -154,12 +176,12 @@ class SpatialCatalogService:
         """
         with self._lock:
             victims = [
-                did for did, pid in self._profile_map.items()
+                key for key, pid in self._profile_map.items()
                 if pid == profile_id
-                and (owner is _ANY_OWNER or self._owner_map.get(did) == owner)
+                and (owner is _ANY_OWNER or self._owner_map.get(key) == owner)
             ]
-            for did in victims:
-                self._remove_locked(did)
+            for key in victims:
+                self._remove_locked(key)
         if victims:
             logger.info(
                 "[SpatialCatalog] Unregistered %d datasets for profile '%s' (owner=%s)",
@@ -167,57 +189,69 @@ class SpatialCatalogService:
             )
         return len(victims)
 
-    def _remove_locked(self, dataset_id: str) -> bool:
-        """调用方必须已持有 ``self._lock``。"""
-        if dataset_id in self._catalog:
-            del self._catalog[dataset_id]
-            self._tags.pop(dataset_id, None)
-            self._search_text.pop(dataset_id, None)
-            self._profile_map.pop(dataset_id, None)
-            self._owner_map.pop(dataset_id, None)
+    def _remove_locked(self, key: str) -> bool:
+        """调用方必须已持有 ``self._lock``（``key`` 为内部复合键）。"""
+        if key in self._catalog:
+            dataset_id = key.split("\x00", 1)[1]
+            del self._catalog[key]
+            self._tags.pop(key, None)
+            self._search_text.pop(key, None)
+            self._profile_map.pop(key, None)
+            self._owner_map.pop(key, None)
             logger.info("[SpatialCatalog] Unregistered dataset '%s'", dataset_id)
             return True
         return False
 
     def _visible(
         self,
-        dataset_id: str,
+        key: str,
         owner: Optional[str],
         allow_global: Optional[bool] = None,
     ) -> bool:
-        """owner 作用域可见性：owner=None（legacy/全局视图）看全部；
-        带 owner 看自己 + owner=None 注册的全局条目。
-
-        #2392 F-DATA-06：strict（多租户）下全局条目对带 owner 的会话不可见，
-        ``owner=None`` 视图也只看全局条目（见 ``owner_scope_visible``）。"""
+        """``key`` 桶条目对请求 ``owner`` 是否可见（见 ``owner_scope_visible``）。"""
         return owner_scope_visible(
-            self._owner_map.get(dataset_id, None), owner, allow_global=allow_global
+            self._owner_map.get(key, None), owner, allow_global=allow_global
         )
+
+    def _resolve_key_locked(self, dataset_id: str, owner: Optional[str]) -> Optional[str]:
+        """解析调用方应命中的桶键：本人桶优先 → 全局桶（按可见性）→ legacy 全量视图。"""
+        if owner is not None:
+            own_key = _skey(owner, dataset_id)
+            if own_key in self._catalog:
+                return own_key
+        global_key = _skey(None, dataset_id)
+        if global_key in self._catalog and self._visible(global_key, owner):
+            return global_key
+        if owner is None and global_owner_visibility_allowed():
+            # legacy（无 owner）单租户视图：同名 id 多个桶时按 LRU 序取一个
+            suffix = "\x00" + dataset_id
+            for k in self._catalog.keys():
+                if k.endswith(suffix):
+                    return k
+        return None
 
     def get_dataset(
         self, dataset_id: str, owner: Optional[str] = None
     ) -> Optional[DatasetDescriptor]:
         """Retrieve a dataset descriptor by ID（owner 作用域过滤）。"""
         with self._lock:
-            if not self._visible(dataset_id, owner):
-                return None
-            return self._catalog.get(dataset_id)
+            key = self._resolve_key_locked(dataset_id, owner)
+            return self._catalog.get(key) if key is not None else None
 
     def get_profile_id(
         self, dataset_id: str, owner: Optional[str] = None
     ) -> Optional[str]:
         """Retrieve the profile_id associated with a dataset_id（owner 过滤）。"""
         with self._lock:
-            if not self._visible(dataset_id, owner):
-                return None
-            return self._profile_map.get(dataset_id)
+            key = self._resolve_key_locked(dataset_id, owner)
+            return self._profile_map.get(key) if key is not None else None
 
     def list_datasets(self, owner: Optional[str] = None) -> List[DatasetDescriptor]:
         """List datasets in the catalog（owner 作用域过滤）。"""
         with self._lock:
             return [
-                d for did, d in self._catalog.items()
-                if self._visible(did, owner)
+                d for k, d in self._catalog.items()
+                if self._visible(k, owner)
             ]
 
     def search(
@@ -239,7 +273,7 @@ class SpatialCatalogService:
         - tags: list of tags to filter against
         - source_type: data source type filter (e.g. 'postgis', 'wfs')
         """
-        matched: List[DatasetDescriptor] = []
+        matched: List[Tuple[str, DatasetDescriptor]] = []
 
         query_lower = query.lower().strip() if query else None
         source_type_lower = source_type.lower().strip() if source_type else None
@@ -254,15 +288,14 @@ class SpatialCatalogService:
             profile_snapshot = dict(self._profile_map)
             owner_snapshot = dict(self._owner_map)
 
-        # #2392 F-DATA-06：与 _visible 同一 owner 口径（此前 search 自带一份
-        # 过滤，owner=None 视图与全局条目回落无法统一收紧）。
+        # #2392 F-DATA-06：与 _visible 同一 owner 口径。
         allow_global = global_owner_visibility_allowed()
-        for dataset_id, descriptor in catalog_snapshot:
+        for key, descriptor in catalog_snapshot:
             if not owner_scope_visible(
-                owner_snapshot.get(dataset_id), owner, allow_global=allow_global
+                owner_snapshot.get(key), owner, allow_global=allow_global
             ):
                 continue
-            dataset_tags = tags_snapshot.get(dataset_id, [])
+            dataset_tags = tags_snapshot.get(key, [])
 
             # 1. Source type filter
             if source_type_lower:
@@ -284,7 +317,7 @@ class SpatialCatalogService:
 
             # 4. Keyword query filter
             if query_lower:
-                search_text = search_text_snapshot.get(dataset_id, "")
+                search_text = search_text_snapshot.get(key, "")
                 if query_lower not in search_text:
                     continue
                 if "\0" in query_lower:
@@ -300,16 +333,16 @@ class SpatialCatalogService:
                 if not descriptor.bbox or not _bbox_intersects(descriptor.bbox, bbox):
                     continue
 
-            matched.append(descriptor)
+            matched.append((key, descriptor))
 
         total = len(matched)
         page_items = matched[offset : offset + limit]
 
         items_dict = []
-        for d in page_items:
+        for key, d in page_items:
             dump = d.model_dump()
-            dump["tags"] = tags_snapshot.get(d.id, [])
-            dump["profile_id"] = profile_snapshot.get(d.id)
+            dump["tags"] = tags_snapshot.get(key, [])
+            dump["profile_id"] = profile_snapshot.get(key)
             items_dict.append(dump)
 
         return {

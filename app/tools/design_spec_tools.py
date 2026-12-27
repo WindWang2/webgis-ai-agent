@@ -466,7 +466,78 @@ def register_map_design_tools(registry: ToolRegistry) -> None:
                         "message": "design spec not found",
                         "correction_hint": "规范不存在或对当前调用者不可见"}
             payload = spec.payload or {}
-        return await validate_role_bindings(list(bindings)[:32], payload)
+
+        # F312：bindings 内嵌的 session_id 不被 registry 覆盖 —— 逐会话做归属校验
+        # （当前可信绑定会话，或 verify_session_owner 证明属主），不可读统一归为
+        # SESSION_UNAVAILABLE（not_evaluated），绝不把他人会话的统计/单位泄露出来。
+        from app.tools.upload_tools import _resolve_session_id
+        from app.services.jobs.context import current_origin
+        from app.services.design_specs import binding as _b
+
+        origin = current_origin()
+        owner_token = getattr(origin, "owner_token", None) if origin else None
+        allowed_list = list(bindings)[:32]
+        sid_cache: dict[str, bool] = {}
+
+        async def _sid_allowed(sid: str) -> bool:
+            if not sid:
+                return False
+            if sid in sid_cache:
+                return sid_cache[sid]
+            ok = _resolve_session_id(sid) == sid
+            if not ok and (owner or owner_token):
+                from app.core.database import AsyncSessionLocal
+                from app.services.auth_history_bridge import verify_session_owner
+
+                if AsyncSessionLocal is not None:
+                    try:
+                        async with AsyncSessionLocal() as adb:
+                            await verify_session_owner(
+                                adb, sid, user_id=owner, owner_token=owner_token,
+                            )
+                        ok = True
+                    except Exception:  # noqa: BLE001 — 404/无权限统一不可读
+                        ok = False
+            sid_cache[sid] = ok
+            return ok
+
+        indexed: list[tuple[int, dict, Optional[dict]]] = []
+        for idx, b in enumerate(allowed_list):
+            b_dict = b if isinstance(b, dict) else {}
+            sid = str(b_dict.get("session_id") or "")
+            if await _sid_allowed(sid):
+                indexed.append((idx, b_dict, None))
+            else:
+                indexed.append((idx, b_dict, {
+                    "role": str(b_dict.get("role") or "")[:40],
+                    "layer_id": str(b_dict.get("layer_id") or "")[:80],
+                    "field": str(b_dict.get("field") or "")[:80],
+                    "session_id": sid[:80],
+                    "status": _b.SESSION_UNAVAILABLE,
+                    "code": _b.SESSION_UNAVAILABLE,
+                    "message": "成员会话不可读或未通过归属校验（session_unavailable）",
+                }))
+
+        allowed_inputs = [item[1] for item in indexed if item[2] is None]
+        allowed_res = (
+            await validate_role_bindings(allowed_inputs, payload)
+            if allowed_inputs
+            else {"results": [], "comparability_findings": []}
+        )
+        allowed_iter = iter(allowed_res.get("results") or [])
+        merged: list = []
+        for _idx, _b_in, unavail in indexed:
+            merged.append(unavail if unavail is not None else next(allowed_iter, None))
+        merged = [r for r in merged if r is not None]
+        evaluated = [r for r in merged if r["status"] not in _b._NOT_EVALUATED_STATUSES]
+        out = {
+            "binding_check_version": _b.BINDING_CHECK_VERSION,
+            "ok": bool(evaluated) and all(r["status"] == _b.BOUND for r in evaluated),
+            "not_evaluated_count": len(merged) - len(evaluated),
+            "results": merged,
+            "comparability_findings": allowed_res.get("comparability_findings", []),
+        }
+        return out
 
     @tool(
         registry, name="webgis_map_design_apply",

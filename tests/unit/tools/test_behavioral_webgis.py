@@ -157,14 +157,19 @@ async def test_webgis_rollback_behavioral(registry, session_base):
     checkpoint_id = cp.get("checkpoint_id")
     assert checkpoint_id
 
+    # F313：未显式 confirm → confirm_required 拒绝，不执行回滚
+    unconfirmed = await registry.dispatch(
+        "webgis_rollback", {"checkpoint_id": checkpoint_id}, session_id=sid)
+    assert unconfirmed.get("success") is False and unconfirmed.get("code") == "confirm_required"
+
     # error path：不存在的 checkpoint id → 引擎错误应答
     missing = await registry.dispatch(
-        "webgis_rollback", {"checkpoint_id": "cp-ghost"}, session_id=sid)
+        "webgis_rollback", {"checkpoint_id": "cp-ghost", "confirm": True}, session_id=sid)
     assert isinstance(missing, dict) and missing.get("success") is False, missing
 
     # happy path：回滚到真实 checkpoint → 成功 + 携带回滚后 MapSpec
     out = await registry.dispatch(
-        "webgis_rollback", {"checkpoint_id": checkpoint_id}, session_id=sid)
+        "webgis_rollback", {"checkpoint_id": checkpoint_id, "confirm": True}, session_id=sid)
     assert out.get("success") is True, out
     assert out.get("checkpoint_id") == checkpoint_id
     assert isinstance(out.get("mapspec"), dict)
