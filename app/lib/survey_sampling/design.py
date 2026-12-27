@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Dict, List, Literal, Optional
+import math
 
 import numpy as np
 
@@ -28,6 +29,9 @@ from app.lib.gis.scientific_errors import DegenerateData, InsufficientSamples
 
 #: v1 支持且可证的设计类型（唯一）；扩展需先证明方差公式
 DESIGN_TYPES = ("stratified_srs",)
+
+#: 由 target_se_oa 反推的样本量上限（int64 可表示范围）；超过即视为不可行设计（F415）。
+_MAX_REPRESENTABLE_N = 2 ** 63 - 1
 
 #: 层内最小样本建议（披露值；hard 最小是 2 —— 方差可估的必要条件）
 MIN_N_PER_STRATUM_HARD = 2
@@ -214,7 +218,18 @@ def preview_sample_size(
             raise ValueError(
                 "provide n_total or target_se_oa in (0,1)")
         weighted_s = float(np.dot(W, S_h))
-        n_total = int(np.ceil((weighted_s / target_se_oa) ** 2))
+        try:
+            implied = (weighted_s / target_se_oa) ** 2
+        except OverflowError:  # 有限但极大的底数平方溢出
+            implied = math.inf
+        # F415：极小（次正规）target_se_oa 使反推样本量溢出——除法溢出为 inf 后
+        # ``int(inf)`` 抛未捕获 OverflowError 逃逸为 500。反推结果必须是可表示的
+        # 有限整数，否则按设计不可行 typed 拒绝（上层转 INVALID_DESIGN）。
+        if not math.isfinite(implied) or implied >= _MAX_REPRESENTABLE_N:
+            raise ValueError(
+                "target_se_oa is too small to derive a finite sample size; "
+                "provide a larger target_se_oa or an explicit n_total")
+        n_total = int(np.ceil(implied))
     if n_total < MIN_N_PER_STRATUM_HARD * len(strata):
         raise InsufficientSamples(
             f"n_total={n_total} < hard minimum "

@@ -257,8 +257,17 @@ def _read_csv_rows(
         except UnicodeDecodeError as e:
             last_err = e
             continue
+        except LookupError as e:
+            # F403：未知 / 非文本 codec（历史持久化状态或绕过写入边界的值）——
+            # pd.read_csv 的 LookupError 此前逃逸为预览 500，收敛为 typed。
+            raise InterpretationError(
+                "ENCODING_UNSUPPORTED", f"编码 {enc!r} 不可用：{str(e)[:160]}",
+            ) from e
         except pd.errors.ParserError as e:
             raise InterpretationError("CSV_PARSE_FAILED", str(e)[:200]) from e
+        except ValueError as e:
+            # read_csv 的参数拒绝（如多字符分隔符）同为 ValueError：typed，不逃逸为 500。
+            raise InterpretationError("CSV_READER_REJECTED", str(e)[:200]) from e
     if not used_enc:
         raise InterpretationError(
             "ENCODING_UNDECODABLE",

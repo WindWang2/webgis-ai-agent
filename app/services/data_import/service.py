@@ -35,6 +35,7 @@ from app.services.data_import.models import (
     TableInterpretation,
     VectorInterpretation,
     compute_plan_hash,
+    normalize_text_encoding,
 )
 from app.services.data_import.preview import build_preview
 
@@ -63,6 +64,14 @@ class DataImportError(Exception):
 
 
 def _interpretation_model(kind: str, payload: Dict[str, Any]):
+    # F403：显式编码必须是本机已注册的文本编码——未知 codec 此前可被保存，随后
+    # pd.read_csv 抛 LookupError 逃逸为预览 500。合同模型只做归一化（历史持久化
+    # 状态照常加载），拒绝发生在这一写入边界（typed BAD_INTERPRETATION）。
+    if isinstance(payload, dict) and kind != "vector":
+        try:
+            normalize_text_encoding(payload.get("encoding"), strict=True)
+        except ValueError as e:
+            raise DataImportError("BAD_INTERPRETATION", str(e)[:200]) from e
     try:
         if kind == "vector":
             return VectorInterpretation.model_validate(payload)

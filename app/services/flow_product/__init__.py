@@ -11,6 +11,7 @@ No SessionStore, no MapSpec, no geocoding, no I/O in this package.
 from .builder import FlowProductResult, build_flow_product
 from .contracts import (
     FAMILY_ID,
+    MAX_CURVATURE,
     MAX_INPUT_ROWS,
     MAX_OUTPUT_EDGES,
     MAX_OUTPUT_NODES,
@@ -30,6 +31,7 @@ __all__ = [
     "MAX_OUTPUT_EDGES",
     "MAX_OUTPUT_NODES",
     "MAX_EDGE_SEGMENTS",
+    "MAX_CURVATURE",
     "SCHEMA_VERSION",
     "FAMILY_ID",
     "SUPPORTED_MODES",

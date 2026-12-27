@@ -685,11 +685,55 @@ def build_flow_product(
         if p["lo"] != p["hi"] and mode == "directed":
             pair_both[(p["lo"], p["hi"])] = pair_both.get((p["lo"], p["hi"]), 0) + 1
 
-    features: List[Dict[str, object]] = []
+    # Node output: only nodes touched by displayed edges, deterministic
+    # truncation with disclosure. 节点集必须先于边几何确定（R6 review F399）：
+    # 节点截断到 MAX_OUTPUT_NODES 后，引用被截断节点的边一并剔除——否则产品留下
+    # 指向不存在节点的悬空边（按该节点查询 FLOW_NODE_NOT_FOUND，边却仍在）。
+    # 节点合计取自 scope 总体（非 top-N 切片），剔边不会反过来改变节点排序。
     touched: Dict[NodeKey, None] = {}
+    for p in selected:
+        touched[p["lo"]] = None
+        touched[p["hi"]] = None
+    node_recs = []
+    for key in touched:
+        t = totals.get(key, {"inbound": 0.0, "outbound": 0.0})
+        total = t["inbound"] + t["outbound"]
+        node = registry.require(key)
+        node_recs.append({
+            "key": key, "render_id": node["render_id"],
+            "legacy_id": node["legacy_id"], "name": node["name"],
+            "lng": node["lng_r"], "lat": node["lat_r"],
+            "inbound": _round6(t["inbound"]), "outbound": _round6(t["outbound"]),
+            "net": _round6(t["outbound"] - t["inbound"]),
+            "total": _round6(total),
+            "radius_value": round(math.sqrt(total), 6),
+        })
+    node_recs.sort(key=lambda n: (-n["total"], n["render_id"]))
+    truncated = len(node_recs) > MAX_OUTPUT_NODES
+    if truncated:
+        node_recs = node_recs[:MAX_OUTPUT_NODES]
+        degradations.append({
+            "code": "node_output_truncated",
+            "message": f"显示节点超过 {MAX_OUTPUT_NODES}，已按 total 降序确定性截断",
+        })
+    kept_node_ids = {n["render_id"] for n in node_recs}
+    display = [
+        p for p in selected
+        if registry.require(p["lo"])["render_id"] in kept_node_ids
+        and registry.require(p["hi"])["render_id"] in kept_node_ids
+    ]
+    pruned_edges = len(selected) - len(display)
+    if pruned_edges:
+        degradations.append({
+            "code": "edge_output_pruned",
+            "message": f"{pruned_edges} 条边的端点被节点截断剔除，已一并剔除以保证产品引用闭合",
+            "edges": pruned_edges,
+        })
+
+    features: List[Dict[str, object]] = []
     members_out: Dict[str, object] = {}
     zero_len = 0
-    for p in selected:
+    for p in display:
         o_node = registry.require(p["o"])
         d_node = registry.require(p["d"])
         if p["lo"] != p["hi"] and (o_node["lng_r"], o_node["lat_r"]) == (
@@ -703,8 +747,6 @@ def build_flow_product(
             kind=config.geometry, curvature=config.curvature,
             separate=separate, forward=forward,
         )
-        touched[p["lo"]] = None
-        touched[p["hi"]] = None
         encoded = _encode(p["weight"], config.weight_transform, d0, d1)
         props: Dict[str, object] = {
             "id": p["render_id"],
@@ -764,30 +806,6 @@ def build_flow_product(
             "nodes": derived_nodes,
         })
 
-    # Node output: only nodes touched by displayed edges, deterministic
-    # truncation with disclosure.
-    node_recs = []
-    for key in touched:
-        t = totals.get(key, {"inbound": 0.0, "outbound": 0.0})
-        total = t["inbound"] + t["outbound"]
-        node = registry.require(key)
-        node_recs.append({
-            "key": key, "render_id": node["render_id"],
-            "legacy_id": node["legacy_id"], "name": node["name"],
-            "lng": node["lng_r"], "lat": node["lat_r"],
-            "inbound": _round6(t["inbound"]), "outbound": _round6(t["outbound"]),
-            "net": _round6(t["outbound"] - t["inbound"]),
-            "total": _round6(total),
-            "radius_value": round(math.sqrt(total), 6),
-        })
-    node_recs.sort(key=lambda n: (-n["total"], n["render_id"]))
-    truncated = len(node_recs) > MAX_OUTPUT_NODES
-    if truncated:
-        node_recs = node_recs[:MAX_OUTPUT_NODES]
-        degradations.append({
-            "code": "node_output_truncated",
-            "message": f"显示节点超过 {MAX_OUTPUT_NODES}，已按 total 降序确定性截断",
-        })
     node_features = []
     for n in node_recs:
         node_features.append({
@@ -815,9 +833,10 @@ def build_flow_product(
             p["weight"] if mode == "directed" else p["gross"]
             for p in thresholded
         )
+    # 显示口径只统计实际输出的边（F399：被节点截断剔除的边不计入）。
     disp_gross = sum(
         p["weight"] if mode == "directed" else p["gross"]
-        for p in selected
+        for p in display
     )
 
     def net_magnitude(population: List[Dict[str, object]]) -> float:
@@ -833,7 +852,7 @@ def build_flow_product(
         return total
 
     pop_net_mag = net_magnitude(thresholded)
-    disp_net_mag = net_magnitude(selected)
+    disp_net_mag = net_magnitude(display)
 
     stats = {
         "rows": {"raw": n_raw, "valid": n_valid, "filtered": n_filtered,

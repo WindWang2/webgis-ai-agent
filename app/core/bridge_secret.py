@@ -14,6 +14,7 @@ import tempfile
 from pathlib import Path
 
 from app.core.config import settings
+from app.lib.runtime.file_lock import exclusive_file_lock
 
 try:  # POSIX：跨进程 flock 可用
     import fcntl  # type: ignore
@@ -46,30 +47,34 @@ def get_bridge_secret() -> str:
             else contextlib.nullcontext()
         ):
             with lock_file.open("a+") as lock:
-                if _HAS_FCNTL:
-                    fcntl.flock(lock.fileno(), fcntl.LOCK_EX)  # type: ignore[attr-defined]
-                try:
-                    val = secret_file.read_text(encoding="utf-8").strip()
-                except FileNotFoundError:
-                    val = ""
-                if not val:
-                    val = secrets.token_urlsafe(32)
-                    fd, tmp_name = tempfile.mkstemp(
-                        prefix=".pi_bridge_secret.", dir=str(secret_file.parent)
-                    )
+                # F393：「读文件→生成→写入」全过程由跨进程文件锁保护。此前只有 POSIX
+                # 走 flock，Windows 退化成进程内 threading.Lock——多 worker 首次并发启动
+                # 且密钥文件尚不存在时，各 worker 各生成一份、互相覆盖，负载均衡到另一
+                # worker 的 Pi 工具回调随即间歇 401。exclusive_file_lock 在 Windows 用
+                # msvcrt 字节锁（与 raster_sampling / dataset_semantics 的锁同源）。
+                with exclusive_file_lock(lock.fileno()):
                     try:
-                        with os.fdopen(fd, "w", encoding="utf-8") as temp:
-                            temp.write(val)
-                            temp.flush()
-                            os.fsync(temp.fileno())
-                        os.chmod(tmp_name, 0o600)
-                        os.replace(tmp_name, secret_file)
-                    except BaseException:
+                        val = secret_file.read_text(encoding="utf-8").strip()
+                    except FileNotFoundError:
+                        val = ""
+                    if not val:
+                        val = secrets.token_urlsafe(32)
+                        fd, tmp_name = tempfile.mkstemp(
+                            prefix=".pi_bridge_secret.", dir=str(secret_file.parent)
+                        )
                         try:
-                            os.unlink(tmp_name)
-                        except OSError:
-                            pass
-                        raise
+                            with os.fdopen(fd, "w", encoding="utf-8") as temp:
+                                temp.write(val)
+                                temp.flush()
+                                os.fsync(temp.fileno())
+                            os.chmod(tmp_name, 0o600)
+                            os.replace(tmp_name, secret_file)
+                        except BaseException:
+                            try:
+                                os.unlink(tmp_name)
+                            except OSError:
+                                pass
+                            raise
     except Exception as e:
         # ADR-0066 同款精神：错误在源头可见比在下游可诊断便宜。
         # 多 worker 部署下回退随机值会导致各 worker 持不同 secret → Pi 回调间歇 401。

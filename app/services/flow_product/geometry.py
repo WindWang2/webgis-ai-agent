@@ -18,6 +18,8 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
+from .contracts import MAX_CURVATURE, FlowProductError
+
 MAX_EDGE_SEGMENTS = 24
 CURVE_VERSION = "bezier-quadratic-v1"
 
@@ -118,6 +120,26 @@ def _finalize(points: List[Point], kind: str) -> Tuple[Dict[str, Any], Dict[str,
     return geom, meta
 
 
+def _check_curvature(curvature: float) -> None:
+    """F400：曲率必须是 ``[0, MAX_CURVATURE]`` 内的有限数。
+
+    schema 层（``FlowProductConfig``）已拒绝，这里是几何层的同一条规则——
+    绕过 schema 的调用方也不能让 1e308 进入计算：水平长边上
+    ``0 × inf → NaN``，``math.floor`` 随后抛 ValueError 逃逸为 500。
+    """
+    if not (math.isfinite(curvature) and 0.0 <= curvature <= MAX_CURVATURE):
+        raise FlowProductError(
+            f"curvature 必须是 [0, {MAX_CURVATURE}] 内的有限数（当前 {curvature!r}）；"
+            "过大曲率会使曲线反投影溢出为非有限坐标"
+        )
+
+
+def _non_finite_curve(curvature: float) -> FlowProductError:
+    return FlowProductError(
+        f"curvature={curvature!r} 使曲线几何计算出非有限坐标，请降低 curvature"
+    )
+
+
 def _bezier_points(o: Point, d: Point, curvature: float, forward: bool,
                    n: int) -> List[Point]:
     """Quadratic Bezier sampled in Web Mercator over unwrapped longitude."""
@@ -131,13 +153,20 @@ def _bezier_points(o: Point, d: Point, curvature: float, forward: bool,
     off = curvature * length * side
     cx = (x0 + x2) / 2.0 - dy / length * off
     cy = (y0 + y2) / 2.0 + dx / length * off
+    if not (math.isfinite(cx) and math.isfinite(cy)):
+        raise _non_finite_curve(curvature)
     pts: List[Point] = []
-    for i in range(n + 1):
-        t = i / n
-        mt = 1.0 - t
-        x = mt * mt * x0 + 2.0 * mt * t * cx + t * t * x2
-        y = mt * mt * y0 + 2.0 * mt * t * cy + t * t * y2
-        pts.append((_unmerc_x(x), _unmerc_y(y)))
+    try:
+        for i in range(n + 1):
+            t = i / n
+            mt = 1.0 - t
+            x = mt * mt * x0 + 2.0 * mt * t * cx + t * t * x2
+            y = mt * mt * y0 + 2.0 * mt * t * cy + t * t * y2
+            pts.append((_unmerc_x(x), _unmerc_y(y)))
+    except OverflowError as exc:  # math.exp range error on the inverse projection
+        raise _non_finite_curve(curvature) from exc
+    if not all(math.isfinite(lng) and math.isfinite(lat) for lng, lat in pts):
+        raise _non_finite_curve(curvature)
     return pts
 
 
@@ -169,6 +198,7 @@ def edge_geometry(
     dlng = _shortest_dlng(olng, dlng)
 
     if kind == "curve":
+        _check_curvature(curvature)
         n = max_segments
         while True:
             pts = _bezier_points((olng, olat), (dlng, dlat), curvature, forward, n)

@@ -17,6 +17,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import math
 from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
 
@@ -987,6 +988,41 @@ def _product_page(
     }], degradations
 
 
+#: category 驱动分组键 / 页 ``filter_value`` 的长度上限（= ``AtlasPageSpec.filter_value`` max_length）。
+ATLAS_CATEGORY_KEY_MAX = 160
+_ATLAS_CATEGORY_KEY_DIGEST = 12
+
+
+def atlas_category_key(value: object) -> str:
+    """category 驱动的分组键，同时是页的过滤值（F411）。
+
+    ≤ ``ATLAS_CATEGORY_KEY_MAX`` 字符的类别值原样作键；更长的值取
+    「前缀 + ``…`` + 全值 sha1 前 12 位」。此前直接截到 160 字符再分组与过滤，
+    共享长前缀的不同类别被并成一页、两类要素同页（类别隔离、页数与标题语义
+    全被破坏）。哈希后缀保证不同全值的键互异，长度恰为上限，下游契约不变。
+    """
+    text = str(value)
+    if len(text) <= ATLAS_CATEGORY_KEY_MAX:
+        return text
+    digest = hashlib.sha1(text.encode("utf-8")).hexdigest()[:_ATLAS_CATEGORY_KEY_DIGEST]
+    head = ATLAS_CATEGORY_KEY_MAX - _ATLAS_CATEGORY_KEY_DIGEST - 1
+    return text[:head] + "…" + digest
+
+
+def atlas_category_matches(value: object, filter_value: str) -> bool:
+    """导出侧按页过滤值选要素——与 :func:`atlas_category_key` 同一判据。
+
+    兼容 F411 之前规划出的页面：其 ``filter_value`` 是裸 160 字符前缀，仍按
+    原语义匹配，升级不至于让既有页变空。
+    """
+    if atlas_category_key(value) == filter_value:
+        return True
+    return (
+        len(filter_value) == ATLAS_CATEGORY_KEY_MAX
+        and str(value)[:ATLAS_CATEGORY_KEY_MAX] == filter_value
+    )
+
+
 def _category_pages(
     document: dict[str, object],
     layers: List[Any],
@@ -1019,7 +1055,8 @@ def _category_pages(
         val = props.get(prop)
         if val is None or isinstance(val, (dict, list, bool)):
             continue
-        key = str(val)[:160]
+        # F411：按完整类别值分组（超长值带哈希后缀），不因 160 字符前缀相同而并类。
+        key = atlas_category_key(val)
         groups.setdefault(key, []).append(f)
     if not groups:
         raise MapSpecSchemaError(
@@ -1040,8 +1077,14 @@ def _category_pages(
         bbox = _feature_bbox(groups[key])
         if bbox is None:
             continue
+        # page_id 上限 120：长键（带哈希后缀）截断会丢掉后缀而撞 id，改用键的摘要作 id。
+        raw_id = f"cat_{key}"
+        page_id = (
+            raw_id if len(raw_id) <= 120
+            else "cat_" + hashlib.sha1(key.encode("utf-8")).hexdigest()[:32]
+        )
         page_specs.append({
-            "page_id": f"cat_{key}"[:120], "title": key,
+            "page_id": page_id, "title": key,
             "frame_index": None,
             "filter_layer_id": fid, "filter_property": prop, "filter_value": key,
             "paper": paper,

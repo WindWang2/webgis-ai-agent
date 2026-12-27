@@ -358,12 +358,24 @@ def derive_apply_ack_findings(observation: Dict[str, Any]) -> List[Any]:
       挂上了但 data revision 旧于信封依赖）—— 是当前代的真实风险，
       产生 finding（区别于事务级 stale：整份 ACK 属于旧代 → 跳过）；
       per-source ``stale`` 条目同语义（数据面对账失败）。
+    - 事务级 ``failed``（F412）→ 额外一条 **error** finding：整份 apply 未落定，
+      即使条目表为空（手工提交的空 ``failed`` ACK）也不得判 ``RENDER_VERIFIED``。
+      条目级失败仍是 warning；只有事务级失败推翻 verified。
     """
 
     ack = observation.get("apply_ack") if isinstance(observation, dict) else None
     if not isinstance(ack, dict) or ack.get("stale") is True:
         return []
     findings: List[Any] = []
+    if ack.get("status") == ACK_STATUS_FAILED:
+        findings.append(MapCompletionFinding(
+            code=F_RENDER_APPLY_FAILED,
+            severity="error",
+            detail=(
+                "apply ack: transaction failed (no part of the apply is "
+                "confirmed settled)"
+            ),
+        ))
     for entry in ack.get("layers") or []:
         if not isinstance(entry, dict):
             continue

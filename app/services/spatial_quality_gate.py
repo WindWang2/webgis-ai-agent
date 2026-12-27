@@ -373,6 +373,22 @@ def infer_crs(
 # ─────────────────────────────────────────────────────────────────────────────
 # P4：离群值与值域剖析（只剖析不裁剪；裁剪由 03 线按 outlier_policy 执行）
 # ─────────────────────────────────────────────────────────────────────────────
+def _finite_number(v: object) -> Optional[float]:
+    """数值属性 → 有限 float；非数值 / bool / NaN / inf / 溢出整数 → None。
+
+    F402：任意精度大整数（如 10**400）``float()`` 会抛 OverflowError 逃逸为
+    500（F284 只修了 spatial_quality_service 一处），与非有限值同样按无效
+    数值处理，不参与离群统计。
+    """
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    try:
+        fv = float(v)
+    except (OverflowError, ValueError):
+        return None
+    return fv if math.isfinite(fv) else None
+
+
 def profile_outlier_policy(values: List[float]) -> Dict[str, object]:
     """单数值字段的离群/分布剖析 → ``outlier_policy`` 契约（确定性）。
 
@@ -399,8 +415,7 @@ def profile_outlier_policy(values: List[float]) -> Dict[str, object]:
         "suggested_clip": None,
         "reason": "",
     }
-    vals = [float(v) for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)
-            and math.isfinite(float(v))]
+    vals = [fv for fv in (_finite_number(v) for v in values) if fv is not None]
     if not vals:
         out["reason"] = "no finite numeric values"
         return out
@@ -506,8 +521,9 @@ def profile_numeric_fields(
         if not isinstance(props, dict):
             continue
         for k, v in props.items():
-            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v)):
-                values_by_field.setdefault(str(k), []).append(float(v))
+            fv = _finite_number(v)
+            if fv is not None:
+                values_by_field.setdefault(str(k), []).append(fv)
     ranked = sorted(values_by_field.items(), key=lambda kv: len(kv[1]), reverse=True)[:field_cap]
     return {k: profile_outlier_policy(v) for k, v in ranked}
 

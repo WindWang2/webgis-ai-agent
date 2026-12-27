@@ -93,7 +93,10 @@ def looks_temporal(name: str, samples: Sequence[Any]) -> bool:
             if _ISO_DATE_RE.match(s) or _YEAR_ONLY_RE.match(s):
                 return True
         elif isinstance(s, (int, float)) and not isinstance(s, bool):
-            v = float(s)
+            try:
+                v = float(s)
+            except OverflowError:  # F402：10**400 这类整数 float() 溢出，不是年份
+                continue
             if 1800 <= v <= 2200 and float(v).is_integer():
                 return True  # 年份样例
     return False
@@ -453,13 +456,17 @@ class _FieldAccumulator:
             self.types.add("number")
             try:
                 fv = float(value)
+            except OverflowError:
+                # F402：10**400 这类整数 float() 溢出——唯一值仍按原值计数，
+                # 但不参与 min/max/均值（无法以有限浮点表示）。
+                fv = None
             except (TypeError, ValueError):
                 return
             if len(self.unique) >= _UNIQUE_SET_CAP:
                 self.unique_capped = True
             else:
-                self.unique.add(fv)
-            if not math.isfinite(fv):
+                self.unique.add(value if fv is None else fv)
+            if fv is None or not math.isfinite(fv):
                 return
             if self.min is None or fv < self.min:
                 self.min = fv
@@ -571,7 +578,7 @@ def profile_features(
         nonlocal minx, miny, maxx, maxy, impossible_coords, zero_zero
         try:
             fx, fy = float(x), float(y)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):  # F402：超大整数坐标
             return
         if not (math.isfinite(fx) and math.isfinite(fy)):
             return

@@ -103,6 +103,23 @@ def _calculate_suggested_zoom(west: float, south: float, east: float, north: flo
 QUANTILE_POSITIONS: Tuple[float, ...] = (0.0, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0)
 
 
+def _finite_number(v: Any) -> Optional[float]:
+  """Numeric attribute -> finite float; bool / non-numeric / NaN / inf -> None.
+
+  F402: an arbitrary-precision integer (e.g. ``10**400``) makes ``float()``
+  raise ``OverflowError``, which escaped as a 500 from the meta profiler
+  (F284 only fixed the same pattern in spatial_quality_service). Overflowing
+  values are treated like any other non-finite number: not numeric.
+  """
+  if isinstance(v, bool) or not isinstance(v, (int, float)):
+    return None
+  try:
+    fv = float(v)
+  except (OverflowError, ValueError):
+    return None
+  return fv if math.isfinite(fv) else None
+
+
 def _quantiles(values: List[float]) -> List[float]:
   """Linear-interpolated quantiles at :data:`QUANTILE_POSITIONS`.
 
@@ -384,10 +401,7 @@ def profile_geojson_source(geojson_data: Union[Dict[str, Any], str, bytes, Path]
 
     # Determine type
     numeric_vals = [
-        float(v) for v in vals
-        if isinstance(v, (int, float))
-        and not isinstance(v, bool)
-        and math.isfinite(float(v))
+        fv for fv in (_finite_number(v) for v in vals) if fv is not None
     ]
     bool_vals = [v for v in vals if isinstance(v, bool)]
 
