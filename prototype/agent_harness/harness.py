@@ -13,7 +13,14 @@ from .models import (
 )
 from .reducer import export_markdown, project_session
 from .store import SQLiteStore
-from .turn_loop import TurnCancelled, TurnContext, TurnLoopAdapter
+from .turn_loop import (
+    PermissionGateBypass,
+    TurnCancelled,
+    TurnContext,
+    TurnLoopAdapter,
+    permission_covers,
+    tool_requires_permission,
+)
 from .pi_turn_loop import TurnLoopRouter
 
 
@@ -357,6 +364,14 @@ class AgentHarness:
         agen = self.turn_loop.run_turn(ctx)
         send_value: str | None = None
         usage: dict[str, Any] = {}
+        # F380：集中权限闸——有副作用的 tool.call 必须对应本轮一次已批准的
+        # permission.requested；map.layer.updated / artifact.created 只能跟在获批的
+        # 副作用调用之后。此前闸只挂在 permission.requested 分支，适配器漏发该事件
+        # 就能绕过审批；现在 ask/plan 模式下漏发即 fail-closed（整轮 failed、不落任何
+        # 副作用事件），auto 模式按定义免审批。
+        approved_calls: dict[str, int] = {}
+        side_effects_armed = False
+        gate_enforced = session.permission_mode != "auto"
         try:
             while True:
                 try:
@@ -405,7 +420,25 @@ class AgentHarness:
                     )
                     yield decided_ev.to_dict()
                     send_value = decision
+                    if decision == "approved":
+                        for covered in permission_covers(permission.tool):
+                            approved_calls[covered] = approved_calls.get(covered, 0) + 1
                     continue
+
+                if draft.type == "tool.call":
+                    tool_name = str(draft.payload.get("name") or "")
+                    if gate_enforced and tool_requires_permission(tool_name):
+                        if approved_calls.get(tool_name, 0) <= 0:
+                            raise PermissionGateBypass(
+                                f"工具 {tool_name!r} 未经审批即请求执行（缺少已批准的 permission.requested）"
+                            )
+                        approved_calls[tool_name] -= 1
+                        side_effects_armed = True
+                elif draft.type in {"map.layer.updated", "artifact.created"}:
+                    if gate_enforced and not side_effects_armed:
+                        raise PermissionGateBypass(
+                            f"{draft.type} 只能跟在已批准的副作用工具调用之后"
+                        )
 
                 if draft.type == "subagent.started":
                     payload = dict(draft.payload)

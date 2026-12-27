@@ -88,7 +88,7 @@ prototype/agent_harness/
 
 ## 明确未做 / 下一步
 
-- **真实 Pi 模式的工具仍是原型扩展**：`pi_extension.mjs` 提供确定性演示 GIS 工具（数据查看、缓冲区、叠加、分析、模型、复核、查询、代码检查），由真实 LLM 决定调用；写操作已走 ask/auto/plan 权限门（`webgis_buffer` / `webgis_overlay` / `webgis_analysis` / `webgis_model_run` 在 ask 模式下弹确认卡），但尚未接生产 ToolRegistry / MCP 与真实数据库。
+- **真实 Pi 模式的工具仍是原型扩展**：`pi_extension.mjs` 提供确定性演示 GIS 工具（数据查看、缓冲区、叠加、分析、模型、复核、查询、代码检查），由真实 LLM 决定调用；权限门按 `turn_loop.py` 的工具副作用元数据集中判定——只有 `webgis_map_status` 声明为只读、免审批，其余工具（含 `webgis_data_inspect` / `webgis_review` / `webgis_query` / `webgis_python`）在 ask 模式下都弹确认卡，`auto` 自动批准，`plan` 自动拒绝；扩展在回调地址/令牌缺失或权限模式未声明时一律拒绝（fail-closed），Harness 对未经审批的副作用 `tool.call` 同样 fail-closed。尚未接生产 ToolRegistry / MCP 与真实数据库。
 - **MockTurnLoop 不调用真实模型**：mock 工具结果是脚本化演示数据，地图上的 982 个 POI/缓冲区由前端按事件中的 `center/count` 确定性生成；适合无网络/无 Pi 时离线演示与自动化测试。
 - **认证/多租户**：原型单用户本地运行；生产需复用现有 auth/tenant/session 归属与权限中间件。
 - **生产级持久化/并发**：原型 SQLite 单进程；生产需事务/租约/跨实例事件总线与取消传播。

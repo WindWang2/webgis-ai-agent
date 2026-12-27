@@ -52,18 +52,25 @@ function analysisPayload(text) {
 
 const CALLBACK_URL = process.env.PROTOTYPE_PI_CALLBACK_URL || "";
 const CALLBACK_TOKEN = process.env.PROTOTYPE_PI_CALLBACK_TOKEN || "";
-const PERMISSION_MODE = process.env.PROTOTYPE_PI_PERMISSION_MODE || "auto";
-const WRITE_TOOLS = new Set([
-  "webgis_buffer",
-  "webgis_overlay",
-  "webgis_analysis",
-  "webgis_model_run",
-]);
+// F380：权限模式缺省 fail-closed——环境变量缺失 / 未知值一律按 "ask" 处理（此前缺省
+// "auto"），"auto" 必须由宿主（PiTurnLoopAdapter）显式声明。
+const PERMISSION_MODE = String(process.env.PROTOTYPE_PI_PERMISSION_MODE || "").toLowerCase() === "auto"
+  ? "auto"
+  : "ask";
+// F380：按工具声明的副作用元数据判定，而不是写工具黑名单——只有声明只读的工具可跳过
+// 审批；其余（含 webgis_data_inspect / webgis_review / webgis_query / webgis_python，
+// 它们都会改地图图层或登记产物）与未知工具名一律回调审批。
+const READ_ONLY_TOOLS = new Set(["webgis_map_status"]);
+
+function requiresPermission(tool) {
+  return !READ_ONLY_TOOLS.has(String(tool || ""));
+}
 
 async function requestPermission(tool, params, reason) {
-  if (PERMISSION_MODE !== "ask" || !CALLBACK_URL || !WRITE_TOOLS.has(tool)) {
-    return true;
-  }
+  if (!requiresPermission(tool)) return true;
+  if (PERMISSION_MODE === "auto") return true;
+  // F380：ask 模式下回调地址 / 令牌缺失一律拒绝（此前 CALLBACK_URL 为空直接放行）。
+  if (!CALLBACK_URL || !CALLBACK_TOKEN) return false;
   try {
     const resp = await fetch(`${CALLBACK_URL}/permission`, {
       method: "POST",

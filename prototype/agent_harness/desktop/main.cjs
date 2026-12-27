@@ -70,22 +70,23 @@ function resolvePythonModuleRoot() {
   if (fs.existsSync(path.join(packaged, 'prototype', 'agent_harness', '__main__.py'))) {
     return packaged;
   }
+  // F382：与 real-stack.cjs 同口径——只信任应用自身锚点（__dirname 上溯）、显式
+  // WEBGIS_REPO_ROOT 与可执行文件目录；不再信任 process.cwd()（这个目录会进 PYTHONPATH）。
   const repo = walkUpForRepo([
     path.resolve(__dirname, '..', '..', '..'),
-    process.cwd(),
-    path.dirname(app.getPath('exe')),
     process.env.WEBGIS_REPO_ROOT,
+    path.dirname(app.getPath('exe')),
   ]);
   if (repo) return repo;
   return path.resolve(__dirname, '..', '..', '..');
 }
 
 function resolveRepoRoot(moduleRoot) {
+  // F382：同上，不信任 process.cwd()。
   const fromRepo = walkUpForRepo([
     moduleRoot,
-    path.dirname(app.getPath('exe')),
-    process.cwd(),
     process.env.WEBGIS_REPO_ROOT,
+    path.dirname(app.getPath('exe')),
   ]);
   return fromRepo || moduleRoot;
 }
@@ -211,7 +212,11 @@ async function startBackend({ loadAfterStart = false } = {}) {
 }
 
 async function doStartBackend(loadAfterStart) {
-  const mode = process.env.WEBGIS_DESKTOP_MODE || 'real';
+  // F384：real 模式强依赖源码 checkout 的 .venv 与 frontend/node_modules/next，安装包并不
+  // 携带它们——打包安装版默认 real 必然启动失败。打包态（app.isPackaged）默认改为自包含
+  // 的 prototype 模式（随包带 Python 源码 + MapLibre）；开发态（npm start）仍默认 real。
+  // 打包版要跑真实栈：显式 WEBGIS_DESKTOP_MODE=real 并用 WEBGIS_REPO_ROOT 指向源码 checkout。
+  const mode = process.env.WEBGIS_DESKTOP_MODE || (app.isPackaged ? 'prototype' : 'real');
   realMode = mode !== 'prototype';
   if (realMode) {
     if (realStack && backendUrl && await fetchHealthUrl(backendHealthUrl)) {

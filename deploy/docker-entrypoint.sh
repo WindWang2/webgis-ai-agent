@@ -36,8 +36,37 @@ log() {
 }
 
 redact_url() {
-    # 打日志不泄漏口令：scheme://user:***@host/db
-    printf '%s' "$1" | sed -E 's#(://[^:/@]+):[^@/]+@#\1:***@#g'
+    # 打日志不泄漏口令：只保留 scheme://[user:***@]host[:port]/db（F377）。
+    # 旧实现只用 sed 掩码 user:pass@，DATABASE_URL 以 ?password=… / ?sslpassword=…
+    # 携带口令时原样进启动日志；现在用 URL 解析把整段 query 丢弃（任意键名都不打印），
+    # 解析失败时打占位符而不是原始串（fail-closed）。
+    # 注意：这里用独立的 heredoc 标记 —— tests/test_deploy_db_state.py 取脚本里
+    # 第一个 <<'PYEOF' 段当作 _db_state 的探测程序执行，不能被本函数抢在前面。
+    REDACT_URL_INPUT="$1" python3 - <<'REDACT_EOF'
+import os
+from urllib.parse import urlsplit
+
+raw = os.environ.get("REDACT_URL_INPUT", "")
+if not raw or raw.startswith("<"):
+    print(raw or "<unset>")
+    raise SystemExit(0)
+try:
+    parts = urlsplit(raw)
+    if not parts.scheme:
+        # 没有 scheme 的串无法按 URL 语义拆解（整段会被当成 path），不能回显。
+        raise ValueError("missing scheme")
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    netloc = host
+    if parts.port:
+        netloc = f"{host}:{parts.port}"
+    if parts.username:
+        netloc = f"{parts.username}:***@{netloc}"
+    print(f"{parts.scheme}://{netloc}{parts.path}")
+except Exception:
+    print("<db-url-redacted>")
+REDACT_EOF
 }
 
 # 探测目标库状态：输出 "fresh"（无业务表）/"legacy"（有业务表但无

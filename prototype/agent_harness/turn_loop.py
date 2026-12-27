@@ -21,6 +21,91 @@ class TurnCancelled(Exception):
     """Raised by ``TurnContext.sleep`` when the user cancels the turn."""
 
 
+class PermissionGateBypass(RuntimeError):
+    """F380：适配器未经审批就请求执行有副作用的工具（Harness 集中权限闸 fail-closed）。"""
+
+
+# ── F380：原型工具副作用元数据（单一事实源；Mock / Pi 两条路径与 Harness 共用）──
+# 只有**声明为只读**的工具可以不经审批直接执行；未登记的工具名一律按有副作用处理
+# （fail-closed）。此前 pi_extension.mjs 用 4 个名字的写工具黑名单，漏掉
+# webgis_data_inspect / webgis_review / webgis_query / webgis_python；Mock 的面板动作
+# 场景与数据查看步骤则根本不发 permission.requested，plan 模式照样改地图。
+READ_ONLY_TOOLS: frozenset[str] = frozenset({"webgis_map_status"})
+
+#: 一次审批同时覆盖的后续工具：缓冲区获批后，把结果图层显示出来属于同一次授权。
+PERMISSION_COVERS: dict[str, tuple[str, ...]] = {
+    "webgis_buffer": ("webgis_buffer", "webgis_layer_upsert"),
+}
+
+
+def tool_requires_permission(tool: str) -> bool:
+    """未声明只读的工具都需要审批（未知工具名同样需要）。"""
+    return str(tool or "") not in READ_ONLY_TOOLS
+
+
+def permission_covers(tool: str) -> tuple[str, ...]:
+    """审批 ``tool`` 之后放行的工具名集合（缺省只覆盖自身）。"""
+    name = str(tool or "")
+    return PERMISSION_COVERS.get(name, (name,))
+
+
+@dataclass(slots=True)
+class _ToolPermission:
+    """一次工具调用的审批请求 + 被拒结果（F380：Mock 场景统一走 permission.requested）。"""
+
+    tool: str
+    tool_id: str
+    request: EventDraft
+    denied_result: EventDraft
+
+    @classmethod
+    def create(
+        cls, ctx: TurnContext, tool: str, args: dict[str, Any], reason: str
+    ) -> _ToolPermission:
+        tool_id = ctx.new_id("tool")
+        return cls(
+            tool=tool,
+            tool_id=tool_id,
+            request=EventDraft(
+                "permission.requested",
+                {
+                    "id": ctx.new_id("perm"),
+                    "tool": tool,
+                    "args": args,
+                    "risk": "medium" if tool_requires_permission(tool) else "low",
+                    "reason": reason,
+                },
+            ),
+            denied_result=EventDraft(
+                "tool.result",
+                {
+                    "id": tool_id,
+                    "name": tool,
+                    "status": "denied",
+                    "summary": "未执行（用户拒绝）",
+                    "error": "permission_denied",
+                },
+            ),
+        )
+
+    def approved(self, decision: str | None) -> bool:
+        return decision == "approved"
+
+
+def _cancel_pending_steps(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """被拒后 plan/todo 的收尾：已完成保持 done，其余一律 cancelled。"""
+    return [
+        {**step, "status": "done" if step.get("status") == "done" else "cancelled"}
+        for step in steps
+    ]
+
+
+def _distance_value(distance: float) -> float | int:
+    """F381：整数值保持 int（事件载荷逐字节兼容），小数保留浮点不截断。"""
+    number = float(distance)
+    return int(number) if number.is_integer() else number
+
+
 @dataclass(slots=True)
 class TurnContext:
     session: AgentSession
@@ -170,7 +255,40 @@ class MockTurnLoop:
         })
         await ctx.sleep(self.step_delay)
 
-        tool_data = ctx.new_id("tool")
+        # F380：数据查看会往地图加点位图层并登记产物——与缓冲区一样必须过权限闸
+        # （plan 模式自动拒绝后不得再上图）。
+        inspect = _ToolPermission.create(
+            ctx, "webgis_data_inspect", {"query": "成都小学 POI", "limit": 5},
+            "在地图上叠加成都小学 POI 点位图层并登记分布产物（不会改动原始数据）",
+        )
+        decision = yield inspect.request
+        if not inspect.approved(decision):
+            yield inspect.denied_result
+            yield EventDraft("plan.updated", {"steps": _plan_steps(
+                inspect="cancelled", analyze="cancelled", review="cancelled", deliver="cancelled"
+            )})
+            yield EventDraft("todo.updated", {"items": _todo_items(
+                inspect="cancelled", analyze="cancelled", review="cancelled", deliver="cancelled"
+            )})
+            yield EventDraft("assistant.delta", {
+                "channel": "text",
+                "text": "好的，先不动地图，也不加点位。想看分布、改距离或换个范围，随时告诉我。",
+            })
+            yield EventDraft("usage.updated", {
+                "model": ctx.model,
+                "input_tokens": 640,
+                "output_tokens": 120,
+                "total_tokens": 760,
+                "cost_usd": 0.0008,
+            })
+            yield EventDraft("context.updated", {
+                "used_tokens": 760,
+                "max_tokens": 128000,
+                "percent": 0.6,
+            })
+            return
+
+        tool_data = inspect.tool_id
         yield EventDraft("tool.call", {
             "id": tool_data,
             "name": "webgis_data_inspect",
@@ -207,7 +325,7 @@ class MockTurnLoop:
         decision = yield EventDraft("permission.requested", {
             "id": permission_id,
             "tool": "webgis_buffer",
-            "args": {"layer": "成都小学 POI", "distance_m": int(distance) if distance.is_integer() else distance},
+            "args": {"layer": "成都小学 POI", "distance_m": _distance_value(distance)},
             "risk": "medium",
             "reason": f"在地图上叠加一层 {d}m 缓冲区（不会改动原始 POI）",
         })
@@ -246,7 +364,7 @@ class MockTurnLoop:
         yield EventDraft("tool.call", {
             "id": tool_buffer,
             "name": "webgis_buffer",
-            "args": {"layer": "成都小学 POI", "distance_m": int(distance) if distance.is_integer() else distance},
+            "args": {"layer": "成都小学 POI", "distance_m": _distance_value(distance)},
             "risk": "medium",
         })
         await ctx.sleep(self.step_delay)
@@ -255,7 +373,7 @@ class MockTurnLoop:
             "name": "webgis_buffer",
             "status": "completed",
             "summary": f"{d}m 缓冲区已生成（982 个点位）",
-            "data": {"features": 982, "distance_m": int(distance), "crs": "EPSG:4326"},
+            "data": {"features": 982, "distance_m": _distance_value(distance), "crs": "EPSG:4326"},
         })
         yield EventDraft("map.layer.updated", {
             "id": "buffer_300m",
@@ -265,7 +383,7 @@ class MockTurnLoop:
             "color": "#107c10",
             "center": [104.065, 30.67],
             "count": 982,
-            "distance_m": int(distance),
+            "distance_m": _distance_value(distance),
         })
         yield EventDraft("plan.updated", {"steps": _plan_steps(inspect="done", analyze="done", review="active")})
         yield EventDraft("todo.updated", {"items": _todo_items(inspect="done", analyze="done", review="active")})
@@ -307,7 +425,7 @@ class MockTurnLoop:
             "id": ctx.new_id("art"),
             "name": f"buffer_{d}m.geojson",
             "kind": "geojson",
-            "ref": f"ref:geojson-buffer-{int(distance)}",
+            "ref": f"ref:geojson-buffer-{d}",
             "size": 184320,
             "description": f"{d}m 缓冲区结果（982 个要素）",
         })
@@ -381,7 +499,7 @@ class MockTurnLoop:
         decision = yield EventDraft("permission.requested", {
             "id": permission_id,
             "tool": "webgis_buffer",
-            "args": {"layer": "成都小学 POI", "distance_m": int(distance), "replace_existing": True},
+            "args": {"layer": "成都小学 POI", "distance_m": _distance_value(distance), "replace_existing": True},
             "risk": "medium",
             "reason": f"把地图上的缓冲区从 {old_d}m 更新为 {new_d}m（保留原始点位图层）",
         })
@@ -399,7 +517,7 @@ class MockTurnLoop:
         yield EventDraft("tool.call", {
             "id": tool_buffer,
             "name": "webgis_buffer",
-            "args": {"layer": "成都小学 POI", "distance_m": int(distance), "replace_existing": True},
+            "args": {"layer": "成都小学 POI", "distance_m": _distance_value(distance), "replace_existing": True},
             "risk": "medium",
         })
         await ctx.sleep(self.step_delay)
@@ -408,7 +526,7 @@ class MockTurnLoop:
             "name": "webgis_buffer",
             "status": "completed",
             "summary": f"已更新为 {new_d}m 缓冲区",
-            "data": {"features": 982, "distance_m": int(distance)},
+            "data": {"features": 982, "distance_m": _distance_value(distance)},
         })
         yield EventDraft("map.layer.updated", {
             "id": "buffer_300m",
@@ -418,13 +536,13 @@ class MockTurnLoop:
             "color": "#107c10",
             "center": [104.065, 30.67],
             "count": 982,
-            "distance_m": int(distance),
+            "distance_m": _distance_value(distance),
         })
         yield EventDraft("artifact.created", {
             "id": ctx.new_id("art"),
             "name": f"buffer_{new_d}m.geojson",
             "kind": "geojson",
-            "ref": f"ref:geojson-buffer-{int(distance)}",
+            "ref": f"ref:geojson-buffer-{new_d}",
             "size": 186120,
             "description": f"更新后的 {new_d}m 缓冲区（982 个要素）",
         })
@@ -610,12 +728,45 @@ class MockTurnLoop:
         ]})
         await ctx.sleep(self.step_delay)
 
-        tool_id = ctx.new_id("tool")
+        # F380：面板动作（叠加/模型/复核/查询/代码/分析）都会改地图或登记产物，
+        # 必须与缓冲区一样先发 permission.requested——此前直接发 tool.call 绕过审批，
+        # plan 模式下照样上图、登记产物。
+        gate = _ToolPermission.create(
+            ctx, action["tool"], action["args"], f"执行「{action['title']}」并更新地图或产物"
+        )
+        decision = yield gate.request
+        if not gate.approved(decision):
+            yield gate.denied_result
+            yield EventDraft("plan.updated", {"steps": _cancel_pending_steps(steps)})
+            yield EventDraft("todo.updated", {"items": _cancel_pending_steps([
+                {"id": "prepare", "text": "确认输入数据与参数", "status": "active"},
+                {"id": "run", "text": action["title"], "status": "pending"},
+                {"id": "deliver", "text": "登记结果与图层", "status": "pending"},
+            ])})
+            yield EventDraft("assistant.delta", {
+                "channel": "text",
+                "text": f"好的，这次不执行「{action['title']}」，地图和产物保持不变。需要的时候再告诉我。",
+            })
+            yield EventDraft("usage.updated", {
+                "model": ctx.model,
+                "input_tokens": 420,
+                "output_tokens": 96,
+                "total_tokens": 516,
+                "cost_usd": 0.0006,
+            })
+            yield EventDraft("context.updated", {
+                "used_tokens": 1336,
+                "max_tokens": 128000,
+                "percent": 1.0,
+            })
+            return
+
+        tool_id = gate.tool_id
         yield EventDraft("tool.call", {
             "id": tool_id,
             "name": action["tool"],
             "args": action["args"],
-            "risk": "low",
+            "risk": "medium",
         })
         await ctx.sleep(self.step_delay)
         yield EventDraft("tool.result", {
@@ -692,7 +843,39 @@ class MockTurnLoop:
         })
         await ctx.sleep(self.step_delay)
 
-        tool_data = ctx.new_id("tool")
+        # F380：展示点位同样会改地图（新增图层）并登记产物，需先过权限闸。
+        inspect = _ToolPermission.create(
+            ctx, "webgis_data_inspect", {"query": "成都小学 POI", "limit": 5},
+            "在地图上叠加成都小学 POI 点位图层并登记分布产物（不会改动原始数据）",
+        )
+        decision = yield inspect.request
+        if not inspect.approved(decision):
+            yield inspect.denied_result
+            yield EventDraft("plan.updated", {"steps": _cancel_pending_steps(steps)})
+            yield EventDraft("todo.updated", {"items": _cancel_pending_steps([
+                {"id": "inspect", "text": "确认学校 POI 数据与坐标系", "status": "active"},
+                {"id": "map", "text": "把小学点位投到地图", "status": "pending"},
+                {"id": "deliver", "text": "登记分布结果", "status": "pending"},
+            ])})
+            yield EventDraft("assistant.delta", {
+                "channel": "text",
+                "text": "好的，先不在地图上加点位。想看分布或换个范围，随时告诉我。",
+            })
+            yield EventDraft("usage.updated", {
+                "model": ctx.model,
+                "input_tokens": 540,
+                "output_tokens": 110,
+                "total_tokens": 650,
+                "cost_usd": 0.0007,
+            })
+            yield EventDraft("context.updated", {
+                "used_tokens": 650,
+                "max_tokens": 128000,
+                "percent": 0.5,
+            })
+            return
+
+        tool_data = inspect.tool_id
         yield EventDraft("tool.call", {
             "id": tool_data,
             "name": "webgis_data_inspect",
