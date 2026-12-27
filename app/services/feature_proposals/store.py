@@ -237,12 +237,15 @@ class ProposalStore:
         fn: Callable[[FeatureProposalRecord], Any],
         *,
         expected_revision: Optional[int] = None,
+        expected_digest: Optional[str] = None,
     ) -> Optional[FeatureProposalRecord]:
         """锁内 read-modify-write（同 review 模式）。
 
         expected_revision 非空时做 CAS：fn 运行前的当前 revision 必须相等
         （旧客户端不得覆盖新草稿；revision 增量由调用方在 fn 内完成）。
-        fn 返回 None = 放弃变更；返回 record = 落盘。
+        expected_digest（F407）叠加候选内容 CAS：批准必须绑定读取时的
+        (revision, digest)，两者任一不符即拒绝。fn 返回 None = 放弃变更；
+        返回 record = 落盘。
         """
         async with self._durable_lock(session_id):
             async with self._lock_for(session_id):
@@ -261,6 +264,13 @@ class ProposalStore:
                         "proposal_revision_conflict",
                         "proposal was updated concurrently; reload and retry",
                         {"expected": expected_revision, "current": target.revision},
+                    )
+                if expected_digest is not None and target.candidate_digest != expected_digest:
+                    raise ProposalRevisionMismatch(
+                        "proposal_revision_conflict",
+                        "proposal content was updated concurrently; reload and retry",
+                        {"expected_digest": expected_digest, "current_digest": target.candidate_digest,
+                         "current_revision": target.revision},
                     )
                 updated = fn(target)
                 if asyncio.iscoroutine(updated):

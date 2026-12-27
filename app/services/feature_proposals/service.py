@@ -835,7 +835,10 @@ async def decide(
 
     actor_kind 恒由服务端 auth 上下文传入；agent 调用（工具面）没有此入口。
     approve 绑定（digest, revision, base 指纹 + 当前指纹快照）—— 内容变更
-    后旧批准自动失效。
+    后旧批准自动失效。F407：批准写入带读取时 (revision, digest) 的 CAS——
+    并发修改先落盘时批准被拒为 typed 409（``proposal_revision_conflict``），
+    由用户基于刷新后的内容重新批准；此前会把旧批准载荷写进新内容，使提案
+    卡在「merge 恒 409、再批准也 409」的状态。
     """
     p = await _get_or_404(session_id, proposal_id)
     target_status = {
@@ -904,7 +907,15 @@ async def decide(
             rec.withdrawn_at = _now()
         return rec
 
-    updated = await proposal_store.mutate_proposal(session_id, proposal_id, _mutate)
+    # F407：批准锁内必须仍是读取时的那份候选（revision + digest 双 CAS）——
+    # 冲突报告与批准载荷都是按读取时的 p 计算的。
+    if action == "approve":
+        updated = await proposal_store.mutate_proposal(
+            session_id, proposal_id, _mutate,
+            expected_revision=p.revision, expected_digest=p.candidate_digest,
+        )
+    else:
+        updated = await proposal_store.mutate_proposal(session_id, proposal_id, _mutate)
     return {"proposal": proposal_summary(updated)}
 
 

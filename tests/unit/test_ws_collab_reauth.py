@@ -80,6 +80,12 @@ def _make_collab_app(user_token_version: int = 0):
             created_at TEXT, updated_at TEXT
         )"""
     )
+    # F368：WS 认证与 HTTP 共用带组织状态的实时身份查询（LEFT JOIN organizations）。
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS organizations (
+            id INTEGER PRIMARY KEY, is_active INTEGER
+        )"""
+    )
     conn.execute(
         """CREATE TABLE IF NOT EXISTS conversations (
             id TEXT PRIMARY KEY, user_id TEXT, title TEXT, owner_token TEXT,
@@ -238,6 +244,12 @@ def test_session_mode_owner_token_survives_periodic_reauth(monkeypatch):
             is_active INTEGER, email_verified INTEGER, last_login TEXT,
             login_count INTEGER, token_version INTEGER DEFAULT 0,
             created_at TEXT, updated_at TEXT
+        )"""
+    )
+    # F368：WS 认证与 HTTP 共用带组织状态的实时身份查询（LEFT JOIN organizations）。
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS organizations (
+            id INTEGER PRIMARY KEY, is_active INTEGER
         )"""
     )
     conn.execute(

@@ -147,6 +147,13 @@ class Settings(BaseSettings):
     # 部署显式设 false（观测期），并依赖 nginx $request_no_query 日志剥离。
     OWNER_TOKEN_QUERY_REJECT: bool = True
 
+    # R6 F369（F288 同类）：WebSocket 握手 ``?token=<access JWT>`` 日落开关。默认
+    # True = 拒绝 URL query 里的 JWT（只接受 Sec-WebSocket-Protocol 子协议或首帧
+    # 认证消息），避免 JWT 进入代理/网关 ``$request`` 访问日志与浏览器历史；
+    # 需要过渡兼容旧客户端的部署显式设 false（观测期），并依赖 nginx
+    # ``$request_no_query`` 日志剥离。
+    WS_QUERY_TOKEN_REJECT: bool = True
+
     # #2388 M3：optional 认证对「出示了 Bearer 但校验失败」的行为。
     # True（默认）→ 401（与 with_version 强一致）；False → 旧软降级匿名。
     OPTIONAL_AUTH_REJECT_INVALID_BEARER: bool = True

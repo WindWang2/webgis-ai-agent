@@ -19,13 +19,14 @@ SEC-08：新建的匿名会话会生成 server-issued `owner_token`（secrets.to
 前端必须在后续请求的 `X-Session-Token` 头里回传该 token 才能访问该会话。
 认证会话不受影响；legacy NULL/NULL 匿名行一律拒绝（#1109）。
 """
+import hashlib
 import json
 import logging
 import secrets
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
-from sqlalchemy import select, func
+from sqlalchemy import select, func, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -47,6 +48,23 @@ logger = logging.getLogger(__name__)
 # LRU 与 idle 清扫（DATA_TTL / cleanup_idle_sessions）回收存储，请求级限流
 # 约束创建速率 —— 而非会话行数。
 MAX_SESSIONS = 1000
+
+# F406：匿名总量准入（``_enforce_cap`` 的 COUNT 检查 + 新建行 INSERT）的串行化键。
+# PostgreSQL READ COMMITTED 下两个并发首轮各自看到「999 条他人行 + 自己 1 行 =
+# 1000」而同时通过；事务级 advisory lock 把「计数 + 插入」排成串行，随本事务
+# 提交/回滚自动释放（不会因进程退出而悬挂）。SQLite 写者本就互斥（INSERT 先
+# 取得写锁、COUNT 在同一写事务内），无需加锁。
+_ANON_ADMISSION_LOCK_KEY = int.from_bytes(
+    hashlib.sha256(b"anonymous-conversation-cap").digest()[:8], "big", signed=True
+)
+
+
+def _bind_dialect(db: Any) -> str:
+    """session 绑定引擎的方言名；无绑定 / 非常规 session 返回空串（不加锁）。"""
+    try:
+        return str(db.get_bind().dialect.name or "")
+    except Exception:  # noqa: BLE001 — 加锁是加固路径，探测失败不得阻断建会话
+        return ""
 
 
 def _is_anonymous(user_id: Optional[str]) -> bool:
@@ -414,6 +432,19 @@ class AsyncHistoryService(HistoryStoreProtocol):
         )
         return conv
 
+    async def _lock_anonymous_admission(self) -> None:
+        """F406：串行化匿名会话的总量准入（COUNT 检查 + 新建行插入）。
+
+        只对 PostgreSQL 生效；锁是事务级的，覆盖到调用方紧随其后的
+        ``commit()`` / ``rollback()``。重试循环每次进入新事务都会重新获取
+        （advisory xact lock 对同一会话可重入）。
+        """
+        if _bind_dialect(self.db) != "postgresql":
+            return
+        await self.db.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"), {"key": _ANON_ADMISSION_LOCK_KEY}
+        )
+
     async def get_or_create_conversation_with_created(
         self,
         session_id: str,
@@ -433,6 +464,9 @@ class AsyncHistoryService(HistoryStoreProtocol):
         new_owner_token = secrets.token_urlsafe(32) if owner is None else None
         for attempt in range(3):
             try:
+                if owner is None:
+                    # F406：匿名准入先取串行化锁，再做存在性 SELECT / INSERT / COUNT。
+                    await self._lock_anonymous_admission()
                 # #618-8: 不 selectinload messages —— 唯一直接消费方（Pi 流
                 # chat.py）只读取 owner_token；需要消息快照的 load_context
                 # 通过 _get_or_create_with_messages 显式补载。与 #525

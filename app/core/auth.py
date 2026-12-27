@@ -863,10 +863,11 @@ async def authenticate_ws_token(token: str) -> dict:
     1. ``verify_token`` (sig + exp)
     2. access-type guard (refresh tokens rejected)
     3. ``_check_legacy_token`` — so ``JWT_REJECT_LEGACY_TOKENS`` applies to WS
-    4. DB ``token_version`` + ``is_active``
+    4. DB ``token_version`` + ``is_active`` + **所属组织状态**（F368）
 
     Returns ``{"user_id": str, "payload": dict}``. Raises :class:`WsAuthError`
-    on failure. Missing or inactive users close with 4001 before any
+    on failure. Missing or inactive users — and users whose organization is
+    deactivated (R5 F287 only covered HTTP) — close with 4001 before any
     subscription or ownership check.
     """
     payload = verify_token(token)
@@ -886,30 +887,27 @@ async def authenticate_ws_token(token: str) -> dict:
     if not user_id:
         raise WsAuthError(4001, "Invalid token payload")
 
-    # Same async_db_session seam the WS routes already patch in tests.
-    from app.core.database import async_db_session
-
-    try:
-        async with async_db_session() as db:
-            # 显式注解：lint lane 的 sqlalchemy 版本推演下 execute 重载会退化
-            # （tenancy.py 同款，ADR 注记见彼处）。
-            result: Result = await db.execute(
-                select(User.token_version, User.is_active).where(User.id == user_id)
-            )
-            row = result.one_or_none()
-    except Exception as exc:  # noqa: BLE001 — fail-closed
-        raise WsAuthError(1011, "Auth unavailable") from exc
-
-    if row is None:
+    # F368：与 HTTP ``_live_identity`` 共用同一带组织状态的实时身份查询
+    # （同一 async_db_session seam，同一 fail-closed 语义）。此前这里只查
+    # ``token_version / is_active``：组织被停用后其活跃用户仍可用原 Bearer
+    # 新建并长期保持 WS 连接（周期重认证也走这里）。
+    kind, state = await _load_live_user_state(str(user_id))
+    if kind == "error":
+        raise WsAuthError(1011, "Auth unavailable")
+    if kind != "ok" or state is None:
         raise WsAuthError(4001, "User no longer exists")
-    if row is not None:
-        token_ver, is_active = int(row[0] or 0), row[1]
-        if int(payload.get("ver", 0)) != token_ver:
-            raise WsAuthError(4001, "Token revoked, please re-login")
-        # 与 HTTP 实时身份链路（_live_identity：None 视为启用）保持一致：
-        # is_active 列无 NOT NULL / server_default，历史行可能为 NULL。
-        if is_active is not None and not is_active:
-            raise WsAuthError(4001, "Account disabled")
+    if len(state) >= 6:
+        token_ver, is_active, _role, org_id, org_row_id, org_active = state[:6]
+    else:  # 兼容旧形态缓存条目：无组织信息时不做组织拒绝（同 _live_identity）
+        token_ver, is_active, _role, org_id = state[:4]
+        org_row_id, org_active = 0, None
+    if int(payload.get("ver", 0)) != int(token_ver):
+        raise WsAuthError(4001, "Token revoked, please re-login")
+    # is_active 列无 NOT NULL / server_default，历史行可能为 NULL（视为启用）。
+    if not is_active:
+        raise WsAuthError(4001, "Account disabled")
+    if org_id is not None and (org_row_id is None or org_active is False):
+        raise WsAuthError(4001, "Organization disabled")
 
     return {"user_id": str(user_id), "payload": payload}
 
