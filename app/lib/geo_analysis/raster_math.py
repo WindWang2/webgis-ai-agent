@@ -406,6 +406,15 @@ def reclassify(
         ]})
 
     with rasterio.open(raster_path) as src:
+        # F357：与相邻计算路径同一 250M 像元/尺寸/输出字节资源闸（开窗循环前拦截）。
+        RasterResourceGuard.check_grid(
+            width=src.width,
+            height=src.height,
+            bytes_per_pixel=np.dtype(src.dtypes[0]).itemsize,
+            num_bands=1,
+            input_pixels=src.width * src.height,
+            bounds=src.bounds,
+        )
         src_nodata = src.nodata if src.nodata is not None else src.profile.get("nodata")
 
         if nodata is not None:

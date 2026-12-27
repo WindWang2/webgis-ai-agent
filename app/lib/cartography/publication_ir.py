@@ -384,7 +384,7 @@ def _inline_feature_collection(
             continue
         sid = layer.get("source")
         src = sources.get(sid) if isinstance(sid, str) else None
-        if isinstance(src, dict) and src.get("type") == "geojson" and _source_features(src):
+        if isinstance(src, dict) and src.get("type") == "geojson" and next(_iter_source_features(src), None) is not None:
             target_layer = layer
             break
     if target_layer is None:
@@ -392,22 +392,34 @@ def _inline_feature_collection(
     sid = target_layer.get("source")
     src_raw = sources.get(sid) if isinstance(sid, str) else None
     src = src_raw if isinstance(src_raw, dict) else {}
-    feats = _source_features(src)
+    # F356：islice 惰性扫描至 cap+1 即停 —— 不再先对数百万要素建全量中间 list 再切片。
+    from itertools import islice
+
+    feats = list(islice(_iter_source_features(src), MAX_ATLAS_SCAN_FEATURES + 1))
     if len(feats) > MAX_ATLAS_SCAN_FEATURES:
         return str(target_layer.get("id") or ""), feats[:MAX_ATLAS_SCAN_FEATURES], True
     return str(target_layer.get("id") or ""), feats, False
 
 
-def _source_features(src: dict[str, object]) -> List[dict[str, object]]:
-    """geojson 源 → 内联 FeatureCollection 的 features 引用列表（只读）。"""
+def _iter_source_features(src: dict[str, object]):
+    """惰性迭代内联 FeatureCollection 的 dict 要素（只读、不建中间列表）。"""
     payload = src.get("inlineData")
     if not isinstance(payload, dict):
         data_raw = src.get("data")
         payload = data_raw if isinstance(data_raw, dict) else {}
     raw = payload.get("features")
     if not isinstance(raw, list):
-        return []
-    return [f for f in raw if isinstance(f, dict)]
+        return
+    for f in raw:
+        if isinstance(f, dict):
+            yield f
+
+
+def _source_features(src: dict[str, object]) -> List[dict[str, object]]:
+    """geojson 源 → 内联 features 列表（保留兼容；atlas 路径已走 islice 有界扫描）。"""
+    from itertools import islice
+
+    return list(islice(_iter_source_features(src), MAX_ATLAS_SCAN_FEATURES))
 
 
 def _feature_bbox(feats: List[dict[str, object]]) -> Optional[List[float]]:

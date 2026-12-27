@@ -670,8 +670,9 @@ def main(argv: list[str]) -> int:
             result_truncated = False
         meta_payload: dict[str, object] = {
             "exit_code": exit_code,
-            "error_type": error_type,
-            "error_message": error_message,
+            # F316：异常类型与消息长度封顶（沙箱内超长异常字符串不膨胀 meta 文件）
+            "error_type": str(error_type or "")[:128],
+            "error_message": str(error_message or "")[:4000],
             "result_data": result_data,
             "result_truncated": result_truncated,
         }

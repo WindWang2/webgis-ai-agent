@@ -147,17 +147,37 @@ def is_foreign_workspace_file(path: Path, workspace_root: Path) -> bool:
     return file_birth < root_birth - _BIRTHTIME_TOLERANCE_S
 
 
-def read_single_link_bytes(path: Path, limit: Optional[int] = None) -> Optional[bytes]:
-    """Read ``path`` only if the opened file has exactly one directory entry.
+def read_single_link_bytes(
+    path: Path,
+    limit: Optional[int] = None,
+    *,
+    workspace_root: Optional[Path] = None,
+) -> Optional[bytes]:
+    """Read ``path`` only if single-link regular file and not a foreign moved-in file.
 
     先打开再对**已打开的描述符** ``fstat`` 复核链接数：只凭路径 ``lstat`` 时，
     检查与打开之间路径可被换成硬链接（TOCTOU）—— 读到的是换链后的 inode，
-    只有 ``fstat`` 能发现。返回 None = 拒绝读取（硬链接 / 非普通文件），绝不
-    返回内容；打开本身的 OSError 原样上抛（与 ``Path.read_bytes`` 同行为）。
+    只有 ``fstat`` 能发现。
+    F315：统一在此兜底 ``is_foreign_workspace_file`` 出生时间检查（未显式传
+    ``workspace_root`` 且路径位于 ``workspaces_base_dir()`` 下时自动推断会话根），
+    回放草稿、脚本指纹与文本读取共用同一守卫。
+    返回 None = 拒绝读取（硬链接 / 外来文件 / 非普通文件）；OSError 原样上抛。
     """
     with path.open("rb") as handle:
         st = os.fstat(handle.fileno())
         if not stat.S_ISREG(st.st_mode) or int(st.st_nlink) > 1:
+            return None
+        ws_root = workspace_root
+        if ws_root is None:
+            try:
+                base_real = Path(os.path.realpath(workspaces_base_dir()))
+                path_abs = Path(os.path.abspath(str(path)))
+                rel = path_abs.relative_to(base_real)
+                if len(rel.parts) >= 2:
+                    ws_root = Path(base_real) / rel.parts[0]
+            except Exception:  # noqa: BLE001 — 非工作区路径不强加出生时间门
+                ws_root = None
+        if ws_root is not None and is_foreign_workspace_file(path, Path(ws_root)):
             return None
         if limit is None:
             return handle.read()

@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import secrets
 from pathlib import Path
 from typing import Any, Literal
 
@@ -79,7 +80,12 @@ def create_app(
     db_path: str | None = None,
     store: SQLiteStore | None = None,
     harness: AgentHarness | None = None,
+    local_token: str | None = None,
 ) -> FastAPI:
+    from fastapi.responses import JSONResponse
+
+    from app.core.desktop_local_guard import DesktopLocalGuardMiddleware
+
     app = FastAPI(title="GIS Agent Harness Prototype", version="0.1.0")
     if harness is not None:
         app.state.harness = harness
@@ -89,21 +95,72 @@ def create_app(
         app.state.store = own_store
         app.state.harness = AgentHarness(own_store)
 
+    # F308：独立原型 loopback 服务也有 DNS rebinding / 跨站盲写面（可切 auto 审批、
+    # 批准权限、驱动真实 Pi 烧用户 LLM 配额）。三层本机防线：
+    # 1) Host/Origin 白名单（拒绝非 127.0.0.1/localhost Origin 与 rebinding Host）；
+    # 2) 每次启动随机本地 Bearer token（注入本机首页 <script> 并包装同源 fetch，
+    #    外部网页受 SOP 读不到首页，也无法伪造跨站自定义头）；
+    # 3) /api/health 保持无 token 供桌面健康探测，错误响应不回传内部异常原文。
+    app.state.local_token = (
+        local_token
+        or os.environ.get("AGENT_HARNESS_LOCAL_TOKEN")
+        or secrets.token_urlsafe(32)
+    )
+    app.add_middleware(DesktopLocalGuardMiddleware)
+
+    @app.middleware("http")
+    async def _local_token_gate(request, call_next):
+        path = request.url.path
+        if path.startswith("/api/") and path != "/api/health":
+            import hmac
+
+            expected = str(app.state.local_token)
+            auth = request.headers.get("authorization", "")
+            presented = (
+                auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+            ) or request.headers.get("x-agent-harness-token", "")
+            if not presented or not hmac.compare_digest(presented, expected):
+                return JSONResponse({"detail": "unauthorized local token"}, status_code=401)
+        return await call_next(request)
+
     def _h() -> AgentHarness:
         return app.state.harness
 
     def _handle_error(exc: Exception) -> HTTPException:
         if isinstance(exc, KeyError):
-            return HTTPException(status_code=404, detail=str(exc).strip("'\""))
+            return HTTPException(status_code=404, detail="not found")
         if isinstance(exc, ValueError):
             return HTTPException(status_code=422, detail=str(exc))
         if isinstance(exc, RuntimeError):
             return HTTPException(status_code=409, detail=str(exc))
-        return HTTPException(status_code=500, detail=str(exc))
+        return HTTPException(status_code=500, detail="internal server error")
 
     @app.get("/", response_class=HTMLResponse)
     async def index() -> HTMLResponse:
         html = (_STATIC_DIR / "workbench.html").read_text(encoding="utf-8")
+        token_js = json.dumps(app.state.local_token)
+        snippet = (
+            "<script>\n"
+            f"window.__AGENT_HARNESS_TOKEN__ = {token_js};\n"
+            "(function() {\n"
+            "  const origFetch = window.fetch.bind(window);\n"
+            "  window.fetch = function(input, init) {\n"
+            "    init = Object.assign({}, init || {});\n"
+            "    const url = typeof input === 'string' ? input : (input && input.url) || '';\n"
+            "    if (url.indexOf('/api/') === 0) {\n"
+            "      const h = new Headers(init.headers || (input && input.headers) || undefined);\n"
+            "      if (!h.has('Authorization')) h.set('Authorization', 'Bearer ' + window.__AGENT_HARNESS_TOKEN__);\n"
+            "      init.headers = h;\n"
+            "    }\n"
+            "    return origFetch(input, init);\n"
+            "  };\n"
+            "})();\n"
+            "</script>"
+        )
+        if "<head>" in html:
+            html = html.replace("<head>", "<head>" + snippet, 1)
+        else:
+            html = snippet + html
         return HTMLResponse(html)
 
     @app.get("/static/{asset_path:path}")
@@ -198,9 +255,10 @@ def create_app(
                     yield f"data: {payload}\n\n"
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except Exception:  # noqa: BLE001
+                # F308：SSE 错误事件不回传内部异常原文（可能含路径/SQL/凭据片段）。
                 err = json.dumps(
-                    {"type": "stream.error", "payload": {"error": str(exc)[:500]}},
+                    {"type": "stream.error", "payload": {"error": "internal stream error"}},
                     ensure_ascii=False,
                 )
                 yield f"data: {err}\n\n"

@@ -274,8 +274,12 @@ def test_pi_model_resolution():
 def test_fastapi_sse_and_session_endpoints():
     store = SQLiteStore(":memory:")
     harness = AgentHarness(store, MockTurnLoop(step_delay=0))
-    app = create_app(store=store, harness=harness)
-    client = TestClient(app)
+    app = create_app(store=store, harness=harness, local_token="test-local-token-123")
+    client = TestClient(
+        app,
+        base_url="http://127.0.0.1",
+        headers={"Authorization": "Bearer test-local-token-123"},
+    )
 
     assert client.get("/api/health").json()["ok"] is True
     index = client.get("/")
