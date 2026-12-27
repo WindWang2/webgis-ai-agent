@@ -24,6 +24,8 @@ logger = logging.getLogger("gis_harness.frame_products")
 
 #: 计划/绑定的画幅数上界（与 schema MAX_PRODUCT_FRAMES 同口径）。
 MAX_PLAN_FRAMES = 12
+#: F301：category_compare 去重类别基数硬上限（超出即 typed 拒绝，不截断冒充全量）。
+MAX_CATEGORY_CARDINALITY = 10_000
 
 _FRAME_ID_RE = re.compile(r"[^A-Za-z0-9_-]+")
 
@@ -261,6 +263,7 @@ def plan_from_data(
             return _refusal("category_compare_split_field_missing",
                             "category_compare 需要 split_field（类别字段名）")
         values: List[str] = []
+        seen_values: set[str] = set()
         for f in (fc.get("features") or []):
             props = f.get("properties") if isinstance(f, dict) else None
             if isinstance(props, dict):
@@ -268,8 +271,19 @@ def plan_from_data(
                 if v is None or isinstance(v, (dict, list, bool)):
                     continue
                 s = str(v)
-                if s and s not in values:
+                # F301：O(1) 集合查重（替代 O(N²) list 线性查找）；类别基数
+                # 超硬上限立即 typed 拒绝并停止扫描，不做静默抽样截断。
+                if s and s not in seen_values:
+                    seen_values.add(s)
                     values.append(s)
+                    if len(values) > MAX_CATEGORY_CARDINALITY:
+                        return _refusal(
+                            "category_cardinality_exceeded",
+                            f"字段 {split_field!r} 的去重类别数超过硬上限 "
+                            f"{MAX_CATEGORY_CARDINALITY}（小倍数对比仅适用于低基数类别字段）",
+                            cardinality_limit=MAX_CATEGORY_CARDINALITY,
+                            observed_values=sorted(values[:200])[:10],
+                        )
         if len(values) < 2:
             return _refusal(
                 "category_values_insufficient",
@@ -481,7 +495,10 @@ async def bind_frame_product(
             current_frames=len(existing.get("frames") or []),
         )
 
-    plan = plan_from_data(
+    import asyncio as _asyncio
+
+    plan = await _asyncio.to_thread(
+        plan_from_data,
         fc, product_kind=product_kind, layer_id=layer_id, ref_id=resolved,
         content_revision=revision, field=field, split_field=split_field,
         fields=fields, time_field=time_field, extents=extents,

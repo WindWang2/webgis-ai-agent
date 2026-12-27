@@ -37,6 +37,7 @@ from app.services.data_fabric.query.planner import plan_query
 from app.services.data_fabric.security import (
     DataFabricSecurity,
     bounded_get,
+    iter_bounded_response_chunks,
     make_safe_session,
 )
 from app.schemas.data_fabric_schema import (
@@ -483,11 +484,12 @@ class WFSAdapter(GeospatialDataSourceAdapter):
         response_version_hint: Optional[str] = None
         try:
             if post_xml is not None:
+                post_timeout = min(v2.execution.deadline_s, 30.0)
                 resp = self.session.post(
                     self.url,
                     data=post_xml.encode("utf-8"),
                     headers={"Content-Type": "text/xml; charset=utf-8"},
-                    timeout=min(v2.execution.deadline_s, 30.0),
+                    timeout=post_timeout,
                     stream=True,
                 )
                 chunks = []
@@ -500,7 +502,11 @@ class WFSAdapter(GeospatialDataSourceAdapter):
                     response_version_hint = (
                         resp.headers.get("ETag") or resp.headers.get("Last-Modified")
                     )
-                    for chunk in resp.iter_content(chunk_size=256 * 1024):
+                    # F302：逐次读超时不防慢滴；按总墙钟迭代并及时释放线程。
+                    for chunk in iter_bounded_response_chunks(
+                        resp, deadline_s=float(post_timeout),
+                        chunk_size=256 * 1024, sock_timeout_cap=float(post_timeout),
+                    ):
                         if chunk:
                             total += len(chunk)
                             if total > cap:

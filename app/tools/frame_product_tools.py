@@ -138,12 +138,17 @@ def register_frame_product_tools(registry: ToolRegistry) -> None:
         from app.services.gis_harness.frame_products import service as fps
 
         try:
+            import asyncio
+
             resolved, descriptor, fc = await fps._resolve_ref_fc(session_id, ref_id)
             if fc is None:
                 return fps._refusal(
                     "ref_unavailable",
                     f"ref {ref_id!r} 不可读或不是 FeatureCollection")
-            plan = fps.plan_from_data(
+            # F301：CPU 密集的帧计划放到工作线程执行，避免阻塞 FastAPI
+            # 事件循环（to_thread 也让协程取消可在 await 点正常投递）。
+            plan = await asyncio.to_thread(
+                fps.plan_from_data,
                 fc, product_kind=product_kind,
                 layer_id=layer_id or "", ref_id=resolved,
                 content_revision=descriptor.get("content_revision"),

@@ -94,8 +94,16 @@ def _cached_remote_flatgeobuf(session, url: str, *, identity: str = "") -> str:
                 response.raise_for_status()
                 count = 0
                 fd, partial = tempfile.mkstemp(prefix=".dl-", suffix=".partial", dir=directory)
+                from app.services.data_fabric.limits import total_query_timeout
+
+                fgb_deadline_s = float(total_query_timeout())
                 with os.fdopen(fd, "wb") as target:
-                    for chunk in response.iter_content(chunk_size=64 * 1024):
+                    # F302：iter_content 大块缓冲会让慢滴源永不返回单块；
+                    # 统一走带总墙钟 + read1 的分块迭代器。
+                    for chunk in iter_bounded_response_chunks(
+                        response, deadline_s=fgb_deadline_s,
+                        chunk_size=64 * 1024, sock_timeout_cap=30.0,
+                    ):
                         count += len(chunk)
                         if count > cap:
                             raise QueryBudgetExceededError(
@@ -155,6 +163,7 @@ from app.services.data_fabric.security import (
     DataFabricSecurityError,
     _local_file_max_bytes_from_settings,
     _local_file_roots_from_settings,
+    iter_bounded_response_chunks,
     make_safe_session,
     resolve_safe_local_path,
 )

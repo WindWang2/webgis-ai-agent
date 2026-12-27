@@ -79,7 +79,7 @@
     "submitted": "Batch run submitted: {jobId}",
     "idempotent": "Idempotent reuse (same plan, no duplicate job)",
     "submitFailed": "Submit failed: {code}",
-    "ownerRequired": "Missing session credential (owner token); cannot submit"
+    "loginRequired": "Batch submit requires a signed-in account (please sign in first; anonymous session tokens cannot submit)"
   },
   "monitor": {
     "title": "Run monitor",

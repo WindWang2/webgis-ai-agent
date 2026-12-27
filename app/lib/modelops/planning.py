@@ -21,12 +21,15 @@ TileSpec 语义（R1-C3）::
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Iterator, List, Tuple
+from typing import Any, Iterator, List, Optional, Tuple
 
 from app.lib.modelops.descriptor import GeoModelDescriptor
 from app.lib.modelops.errors import PlanningError
 
 Window = Tuple[int, int, int, int]  # (row, col, height, width)
+
+#: F303：与 engine.MAX_TILES_PER_RUN 同值的默认 tile 数硬上限（lib 不反向依赖 service）。
+DEFAULT_MAX_TILES = 65536
 
 
 @dataclass(frozen=True)
@@ -99,6 +102,7 @@ def plan_tiles(
     *,
     raster_height: int,
     raster_width: int,
+    max_tiles: Optional[int] = DEFAULT_MAX_TILES,
 ) -> TilePlan:
     """从 descriptor 空间参数构造确定性 tile 计划（纯函数）。
 
@@ -119,6 +123,14 @@ def plan_tiles(
         )
     if ctx_h < chip_h or ctx_w < chip_w:
         raise PlanningError("context_size must be >= chip_size")
+    # F303：先纯算术预算并拦截，再物化任何 axis 列表或 TileSpec。
+    est = _axis_count(raster_height, chip_h, stride_y) * _axis_count(raster_width, chip_w, stride_x)
+    if max_tiles is not None and est > max_tiles:
+        raise PlanningError(
+            f"tile plan needs {est} tiles > per-run cap {max_tiles}; "
+            "increase chip size / stride or tile the request externally",
+            correction_hint="increase chip size / stride or pass roi_bbox / smaller extent",
+        )
 
     tiles: List[TileSpec] = []
     index = 0
@@ -180,13 +192,22 @@ def _grid_axis(total: int, size: int, stride: int) -> List[int]:
     return starts
 
 
+def _axis_count(total: int, size: int, stride: int) -> int:
+    """`_grid_axis` 长度的纯算术等价（O(1) 内存，不物化起点列表）。"""
+    if total <= size:
+        return 1
+    n_range = (total - size + stride) // stride
+    last = (n_range - 1) * stride
+    return n_range + (1 if last + size < total else 0)
+
+
 def estimated_tile_count(descriptor: Any, *, raster_height: int, raster_width: int) -> int:
-    """纯算术 tile 数估算（不物化 TileSpec；C-1 守门的唯一合法入口）。"""
+    """纯算术 tile 数估算（不物化 axis 列表或 TileSpec；C-1 守门的唯一合法入口）。"""
     chip_w, chip_h = descriptor.spatial.chip_size
     stride_y, stride_x = descriptor.spatial.stride or (chip_h, chip_w)
-    rows = _grid_axis(raster_height, chip_h, stride_y)
-    cols = _grid_axis(raster_width, chip_w, stride_x)
-    return len(rows) * len(cols)
+    if stride_y < 1 or stride_x < 1:
+        raise PlanningError(f"stride must be positive (got {stride_y}x{stride_x})")
+    return _axis_count(raster_height, chip_h, stride_y) * _axis_count(raster_width, chip_w, stride_x)
 
 
 def core_coverage(plan: TilePlan) -> int:

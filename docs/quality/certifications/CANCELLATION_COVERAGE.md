@@ -19,14 +19,14 @@
 | app/lib/geo_analysis/cost_surface.py | 1 | 4 | certified |
 | app/lib/geo_analysis/cv.py | 0 | 6 | no-checkpoints |
 | app/lib/geo_analysis/dasymetric.py | 0 | 11 | no-checkpoints |
-| app/lib/geo_analysis/density.py | 2 | 23 | certified |
+| app/lib/geo_analysis/density.py | 2 | 25 | certified |
 | app/lib/geo_analysis/ecology.py | 1 | 11 | certified |
 | app/lib/geo_analysis/evidence.py | 0 | 1 | no-checkpoints |
 | app/lib/geo_analysis/geometry_ops.py | 2 | 10 | certified |
 | app/lib/geo_analysis/geometry_repair.py | 0 | 3 | no-checkpoints |
 | app/lib/geo_analysis/glcm.py | 0 | 14 | no-checkpoints |
 | app/lib/geo_analysis/gwr.py | 1 | 55 | certified |
-| app/lib/geo_analysis/heatmap_grid.py | 1 | 6 | certified |
+| app/lib/geo_analysis/heatmap_grid.py | 1 | 11 | certified |
 | app/lib/geo_analysis/hull_ops.py | 0 | 3 | no-checkpoints |
 | app/lib/geo_analysis/inequality.py | 0 | 5 | no-checkpoints |
 | app/lib/geo_analysis/interpolation.py | 2 | 47 | certified |

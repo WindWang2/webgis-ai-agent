@@ -53,10 +53,10 @@
    "scope": "global"
   },
   "docs/quality/QUALITY_MANIFEST.md": {
-   "content_fingerprint": "850fc62ca745303c17d217844c0a882afbebfd075a8568aaacc35c4e0c76b1d6",
+   "content_fingerprint": "293fea43c000117372aef3eb7ddd9e927f5aaf253537297fa04d629b144216e3",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "043b58c95ae3117a5b5fb1cbb916bf6c0d97a45a0f93b4d67b052950ce743ab7",
+   "input_fingerprint": "afae665318af5678a8880bf37b078bd711b4aded89da26146090acf3236b8291",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -71,7 +71,7 @@
    "content_fingerprint": "05e3c79eda2533733871180d6710fb84ae361a345fee352b59b516473666e262",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "e03d8c7b03a51db3584908c8594e58c070028d335c070c4e43ff3849ba754971",
+   "input_fingerprint": "1c01bfa33207c9b457dffd72016786bddf6ef16cc4fe98ca3a040f4844106f38",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",
@@ -80,10 +80,10 @@
    "scope": "global"
   },
   "docs/quality/certifications/CANCELLATION_COVERAGE.md": {
-   "content_fingerprint": "fa49503ce1915312ad17c4b6ace0b6778a6ace7e0ca7d6cf33021b9b9de1a82a",
+   "content_fingerprint": "fabd9bb100df5b477540de27c94639b91a718f80bd8d1570bfe77520291d9f50",
    "generator": "scripts/gen_resource_certification.py",
    "generator_version": 1,
-   "input_fingerprint": "b3e18891a7cbd64adf2ecfc840ab8e6098295c39e3cc978209e0509b8857eed8",
+   "input_fingerprint": "816742c31f514a60339ba07e73aad8140ee205d214ecde1b8d70445e743ecce4",
    "inputs": [
     "app/lib/cancellation.py",
     "app/lib/quality/certification.py",
@@ -123,7 +123,7 @@
    "content_fingerprint": "6aebdc54c4a00e54ff4bcc5856fbbe531cf96f690546dbd7ed028755ec21a273",
    "generator": "scripts/gen_resource_certification.py",
    "generator_version": 1,
-   "input_fingerprint": "b3e18891a7cbd64adf2ecfc840ab8e6098295c39e3cc978209e0509b8857eed8",
+   "input_fingerprint": "816742c31f514a60339ba07e73aad8140ee205d214ecde1b8d70445e743ecce4",
    "inputs": [
     "app/lib/cancellation.py",
     "app/lib/quality/certification.py",
@@ -161,10 +161,10 @@
    "scope": "global"
   },
   "docs/quality/quality-manifest.json": {
-   "content_fingerprint": "24f174e862441513d03f500d2de2198ca4fd384a69aa7cc3b86991a5c6bd1c69",
+   "content_fingerprint": "abb47e36fec6cf66078b069451be73cf321a1d4cfe4e775a27842b1a34a28142",
    "generator": "scripts/gen_quality_manifest.py",
    "generator_version": 1,
-   "input_fingerprint": "043b58c95ae3117a5b5fb1cbb916bf6c0d97a45a0f93b4d67b052950ce743ab7",
+   "input_fingerprint": "afae665318af5678a8880bf37b078bd711b4aded89da26146090acf3236b8291",
    "inputs": [
     "app/lib/quality/manifest.py",
     "app/lib/quality/discovery.py",
@@ -179,7 +179,7 @@
    "content_fingerprint": "f8af36ad3997d4bb64c2cdf1d8b592740e1a5f01b6918c3a69552667c0db071a",
    "generator": "scripts/gen_quality_report.py",
    "generator_version": 1,
-   "input_fingerprint": "e03d8c7b03a51db3584908c8594e58c070028d335c070c4e43ff3849ba754971",
+   "input_fingerprint": "1c01bfa33207c9b457dffd72016786bddf6ef16cc4fe98ca3a040f4844106f38",
    "inputs": [
     "app/lib/quality/manifest.py",
     "docs/quality/quality-manifest.json",

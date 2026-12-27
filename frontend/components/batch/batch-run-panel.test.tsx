@@ -8,6 +8,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { defaultTranslator } from '@/lib/i18n/translator';
+import { clearAuth, setAuth } from '@/lib/auth/tokenStore';
 import { BatchRunPanel } from './batch-run-panel';
 import type { BatchRunDetailResponse, BatchPlanResponse } from '@/lib/api/batch-runs';
 
@@ -122,12 +123,19 @@ async function fillFormAndPlan(list = VALID_LIST) {
 }
 
 beforeEach(() => {
+  // F306：批量 submit 后端合同要求已认证用户；既有用例默认以登录用户运行，
+  // 匿名场景在专门用例里 clearAuth()。
+  setAuth(
+    { accessToken: 'jwt-default-test-token', refreshToken: null },
+    { id: 'user-default', username: 'tester', role: 'user' },
+  );
   calls = [];
   routes = planRoutes();
   stubFetch();
 });
 
 afterEach(() => {
+  clearAuth();
   vi.unstubAllGlobals();
 });
 
@@ -257,6 +265,49 @@ describe('BatchRunPanel — 提交双门', () => {
     fireEvent.change(screen.getByTestId('batch-model-slug'), { target: { value: 'other_model' } });
     expect(screen.queryByTestId('batch-plan-result')).not.toBeInTheDocument();
     expect(screen.getByTestId('batch-submit-btn')).toBeDisabled();
+  });
+
+  // F306 (#2525)：登录用户不签发 owner_token，后端 submit 走 Bearer 认证。
+  it('登录用户无 ownerToken 时走 Bearer 正常提交（不再被前端 ownerRequired 拦截）', async () => {
+    setAuth(
+      { accessToken: 'jwt-login-token-f306', refreshToken: null },
+      { id: 'user-1', username: 'alice', role: 'user' },
+    );
+    routes = [
+      ...planRoutes(),
+      { method: 'POST', path: '/api/v1/batch-runs/submit', status: 200, body: { success: true, job_id: 'job-batch-1', status: 'queued', idempotent_reuse: false, plan_fingerprint: 'a'.repeat(32), children_total: 2, message: 'ok', poll_url: '/api/v1/batch-runs/job-batch-1', cancel_url: '/api/v1/tasks/jobs/job-batch-1' } },
+      { method: 'GET', path: '/api/v1/batch-runs/job-batch-1', status: 200, body: detailFixture() },
+    ];
+    render(<BatchRunPanel sessionId="sess-a" />);
+    await fillFormAndPlan();
+    await waitFor(() => expect(screen.getByTestId('batch-plan-result')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('batch-confirm-btn'));
+    fireEvent.click(screen.getByTestId('batch-submit-btn'));
+
+    await waitFor(() => expect(screen.getByTestId('batch-submit-result')).toBeInTheDocument());
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/api/v1/batch-runs/submit')).toBe(true);
+
+    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
+    const submitCall = fetchMock.mock.calls.find((args) =>
+      String(args[0]).includes('/api/v1/batch-runs/submit'),
+    );
+    const headers = (submitCall?.[1]?.headers ?? {}) as Record<string, string>;
+    expect(headers['Authorization']).toBe('Bearer jwt-login-token-f306');
+  });
+
+  // F306 (#2525)：后端 submit 强制 user_id（匿名 owner_token 也 401），本地明确提示登录。
+  it('未登录匿名会话即使有 ownerToken 也不发必败 submit，明确提示需登录', async () => {
+    clearAuth();
+    render(<BatchRunPanel ownerToken="anon-owner-tok" sessionId="sess-a" />);
+    await fillFormAndPlan();
+    await waitFor(() => expect(screen.getByTestId('batch-plan-result')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('batch-confirm-btn'));
+    expect(screen.getByTestId('batch-submit-btn')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('batch-submit-btn'));
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(T('submit.loginRequired')));
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/api/v1/batch-runs/submit')).toBe(false);
+    expect(screen.queryByTestId('batch-submit-result')).not.toBeInTheDocument();
   });
 });
 

@@ -79,7 +79,7 @@
     "submitted": "已提交批量运行：{jobId}",
     "idempotent": "命中幂等复用（同一计划未重复建单）",
     "submitFailed": "提交失败：{code}",
-    "ownerRequired": "缺少会话凭据（owner token），无法提交"
+    "loginRequired": "批量提交需要登录账号（请先登录后再提交，匿名会话凭据不足以提交）"
   },
   "monitor": {
     "title": "运行监控",
