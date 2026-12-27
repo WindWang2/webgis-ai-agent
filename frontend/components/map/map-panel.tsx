@@ -731,18 +731,29 @@ export function MapPanel({
 
     const computeAndFit = async () => {
       let bbox: [number, number, number, number] | null = null
+      // F419：内联 GeoJSON 优先按坐标最小经度弧求范围（跨 ±180° 聚簇返回
+      // west > east 的 RFC 7946 bbox，避免预计算 min/max bbox 跨 358°）。
+      const inlineGeo = src && (
+        src.type === 'FeatureCollection' || src.type === 'Feature' ||
+        src.type === 'GeometryCollection' || Array.isArray(src.features)
+      )
+      if (inlineGeo) {
+        bbox = await calculateBBoxAsync(src)
+      }
       // V3 Performance: use pre-computed descriptor.bbox for MVT-backed large layers.
       // Avoids O(n) coordinate scan over 100k features just to fitBounds.
-      if (target._descriptor?.bbox) {
-        bbox = target._descriptor.bbox as [number, number, number, number]
-      } else if (committedLayerBbox(getCommittedMapSpec(), target._mapspecLayerId)) {
-        bbox = committedLayerBbox(getCommittedMapSpec(), target._mapspecLayerId)
-      } else if (src && Array.isArray(src.bbox) && src.bbox.length === 4) {
-        bbox = src.bbox as [number, number, number, number]
-      } else if (src && (src.type === "FeatureCollection" || src.type === "Feature")) {
-        bbox = await calculateBBoxAsync(src)
-      } else if (src) {
-        bbox = calculateBBox(src)
+      if (!bbox) {
+        if (target._descriptor?.bbox) {
+          bbox = target._descriptor.bbox as [number, number, number, number]
+        } else if (committedLayerBbox(getCommittedMapSpec(), target._mapspecLayerId)) {
+          bbox = committedLayerBbox(getCommittedMapSpec(), target._mapspecLayerId)
+        } else if (src && Array.isArray(src.bbox) && src.bbox.length === 4) {
+          bbox = src.bbox as [number, number, number, number]
+        } else if (src && (src.type === "FeatureCollection" || src.type === "Feature")) {
+          bbox = await calculateBBoxAsync(src)
+        } else if (src) {
+          bbox = calculateBBox(src)
+        }
       }
 
       // audit #843/#852: `cancelled` 只守卫 fit 本身，绝不提前 return 整个

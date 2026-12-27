@@ -129,7 +129,18 @@ export function createLiveWindowClient(opts: LiveWindowOptions): LiveWindowClien
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let destroyed = false;
 
-  const inFlight = new Map<string, Promise<void>>();
+  interface LoadOutcome {
+    frame?: LiveWindowFrame;
+    error?: unknown;
+    empty?: boolean;
+  }
+  interface InFlightEntry {
+    promise: Promise<LoadOutcome>;
+    /** 是否已挂上画布交付 handler（区分纯预取与显式请求，防重复 onFrame）。 */
+    delivers: boolean;
+  }
+
+  const inFlight = new Map<string, InFlightEntry>();
   let lastRequest: {
     bbox: [number, number, number, number];
     timeLabels: string[] | null;
@@ -171,6 +182,99 @@ export function createLiveWindowClient(opts: LiveWindowOptions): LiveWindowClien
     }
   }
 
+  function reportError(err: unknown): void {
+    const e = err as { status?: number; body?: { detail?: { code?: string; message?: string } }; message?: string };
+    const detail = e?.body?.detail;
+    opts.onError({
+      code: (detail && typeof detail === 'object' ? detail.code : undefined) ?? 'CUBE_WINDOW_FAILED',
+      message: (detail && typeof detail === 'object' ? detail.message : undefined)
+        ?? (typeof detail === 'string' ? detail : e?.message)
+        ?? 'cube window request failed',
+      status: e?.status ?? 0,
+    });
+  }
+
+  /**
+   * F423：预取与显式/视口请求共用同一个网络在途加载器（结果只写缓存，
+   * 是否交付画布由 attachDelivery 按 delivers 标记只挂一次）。
+   */
+  function startLoad(
+    key: string,
+    bbox: [number, number, number, number],
+    timeLabels: string[] | null,
+    variables: string[] | null,
+  ): InFlightEntry {
+    requests += 1;
+    const entry: InFlightEntry = { delivers: false, promise: Promise.resolve({}) };
+    entry.promise = fetchOpen(
+      opts.sessionId,
+      opts.ref,
+      {
+        bbox,
+        bbox_crs: 'EPSG:4326',
+        ...(timeLabels ? { time_labels: timeLabels } : {}),
+        ...(variables ? { variables } : {}),
+        decimate: { method: 'nearest', out_size: outSize },
+      },
+    )
+      .then((receipt: CubeViewportReceipt): LoadOutcome => {
+        inFlight.delete(key);
+        if (destroyed) return {};
+        const picked = firstGrid(receipt.data);
+        if (!picked) return { empty: true };
+        const frame: LiveWindowFrame = {
+          bbox: (receipt.grid.bbox_cube_crs ?? bbox) as [number, number, number, number],
+          grid: picked.grid,
+          times: receipt.grid.times ?? [],
+          receipt,
+          at: now(),
+        };
+        const bytes = estimateGridBytes(picked.grid);
+        cache.set(key, { frame, bytes });
+        cachedBytes += bytes;
+        evictIfNeeded();
+        emitStats();
+        return { frame };
+      })
+      .catch((err): LoadOutcome => {
+        inFlight.delete(key);
+        emitStats();
+        return { error: err };
+      });
+    inFlight.set(key, entry);
+    return entry;
+  }
+
+  /** 为在途加载挂一次画布交付（预取被显式请求接管时在此补挂）。 */
+  function attachDelivery(key: string, entry: InFlightEntry): void {
+    if (entry.delivers) return;
+    entry.delivers = true;
+    void entry.promise.then((outcome) => {
+      if (destroyed) return;
+      // 逐键新鲜度：响应只在**更新的视口/切片已取代本键**时才过期；
+      // 同键合并（含预取 + 显式 requestNow）共享同一 handler → 只出一次帧。
+      if (latestKey !== null && latestKey !== key) {
+        staleDrops += 1;
+        emitStats();
+        return;
+      }
+      if (outcome.empty) {
+        opts.onError({ code: 'CUBE_WINDOW_EMPTY', message: 'window returned no variables', status: 200 });
+        emitStats();
+        return;
+      }
+      if (outcome.error !== undefined) {
+        reportError(outcome.error);
+        emitStats();
+        return;
+      }
+      if (outcome.frame) {
+        opts.onFrame(outcome.frame);
+        emitStats();
+      }
+    });
+  }
+
   function fetchFrame(
     bbox: [number, number, number, number],
     timeLabels: string[] | null,
@@ -191,72 +295,15 @@ export function createLiveWindowClient(opts: LiveWindowOptions): LiveWindowClien
       return Promise.resolve();
     }
     const pending = inFlight.get(key);
-    if (pending) return pending;
-    requests += 1;
-    const p = fetchOpen(
-      opts.sessionId,
-      opts.ref,
-      {
-        bbox,
-        bbox_crs: 'EPSG:4326',
-        ...(timeLabels ? { time_labels: timeLabels } : {}),
-        ...(variables ? { variables } : {}),
-        decimate: { method: 'nearest', out_size: outSize },
-      },
-    )
-      .then((receipt: CubeViewportReceipt) => {
-        inFlight.delete(key);
-        if (destroyed) return;
-        // 逐键新鲜度：同一数据身份的重复请求共享 in-flight promise
-        // （合并正确），其响应只在**更新的视口/切片已取代本键**时才
-        // 过期 —— 全局 seq 会把"同键合并"误判为迟到旧帧（review P2-7：
-        // pan 量化 bbox 与在途相同、或时相点击撞上在途预取时丢帧）。
-        if (latestKey !== null && latestKey !== key) {
-          staleDrops += 1;
-          emitStats();
-          return;
-        }
-        const picked = firstGrid(receipt.data);
-        if (!picked) {
-          opts.onError({ code: 'CUBE_WINDOW_EMPTY', message: 'window returned no variables', status: 200 });
-          emitStats();
-          return;
-        }
-        const frame: LiveWindowFrame = {
-          bbox: (receipt.grid.bbox_cube_crs ?? bbox) as [number, number, number, number],
-          grid: picked.grid,
-          times: receipt.grid.times ?? [],
-          receipt,
-          at: now(),
-        };
-        const bytes = estimateGridBytes(picked.grid);
-        cache.set(key, { frame, bytes });
-        cachedBytes += bytes;
-        evictIfNeeded();
-        opts.onFrame(frame);
-        emitStats();
-      })
-      .catch((err) => {
-        inFlight.delete(key);
-        if (destroyed) return;
-        if (latestKey !== null && latestKey !== key) {
-          staleDrops += 1;
-          emitStats();
-          return;
-        }
-        const e = err as { status?: number; body?: { detail?: { code?: string; message?: string } }; message?: string };
-        const detail = e?.body?.detail;
-        opts.onError({
-          code: (detail && typeof detail === 'object' ? detail.code : undefined) ?? 'CUBE_WINDOW_FAILED',
-          message: (detail && typeof detail === 'object' ? detail.message : undefined)
-            ?? (typeof detail === 'string' ? detail : e?.message)
-            ?? 'cube window request failed',
-          status: e?.status ?? 0,
-        });
-        emitStats();
-      });
-    inFlight.set(key, p);
-    return p;
+    if (pending) {
+      // 若该在途请求此前只是预取（未挂交付），本次显式/视口请求在此补挂
+      // onFrame，完成后按 latestKey 新鲜度把帧交付画布（F423）。
+      attachDelivery(key, pending);
+      return pending.promise.then(() => undefined);
+    }
+    const entry = startLoad(key, bbox, timeLabels, variables);
+    attachDelivery(key, entry);
+    return entry.promise.then(() => undefined);
   }
 
   const client: LiveWindowClient = {
@@ -302,41 +349,9 @@ export function createLiveWindowClient(opts: LiveWindowOptions): LiveWindowClien
       const key = cacheKey(bbox, [label], variables);
       if (cache.has(key) || inFlight.has(key)) return;
       // 预取不改 latestKey（失败静默 —— 命中与否都不得干扰当前帧）。
-      requests += 1;
-      const p = fetchOpen(
-        opts.sessionId,
-        opts.ref,
-        {
-          bbox,
-          bbox_crs: 'EPSG:4326',
-          time_labels: [label],
-          ...(variables ? { variables } : {}),
-          decimate: { method: 'nearest', out_size: outSize },
-        },
-      )
-        .then((receipt) => {
-          inFlight.delete(key);
-          if (destroyed) return;
-          const picked = firstGrid(receipt.data);
-          if (!picked) return;
-          const frame: LiveWindowFrame = {
-            bbox: (receipt.grid.bbox_cube_crs ?? bbox) as [number, number, number, number],
-            grid: picked.grid,
-            times: receipt.grid.times ?? [],
-            receipt,
-            at: now(),
-          };
-          const bytes = estimateGridBytes(picked.grid);
-          cache.set(key, { frame, bytes });
-          cachedBytes += bytes;
-          evictIfNeeded();
-          emitStats();
-        })
-        .catch(() => {
-          inFlight.delete(key);
-          emitStats();
-        });
-      inFlight.set(key, p);
+      // F423：走共享加载器但不挂交付 handler；若随后显式 requestNow 同键，
+      // fetchFrame 会在该 entry 上补挂一次 onFrame 交付。
+      startLoad(key, bbox, [label], variables);
     },
     stats() {
       return {

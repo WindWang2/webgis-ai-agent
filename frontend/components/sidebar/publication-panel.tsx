@@ -33,6 +33,42 @@ import {
 
 type Step = 'plan' | 'draft' | 'published';
 
+/** F418：把图层/字段勾选归一成 preview/draft 实际发送的请求参数。 */
+function selectionRequestPayload(
+  layerSelection: Record<string, boolean>,
+  fieldSelection: Record<string, Record<string, boolean>>,
+): {
+  selected_layer_ids?: string[];
+  field_whitelists?: Record<string, string[]>;
+} {
+  const ids = Object.entries(layerSelection).filter(([, v]) => v).map(([k]) => k);
+  const wh: Record<string, string[]> = {};
+  for (const [layerId, fields] of Object.entries(fieldSelection)) {
+    const chosen = Object.entries(fields).filter(([, v]) => v).map(([k]) => k);
+    if (chosen.length > 0) wh[layerId] = chosen;
+  }
+  return {
+    selected_layer_ids: ids.length > 0 ? ids : undefined,
+    field_whitelists: Object.keys(wh).length > 0 ? wh : undefined,
+  };
+}
+
+/** F418：请求参数的稳定指纹（排序无关键序），用于核对草稿是否匹配预览计划。 */
+function selectionFingerprint(
+  layerSelection: Record<string, boolean>,
+  fieldSelection: Record<string, Record<string, boolean>>,
+): string {
+  const payload = selectionRequestPayload(layerSelection, fieldSelection);
+  const sortedWl: Record<string, string[]> = {};
+  for (const key of Object.keys(payload.field_whitelists ?? {}).sort()) {
+    sortedWl[key] = [...(payload.field_whitelists?.[key] ?? [])].sort();
+  }
+  return JSON.stringify({
+    layers: [...(payload.selected_layer_ids ?? [])].sort(),
+    fields: sortedWl,
+  });
+}
+
 export function PublicationPanel() {
   const t = useT('publication');
   const panelId = useId();
@@ -50,6 +86,8 @@ export function PublicationPanel() {
   const [publishConfirmed, setPublishConfirmed] = useState(false);
   const [layerSelection, setLayerSelection] = useState<Record<string, boolean>>({});
   const [fieldSelection, setFieldSelection] = useState<Record<string, Record<string, boolean>>>({});
+  // F418：当前 plan 生成时所用的选择指纹 —— 勾选变化后 plan 立即判 stale。
+  const [previewedSelectionKey, setPreviewedSelectionKey] = useState<string | null>(null);
 
   const addToast = useToastStore((s) => s.addToast);
 
@@ -97,6 +135,7 @@ export function PublicationPanel() {
       return;
     }
     const startedEpoch = sessionEpochRef.current;
+    const previewSelectionKey = selectionFingerprint(layerSelection, fieldSelection);
     setBusy(true);
     try {
       const result = await previewPublication(sessionId, {
@@ -105,6 +144,7 @@ export function PublicationPanel() {
       }, ownerToken);
       if (!stillCurrent(sessionId, startedEpoch)) return;
       setPlan(result);
+      setPreviewedSelectionKey(previewSelectionKey);
       addToast(t('author.planReady'), 'success');
     } catch (err) {
       if (!stillCurrent(sessionId, startedEpoch)) return;
@@ -115,9 +155,22 @@ export function PublicationPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layerSelection, fieldSelection, t]);
 
+  // F418：当前勾选指纹与预览时指纹不一致 → 预览计划失效，禁止据此创建草稿/发布。
+  const planSelectionStale =
+    plan !== null && previewedSelectionKey !== selectionFingerprint(layerSelection, fieldSelection);
+
+  useEffect(() => {
+    // 勾选任何变化都重置发布显式确认勾选，避免沿用旧计划下的确认态。
+    setPublishConfirmed(false);
+  }, [layerSelection, fieldSelection]);
+
   const handleCreateDraft = useCallback(async () => {
     const { sessionId, ownerToken } = identity();
     if (!sessionId || !plan) return;
+    if (planSelectionStale) {
+      addToast(t('author.repreviewRequired'), 'warning');
+      return;
+    }
     const startedEpoch = sessionEpochRef.current;
     setBusy(true);
     try {
@@ -141,10 +194,14 @@ export function PublicationPanel() {
       if (stillCurrent(sessionId, startedEpoch)) setBusy(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plan, purpose, attribution, license, missingNote, layerSelection, fieldSelection, t]);
+  }, [plan, planSelectionStale, purpose, attribution, license, missingNote, layerSelection, fieldSelection, t]);
 
   const handlePublish = useCallback(async () => {
     if (!publication || !publishConfirmed) return;
+    if (planSelectionStale) {
+      addToast(t('author.repreviewRequired'), 'warning');
+      return;
+    }
     const { sessionId, ownerToken } = identity();
     // F231：只允许操作当前会话的 publication（旧会话 publication 绝不跨会话动作）。
     if (!sessionId || publication.session_id !== sessionId) return;
@@ -175,7 +232,7 @@ export function PublicationPanel() {
       if (stillCurrent(sessionId, startedEpoch)) setBusy(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [publication, publishConfirmed, t]);
+  }, [publication, publishConfirmed, planSelectionStale, t]);
 
   const handleMintLink = useCallback(async (ttlDays: number | null) => {
     if (!publication) return;
@@ -249,6 +306,7 @@ export function PublicationPanel() {
     const epoch = ++sessionEpochRef.current;
     clearPollTimer();
     setPlan(null);
+    setPreviewedSelectionKey(null);
     setPublication(null);
     setVersions(undefined);
     setShareUrl('');
@@ -401,12 +459,22 @@ export function PublicationPanel() {
         </section>
       )}
 
+      {planSelectionStale && (
+        <p
+          role="alert"
+          data-testid="publication-plan-stale"
+          className="rounded border border-status-warn bg-surface-sunken px-2 py-1.5 text-caption text-status-warn"
+        >
+          {t('author.repreviewRequired')}
+        </p>
+      )}
+
       {/* Step 2：草稿 + 显式确认发布 */}
       <section aria-label={t('author.publishSection')} className="flex flex-col gap-2 border-t border-edge-subtle pt-2">
         <button
           className="rounded border border-edge-subtle bg-surface-raised px-2 py-1.5 text-body font-medium disabled:opacity-50"
           onClick={() => void handleCreateDraft()}
-          disabled={busy || !plan}
+          disabled={busy || !plan || planSelectionStale}
         >
           {t('author.createDraft')}
         </button>
@@ -432,7 +500,7 @@ export function PublicationPanel() {
                 <button
                   className="rounded bg-[var(--accent, #2563eb)] px-2 py-1.5 font-medium text-white disabled:opacity-50"
                   onClick={() => void handlePublish()}
-                  disabled={busy || !publishConfirmed}
+                  disabled={busy || !publishConfirmed || planSelectionStale}
                 >
                   {t('author.publish')}
                 </button>

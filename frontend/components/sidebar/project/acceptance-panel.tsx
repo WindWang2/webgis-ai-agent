@@ -39,6 +39,7 @@ import { isAbortError, parseApiErrorDetail } from '@/lib/workflow/recovery';
 
 interface AcceptancePanelProps {
   sessionId?: string | null;
+  ownerToken?: string | null;
 }
 
 const STATUS_ICON: Record<AcceptanceStatus, typeof CheckCircle2> = {
@@ -59,11 +60,13 @@ type PreviewMap = Record<string, RemediationPreview['previews'][number] | null>;
 
 function RemediationSection({
   sessionId,
+  ownerToken,
   baseRevision,
   onRecheck,
   t,
 }: {
   sessionId: string;
+  ownerToken?: string | null;
   baseRevision: number;
   onRecheck: () => void;
   t: TranslateFn;
@@ -83,19 +86,19 @@ function RemediationSection({
     setArmed(null);
     setPreviews({});
     try {
-      setPlan(await planRemediation(sessionId));
+      setPlan(await planRemediation(sessionId, [], ownerToken));
     } catch (err: unknown) {
       setPlanError(parseApiErrorDetail(err, t('remediation.failed')));
     } finally {
       setBusy(false);
     }
-  }, [sessionId, t]);
+  }, [sessionId, ownerToken, t]);
 
   const onPreview = useCallback(async (candidateId: string) => {
     if (!plan) return;
     setBusy(true);
     try {
-      const body = await previewRemediation(sessionId, plan.plan_id, [candidateId]);
+      const body = await previewRemediation(sessionId, plan.plan_id, [candidateId], ownerToken);
       setPreviews((prev) => ({
         ...prev,
         [candidateId]: body.previews.find((p) => p.candidate_id === candidateId) ?? null,
@@ -105,7 +108,7 @@ function RemediationSection({
     } finally {
       setBusy(false);
     }
-  }, [plan, sessionId, t]);
+  }, [plan, sessionId, ownerToken, t]);
 
   const onApply = useCallback(async (candidate: RemediationCandidate, approved: boolean) => {
     if (!plan) return;
@@ -116,6 +119,7 @@ function RemediationSection({
         approved,
         candidateIds: [candidate.candidate_id],
         expectedRevision: plan.base_revision,
+        ownerToken,
       });
       setReceipt(body);
       setArmed(null);
@@ -124,13 +128,13 @@ function RemediationSection({
     } finally {
       setBusy(false);
     }
-  }, [plan, sessionId, t]);
+  }, [plan, sessionId, ownerToken, t]);
 
   const onReject = useCallback(async () => {
     if (!plan) return;
     setBusy(true);
     try {
-      await rejectRemediation(sessionId, plan.plan_id);
+      await rejectRemediation(sessionId, plan.plan_id, '', ownerToken);
       setPlan(null);
       setReceipt(null);
     } catch (err: unknown) {
@@ -138,7 +142,7 @@ function RemediationSection({
     } finally {
       setBusy(false);
     }
-  }, [plan, sessionId, t]);
+  }, [plan, sessionId, ownerToken, t]);
 
   if (baseRevision <= 0) return null;
 
@@ -303,7 +307,7 @@ function RemediationSection({
   );
 }
 
-export function AcceptancePanel({ sessionId }: AcceptancePanelProps) {
+export function AcceptancePanel({ sessionId, ownerToken }: AcceptancePanelProps) {
   const t = useT('acceptance');
   const [data, setData] = useState<AcceptanceInspection | null>(null);
   const [loading, setLoading] = useState(false);
@@ -318,7 +322,7 @@ export function AcceptancePanel({ sessionId }: AcceptancePanelProps) {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    fetchAcceptance(sessionId)
+    fetchAcceptance(sessionId, '', ownerToken)
       .then((body) => {
         if (!controller.signal.aborted) setData(body);
       })
@@ -334,7 +338,7 @@ export function AcceptancePanel({ sessionId }: AcceptancePanelProps) {
     // 身份 —— 纳入依赖会让拉取双跑）；依赖省略为仓内既有惯例（同
     // topology-workbench-panel）。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, tick]);
+  }, [sessionId, ownerToken, tick]);
 
   const onRecheck = useCallback(() => setTick((v) => v + 1), []);
 
@@ -474,6 +478,7 @@ export function AcceptancePanel({ sessionId }: AcceptancePanelProps) {
       {sessionId ? (
         <RemediationSection
           sessionId={sessionId}
+          ownerToken={ownerToken}
           baseRevision={data.report.mapspec_revision}
           onRecheck={onRecheck}
           t={t}

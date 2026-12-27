@@ -73,7 +73,7 @@ function RefCard({ fact, labels }: { fact: ReadinessRefFact; labels: RefLabels }
         {typeof fact.feature_count === 'number' && (
           <div className="col-span-2 flex justify-between gap-2">
             <dt className="text-ink-muted">{labels.features}</dt>
-            <dd className="font-mono">{labels.fields}</dd>
+            <dd className="font-mono">{labels.features}</dd>
           </div>
         )}
         <div className="col-span-2 flex justify-between gap-2">

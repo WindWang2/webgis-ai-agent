@@ -91,8 +91,11 @@ function sourceKey(source: PaneSource): string {
   return 'current';
 }
 
-function cacheKey(sessionId: string, source: PaneSource): string {
-  return `${sessionId}|${sourceKey(source)}`;
+function cacheKey(sessionId: string, source: PaneSource, ownerToken?: string | null): string {
+  // F424：缓存键必须含凭证身份 —— 匿名会话先无 token 挂载拿到 404/unavailable
+  // 后，owner token 随后到达时会落入新键重新拉取，不会永久复用失败缓存。
+  const tokenPart = ownerToken ? `tok:${ownerToken.length}:${ownerToken}` : 'anon';
+  return `${sessionId}|${tokenPart}|${sourceKey(source)}`;
 }
 
 function setEntry(key: string, state: ExternalPaneState, controller: AbortController, entryEpoch: number): void {
@@ -230,7 +233,7 @@ export function ensureExternalPane(
   ownerToken: string | null,
 ): ExternalPaneState {
   if (!sessionId || !source || source.kind === 'current') return EMPTY;
-  const key = cacheKey(sessionId, source);
+  const key = cacheKey(sessionId, source, ownerToken);
   const existing = cache.get(key);
   if (existing && existing.epoch === epoch) return existing.state;
 
@@ -341,9 +344,25 @@ export function ensureExternalPane(
   return loading;
 }
 
-export function getExternalPane(sessionId: string | null | undefined, source: PaneSource | undefined): ExternalPaneState {
+export function getExternalPane(
+  sessionId: string | null | undefined,
+  source: PaneSource | undefined,
+  ownerToken?: string | null,
+): ExternalPaneState {
   if (!sessionId || !source || source.kind === 'current') return EMPTY;
-  return cache.get(cacheKey(sessionId, source))?.state ?? EMPTY;
+  if (ownerToken !== undefined) {
+    return cache.get(cacheKey(sessionId, source, ownerToken))?.state ?? EMPTY;
+  }
+  // F424：未显式传 ownerToken 的旧调用方兼容 —— 在同 session+source 键中取最新
+  // 一项（cache 上限 MAX_SOURCES=8，遍历成本可忽略）。传了 token（含 null）的
+  // 调用方严格按凭证键读取，不会串用无 token 的失败缓存。
+  const prefix = `${sessionId}|`;
+  const suffix = `|${sourceKey(source)}`;
+  let latest: ExternalPaneState | undefined;
+  for (const [k, entry] of cache) {
+    if (k.startsWith(prefix) && k.endsWith(suffix)) latest = entry.state;
+  }
+  return latest ?? EMPTY;
 }
 
 export function externalPaneCacheSize(): number {

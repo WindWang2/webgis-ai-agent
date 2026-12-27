@@ -40,7 +40,7 @@ import {
   type ResourceBudgetLimits,
   type SceneResourceUsage,
 } from './resource-budget';
-import { fetchBinary, fetchJson, resolveUri, Scene3dResourceFailure } from './resource';
+import { fetchBinary, fetchExternalGltfBuffer, fetchJson, resolveUri, Scene3dResourceFailure } from './resource';
 import { recordSceneAssetStatus } from './status';
 import { parseTileset, TilesetParseError, type ParsedTileset, type TileNode } from './tiles3d/tileset';
 import { scheduleTiles } from './tiles3d/scheduler';
@@ -641,7 +641,9 @@ export class Scene3DManager {
         const buffer = await fetchBinary(baseUrl, { signal: mounted.controller.signal });
         if (mounted.generation !== generation) return;
         const parsed = await parseGltf(buffer, {
-          externalBufferLoader: (uri) => fetchBinary(uri, { signal: mounted.controller.signal }),
+          // F417：外部 buffer 相对 glTF 地址 resolve 并过白名单后带预算下载。
+          externalBufferLoader: (uri) =>
+            fetchExternalGltfBuffer(baseUrl, uri, { signal: mounted.controller.signal }),
         });
         if (mounted.generation !== generation) return;
         // 跨资产累计预算（M3）：先尝试逐出不可见 tile 腾挪，仍超限则

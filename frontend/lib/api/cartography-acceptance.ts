@@ -130,19 +130,24 @@ function base(sessionId: string): string {
 export function fetchAcceptance(
   sessionId: string,
   frameId = '',
+  ownerToken?: string | null,
 ): Promise<AcceptanceInspection> {
   const suffix = frameId ? `?frame_id=${encodeURIComponent(frameId)}` : '';
-  return apiFetch<AcceptanceInspection>(`${base(sessionId)}${suffix}`);
+  const url = `${base(sessionId)}${suffix}`;
+  if (!ownerToken) return apiFetch<AcceptanceInspection>(url);
+  return apiFetch<AcceptanceInspection>(url, { ownerToken });
 }
 
 /** 只读预检（不产文件 —— artifacts 恒空）。 */
 export function previewAcceptance(
   sessionId: string,
   formats: string[],
+  ownerToken?: string | null,
 ): Promise<PreviewCheckResult> {
   return apiFetch<PreviewCheckResult>(`${base(sessionId)}/preview-check`, {
     method: 'POST',
     body: { formats },
+    ownerToken: ownerToken ?? undefined,
   });
 }
 
@@ -152,12 +157,14 @@ export function verifyAcceptanceArtifact(
   format: 'png' | 'svg' | 'pdf',
   data: Blob,
   expectedRevision?: number,
+  ownerToken?: string | null,
 ): Promise<ArtifactVerificationResult> {
   return blobToBase64(data).then((dataB64) =>
     apiFetch<ArtifactVerificationResult>(
       `${base(sessionId)}/verify-artifact`,
       {
         method: 'POST',
+        ownerToken: ownerToken ?? undefined,
         body: {
           format,
           data_b64: dataB64,
@@ -188,10 +195,12 @@ export function diffAcceptanceReports(
   sessionId: string,
   before: AcceptanceReport,
   after: AcceptanceReport,
+  ownerToken?: string | null,
 ): Promise<AcceptanceDiffResult> {
   return apiFetch<AcceptanceDiffResult>(`${base(sessionId)}/diff`, {
     method: 'POST',
     body: { before, after },
+    ownerToken: ownerToken ?? undefined,
   });
 }
 
@@ -279,10 +288,15 @@ function remediationBase(sessionId: string): string {
 export function planRemediation(
   sessionId: string,
   findingIds: string[] = [],
+  ownerToken?: string | null,
 ): Promise<RemediationPlan> {
   return apiFetch<RemediationPlan>(
     `${remediationBase(sessionId)}/plan`,
-    { method: 'POST', body: { finding_ids: findingIds } },
+    {
+      method: 'POST',
+      body: { finding_ids: findingIds },
+      ownerToken: ownerToken ?? undefined,
+    },
   );
 }
 
@@ -291,10 +305,15 @@ export function previewRemediation(
   sessionId: string,
   planId: string,
   candidateIds: string[] = [],
+  ownerToken?: string | null,
 ): Promise<RemediationPreview> {
   return apiFetch<RemediationPreview>(
     `${remediationBase(sessionId)}/preview`,
-    { method: 'POST', body: { plan_id: planId, candidate_ids: candidateIds } },
+    {
+      method: 'POST',
+      body: { plan_id: planId, candidate_ids: candidateIds },
+      ownerToken: ownerToken ?? undefined,
+    },
   );
 }
 
@@ -306,12 +325,14 @@ export function applyRemediation(
     approved: boolean;
     candidateIds?: string[];
     expectedRevision?: number;
+    ownerToken?: string | null;
   },
 ): Promise<RemediationApplyReceipt> {
   return apiFetch<RemediationApplyReceipt>(
     `${remediationBase(sessionId)}/apply`,
     {
       method: 'POST',
+      ownerToken: options.ownerToken ?? undefined,
       body: {
         plan_id: planId,
         approved: options.approved,
@@ -331,9 +352,14 @@ export function rejectRemediation(
   sessionId: string,
   planId: string,
   reason = '',
+  ownerToken?: string | null,
 ): Promise<RemediationRejectReceipt> {
   return apiFetch<RemediationRejectReceipt>(
     `${remediationBase(sessionId)}/reject`,
-    { method: 'POST', body: { plan_id: planId, reason } },
+    {
+      method: 'POST',
+      body: { plan_id: planId, reason },
+      ownerToken: ownerToken ?? undefined,
+    },
   );
 }

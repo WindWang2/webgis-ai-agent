@@ -39,6 +39,7 @@ export const ASSET_TABS: Array<{ value: AssetTab; labelKey: string; icon: typeof
 export interface ProjectAssetsSectionProps {
   projectId: string;
   sessionId?: string | null;
+  ownerToken?: string | null;
   authed: boolean;
   tab: AssetTab;
   onTabChange: (tab: AssetTab) => void;
@@ -53,6 +54,7 @@ export interface ProjectAssetsSectionProps {
 export function ProjectAssetsSection({
   projectId,
   sessionId,
+  ownerToken,
   authed,
   tab,
   onTabChange,
@@ -122,7 +124,7 @@ export function ProjectAssetsSection({
             />
             {/* GOAL-20261128-03：证据绑定的成图验收（只读；与 Pi 工具同服务面）。 */}
             <div className="mt-3 border-t border-edge-subtle pt-3">
-              <AcceptancePanel sessionId={sessionId} />
+              <AcceptancePanel sessionId={sessionId} ownerToken={ownerToken} />
             </div>
           </>
         )}

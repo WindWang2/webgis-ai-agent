@@ -952,8 +952,9 @@ export function useSSEStream(options: UseSSEStreamOptions) {
         // 其排队 args，重试的 step_result 与重试的 args 配对。
         const tool = data.tool;
         if (typeof tool === 'string' && tool) {
+          const stepId = typeof data.step_id === 'string' ? data.step_id : undefined;
           useHudStore.getState().discardPendingToolArgs(tool);
-          markToolCallStatus(tool, 'failed', '已取消');
+          markToolCallStatus(tool, 'failed', '已取消', undefined, stepId);
         }
       } else if (event.event === 'task_cancelled') {
         // #466: 抢占取消的 task 不再发 step_result/step_cancelled —— 清空

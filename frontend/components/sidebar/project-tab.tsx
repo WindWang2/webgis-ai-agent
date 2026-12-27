@@ -50,7 +50,7 @@ const TemplateGallery = dynamic(
   { ssr: false },
 );
 
-export function ProjectTab({ sessionId }: { sessionId?: string | null } = {}) {
+export function ProjectTab({ sessionId, ownerToken }: { sessionId?: string | null; ownerToken?: string | null } = {}) {
   const t = useT();
   const uid = useId();
   const [newProjName, setNewProjName] = useState('');
@@ -211,6 +211,7 @@ export function ProjectTab({ sessionId }: { sessionId?: string | null } = {}) {
                 {ws.selectedProjectId && <ProjectAssetsSection
                   projectId={ws.selectedProjectId}
                   sessionId={sessionId}
+                  ownerToken={ownerToken}
                   authed={Boolean(authUser)}
                   tab={assetsTab}
                   onTabChange={setAssetsTab}

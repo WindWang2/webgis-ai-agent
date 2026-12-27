@@ -62,6 +62,7 @@ export interface MapSpecToSvgOptions {
 }
 
 import { computeOversampleBoost, resolveOversampledTileGrid, mercY } from "../map-kit/oversample";
+import { minimalLongitudeArc } from "../map-kit/longitude-arc";
 import {
   measureLabelLayout, wrapLabelMultilingual, wrapLabelTextLayout, type Box,
 } from "@/lib/label-geometry";
@@ -876,6 +877,7 @@ function compileMapSpecToSvgBody(
     maxX = -Infinity,
     minY = Infinity,
     maxY = -Infinity;
+  const extentLons: number[] = [];
 
   const sources = (mapspec?.sources ?? {}) as Record<string, unknown>;
   const renderedSourceIds = new Set(((mapspec.layers ?? []) as MapSpecLayer[]).filter((layer) => {
@@ -908,6 +910,7 @@ function compileMapSpecToSvgBody(
           maxX = Math.max(maxX, c[0]);
           minY = Math.min(minY, c[1]);
           maxY = Math.max(maxY, c[1]);
+          extentLons.push(c[0]);
         } else if (Array.isArray(c)) {
           c.forEach(extractCoords);
         }
@@ -931,6 +934,16 @@ function compileMapSpecToSvgBody(
     maxY = 80;
   }
 
+  // F419：跨反子午线聚簇使用最小经度弧作为经度范围（east 未展开可 > 180°），
+  // 避免全局 min/max 把 179°/-179° 拉成 358° 宽框压缩到画布两端。
+  let wrapLon = false;
+  const lonArc = minimalLongitudeArc(extentLons);
+  if (lonArc && lonArc.crossesAntimeridian) {
+    minX = lonArc.west;
+    maxX = lonArc.east;
+    wrapLon = true;
+  }
+
   const rangeX = maxX - minX || 1.0;
 
   const mercMinY = mercY(minY);
@@ -947,7 +960,8 @@ function compileMapSpecToSvgBody(
     let [lon, lat] = coord || [0, 0];
     if (typeof lon !== "number" || !Number.isFinite(lon)) lon = 0;
     if (typeof lat !== "number" || !Number.isFinite(lat)) lat = 0;
-    let px = scaledPadding + ((lon - minX) / rangeX) * (scaledWidth - scaledPadding * 2);
+    const relX = wrapLon ? (((lon - minX) % 360) + 360) % 360 : (lon - minX);
+    let px = scaledPadding + (relX / rangeX) * (scaledWidth - scaledPadding * 2);
     const normY = (mercY(lat) - mercMinY) / rangeMercY;
     let py = scaledHeight - scaledPadding - normY * (scaledHeight - scaledPadding * 2);
     if (!Number.isFinite(px)) px = 0;
@@ -1152,7 +1166,8 @@ function compileMapSpecToSvgBody(
       if (tileUrl) {
         const zoomBoost = computeOversampleBoost(targetDpi);
         const tileItems = resolveOversampledTileGrid({
-          bounds: [minX, minY, maxX, maxY],
+          // oversample 支持 west > east 跨线展开（rawMaxLon < minLon → +360）
+          bounds: wrapLon ? [minX, minY, maxX - 360, maxY] : [minX, minY, maxX, maxY],
           width: scaledWidth,
           height: scaledHeight,
           padding: scaledPadding,

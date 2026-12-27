@@ -103,6 +103,7 @@
     "linkRevoked": "Link revoked",
     "revoked": "Publication revoked",
     "revokeFailed": "Revoke failed",
+    "repreviewRequired": "Layer or field selection changed; the previewed plan is stale. Generate a new preview before creating a draft or publishing.",
     "copy": "Copy"
   }
 }
