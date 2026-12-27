@@ -94,6 +94,7 @@ class MultiCriteriaDecisionEngine:
             all_alts.update(c_dict.keys())
 
         # Vector normalization per criterion
+        clean_vals_by_cid: Dict[str, Dict[str, Optional[float]]] = {}
         v_matrix: Dict[str, Dict[str, float]] = {}  # {cid: {alt_id: weighted_normalized}}
         v_plus: Dict[str, float] = {}   # Positive ideal solution
         v_minus: Dict[str, float] = {}  # Negative ideal solution
@@ -103,8 +104,19 @@ class MultiCriteriaDecisionEngine:
             w = weights.get(cid, 0.0)
             alt_vals = raw_matrix.get(cid, {})
 
-            # Calculate vector denominator: sqrt(sum(x^2)) across valid values
-            valid_vals = [v for v in alt_vals.values() if v is not None and not math.isnan(v)]
+            # Calculate vector denominator: sqrt(sum(x^2)) across valid values (strictly finite only)
+            def _finite_or_none(x: Optional[float]) -> Optional[float]:
+                if x is None:
+                    return None
+                try:
+                    fx = float(x)
+                except (TypeError, ValueError, OverflowError):
+                    return None
+                return fx if math.isfinite(fx) else None
+
+            clean_vals = {aid: _finite_or_none(v) for aid, v in alt_vals.items()}
+            clean_vals_by_cid[cid] = clean_vals
+            valid_vals = [v for v in clean_vals.values() if v is not None]
             denom = math.sqrt(sum(v * v for v in valid_vals)) if valid_vals else 0.0
 
             if crit.direction == CriterionDirection.TARGET:
@@ -115,7 +127,7 @@ class MultiCriteriaDecisionEngine:
                 )
                 dev_vals = {
                     alt_id: abs(raw_v - target_val) if (raw_v is not None and not math.isnan(raw_v)) else None
-                    for alt_id, raw_v in alt_vals.items()
+                    for alt_id, raw_v in clean_vals.items()
                 }
                 valid_devs = [v for v in dev_vals.values() if v is not None]
                 denom = math.sqrt(sum(v * v for v in valid_devs)) if valid_devs else 0.0
@@ -131,7 +143,7 @@ class MultiCriteriaDecisionEngine:
                         norm_v = dev_v / denom
                     weighted_v = norm_v * w
                     v_matrix[cid][alt_id] = weighted_v
-                    raw = alt_vals.get(alt_id)
+                    raw = clean_vals.get(alt_id)
                     if feasible_mask.get(alt_id, True) and raw is not None and math.isfinite(raw):
                         col_weighted.append(weighted_v)
 
@@ -158,7 +170,7 @@ class MultiCriteriaDecisionEngine:
                         return val - r_max
                     return 0.0
 
-                dev_vals = {alt_id: _range_dev(alt_vals.get(alt_id)) for alt_id in all_alts}
+                dev_vals = {alt_id: _range_dev(clean_vals.get(alt_id)) for alt_id in all_alts}
                 valid_devs = [v for v in dev_vals.values() if v is not None]
                 denom = math.sqrt(sum(v * v for v in valid_devs)) if valid_devs else 0.0
 
@@ -173,7 +185,7 @@ class MultiCriteriaDecisionEngine:
                         norm_v = dev_v / denom
                     weighted_v = norm_v * w
                     v_matrix[cid][alt_id] = weighted_v
-                    raw = alt_vals.get(alt_id)
+                    raw = clean_vals.get(alt_id)
                     if feasible_mask.get(alt_id, True) and raw is not None and math.isfinite(raw):
                         col_weighted.append(weighted_v)
 
@@ -190,14 +202,14 @@ class MultiCriteriaDecisionEngine:
                 col_weighted = []
 
                 for alt_id in all_alts:
-                    raw_v = alt_vals.get(alt_id)
+                    raw_v = clean_vals.get(alt_id)
                     if raw_v is None or denom == 0.0:
                         norm_v = 0.0
                     else:
                         norm_v = raw_v / denom
                     weighted_v = norm_v * w
                     v_matrix[cid][alt_id] = weighted_v
-                    raw = alt_vals.get(alt_id)
+                    raw = clean_vals.get(alt_id)
                     if feasible_mask.get(alt_id, True) and raw is not None and math.isfinite(raw):
                         col_weighted.append(weighted_v)
 
@@ -213,14 +225,14 @@ class MultiCriteriaDecisionEngine:
                 col_weighted = []
 
                 for alt_id in all_alts:
-                    raw_v = alt_vals.get(alt_id)
+                    raw_v = clean_vals.get(alt_id)
                     if raw_v is None or denom == 0.0:
                         norm_v = 0.0
                     else:
                         norm_v = raw_v / denom
                     weighted_v = norm_v * w
                     v_matrix[cid][alt_id] = weighted_v
-                    raw = alt_vals.get(alt_id)
+                    raw = clean_vals.get(alt_id)
                     if feasible_mask.get(alt_id, True) and raw is not None and math.isfinite(raw):
                         col_weighted.append(weighted_v)
 
@@ -244,7 +256,7 @@ class MultiCriteriaDecisionEngine:
             missing_fail_closed = False
             for crit in criteria:
                 cid = crit.id
-                raw = raw_matrix.get(cid, {}).get(alt_id)
+                raw = clean_vals_by_cid.get(cid, {}).get(alt_id)
                 if raw is None or not math.isfinite(raw):
                     if crit.missing_policy == MissingPolicy.FAIL_CLOSED:
                         missing_fail_closed = True

@@ -242,6 +242,7 @@ def plan_from_data(
                     "start": b_start_iso, "end": b_end_iso,
                     "time_field": probe.time_field,
                     "time_representation": probe.representation,
+                    "time_format_hint": probe.format_hint or None,
                     "granularity": probe.granularity,
                     "timezone": "UTC",
                     "layer_id": layer_id,
@@ -413,7 +414,8 @@ def _bucket_lo(start_iso: str, probe: Any) -> Any:
     )
 
     return normalize_boundary_value(
-        start_iso, probe.representation, probe.granularity, "UTC")
+        start_iso, probe.representation, probe.granularity, "UTC",
+        getattr(probe, "format_hint", "") or "")
 
 
 def _bucket_hi(end_iso: str, probe: Any) -> Any:
@@ -422,7 +424,8 @@ def _bucket_hi(end_iso: str, probe: Any) -> Any:
     )
 
     return normalize_boundary_value(
-        end_iso, probe.representation, probe.granularity, "UTC")
+        end_iso, probe.representation, probe.granularity, "UTC",
+        getattr(probe, "format_hint", "") or "")
 
 
 # ── bind / update / unbind / status。─────────────────────────────────────

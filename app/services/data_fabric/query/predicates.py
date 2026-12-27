@@ -60,10 +60,26 @@ def bbox_crosses_antimeridian(bbox: Sequence[float]) -> bool:
 def split_antimeridian_bbox(bbox: Sequence[float]) -> List[List[float]]:
     """把跨反子午线 bbox 拆分为两个西侧/东侧框（供 OR 编译）。"""
     minx, miny, maxx, maxy = bbox
-    return [
-        [minx, miny, 180.0, maxy],
-        [-180.0, miny, maxx, maxy],
-    ]
+    if minx > maxx:
+        return [
+            [minx, miny, 180.0, maxy],
+            [-180.0, miny, maxx, maxy],
+        ]
+    return [[minx, miny, maxx, maxy]]
+
+
+def bbox_intersects_bounds(bounds: Sequence[float], query_bbox: Sequence[float]) -> bool:
+    """要素/行组包围盒 ``bounds`` 是否与查询 ``query_bbox`` 相交。
+
+    跨反子午线查询框（minx > maxx）拆成 ``[minx, 180]`` 与 ``[-180, maxx]`` 两段做 OR，
+    与 SQL/CQL 拆分语义一致；普通框保持闭区间相交判定。
+    """
+    minx, miny, maxx, maxy = query_bbox
+    if not (bounds[1] <= maxy and bounds[3] >= miny):
+        return False
+    if minx > maxx:
+        return (bounds[2] >= minx and bounds[0] <= 180.0) or (bounds[2] >= -180.0 and bounds[0] <= maxx)
+    return bounds[0] <= maxx and bounds[2] >= minx
 
 
 # ── 属性谓词 ────────────────────────────────────────────────────────────────

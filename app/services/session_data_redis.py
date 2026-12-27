@@ -355,7 +355,7 @@ class RedisSessionStore(BaseSessionStore):
         V3 Performance: computes and stores descriptor metadata alongside data
         in a sibling Redis key. This eliminates per-request 100k-feature scans.
         """
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         ref_id = f"ref:{prefix}-{uuid.uuid4().hex[:16]}"
         data_key = self._data_key(session_id, ref_id)
         order_key = self._refs_order_key(session_id)
@@ -388,7 +388,7 @@ class RedisSessionStore(BaseSessionStore):
                 # Insert first. Evicting before the write used to delete live refs
                 # and then return an unavailable sentinel if the insert pipeline
                 # hit RedisError — silent data loss at capacity.
-                async with self._r.pipeline() as pipe:
+                async with redis_client.pipeline() as pipe:
                     from app.services.session_control_refs import is_control_ref
                     if is_control_ref(ref_id):
                         from app.services.session_control_budget import prepare_redis_write, queue_redis_evictions
@@ -447,7 +447,7 @@ class RedisSessionStore(BaseSessionStore):
 
             if is_control_ref(ref_id):
                 return ref_id
-            ordered = await self._r.zrange(order_key, 0, -1, withscores=True)
+            ordered = await redis_client.zrange(order_key, 0, -1, withscores=True)
             eligible = [(member, score) for member, score in ordered
                         if not is_control_ref(member.decode() if isinstance(member, bytes) else member)]
             if len(eligible) > self.capacity:
@@ -466,7 +466,7 @@ class RedisSessionStore(BaseSessionStore):
                 if old_refs:
                     # #618-7: 一次 HMGET 取全部待驱逐 ref 的 alias（resolve_aliases
                     # 同款批量模式），替代逐 ref 串行 HGET。
-                    alias_values = await self._r.hmget(self._refs_key(session_id), old_refs)
+                    alias_values = await redis_client.hmget(self._refs_key(session_id), old_refs)
                     aliases = {
                         ref: (al.decode() if isinstance(al, bytes) else al)
                         for ref, al in zip(old_refs, alias_values)
@@ -502,7 +502,7 @@ class RedisSessionStore(BaseSessionStore):
 
         Returns True on success, False if Redis is unavailable (caller degrades).
         """
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         data_key = self._data_key(session_id, ref_id)
         # P1 (#521): same as store() — checkpoint rollback overwrites
         # multi-MB materialized blobs per ref; serializing inline would block
@@ -528,7 +528,7 @@ class RedisSessionStore(BaseSessionStore):
             if _attempt:
                 await asyncio.sleep(0.01 * _attempt + random.randrange(100) / 10000)
             try:
-                async with self._r.pipeline() as pipe:
+                async with redis_client.pipeline() as pipe:
                     await pipe.watch(data_key, self._ref_digests_key(session_id))
                     if not await pipe.exists(data_key):
                         await pipe.unwatch()
@@ -603,9 +603,9 @@ class RedisSessionStore(BaseSessionStore):
 
         F22：alias 写入失败不应杀死整个 chat turn（审计 C3 同款隔离）。
         """
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         try:
-            async with self._r.pipeline() as pipe:
+            async with redis_client.pipeline() as pipe:
                 pipe.hset(self._aliases_key(session_id), alias, ref_id)
                 pipe.hset(self._refs_key(session_id), ref_id, alias)
                 self._refresh_session_ttl(pipe, session_id)  # #730: per-ref payload TTL refresh dropped — reads (get/ref_exists) already refresh, this fanout was O(refs) per write
@@ -633,9 +633,9 @@ class RedisSessionStore(BaseSessionStore):
         """
         if not strings:
             return {}
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         try:
-            ref_ids = await self._r.hmget(self._aliases_key(session_id), strings)
+            ref_ids = await redis_client.hmget(self._aliases_key(session_id), strings)
         except aioredis.RedisError as e:
             logger.warning(
                 "Redis resolve_aliases failed for session %s: %s — returning identity map",
@@ -665,10 +665,11 @@ class RedisSessionStore(BaseSessionStore):
         以 ``min(own_epoch, fetch_epoch)`` 入缓存：取回早于本线程 epoch 的
         结果必然对不上当前 epoch → put_if_current 拒收。
         """
+        redis_client = await self._ensure_connected()
         from app.services.ref_payload_cache import ref_payload_cache
 
         fetch_epoch = ref_payload_cache.current_epoch(session_id, ref_id)
-        raw = await self._r.get(data_key)
+        raw = await redis_client.get(data_key)
         if raw is None:
             return None
         raw_str = raw.decode() if isinstance(raw, bytes) else raw
@@ -699,6 +700,7 @@ class RedisSessionStore(BaseSessionStore):
         复用时还会拿到绑定旧 loop 的 client。与兄弟方法（get/store/...）
         对齐：入口取连接，alias 解析走在返回 client 上。
         """
+        redis_client = await self._ensure_connected()
         from app.services.ref_payload_cache import ref_payload_cache
         try:
             client = await self._ensure_connected()
@@ -731,7 +733,7 @@ class RedisSessionStore(BaseSessionStore):
 
             # Best-effort TTL/recency 刷新（仅 miss 路径；失败不转为 miss）。
             try:
-                async with self._r.pipeline(transaction=True) as pipe:
+                async with redis_client.pipeline(transaction=True) as pipe:
                     await pipe.watch(data_key)
                     if not await pipe.exists(data_key):
                         # #2203：pipe.reset() 是协程必须 await；data key 在
@@ -764,16 +766,16 @@ class RedisSessionStore(BaseSessionStore):
 
         审计 C3：同 store —— Redis 抖动不能杀死整个 chat turn。
         """
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         try:
-            ref_id = await self._r.hget(self._aliases_key(session_id), ref_id_or_alias)
+            ref_id = await redis_client.hget(self._aliases_key(session_id), ref_id_or_alias)
             if ref_id is not None:
                 ref_id = ref_id.decode() if isinstance(ref_id, bytes) else ref_id
             else:
                 ref_id = ref_id_or_alias
 
             data_key = self._data_key(session_id, ref_id)
-            raw = await self._r.get(data_key)
+            raw = await redis_client.get(data_key)
             if raw is None:
                 return None
 
@@ -783,7 +785,7 @@ class RedisSessionStore(BaseSessionStore):
             # and returned None on a refresh hiccup — live data looked deleted
             # during Redis jitter).
             try:
-                async with self._r.pipeline(transaction=True) as pipe:
+                async with redis_client.pipeline(transaction=True) as pipe:
                     # CONC-F6: gate the recency bump on the data key still
                     # existing. An unguarded zadd raced store()-side eviction
                     # (which zrems the ref after deleting its data key) and
@@ -825,6 +827,13 @@ class RedisSessionStore(BaseSessionStore):
                 session_id, ref_id_or_alias, e,
             )
             return None
+        except RuntimeError as e:
+            # 兜底防御（如 loop 已关闭）：按 cache-miss 降级而非向调用方抛 500
+            logger.warning(
+                "Redis get runtime error for session %s ref %s: %s — returning cache-miss",
+                session_id, ref_id_or_alias, e,
+            )
+            return None
 
     # P2-1: get_ref_data was a byte-identical override of
     # BaseSessionStore.get_ref_data and has been removed. The inherited Base
@@ -834,13 +843,13 @@ class RedisSessionStore(BaseSessionStore):
     async def list_refs(self, session_id: str) -> dict[str, str]:
         """读路径 cache-miss 语义：Redis 不可达时返回空表，不抛（F22）。
         本方法在每次 tool dispatch 上运行（chat/registry.py）。"""
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         try:
-            ref_ids_bytes = await self._r.zrange(self._refs_order_key(session_id), 0, -1)
+            ref_ids_bytes = await redis_client.zrange(self._refs_order_key(session_id), 0, -1)
             if not ref_ids_bytes:
                 return {}
             ref_ids = [r.decode() if isinstance(r, bytes) else r for r in ref_ids_bytes]
-            raw_refs = await self._r.hgetall(self._refs_key(session_id))
+            raw_refs = await redis_client.hgetall(self._refs_key(session_id))
             ref_to_alias = {
                 (k.decode() if isinstance(k, bytes) else k): (v.decode() if isinstance(v, bytes) else v)
                 for k, v in raw_refs.items()
@@ -861,9 +870,10 @@ class RedisSessionStore(BaseSessionStore):
         ≤4h：清扫空转、活跃计数失真）。删除路径写完 tombstone 后定向摘除。
         best-effort —— 失败只影响清理效率，不影响正确性。
         """
+        redis_client = await self._ensure_connected()
         try:
-            await self._ensure_connected()
-            async with self._r.pipeline(transaction=False) as pipe:
+            redis_client = await self._ensure_connected()
+            async with redis_client.pipeline(transaction=False) as pipe:
                 pipe.srem(self._active_key(), session_id)
                 pipe.zrem(self._activity_key(), session_id)
                 await pipe.execute()
@@ -882,7 +892,7 @@ class RedisSessionStore(BaseSessionStore):
         """
         if not fields:
             return True
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         payloads: dict[str, str] = {}
         for key, value in fields.items():
             try:
@@ -897,7 +907,7 @@ class RedisSessionStore(BaseSessionStore):
                 return False
         state_key = self._state_key(session_id)
         try:
-            async with self._r.pipeline(transaction=True) as pipe:
+            async with redis_client.pipeline(transaction=True) as pipe:
                 pipe.hsetnx(
                     state_key,
                     "_started_at",
@@ -941,7 +951,7 @@ class RedisSessionStore(BaseSessionStore):
         """
         if not fields and layer_op is None:
             return True
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         state_key = self._state_key(session_id)
         # v2(review 5/6-A4)：fields 预序列化在 WATCH 窗口外 —— 大 mapspec 的
         # dumps（~10ms 级）此前持窗口，WS 感知写并发时 3 次重试的碰撞概率
@@ -966,7 +976,7 @@ class RedisSessionStore(BaseSessionStore):
                 # 小退避 + 抖动：削平 WS 写风暴下的连续碰撞。
                 await asyncio.sleep(0.01 * _attempt + (random.randrange(100)) / 10000)
             try:
-                async with self._r.pipeline(transaction=True) as pipe:
+                async with redis_client.pipeline(transaction=True) as pipe:
                     await pipe.watch(state_key)
                     if fields:
                         observed: dict[str, Any] = {}
@@ -1041,7 +1051,7 @@ class RedisSessionStore(BaseSessionStore):
         return False
 
     async def set_map_state(self, session_id: str, key: str, value: Any, seq: Optional[int] = None) -> bool:
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         # P1 (#521): serialize off the event loop (same as store()). The map_state
         # entry points are client-controlled and only capped at the DTO layer, so
         # a multi-MB value must not stall the loop for the whole dump.
@@ -1059,7 +1069,7 @@ class RedisSessionStore(BaseSessionStore):
         state_key = self._state_key(session_id)
         for attempt in range(3):
             try:
-                async with self._r.pipeline(transaction=True) as pipe:
+                async with redis_client.pipeline(transaction=True) as pipe:
                     await pipe.watch(state_key)
                     stored_raw = await pipe.hget(state_key, f"_{key}_seq")
                     stored_seq = int(stored_raw) if stored_raw is not None else 0
@@ -1105,9 +1115,9 @@ class RedisSessionStore(BaseSessionStore):
 
     async def get_started_at(self, session_id: str) -> Optional[str]:
         """读路径 cache-miss 语义：Redis 不可达时返回 None，不抛（F22）。"""
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         try:
-            raw = await self._r.hget(self._state_key(session_id), "_started_at")
+            raw = await redis_client.hget(self._state_key(session_id), "_started_at")
         except aioredis.RedisError as e:
             logger.warning(
                 "Redis get_started_at failed for session %s: %s — returning None",
@@ -1143,6 +1153,7 @@ class RedisSessionStore(BaseSessionStore):
         # L1 hot read — a single chat turn reads map_state several times
         # (context_builder + ws_service + tool dispatch). Avoid repeated Redis
         # HGETALL round-trips for the same session within L1_TTL_SECONDS.
+        redis_client = await self._ensure_connected()
         cached_raw = self._l1_get(session_id, "map_state")
         if cached_raw is not None:
             # #749: every reader must get its own object tree — the L1 entry
@@ -1157,8 +1168,8 @@ class RedisSessionStore(BaseSessionStore):
         # map_state (cache-miss semantics) — never a 500 on every chat
         # request. Same RedisError isolation as every sibling read.
         try:
-            await self._ensure_connected()
-            raw = await self._r.hgetall(self._state_key(session_id))
+            redis_client = await self._ensure_connected()
+            raw = await redis_client.hgetall(self._state_key(session_id))
         except aioredis.RedisError as e:
             logger.warning(
                 "Redis get_map_state failed for session %s: %s — returning empty state",
@@ -1204,9 +1215,10 @@ class RedisSessionStore(BaseSessionStore):
         解码（与 get_map_state 的 per-field 语义一致）；缺失或不可解析返回
         None。
         """
+        redis_client = await self._ensure_connected()
         try:
-            await self._ensure_connected()
-            v = await self._r.hget(self._state_key(session_id), field)
+            redis_client = await self._ensure_connected()
+            v = await redis_client.hget(self._state_key(session_id), field)
         except aioredis.RedisError as e:
             logger.warning(
                 "Redis get_state_field(%s) failed for %s: %s — treating as miss",
@@ -1232,9 +1244,10 @@ class RedisSessionStore(BaseSessionStore):
         供 MapSpecStore.save_mapspec 的 no-op 快比较核对 Redis 侧状态；
         字段由 set_map_spec_fingerprint 以 JSON 字符串写入。
         """
+        redis_client = await self._ensure_connected()
         try:
-            await self._ensure_connected()
-            v = await self._r.hget(self._state_key(session_id), "_mapspec_fp")
+            redis_client = await self._ensure_connected()
+            v = await redis_client.hget(self._state_key(session_id), "_mapspec_fp")
         except aioredis.RedisError as e:
             logger.warning(
                 "Redis get_map_spec_fingerprint failed for %s: %s — treating as miss",
@@ -1251,9 +1264,10 @@ class RedisSessionStore(BaseSessionStore):
 
     async def set_map_spec_fingerprint(self, session_id: str, fingerprint: str) -> None:
         """#687：定向写 mapspec 指纹字段（小字符串，序列化成本可忽略）。"""
+        redis_client = await self._ensure_connected()
         try:
-            await self._ensure_connected()
-            async with self._r.pipeline() as pipe:
+            redis_client = await self._ensure_connected()
+            async with redis_client.pipeline() as pipe:
                 pipe.hset(self._state_key(session_id), "_mapspec_fp", json.dumps(fingerprint))
                 self._refresh_session_ttl(pipe, session_id)
                 await pipe.execute()
@@ -1271,11 +1285,11 @@ class RedisSessionStore(BaseSessionStore):
         之前两个并发 update_layer_in_state 都读旧 layers list，后写的覆盖先写的。
         WATCH state key + retry 3 次；超出则放弃（log warning，不抛）。
         """
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         state_key = self._state_key(session_id)
         for attempt in range(3):
             try:
-                async with self._r.pipeline(transaction=True) as pipe:
+                async with redis_client.pipeline(transaction=True) as pipe:
                     await pipe.watch(state_key)
                     # 读当前 layers。json.loads 接受 str 或 bytes，无需区分类型
                     # （BUG-05：旧 isinstance 嵌套冗余且脆弱）。
@@ -1335,11 +1349,11 @@ class RedisSessionStore(BaseSessionStore):
 
     async def remove_layer_from_state(self, session_id: str, layer_id: str) -> bool:
         """审计 M11：同 update_layer_in_state，用 WATCH/MULTI 防并发覆盖。"""
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         state_key = self._state_key(session_id)
         for attempt in range(3):
             try:
-                async with self._r.pipeline(transaction=True) as pipe:
+                async with redis_client.pipeline(transaction=True) as pipe:
                     await pipe.watch(state_key)
                     raw_layers = await pipe.hget(state_key, "layers")
                     if raw_layers is not None:
@@ -1387,7 +1401,7 @@ class RedisSessionStore(BaseSessionStore):
         审计 C3：append_event 失败不应阻断主流程 —— 事件日志仅用于 [环境感知]
         的上下文注入和前端 SSE 回放，缺一条不会破坏正确性。
         """
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         # P1 (#521): tool-result event payloads can be large; serialize off-loop.
         entry = await asyncio.to_thread(
             json.dumps,
@@ -1395,7 +1409,7 @@ class RedisSessionStore(BaseSessionStore):
             ensure_ascii=False,
         )
         try:
-            async with self._r.pipeline() as pipe:
+            async with redis_client.pipeline() as pipe:
                 key = self._events_key(session_id)
                 # rpush 保持与 memory (deque.append) 相同的"最旧在前"时序。
                 # 消费方按 [-3:]/[-5:] 从尾部切片，所以"最旧在前"才能拿到最新 N 条；
@@ -1420,9 +1434,9 @@ class RedisSessionStore(BaseSessionStore):
 
     async def get_event_log(self, session_id: str) -> list[dict]:
         """读路径 cache-miss 语义：Redis 不可达时返回空列表，不抛（F22）。"""
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         try:
-            raw_list = await self._r.lrange(self._events_key(session_id), 0, -1)
+            raw_list = await redis_client.lrange(self._events_key(session_id), 0, -1)
         except aioredis.RedisError as e:
             logger.warning(
                 "Redis get_event_log failed for session %s: %s — returning empty",
@@ -1444,14 +1458,14 @@ class RedisSessionStore(BaseSessionStore):
         action_id = str(event.get("action_id") or "")
         if not action_id:
             return False
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         actions_key = self._map_actions_key(session_id)
         order_key = self._map_actions_order_key(session_id)
         # P1 (#521): ACK payloads are bounded but serialize off-loop for consistency.
         payload = await asyncio.to_thread(json.dumps, event, ensure_ascii=False)
         for attempt in range(3):
             try:
-                async with self._r.pipeline(transaction=True) as pipe:
+                async with redis_client.pipeline(transaction=True) as pipe:
                     await pipe.watch(actions_key, order_key)
                     if await pipe.hexists(actions_key, action_id):
                         return False  # duplicate — 首达终态获胜
@@ -1557,7 +1571,7 @@ return results
         """#1081: 单 Lua 脚本落整批 ACK（1 RTT，锁持有时长 ~250ms→~5ms 网络化）。"""
         if not events:
             return []
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         prepared: list[tuple[str, str]] = []
         for ev in events:
             action_id = str((ev or {}).get("action_id") or "")
@@ -1592,9 +1606,17 @@ return results
             # v2(audit P5)：EVALSHA（register_script 缓存 Script 对象）——
             # 每批 ~1.5KB 脚本体不再随请求传输；NOSCRIPT 时 redis-py 自动
             # 回退 EVAL。
-            if self._ack_batch_script is None:
-                self._ack_batch_script = self._r.register_script(self._ACK_BATCH_LUA)
-            results = await self._ack_batch_script(keys=keys, args=args)
+            # Script 对象内部绑定创建时的 client（含 loop），故按 loop 隔离缓存，
+            # 避免跨 loop 驱动已关闭/其他 loop 的连接池（F349）。
+            scripts = getattr(self, "_ack_batch_scripts", None)
+            if scripts is None:
+                scripts = self._ack_batch_scripts = {}
+            _loop = asyncio.get_running_loop()
+            script = scripts.get(_loop)
+            if script is None:
+                script = redis_client.register_script(self._ACK_BATCH_LUA)
+                scripts[_loop] = script
+            results = await script(keys=keys, args=args)
             return [
                 r.decode() if isinstance(r, bytes) else str(r) for r in results
             ]
@@ -1608,13 +1630,13 @@ return results
 
     async def get_map_action_events(self, session_id: str) -> list[dict]:
         """返回该 session 当前全部地图动作 ACK（按到达顺序，与 memory 后端一致）。"""
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         try:
-            raw_ids = await self._r.zrange(self._map_actions_order_key(session_id), 0, -1)
+            raw_ids = await redis_client.zrange(self._map_actions_order_key(session_id), 0, -1)
             if not raw_ids:
                 return []
             action_ids = [r.decode() if isinstance(r, bytes) else r for r in raw_ids]
-            values = await self._r.hmget(self._map_actions_key(session_id), action_ids)
+            values = await redis_client.hmget(self._map_actions_key(session_id), action_ids)
             return _decode_json_objects(values, source="map action events")
         except aioredis.RedisError as e:
             logger.warning(
@@ -1639,8 +1661,8 @@ return results
                 self._parse_metadata_bundle_sync, cached[0], cached[1],
                 cached[2], cached[3],
             )
-        await self._ensure_connected()
-        async with self._r.pipeline() as pipe:
+        redis_client = await self._ensure_connected()
+        async with redis_client.pipeline() as pipe:
             pipe.hgetall(self._state_key(session_id))
             pipe.zrange(self._refs_order_key(session_id), 0, -1)
             pipe.hgetall(self._refs_key(session_id))
@@ -1713,9 +1735,10 @@ return results
     async def set_session_clearing(self, session_id: str, ttl_s: int = 30) -> None:
         """#750: cross-replica clearing marker — an in-flight turn on another
         pod checks this before writing messages for the session."""
+        redis_client = await self._ensure_connected()
         try:
-            await self._ensure_connected()
-            await self._r.set(self._clearing_key(session_id), "1", ex=ttl_s)
+            redis_client = await self._ensure_connected()
+            await redis_client.set(self._clearing_key(session_id), "1", ex=ttl_s)
         except aioredis.RedisError as e:
             logger.warning(
                 "set_session_clearing failed for %s: %s (pod-local suppression only)",
@@ -1731,9 +1754,10 @@ return results
             logger.warning("unset_session_clearing failed for %s: %s", session_id, exc)
 
     async def is_session_clearing(self, session_id: str) -> bool:
+        redis_client = await self._ensure_connected()
         try:
-            await self._ensure_connected()
-            return bool(await self._r.exists(self._clearing_key(session_id)))
+            redis_client = await self._ensure_connected()
+            return bool(await redis_client.exists(self._clearing_key(session_id)))
         except aioredis.RedisError:
             return False  # degrade to pod-local semantics
 
@@ -1741,11 +1765,12 @@ return results
         """#752: RedisError isolation like every sibling method — a Redis
         blip on session DELETE previously raised (500 on an idempotent-ish
         operation) and aborted the rest of the idle-eviction list."""
+        redis_client = await self._ensure_connected()
         try:
-            await self._ensure_connected()
+            redis_client = await self._ensure_connected()
             index_key = self._index_key(session_id)
-            ref_ids = await self._r.smembers(index_key)
-            async with self._r.pipeline() as pipe:
+            ref_ids = await redis_client.smembers(index_key)
+            async with redis_client.pipeline() as pipe:
                 for ref_bytes in ref_ids:
                     ref_id = ref_bytes.decode() if isinstance(ref_bytes, bytes) else ref_bytes
                     pipe.delete(self._data_key(session_id, ref_id))
@@ -1801,9 +1826,10 @@ return results
         Redis 不可达时返回 True（按"仍活跃"处理）—— 宁可漏回收也不误删
         活会话的磁盘状态。
         """
+        redis_client = await self._ensure_connected()
         try:
-            await self._ensure_connected()
-            return bool(await self._r.sismember(self._active_key(), session_id))
+            redis_client = await self._ensure_connected()
+            return bool(await redis_client.sismember(self._active_key(), session_id))
         except Exception as e:  # noqa: BLE001
             logger.warning("is_session_active(%s) failed (%s) — assuming active", session_id, e)
             return True
@@ -1853,9 +1879,10 @@ return results
         WatchError（并发 zadd 改写 refs_order）重试一次；再失败返回空表
         （放弃本轮淘汰，容量由下一次 store 收敛），日志明示。
         """
+        redis_client = await self._ensure_connected()
         for _attempt in range(2):
             try:
-                async with self._r.pipeline(transaction=True) as pipe:
+                async with redis_client.pipeline(transaction=True) as pipe:
                     await pipe.watch(order_key)
                     live = await pipe.zrange(order_key, 0, -1, withscores=True)
                     live_scores = {
@@ -1889,8 +1916,9 @@ return results
 
     async def _stamp_content_revision(self, session_id: str, ref_id: str, d: dict) -> dict:
         """V5-E: write the authoritative content_revision into a descriptor dict."""
+        redis_client = await self._ensure_connected()
         try:
-            rev = await self._r.hget(self._ref_revisions_key(session_id), ref_id)
+            rev = await redis_client.hget(self._ref_revisions_key(session_id), ref_id)
             if rev is not None:
                 d["content_revision"] = int(rev)
         except aioredis.RedisError:
@@ -1904,10 +1932,10 @@ return results
         Falls back to on-the-fly compute + cache if the descriptor key is missing
         (refs stored before V3, or descriptor evicted separately).
         """
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         descriptor_key = self._descriptor_key(session_id, ref_id)
         try:
-            raw = await self._r.get(descriptor_key)
+            raw = await redis_client.get(descriptor_key)
             if raw:
                 # 小对象，但为对称性仍在线程解析（避免任何量级的 GIL 停顿）。
                 d = await asyncio.to_thread(json.loads, raw)
@@ -1922,7 +1950,7 @@ return results
             # 出去。先 WATCH data_key 复核载荷未被替换，再在事务内写缓存；
             # 载荷已变则重读重算（旧 descriptor 既不缓存也不返回）。
             for _attempt in range(3):
-                data_raw = await self._r.get(data_key)
+                data_raw = await redis_client.get(data_key)
                 if not data_raw:
                     return None
                 # #590：50k 特征 payload 的 json.loads 是数 MB 级 C 解析 ——
@@ -1934,7 +1962,7 @@ return results
                 descriptor = await asyncio.to_thread(compute_descriptor, ref_id, data)
                 d = descriptor.to_dict()
                 try:
-                    async with self._r.pipeline() as pipe:
+                    async with redis_client.pipeline() as pipe:
                         await pipe.watch(data_key)
                         if await pipe.get(data_key) != data_raw:
                             continue  # payload superseded — recompute from it
@@ -1980,11 +2008,11 @@ return results
         Redis 不可达时返回 False（与 get() 的 cache-miss 语义一致：上层走
         fallback 后得到 NotFound，和现状 Redis 抖动时的行为相同）。
         """
-        await self._ensure_connected()
+        redis_client = await self._ensure_connected()
         data_key = self._data_key(session_id, ref_id)
         for _attempt in range(3):
             try:
-                async with self._r.pipeline() as pipe:
+                async with redis_client.pipeline() as pipe:
                     await pipe.watch(data_key)
                     if not await pipe.exists(data_key):
                         await pipe.unwatch()
@@ -2008,8 +2036,9 @@ return results
         return False
 
     async def _session_ref_ids(self, session_id: str) -> list:
+        redis_client = await self._ensure_connected()
         try:
-            raw = await self._r.smembers(self._index_key(session_id))
+            raw = await redis_client.smembers(self._index_key(session_id))
         except aioredis.RedisError:
             return []
         return list(raw or [])
