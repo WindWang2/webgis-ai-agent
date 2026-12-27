@@ -46,8 +46,8 @@ const VERDICT_BADGE: Record<string, string> = {
 interface RefLabels {
   statusLabel: string;
   crsMissing: string;
-  features: string;
-  fields: string;
+  featureCountLabel: string;
+  fieldCountLabel: string;
   time: string;
   noTime: string;
   quality: string;
@@ -70,10 +70,18 @@ function RefCard({ fact, labels }: { fact: ReadinessRefFact; labels: RefLabels }
           <dt className="text-ink-muted">CRS</dt>
           <dd className="truncate font-mono">{fact.crs || labels.crsMissing}</dd>
         </div>
+        {/* F420：行首是静态说明、行尾是数值 —— 要素数与字段数各占一行，不再把
+            「N 字段」短语塞进要素数行（也不出现同一短语左右各一次）。 */}
         {typeof fact.feature_count === 'number' && (
-          <div className="col-span-2 flex justify-between gap-2">
-            <dt className="text-ink-muted">{labels.features}</dt>
-            <dd className="font-mono">{labels.features}</dd>
+          <div className="col-span-2 flex justify-between gap-2" data-testid="readiness-feature-count">
+            <dt className="text-ink-muted">{labels.featureCountLabel}</dt>
+            <dd className="font-mono">{fact.feature_count}</dd>
+          </div>
+        )}
+        {typeof fact.field_count === 'number' && (
+          <div className="col-span-2 flex justify-between gap-2" data-testid="readiness-field-count">
+            <dt className="text-ink-muted">{labels.fieldCountLabel}</dt>
+            <dd className="font-mono">{fact.field_count}</dd>
           </div>
         )}
         <div className="col-span-2 flex justify-between gap-2">
@@ -323,8 +331,8 @@ function SessionReadiness({ sessionId, ownerToken }: SessionIdentitySnapshot) {
                     labels={{
                       statusLabel: readStatusLabel(fact.read_status),
                       crsMissing: t('refs.readStatus.missing'),
-                      features: t('refs.features', { count: fact.feature_count ?? 0 }),
-                      fields: t('refs.fields', { count: fact.field_count ?? 0 }),
+                      featureCountLabel: t('refs.featureCountLabel'),
+                      fieldCountLabel: t('refs.fieldCountLabel'),
                       time: t('refs.time'),
                       noTime: t('refs.noTime'),
                       quality: fact.quality

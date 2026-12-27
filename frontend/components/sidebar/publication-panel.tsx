@@ -21,6 +21,7 @@ import {
   revokePublication,
   revokePublicationLink,
   type PublicationPlan,
+  type PublicationSelection,
   type PublicationView,
 } from '@/lib/api/publication-authoring';
 import { describeApiError } from '@/lib/api/transport';
@@ -67,6 +68,26 @@ function selectionFingerprint(
     layers: [...(payload.selected_layer_ids ?? [])].sort(),
     fields: sortedWl,
   });
+}
+
+/**
+ * F418 follow-up：草稿内容必须被**最新一次预览**完整覆盖 —— 逐层要求草稿的白名单
+ * 是预览白名单的子集。只比对「当前勾选 == 预览勾选」挡不住这条路径：
+ * 草稿含 secret → 取消勾选 secret → 重新预览（预览不含 secret）→ 发布的仍是旧草稿。
+ * 方向取子集而非相等：预览比草稿多出的内容只是「少发」，不构成未预览先发布；
+ * 草稿在物化时因投影失败被剔除的层也不会把作者卡死。
+ */
+function planCoversDraft(plan: PublicationPlan, selection: PublicationSelection): boolean {
+  const byId = new Map(plan.layers.map((layer) => [layer.layer_id, layer]));
+  for (const layerId of selection.layer_ids) {
+    const layer = byId.get(layerId);
+    if (!layer || !layer.projectable || layer.blocker) return false;
+    const previewed = new Set(layer.field_whitelist);
+    if (!(selection.field_whitelists[layerId] ?? []).every((field) => previewed.has(field))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function PublicationPanel() {
@@ -159,6 +180,17 @@ export function PublicationPanel() {
   const planSelectionStale =
     plan !== null && previewedSelectionKey !== selectionFingerprint(layerSelection, fieldSelection);
 
+  // F418 follow-up：发布的是**草稿**，闸门必须核对「草稿内容 ⊆ 最新预览」，而不只是
+  // 「当前勾选 == 预览勾选」。服务端带 selection 的草稿（含重新进入面板载入的）都要求
+  // 先在本面板生成一次覆盖它的预览；旧服务端不带 selection 时退回原判定。
+  const draftSelection = publication?.status === 'draft' ? (publication.selection ?? null) : null;
+  const draftUnpreviewed =
+    publication !== null &&
+    publication.status === 'draft' &&
+    (draftSelection !== null
+      ? plan === null || planSelectionStale || !planCoversDraft(plan, draftSelection)
+      : planSelectionStale);
+
   useEffect(() => {
     // 勾选任何变化都重置发布显式确认勾选，避免沿用旧计划下的确认态。
     setPublishConfirmed(false);
@@ -198,8 +230,11 @@ export function PublicationPanel() {
 
   const handlePublish = useCallback(async () => {
     if (!publication || !publishConfirmed) return;
-    if (planSelectionStale) {
-      addToast(t('author.repreviewRequired'), 'warning');
+    if (draftUnpreviewed) {
+      addToast(
+        t(plan === null || planSelectionStale ? 'author.previewBeforePublish' : 'author.draftNotCovered'),
+        'warning',
+      );
       return;
     }
     const { sessionId, ownerToken } = identity();
@@ -232,7 +267,7 @@ export function PublicationPanel() {
       if (stillCurrent(sessionId, startedEpoch)) setBusy(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [publication, publishConfirmed, planSelectionStale, t]);
+  }, [publication, publishConfirmed, draftUnpreviewed, plan, planSelectionStale, t]);
 
   const handleMintLink = useCallback(async (ttlDays: number | null) => {
     if (!publication) return;
@@ -497,10 +532,19 @@ export function PublicationPanel() {
                   />
                   {t('author.confirmPublish')}
                 </label>
+                {draftUnpreviewed && (
+                  <p
+                    role="alert"
+                    data-testid="publication-draft-unpreviewed"
+                    className="text-status-warn"
+                  >
+                    {t(plan === null || planSelectionStale ? 'author.previewBeforePublish' : 'author.draftNotCovered')}
+                  </p>
+                )}
                 <button
                   className="rounded bg-[var(--accent, #2563eb)] px-2 py-1.5 font-medium text-white disabled:opacity-50"
                   onClick={() => void handlePublish()}
-                  disabled={busy || !publishConfirmed || planSelectionStale}
+                  disabled={busy || !publishConfirmed || draftUnpreviewed}
                 >
                   {t('author.publish')}
                 </button>

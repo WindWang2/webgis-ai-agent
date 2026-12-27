@@ -34,8 +34,8 @@
       "unsupported": "版本不支持",
       "not_in_session": "不在当前会话"
     },
-    "features": "{count} 要素",
-    "fields": "{count} 字段",
+    "featureCountLabel": "要素数",
+    "fieldCountLabel": "字段数",
     "time": "时间字段",
     "noTime": "无时间证据",
     "quality": "质量：{gate}（{count} 问题）",

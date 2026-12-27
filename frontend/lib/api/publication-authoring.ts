@@ -35,6 +35,15 @@ export interface PublicationPlan {
   publishable?: boolean;
 }
 
+/**
+ * R6 F418 follow-up：草稿/版本「已规划内容」的投影（服务端从快照导出：可发布层 id
+ * 与逐层字段白名单）。发布前用它核对「最新一次预览覆盖了草稿的全部内容」。
+ */
+export interface PublicationSelection {
+  layer_ids: string[];
+  field_whitelists: Record<string, string[]>;
+}
+
 export interface PublicationView {
   id: string;
   product_id: string;
@@ -51,6 +60,8 @@ export interface PublicationView {
   blockers: PublicationPlanBlocker[];
   qa: { spec_validity: string; checks: [string, string][] };
   snapshot_fingerprint: string | null;
+  /** 旧服务端可能缺席；缺席时发布闸退回「当前勾选 == 预览勾选」。 */
+  selection?: PublicationSelection;
   versions?: { id: string; version: number; status: string; spec_fingerprint: string; published_at: string | null }[];
 }
 

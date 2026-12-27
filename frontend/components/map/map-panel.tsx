@@ -175,6 +175,7 @@ import {
   fitBounds as navFitBounds,
   calculateBBox,
   calculateBBoxAsync,
+  isPrecomputedBboxSafe,
   haversineDistance,
   polygonAreaKm2,
   formatDistance,
@@ -731,13 +732,21 @@ export function MapPanel({
 
     const computeAndFit = async () => {
       let bbox: [number, number, number, number] | null = null
-      // F419：内联 GeoJSON 优先按坐标最小经度弧求范围（跨 ±180° 聚簇返回
-      // west > east 的 RFC 7946 bbox，避免预计算 min/max bbox 跨 358°）。
+      // F419 + V3 Performance：预计算 bbox（descriptor / 已提交 MapSpec / 内联
+      // geojson.bbox）只有在不是「跨度 > 180° 的非跨线宽框」时才直接使用 —— 宽框
+      // 可能是 min/max 把 ±180° 两侧的聚簇算出来的（[179, -179] → 358°），必须回退
+      // 到按坐标最小经度弧判定；其余情况保持 O(1)，不为自动聚焦做 O(n) 坐标扫描。
       const inlineGeo = src && (
         src.type === 'FeatureCollection' || src.type === 'Feature' ||
         src.type === 'GeometryCollection' || Array.isArray(src.features)
       )
-      if (inlineGeo) {
+      const precomputed =
+        target._descriptor?.bbox ??
+        committedLayerBbox(getCommittedMapSpec(), target._mapspecLayerId) ??
+        (src && Array.isArray(src.bbox) && src.bbox.length === 4 ? src.bbox : undefined)
+      if (isPrecomputedBboxSafe(precomputed)) {
+        bbox = precomputed
+      } else if (inlineGeo) {
         bbox = await calculateBBoxAsync(src)
       }
       // V3 Performance: use pre-computed descriptor.bbox for MVT-backed large layers.

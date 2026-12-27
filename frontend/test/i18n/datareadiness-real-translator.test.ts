@@ -17,8 +17,6 @@ import enDataReadiness from '@/messages/en-US/dataReadiness.json';
 /** 参数键 → 样本值（catalog 新增带参键而未登记样本时全键遍历即红）。 */
 const PARAM_SAMPLES: Record<string, Record<string, string | number>> = {
   'refs.title': { count: 3 },
-  'refs.features': { count: 30 },
-  'refs.fields': { count: 12 },
   'refs.quality': { gate: 'degraded', count: 2 },
   'gaps.title': { count: 4 },
   'roles.title': { count: 1 },
@@ -66,11 +64,14 @@ describe.each([
 
     expect(t('dataReadiness.gaps.title', { count: 4 })).toContain('4');
     expect(t('dataReadiness.roles.title', { count: 1 })).toContain('1');
-    expect(t('dataReadiness.refs.features', { count: 30 })).toContain('30');
-    expect(t('dataReadiness.refs.fields', { count: 12 })).toContain('12');
+    // F420 follow-up：要素数/字段数行改为「静态说明 + 数值」，两个说明键不再是参数键，
+    // 但同样必须经真实 translator 解析出文案（不是裸键路径）。
+    for (const key of ['dataReadiness.refs.featureCountLabel', 'dataReadiness.refs.fieldCountLabel']) {
+      expect(t(key), `${key} fell back to raw path`).not.toBe(key);
+    }
   });
 
-  it('插值结果 ≠ 裸键路径（readiness-panel 消费的六个参数键）', () => {
+  it('插值结果 ≠ 裸键路径（readiness-panel 消费的四个参数键）', () => {
     for (const [key, params] of Object.entries(PARAM_SAMPLES)) {
       const out = t(`dataReadiness.${key}`, params);
       expect(out, `${key} still falls back`).not.toBe(`dataReadiness.${key}`);
