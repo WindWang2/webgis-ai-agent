@@ -522,7 +522,8 @@ def test_late_cancellation_after_commit_rolls_back_and_cleans(job_env, tmp_path,
             "mapspec_revision": 1, "mapspec_fingerprint": "fp",
         }
 
-    async def rollback(_session, _plan, committed):
+    # F318：回滚 seam 追加第 4 个参数 snapshots（被覆盖的既有图层快照）。
+    async def rollback(_session, _plan, committed, _snapshots=None):
         rolled_back.extend(str(item.get("layer_id")) for item in committed.values())
 
     async def cleanup(_session, product):

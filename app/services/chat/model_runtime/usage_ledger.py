@@ -727,6 +727,9 @@ def build_out_of_band_fact(
       （调用方跳过持久化，绝不伪造 0 行）；
     - ``prompt_tokens``/``completion_tokens`` 齐全 → ``usage_recorded``；
       任一缺席 → ``usage_unknown``（缺席字段不入 usage 分项，不补 0）；
+    - F334：``prompt_tokens_details.cached_tokens`` 已含在 ``prompt_tokens``
+      内 → 归一为 ``cacheRead``，``input`` 只记未命中部分（账本四分项口径，
+      与 Pi 台账 ``input`` 不含 cache_read 的语义一致）；
     - cost：``usage.cost.total``（USD float，``totalFromProvider`` 真时算
       provider 报价）→ micro-USD；无 cost → None（落盘时按价格表估算或
       unknown，与 message_end 路径同一套逻辑）。
@@ -737,13 +740,22 @@ def build_out_of_band_fact(
     details_out = usage.get("completion_tokens_details")
     input_tok = _bounded_int(usage.get("prompt_tokens"))
     output_tok = _bounded_int(usage.get("completion_tokens"))
+    cached_tok = (
+        _bounded_int(details_in.get("cached_tokens"))
+        if isinstance(details_in, dict) else None
+    )
+    # F334：OpenAI 兼容 ``prompt_tokens`` **已含** ``cached_tokens``，而账本
+    # 口径是 input（未命中）与 cacheRead 分列、四分项直接求和（totals /
+    # 预算 admission / 估价 ``(input + cacheRead) × input 价``）—— 不做减法
+    # 会把缓存部分计两遍（1000 prompt / 800 cached 记成 1800 而非 1000），
+    # 虚增费用并提前触发会话 token 预算拒绝。缓存维缺席时保持原样。
+    if cached_tok is not None and input_tok is not None:
+        cached_tok = min(max(cached_tok, 0), input_tok)  # 异常 provider 钳到 prompt
+        input_tok = input_tok - cached_tok
     usage_dict: Dict[str, Optional[int]] = {
         "input": input_tok,
         "output": output_tok,
-        "cacheRead": (
-            _bounded_int(details_in.get("cached_tokens"))
-            if isinstance(details_in, dict) else None
-        ),
+        "cacheRead": cached_tok,
         "cacheWrite": None,   # OpenAI 兼容响应无 cache-write 通道；缺席诚实
         "cacheWrite1h": None,
         "reasoning": (

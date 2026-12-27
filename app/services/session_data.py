@@ -9,7 +9,7 @@ import time
 import uuid
 import logging
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 from collections import OrderedDict, deque
 from datetime import datetime, timezone
 
@@ -945,6 +945,23 @@ class MemorySessionStore(BaseSessionStore):
                 dict(layer) if isinstance(layer, dict) else layer for layer in layers
             ]
         return await asyncio.to_thread(_copy.deepcopy, snapshot)
+
+    async def mutate_map_state(
+        self, session_id: str, key: str, mutator: Callable[[Any], Any],
+    ) -> Any:
+        """F333：地图状态单键的原子 read-modify-write（返回 mutator 的新值）。
+
+        ``get_map_state`` 在 to_thread 里 deepcopy（主动让出执行权），再
+        ``set_map_state`` 二次加锁 —— 整环「读→改→写」的调用方（地图操作
+        回执环）在两步之间可被并发写方交错：双方基于同一旧环写回，后写
+        覆盖前写，已生效操作的回执丢失。本原语在同一把 ``_map_state_lock``
+        内读取当前值 → ``mutator`` → 写回，读改写之间不让出。
+        """
+        async with self._map_state_lock:
+            current = self._map_state.get(session_id, {}).get(key)
+            updated = mutator(current)
+            self._set_map_state_unlocked(session_id, key, updated)
+            return updated
 
     def invalidate_local_cache(self, session_id: str) -> None:
         """Memory is authoritative in-process, so no read cache can be stale."""

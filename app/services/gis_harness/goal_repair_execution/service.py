@@ -373,17 +373,26 @@ async def start_repair_attempt(
 
 # ── 状态 / 取消 / 惰性对账 ───────────────────────────────────────────────
 
-async def get_attempt_status(attempt_id: Any) -> Dict[str, Any]:
-    """attempt 视图 + 惰性对账（waiting_delivery 收口 / runner 丢失披露）。"""
+async def get_attempt_status(
+    attempt_id: Any, *, owner_token: Optional[str] = None,
+) -> Dict[str, Any]:
+    """attempt 视图 + 惰性对账（waiting_delivery 收口 / runner 丢失披露）。
+
+    ``owner_token``：调用方**已**对该 attempt 所属会话完成归属校验时传入
+    （F329：匿名会话无 user_id，迟到交付回执否则永远不可读）；未校验的
+    调用方不传，维持既有「诚实等待」语义。
+    """
     view = store.ensure_attempt(attempt_id)
-    await reconcile_attempt(view)
+    await reconcile_attempt(view, owner_token=owner_token)
     return store.ensure_attempt(attempt_id)
 
 
-async def reconcile_attempt(view: Dict[str, Any]) -> None:
+async def reconcile_attempt(
+    view: Dict[str, Any], *, owner_token: Optional[str] = None,
+) -> None:
     """读路径对账：迟到交付收口 / 崩溃 runner 的 outcome_unknown 披露。"""
     if not view.get("active"):
-        await _reconcile_waiting_delivery(view)
+        await _reconcile_waiting_delivery(view, owner_token=owner_token)
         return
     from .runner import runner_alive
     if runner_alive(int(view["attempt_id"])):
@@ -466,7 +475,9 @@ async def _conversation_user_id(session_id: str) -> Optional[str]:
         return None
 
 
-async def _reconcile_waiting_delivery(view: Dict[str, Any]) -> None:
+async def _reconcile_waiting_delivery(
+    view: Dict[str, Any], *, owner_token: Optional[str] = None,
+) -> None:
     """已终态 attempt 的 waiting_delivery 动作 → 交付完成时收口 + 重终验。
 
     只对幂等可确认的事实收口（delivery job 终态）；对账后触发一次合法
@@ -492,7 +503,8 @@ async def _reconcile_waiting_delivery(view: Dict[str, Any]) -> None:
 
             # actor 身份按 Conversation 行权威派生（review P1：dispatch_spec
             # 不落原始 owner_token；与 _resolve_owner_identity 同源）。匿名
-            # 会话无 user_id → 授权不放宽，维持等待披露。
+            # 会话无 user_id → F329：用调用方已校验归属的 owner_token（或
+            # 仍在进程内的凭证句柄）；都没有才维持等待披露，授权不放宽。
             spec_owner = store.read_dispatch_spec(
                 int(view["attempt_id"])) or {}
             # 与 runner _charge_if_executed 同源：按动作绑定的 budget_class
@@ -511,8 +523,13 @@ async def _reconcile_waiting_delivery(view: Dict[str, Any]) -> None:
                     str(view.get("session_id") or ""))
                 user_id = conv_user
             if not user_id:
-                continue  # 匿名交付回执按既有授权面不可读 —— 诚实维持等待
-            actor = DeliveryActor(user_id=user_id)
+                token = owner_token or store.resolve_owner_credential(
+                    owner.get("owner_credential") if isinstance(owner, dict) else None)
+                if not token:
+                    continue  # 匿名交付回执按既有授权面不可读 —— 诚实维持等待
+                actor = DeliveryActor(user_id=None, owner_token=token)
+            else:
+                actor = DeliveryActor(user_id=user_id)
             job_view = await get_delivery_job(job_id, actor)
         except Exception:  # noqa: BLE001 — 无权/不存在 → 维持等待披露
             continue

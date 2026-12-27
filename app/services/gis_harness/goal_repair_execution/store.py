@@ -28,6 +28,76 @@ from .contracts import (
 logger = logging.getLogger(__name__)
 
 
+# ── F329：owner 凭证的进程内句柄 ──────────────────────────────────────────
+#: ``dispatch_spec`` 不落原始 owner_token（红线，见 ``_write_dispatch_spec``），
+#: 但匿名会话的 runner 需要它重建 ``DeliveryActor``（无 user_id 时交付
+#: 预览/收据读取 fail-closed）。runner 是进程内执行体，因此原始 token 只以
+#: 不透明句柄登记在进程内存中、运行期取回；有界 + TTL，runner 结束或进程
+#: 重启后句柄自然失效（丢失对账沿用既有 RUNNER_LOST 语义，不放宽授权）。
+_OWNER_CREDENTIALS: Dict[str, "tuple[str, float]"] = {}
+OWNER_CREDENTIAL_TTL_S = 1800.0
+OWNER_CREDENTIAL_MAX = 1024
+
+
+def _owner_credentials_prune(now: float) -> None:
+    expired = [h for h, (_tok, exp) in _OWNER_CREDENTIALS.items() if exp <= now]
+    for handle in expired:
+        _OWNER_CREDENTIALS.pop(handle, None)
+
+
+def put_owner_credential(owner_token: Optional[str]) -> str:
+    """登记原始 owner_token，返回不透明句柄（无 token → 空串，不登记）。"""
+    import secrets
+    import time
+
+    if not owner_token:
+        return ""
+    now = time.monotonic()
+    _owner_credentials_prune(now)
+    while len(_OWNER_CREDENTIALS) >= OWNER_CREDENTIAL_MAX:
+        oldest = min(_OWNER_CREDENTIALS, key=lambda h: _OWNER_CREDENTIALS[h][1])
+        _OWNER_CREDENTIALS.pop(oldest, None)
+    handle = secrets.token_urlsafe(24)
+    _OWNER_CREDENTIALS[handle] = (str(owner_token), now + OWNER_CREDENTIAL_TTL_S)
+    return handle
+
+
+def resolve_owner_credential(handle: Any) -> Optional[str]:
+    """句柄 → 原始 token（未知/过期 → None；调用方须按无凭据 fail-closed）。"""
+    import time
+
+    if not isinstance(handle, str) or not handle:
+        return None
+    entry = _OWNER_CREDENTIALS.get(handle)
+    if entry is None:
+        return None
+    token, expires_at = entry
+    if expires_at <= time.monotonic():
+        _OWNER_CREDENTIALS.pop(handle, None)
+        return None
+    return token
+
+
+def drop_owner_credential(handle: Any) -> None:
+    if isinstance(handle, str) and handle:
+        _OWNER_CREDENTIALS.pop(handle, None)
+
+
+def release_attempt_credential(job_id: int) -> None:
+    """runner 结束后的 best-effort 释放（读失败忽略；TTL 兜底）。"""
+    try:
+        spec = read_dispatch_spec(int(job_id)) or {}
+        owner = spec.get("owner") or {}
+        drop_owner_credential(owner.get("owner_credential") if isinstance(owner, dict) else None)
+    except Exception:  # noqa: BLE001 — 释放失败只影响内存回收
+        logger.debug("[goal-repair] credential release failed", exc_info=True)
+
+
+def clear_owner_credentials() -> None:
+    """测试隔离用：清空进程内句柄表。"""
+    _OWNER_CREDENTIALS.clear()
+
+
 def attempt_idempotency_key(
     session_id: str, goal_id: str, plan_version: str, *, retry_no: int = 0,
 ) -> str:
@@ -228,7 +298,8 @@ def submit_attempt_row(
             job_id, plan=plan, bindings=bindings,
             prerequisites=prerequisites, owner=owner,
             selected_action_ids=selected_action_ids,
-            acknowledged_losses=acknowledged_losses)
+            acknowledged_losses=acknowledged_losses,
+            owner_credential=put_owner_credential(owner.get("owner_token")))
     view = get_attempt_view(job_id) or {
         "attempt_id": str(job_id), "status": "pending"}
     view["idempotent_reuse"] = bool(reused)
@@ -239,6 +310,7 @@ def _write_dispatch_spec(
     job_id: int, *, plan: Dict[str, Any], bindings: List[Dict[str, Any]],
     prerequisites: Dict[str, Any], owner: Dict[str, Any],
     selected_action_ids: List[str], acknowledged_losses: List[str],
+    owner_credential: str = "",
 ) -> None:
     """完整执行快照落 dispatch_spec（重跑描述符；绝不经 API 返回）。
 
@@ -246,6 +318,10 @@ def _write_dispatch_spec(
     仅以 SHA-256 摘要入库（OwnerTokenColumn）；G30 skill job 的 dispatch_spec
     同样刻意省略。持久行只留 user_id/org/project 等非凭据身份；对账需要
     actor 时由服务层按 Conversation 行重新权威派生。
+
+    F329：匿名会话没有 user_id，仅凭三元组无法重建 actor —— 持久行追加
+    ``owner.owner_credential``（进程内句柄，非凭据、不可反推 token），runner
+    在同一进程内据此取回原始 token。
     """
     from app.core.database import SessionLocal
     from app.models.db_model import AnalysisTask
@@ -254,6 +330,8 @@ def _write_dispatch_spec(
 
     safe_owner = {k: (v if v is not None else "")
                   for k, v in owner.items() if k != "owner_token"}
+    if owner_credential:
+        safe_owner["owner_credential"] = owner_credential
 
     with contextlib.closing(SessionLocal()) as db:
         row = db.execute(

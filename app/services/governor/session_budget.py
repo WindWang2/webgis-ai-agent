@@ -17,6 +17,7 @@ provisional 纪律（对齐 ADR-0159 ratchet）：manifest 预算默认
 """
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from dataclasses import dataclass, field
@@ -49,6 +50,8 @@ _ACCOUNTING: Dict[Dimension, str] = {
 #: 预算链（检查顺序：最内 → 最外）
 SCOPE_CHAIN: Tuple[str, ...] = ("turn", "goal", "session", "global")
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass
 class BudgetViolation:
@@ -67,6 +70,14 @@ class BudgetViolation:
         dim = self.dimension.value if self.dimension else self.check
         return (f"budget:{self.scope}:{dim}:"
                 f"{self.projected:.4g}>{self.limit:.4g}")
+
+
+@dataclass
+class _KeptCumulative:
+    """被逐出账本保留下来的累计用量（F336）。"""
+
+    cumulative: Dict[Dimension, float] = field(default_factory=dict)
+    last_activity: float = 0.0
 
 
 @dataclass
@@ -92,6 +103,13 @@ class SessionBudgetLedger:
         self._budgets = dict(budgets)
         # scope 名 → (scope_id → ledger)
         self._ledgers: Dict[str, Dict[str, _ScopeLedger]] = {
+            scope: {} for scope in SCOPE_CHAIN
+        }
+        # F336：scope 名 → (scope_id → (cumulative 计数, last_activity))。
+        # 空闲驱逐只回收「瞬时」账面；累计消耗转入此保留区（有界 LRU），
+        # projection / 重新建账 / snapshot 回灌 —— 非 provisional 的硬预算
+        # 不会因账本容量被逐出而清零配额。
+        self._cumulative_keep: Dict[str, Dict[str, "_KeptCumulative"]] = {
             scope: {} for scope in SCOPE_CHAIN
         }
         self._lock = threading.Lock()
@@ -124,7 +142,13 @@ class SessionBudgetLedger:
                 if budget is None:
                     continue
                 scope_id = self._scope_id_for(scope, demand)
-                ledger = self._ledgers[scope].get(scope_id) or _ScopeLedger()
+                ledger = self._ledgers[scope].get(scope_id)
+                if ledger is None:
+                    ledger = _ScopeLedger()
+                    # F336：账本被逐出但累计用量仍在保留区 —— 投影必须计入。
+                    kept = self._cumulative_keep[scope].get(scope_id)
+                    if kept is not None:
+                        ledger.cumulative.update(kept.cumulative)
                 for dim, add in adjudged.items():
                     accounting = _ACCOUNTING.get(dim)
                     if accounting is None or add <= 0:
@@ -182,7 +206,7 @@ class SessionBudgetLedger:
             view = _demand_view(reservation)
             for scope in SCOPE_CHAIN:
                 sid = self._scope_id_for(scope, view)
-                ledger = self._ledgers[scope].setdefault(sid, _ScopeLedger())
+                ledger = self._ledger_for_write_locked(scope, sid)
                 for dim, add in adjudged.items():
                     accounting = _ACCOUNTING.get(dim)
                     if accounting == "live":
@@ -204,7 +228,19 @@ class SessionBudgetLedger:
     _MAX_TRANSIENT_LEDGERS = 2048
     _EVICT_TRANSIENT_TO = 1024
 
-    def _evict_idle_bucket_locked(self, bucket: Dict[str, "_ScopeLedger"],
+    #: F336：累计保留区上限 = 账本上限 × 倍数（保留区也溢出才真正丢失并告警）。
+    _KEEP_ARCHIVE_MULTIPLIER = 16
+
+    def _ledger_for_write_locked(self, scope: str, sid: str) -> _ScopeLedger:
+        """建账/取账，并把保留区里同 id 的累计用量回灌（F336）。"""
+        ledger = self._ledgers[scope].setdefault(sid, _ScopeLedger())
+        kept = self._cumulative_keep[scope].pop(sid, None)
+        if kept is not None:
+            for dim, value in kept.cumulative.items():
+                ledger.cumulative[dim] = ledger.cumulative.get(dim, 0.0) + value
+        return ledger
+
+    def _evict_idle_bucket_locked(self, scope: str, bucket: Dict[str, "_ScopeLedger"],
                                   limit: int, keep: int) -> None:
         if len(bucket) <= limit:
             return
@@ -212,17 +248,49 @@ class SessionBudgetLedger:
             (sid for sid, led in bucket.items() if not led.reservations),
             key=lambda sid: bucket[sid].last_activity)
         for sid in evictable[:len(bucket) - keep]:
-            bucket.pop(sid, None)
+            led = bucket.pop(sid, None)
+            if led is not None and led.cumulative:
+                # F336：只回收瞬时账面，累计消耗进保留区（配额不因逐出清零）。
+                self._keep_cumulative_locked(scope, sid, led)
+
+    def _keep_cumulative_locked(self, scope: str, sid: str,
+                                led: "_ScopeLedger") -> None:
+        archive = self._cumulative_keep[scope]
+        entry = archive.get(sid)
+        if entry is None:
+            entry = _KeptCumulative(last_activity=led.last_activity)
+            archive[sid] = entry
+        else:
+            entry.last_activity = max(entry.last_activity, led.last_activity)
+        for dim, value in led.cumulative.items():
+            entry.cumulative[dim] = entry.cumulative.get(dim, 0.0) + value
+        cap = self._keep_cap_for(scope)
+        if len(archive) > cap:
+            # 保留区也有界：溢出时按最近活动淘汰最旧者并告警（真正的丢失点）。
+            for stale in sorted(archive, key=lambda k: archive[k].last_activity)[
+                    :len(archive) - cap]:
+                archive.pop(stale, None)
+            logger.warning(
+                "[governor] cumulative budget keep overflow scope=%s cap=%d: "
+                "evicted cumulative usage is no longer projected (hard budgets "
+                "for those ids restart from zero)", scope, cap)
+
+    def _keep_cap_for(self, scope: str) -> int:
+        base = (self._MAX_SESSION_LEDGERS if scope == "session"
+                else self._MAX_TRANSIENT_LEDGERS)
+        return max(1, int(base) * int(self._KEEP_ARCHIVE_MULTIPLIER))
 
     def _evict_idle_sessions_locked(self) -> None:
         self._evict_idle_bucket_locked(
-            self._ledgers["session"], self._MAX_SESSION_LEDGERS, self._EVICT_TO)
+            "session", self._ledgers["session"],
+            self._MAX_SESSION_LEDGERS, self._EVICT_TO)
 
     def _evict_idle_ledgers_locked(self) -> None:
         """session 与 turn/goal 都要逐出。turn/goal 只建不删会按轮次泄漏。"""
         self._evict_idle_sessions_locked()
         for scope in ("turn", "goal"):
             self._evict_idle_bucket_locked(
+                scope,
                 self._ledgers[scope],
                 self._MAX_TRANSIENT_LEDGERS,
                 self._EVICT_TRANSIENT_TO,
@@ -267,7 +335,7 @@ class SessionBudgetLedger:
                                ("global", "global")):
                 if not sid:
                     continue
-                ledger = self._ledgers[scope].setdefault(sid, _ScopeLedger())
+                ledger = self._ledger_for_write_locked(scope, sid)
                 # The caller reports the whole assembled prompt, including
                 # history. Summing that across turns counts the same history
                 # many times and trips the session cap. Keep the latest size.
@@ -294,7 +362,7 @@ class SessionBudgetLedger:
                                ("global", "global")):
                 if not sid:
                     continue
-                ledger = self._ledgers[scope].setdefault(sid, _ScopeLedger())
+                ledger = self._ledger_for_write_locked(scope, sid)
                 ledger.cumulative[Dimension.OUTPUT_TOKENS] = (
                     ledger.cumulative.get(Dimension.OUTPUT_TOKENS, 0.0) + tokens)
                 ledger.last_activity = time.monotonic()
@@ -311,8 +379,12 @@ class SessionBudgetLedger:
                 sid = {"turn": turn_id, "goal": goal_id,
                        "session": session_id, "global": "global"}.get(scope, "")
                 ledger = self._ledgers[scope].get(sid)
-                if ledger is None:
+                kept = self._cumulative_keep[scope].get(sid)
+                if ledger is None and kept is None:
                     continue
+                if ledger is None:
+                    ledger = _ScopeLedger()
+                    ledger.cumulative.update(kept.cumulative)
                 out[scope] = {
                     "scope_id": sid,
                     "live": {d.value: v for d, v in ledger.live.items()},

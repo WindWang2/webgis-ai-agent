@@ -175,7 +175,9 @@ async def get_goal_repair_attempt(
     # attempt 归属会话再验（跨租户不泄漏存在性，R30）。
     await _owned_session(str(view.get("session_id") or ""), _user, owner_token)
     try:
-        return await get_attempt_status(attempt_id)
+        # F329：上面的归属校验已证明该 token 属于本 attempt 的会话 —— 匿名
+        # 会话的迟到交付回执据此可读（未校验的调用方不传，维持等待披露）。
+        return await get_attempt_status(attempt_id, owner_token=owner_token)
     except GoalRepairErrorCode as exc:
         raise _http_error(exc) from exc
 

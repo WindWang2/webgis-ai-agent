@@ -212,6 +212,8 @@ class MapProductService:
             "run_manifest": manifest,
             "mapspec_fingerprint": mapspec_fingerprint,
             "artifact_fingerprints": stored_fingerprints,
+            # F353：完整产物序列的身份（>128 时持久列表被截断，差分据此判变化）。
+            "product_fingerprint": product_fingerprint,
         })
 
         # review M-C3：并发写者（lifecycle 路由线程池 + 引擎 auto-record
@@ -244,6 +246,7 @@ class MapProductService:
                 "run_manifest": manifest,
                 "mapspec_fingerprint": mapspec_fingerprint,
                 "artifact_fingerprints": stored_fingerprints,
+                "product_fingerprint": product_fingerprint,
             })
             version_no = (previous.version_no if previous else 0) + 1
             row = MapProductVersion(
@@ -743,6 +746,19 @@ class MapProductService:
         algorithm_changed = prev_algos != curr_algos
         parameter_changed = prev_args != curr_args
         output_changed = prev_outputs != curr_outputs
+        if not output_changed and (len(prev_outputs) >= 128 or len(curr_outputs) >= 128):
+            # F353：持久 output_fingerprints 截到 128，而 product_fingerprint
+            # 基于完整产物序列 —— 仅第 129+ 个产物变化时两边截断列表相等，
+            # 旧口径报 output_changed=false（指纹变了却"无变化"，merge 据
+            # 此丢变更）。其余四维都未动而身份指纹变了 = 截断外的输出变了。
+            prev_fp = getattr(previous, "product_fingerprint", None)
+            curr_fp = current.get("product_fingerprint")
+            if (
+                prev_fp and curr_fp and prev_fp != curr_fp
+                and not (data_changed or algorithm_changed
+                         or parameter_changed or style_changed)
+            ):
+                output_changed = True
 
         return {
             "vs_version_no": previous.version_no if previous is not None else None,
@@ -804,6 +820,7 @@ class MapProductService:
             "run_manifest": {"steps": _project_steps({"steps": list(row.compute_plan or [])}, include_args=True)},
             "artifact_fingerprints": list(row.output_fingerprints or []),
             "mapspec_fingerprint": row.mapspec_fingerprint,
+            "product_fingerprint": row.product_fingerprint,
         }
 
     @staticmethod

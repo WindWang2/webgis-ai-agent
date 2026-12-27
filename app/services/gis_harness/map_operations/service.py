@@ -25,11 +25,13 @@
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import time
 import uuid
-from typing import Any, Dict, List, Optional, Tuple
+import weakref
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from app.services.gis_harness.map_operations.contracts import (
     KIND_MOVE_LAYER,
@@ -481,6 +483,55 @@ async def _write_ring(session_id: str, ring: List[dict[str, object]]) -> None:
         logger.warning("[map_operations] receipt ring write failed", exc_info=True)
 
 
+# F333：无原子 mutate_map_state 的后端（Redis）退回进程内 per-session 锁，
+# 把整环读改写串行化；弱值字典让无人持锁的会话锁自动回收。
+_RING_LOCKS: "weakref.WeakValueDictionary[str, asyncio.Lock]" = (
+    weakref.WeakValueDictionary()
+)
+
+
+def _ring_lock(session_id: str) -> asyncio.Lock:
+    lock = _RING_LOCKS.get(session_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _RING_LOCKS[session_id] = lock
+    return lock
+
+
+async def _mutate_ring(
+    session_id: str, mutator: Callable[[List[dict[str, object]]], List[dict[str, object]]],
+) -> None:
+    """F333：回执环原子读改写。
+
+    此前 ``_read_ring``（get_map_state → to_thread 让出）与 ``_write_ring``
+    分两步加锁：同一会话两笔操作的回执并发持久化时双方基于同一旧环写回，
+    后写覆盖前写，已生效操作的回执（审计/重放对账依据）丢失。优先走存储
+    层 ``mutate_map_state``（锁内读→改→写），否则退回 per-session 锁。
+    """
+    from app.services.session_data import session_data_manager
+
+    atomic = getattr(session_data_manager, "mutate_map_state", None)
+    if callable(atomic):
+        try:
+            await atomic(
+                session_id, RECEIPTS_KEY,
+                lambda current: mutator(_as_ring(current))[:MAX_RECEIPT_RING],
+            )
+            return
+        except Exception:  # noqa: BLE001 — 环写失败不阻断回执返回（下次重写）
+            logger.warning("[map_operations] receipt ring write failed", exc_info=True)
+            return
+    async with _ring_lock(session_id):
+        ring = await _read_ring(session_id)
+        await _write_ring(session_id, mutator(ring))
+
+
+def _as_ring(current: object) -> List[dict[str, object]]:
+    if isinstance(current, list):
+        return [r for r in current if isinstance(r, dict)]
+    return []
+
+
 def _slim_receipt(receipt: dict[str, object]) -> dict[str, object]:
     """回执的 LLM/前端投影（剥 mapspec 大对象）。"""
     slim = {k: v for k, v in receipt.items() if k not in ("mapspec", "commands")}
@@ -900,14 +951,18 @@ async def commit_map_operation(
 
 
 async def _persist_receipt(session_id: str, receipt: dict[str, object]) -> None:
-    ring = await _read_ring(session_id)
-    ring = [r for r in ring if r.get("operation_id") != receipt.get("operation_id")]
     stored = _slim_receipt(receipt)
     if receipt.get("status") == RC_CONFIRMATION_REQUIRED:
         # pending 确认的操作保留 effects 编译结果，批准路由据此重建 intent
         stored["pending_effects_request"] = receipt.get("pending_effects_request")
-    ring.insert(0, stored)
-    await _write_ring(session_id, ring)
+
+    def _prepend(ring: List[dict[str, object]]) -> List[dict[str, object]]:
+        deduped = [r for r in ring if r.get("operation_id") != receipt.get("operation_id")]
+        deduped.insert(0, stored)
+        return deduped
+
+    # F333：原子读改写 —— 并发回执不再互相覆盖。
+    await _mutate_ring(session_id, _prepend)
 
 
 def _receipt_message(receipt: dict[str, object]) -> str:
@@ -979,12 +1034,17 @@ async def drop_receipt(session_id: str, operation_id: str) -> bool:
     幂等重放按 operation_id 命中环内既有回执 —— pending(confirmation_
     required) 的批准路径必须先移除旧条目，否则重提交会被误判为重放。
     """
-    ring = await _read_ring(session_id)
-    remaining = [r for r in ring if r.get("operation_id") != operation_id]
-    if len(remaining) == len(ring):
-        return False
-    await _write_ring(session_id, remaining)
-    return True
+    removed = False
+
+    def _without(ring: List[dict[str, object]]) -> List[dict[str, object]]:
+        nonlocal removed
+        remaining = [r for r in ring if r.get("operation_id") != operation_id]
+        removed = len(remaining) != len(ring)
+        return remaining if removed else ring
+
+    # F333：与 _persist_receipt 同一原子读改写口径（批准路径先移除旧条目）。
+    await _mutate_ring(session_id, _without)
+    return removed
 
 
 def mint_operation_id() -> str:
