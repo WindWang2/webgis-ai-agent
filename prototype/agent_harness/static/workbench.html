@@ -476,7 +476,7 @@
           </div>
           <div class="composer-wrap">
             <div class="composer">
-              <textarea id="message-input" rows="1" placeholder="接着说…（例如：把缓冲区改成 500 米）"></textarea>
+              <textarea id="message-input" rows="1" maxlength="20000" placeholder="接着说…（例如：把缓冲区改成 500 米）"></textarea>
               <button class="btn primary send" id="send-btn" disabled>发送</button>
               <button class="btn danger send" id="stop-btn" style="display:none">停止</button>
             </div>
@@ -649,6 +649,19 @@ const maplibregl = maplibreModule.default ?? maplibreModule;
       throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
     }
     return resp.json();
+  }
+
+  async function decidePermission(id, decision, buttons) {
+    for (const btn of buttons) btn.disabled = true;
+    try {
+      await api(`/api/permissions/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ decision }) });
+    } catch (err) {
+      toast(err.message);
+      // F390：请求失败（网络 / 非 2xx）时后端仍在等这次决定，也不会有新 SSE 事件触发重绘——
+      // 必须在这里恢复按钮，否则当前权限流程永久卡死。重复点击是安全的：后端对已决定的
+      // 权限请求幂等返回，且成功后 permission.decided 事件会把卡片切到已决定态。
+      for (const btn of buttons) btn.disabled = false;
+    }
   }
 
   function relativeTime(iso) {
@@ -1511,6 +1524,8 @@ const maplibregl = maplibreModule.default ?? maplibreModule;
     const nearBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 160;
     transcript.innerHTML = '';
     if (!state.events.some((e) => e.type === 'user.message')) {
+      liveAssistant = null;
+      renderedSeq = 0;
       renderEmptyState(transcript);
       renderInspector(proj);
       return;
@@ -1681,16 +1696,8 @@ const maplibregl = maplibreModule.default ?? maplibreModule;
           const actions = el('div', 'permission-actions');
           const approve = el('button', 'btn primary small', '批准');
           const deny = el('button', 'btn danger small', '拒绝');
-          approve.addEventListener('click', async () => {
-            approve.disabled = true; deny.disabled = true;
-            try { await api(`/api/permissions/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ decision: 'approved' }) }); }
-            catch (err) { toast(err.message); }
-          });
-          deny.addEventListener('click', async () => {
-            approve.disabled = true; deny.disabled = true;
-            try { await api(`/api/permissions/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ decision: 'denied' }) }); }
-            catch (err) { toast(err.message); }
-          });
+          approve.addEventListener('click', () => decidePermission(id, 'approved', [approve, deny]));
+          deny.addEventListener('click', () => decidePermission(id, 'denied', [approve, deny]));
           actions.appendChild(approve);
           actions.appendChild(deny);
           card.appendChild(actions);
@@ -1784,6 +1791,10 @@ const maplibregl = maplibreModule.default ?? maplibreModule;
         transcript.appendChild(line);
       }
     }
+    // F389：记录全量重建后 transcript DOM 已反映到的事件序号与当前助手气泡，供
+    // handleStreamEvent 的增量快路径判断「这一条 delta 能不能只追加文本」。
+    liveAssistant = activeAssistant;
+    renderedSeq = state.events.length ? (Number(state.events[state.events.length - 1].seq) || 0) : 0;
     renderInspector(proj);
     if (nearBottom) requestAnimationFrame(() => { wrap.scrollTop = wrap.scrollHeight; });
   }
@@ -1848,6 +1859,53 @@ const maplibregl = maplibreModule.default ?? maplibreModule;
     syncMapFromEvents();
   }
 
+  // ── F389：流式事件的增量渲染 ──
+  // 旧实现每条 SSE 事件（含每个 text_delta）都 render()：全量重跑 project(events)
+  // 并把 transcript.innerHTML 清空重建，长回复数千 delta 时主线程呈平方级占用。
+  // 现在：(1) 需要全量重绘的事件按 requestAnimationFrame 合批，每帧最多一次；
+  // (2) DOM 已追平到上一条事件、且本条只是当前助手气泡的增量文本时，只追加一个
+  // 文本节点（O(1)），不重跑投影、不重建 transcript、不同步地图。
+  let renderQueued = false;
+  let liveAssistant = null; // { turnId, bubble, reasoning, rBody, text }
+  let renderedSeq = 0;      // transcript DOM 已反映到的事件 seq
+
+  function scheduleRender() {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => {
+      renderQueued = false;
+      render();
+    });
+  }
+
+  function scrollTranscriptIfNearBottom() {
+    const wrap = $('transcript-wrap');
+    if (wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight >= 160) return;
+    requestAnimationFrame(() => { wrap.scrollTop = wrap.scrollHeight; });
+  }
+
+  function handleStreamEvent(event) {
+    state.events.push(event);
+    const seq = Number(event.seq);
+    const live = liveAssistant;
+    if (
+      live && event.type === 'assistant.delta' && Number.isFinite(seq)
+      && renderedSeq === seq - 1 && (event.turn_id || '') === live.turnId
+    ) {
+      const p = event.payload || {};
+      if (p.channel === 'reasoning') {
+        live.rBody.append(p.text || '');
+        live.reasoning.style.display = '';
+      } else {
+        live.text.append(p.text || '');
+      }
+      renderedSeq = seq;
+      scrollTranscriptIfNearBottom();
+      return;
+    }
+    scheduleRender();
+  }
+
   // ── data actions ──
   async function refreshSessions() {
     try {
@@ -1905,11 +1963,19 @@ const maplibregl = maplibreModule.default ?? maplibreModule;
     } catch (err) { toast(err.message); }
   }
 
+  // 与服务端 MessageRequest.text 的 max_length 一致（server.py）；超长时服务端 422 且不接收。
+  const MAX_MESSAGE_LENGTH = 20000;
+
   async function sendMessage() {
     if (state.streaming || state.creating) return;
     const input = $('message-input');
     const text = input.value.trim();
     if (!text) return;
+    // F391：发送前按上限预检——超长时不清空输入框、不发请求（输入框另有 maxlength 兜底）。
+    if (text.length > MAX_MESSAGE_LENGTH) {
+      toast(`消息超过 ${MAX_MESSAGE_LENGTH} 字上限（当前 ${text.length} 字），请精简后再发送`);
+      return;
+    }
     if (!state.current) {
       state.creating = true;
       updateControls();
@@ -1920,6 +1986,9 @@ const maplibregl = maplibreModule.default ?? maplibreModule;
         state.creating = false;
       }
     }
+    const eventsBefore = state.events.length;
+    let accepted = false;
+    let rejected = false;
     input.value = '';
     autoGrow(input);
     state.streaming = true;
@@ -1934,6 +2003,7 @@ const maplibregl = maplibreModule.default ?? maplibreModule;
         signal: controller.signal,
       });
       if (!resp.ok) {
+        rejected = true;
         let detail = `HTTP ${resp.status}`;
         try { const body = await resp.json(); detail = body.detail || detail; } catch (_) {}
         throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
@@ -1953,8 +2023,8 @@ const maplibregl = maplibreModule.default ?? maplibreModule;
           if (!dataLine) continue;
           try {
             const event = JSON.parse(dataLine.slice(5).trim());
-            state.events.push(event);
-            render();
+            if (event.type === 'turn.started' || event.type === 'user.message') accepted = true;
+            handleStreamEvent(event);
           } catch (err) { console.error('bad SSE event', err, chunk); }
         }
       }
@@ -1972,6 +2042,17 @@ const maplibregl = maplibreModule.default ?? maplibreModule;
       } catch (_) { /* ignore */ } finally {
         state.streaming = false;
         state.controller = null;
+        // F391：服务端没有接收这条消息（非 2xx：422 超长 / 409 / 404，或请求根本没到达）
+        // 时恢复草稿；输入框若已被用户重新填写则不覆盖。是否到达以事件流为准。
+        if (rejected || !accepted) {
+          const received = state.events.slice(eventsBefore).some(
+            (e) => e.type === 'user.message' && (e.payload?.text || '') === text,
+          );
+          if (!received && !input.value.trim()) {
+            input.value = text;
+            autoGrow(input);
+          }
+        }
         updateControls();
       }
     }
@@ -2023,6 +2104,9 @@ const maplibregl = maplibreModule.default ?? maplibreModule;
   $('fork-btn').addEventListener('click', forkSession);
   $('message-input').addEventListener('input', () => { autoGrow($('message-input')); updateControls(); });
   $('message-input').addEventListener('keydown', (e) => {
+    // F388：输入法合成中的 Enter（Safari 等在 compositionend 前后发出的候选确认键，
+    // keyCode 229 / isComposing）不是发送，否则中文输入法确认候选词会误发半句话。
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
   });
   $('model-select').addEventListener('change', (e) => { state.modelTouched = true; patchSession({ model: e.target.value }); });

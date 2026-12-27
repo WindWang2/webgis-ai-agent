@@ -8,6 +8,9 @@
 #                   config) + deterministic LLM stub + real frontend, real-mode
 #                   journeys with REQUIRE_BROWSER=1 (missing browser = hard red,
 #                   never a green skip — same contract as runtime-validator).
+#   journey-pi-real-llm  manual dispatch only (default branch + protected
+#                   environment `pi-real-llm-e2e`) — Pi bridge real-LLM smoke
+#                   journeys; the only job that ever sees secrets.LLM_API_KEY.
 #
 # Runner-minute budget (§0.4): PR ≈ 8 min/job × 1 job; nightly ≈ 8 + 15 + 40
 # ≈ 63 min across 3 jobs, staggered at 02:30 UTC to avoid the 02:00
@@ -423,14 +426,6 @@ jobs:
           pytest tests/integration/test_pi_vendor_contract.py \
                   tests/integration/test_pi_schema_coercion_golden.py \
                   -m heavy --no-cov -q
-      - name: Pi bridge real-LLM E2E (manual, key-gated)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.pi-real-e2e }}
-        env:
-          PI_REAL_E2E: '1'
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-        run: |
-          git submodule update --init vendor/pi
-          pytest tests/integration/test_pi_real_llm_e2e.py -m heavy --no-cov -q
       - name: Upload failure artifacts
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -440,3 +435,63 @@ jobs:
             frontend/test-results/
             frontend/playwright-report/
           retention-days: 14
+
+  # F416：真实 LLM E2E 单独成 job。此前它是 journey-real 里的一个 step：任何有分支
+  # 推送权限的人改写测试文件后，在**该分支**上手动 dispatch 并勾选 pi-real-e2e，就能把
+  # 仓库级 secret LLM_API_KEY 外传（烧额度 / 凭证泄露）。现在密钥只在以下条件同时满足
+  # 时才进入 job：
+  #   1) 事件是 workflow_dispatch 且显式勾选 pi-real-e2e（nightly / PR 永远拿不到密钥）；
+  #   2) 在默认分支上触发（任意特性分支的 dispatch 直接 skip）；
+  #   3) 受保护 environment `pi-real-llm-e2e` 审批通过（required reviewers 由仓库设置
+  #      开启）。LLM_API_KEY 应存为该 environment 的 secret，并删除仓库级同名 secret
+  #      （environment secret 优先，但仓库级仍会回退生效）。
+  # 旧 step 继承了 journey-real 的 LLM_BASE_URL=stub，真实 LLM 用例实际从不运行；
+  # 本 job 不设 LLM_BASE_URL（走应用默认，或由 environment variable 覆盖）。
+  journey-pi-real-llm:
+    name: Pi bridge real-LLM E2E (manual, protected environment, default branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      && inputs.pi-real-e2e
+      && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    environment:
+      name: pi-real-llm-e2e
+    permissions:
+      contents: read
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    env:
+      JWT_SECRET_KEY: ci-journey-secret-key-32-chars-ok
+      ENV: development
+      DATABASE_URL: sqlite:///./data/webgis.db
+      DATA_DIR: ./data
+      USE_REDIS: 'true'
+      REDIS_URL: redis://localhost:6379/0
+      CELERY_BROKER_URL: redis://localhost:6379/0
+      CELERY_RESULT_BACKEND: redis://localhost:6379/1
+      PI_AUTOSTART: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - name: Install backend deps
+        run: pip install -c requirements.lock -r requirements-dev.txt httpx psycopg2-binary
+      - name: Build vendored Pi (dialogue path is Pi-only)
+        run: |
+          git submodule update --init vendor/pi
+          bash scripts/build-vendor-pi.sh
+      - name: Pi bridge real-LLM E2E (manual, key-gated)
+        env:
+          PI_REAL_E2E: '1'
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          pytest tests/integration/test_pi_real_llm_e2e.py -m heavy --no-cov -q

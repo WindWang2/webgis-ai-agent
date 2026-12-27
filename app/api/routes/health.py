@@ -4,11 +4,12 @@ import logging
 import threading
 import time
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 from sqlalchemy import text
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
+from app.core.auth import get_current_user_optional
 from app.core.config import settings
 from app.schemas.health_schema import (
     HealthResponse,
@@ -158,14 +159,28 @@ def _live_agent_runtime_mode() -> tuple[str, str]:
         return "unavailable", "bridge_not_initialized"
 
 
+def _runtime_detail_visible(user: Any) -> bool:
+    """F379：Pi worker 拓扑（alive/total）与 vendor 入口形态只对已认证调用方可见。
+
+    匿名 ``/health`` 只保留存活事实：``status`` / ``version``（`/version` 本就是公开
+    端点）与 ADR-0286 D3 要求对客户端披露的 ``agent_runtime*``（有界词表）。池规模与
+    入口形态便于运维拓扑推断，匿名不给。直接调用 ``health_check()``（无 FastAPI 注入）
+    时 ``user`` 是 ``Depends`` 占位对象而非 dict —— 按匿名处理。
+    """
+    if not isinstance(user, dict):
+        return False
+    return user.get("role") not in (None, "anonymous") and user.get("user_id") != "anonymous"
+
+
 @router.get("/health", response_model=HealthResponse)
-def health_check() -> HealthResponse:
+def health_check(_user: Any = Depends(get_current_user_optional)) -> HealthResponse:
     """基础存活检查"""
     # Platform V4（ADR-0131 D7）：version 从 build_info（VERSION 文件）取——
     # 修复硬编码 "0.1.3" 与 VERSION 文件（0.1.0.0）的漂移。
     from app.core.build_info import version_string
 
     _mode, _mode_reason = _live_agent_runtime_mode()
+    detail_visible = _runtime_detail_visible(_user)
     return HealthResponse(
         status="healthy",
         timestamp=datetime.now(timezone.utc).isoformat(),
@@ -176,8 +191,8 @@ def health_check() -> HealthResponse:
         # workers can be down (sessions on them degrade to ChatEngine) while
         # the badge still says "pi". Disclose the per-worker split so the
         # badge can be reconciled against reality.
-        pi_workers_alive=_pi_workers_alive(),
-        pi_vendor=_pi_vendor_summary(),
+        pi_workers_alive=_pi_workers_alive() if detail_visible else None,
+        pi_vendor=_pi_vendor_summary() if detail_visible else None,
         # PI-06（ADR-0286 D3）：三态 + 有界原因码（降级不冒充）。
         agent_runtime_mode=_mode,
         agent_runtime_reason=_mode_reason,

@@ -348,9 +348,16 @@ def test_health_discloses_pi_worker_split(monkeypatch):
     monkeypatch.setattr(mod, "_pi_vendor_summary", lambda: "built (release)")
     monkeypatch.setattr("app.core.build_info.version_string", lambda: "test")
 
-    resp = mod.health_check()
+    # F379：worker 拓扑 / vendor 入口形态只对已认证调用方披露；匿名（含直接调用时的
+    # Depends 占位）只拿存活事实。
+    resp = mod.health_check(_user={"user_id": "u-ops", "role": "admin"})
     assert resp.pi_workers_alive == "1/2"
     assert resp.pi_vendor == "built (release)"
+
+    anon = mod.health_check()
+    assert anon.status == "healthy" and anon.version == "test" and anon.agent_runtime == "pi"
+    assert anon.agent_runtime_mode == "pi" and anon.agent_runtime_reason == "ok"
+    assert anon.pi_workers_alive is None and anon.pi_vendor is None
 
 
 # ── health.py:46 ───────────────────────────────────────────────────────────

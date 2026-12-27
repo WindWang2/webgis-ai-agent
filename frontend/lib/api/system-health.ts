@@ -2,7 +2,9 @@
  * 系统健康面 typed client（ADR-0142 D6）。
  *
  * 端点形状逐字对照 master（app/api/routes/health.py、version.py、metrics.py）：
- * - GET /api/v1/health          无认证基础卡
+ * - GET /api/v1/health          基础存活卡（匿名可用；带有效 JWT 时额外返回
+ *                                pi_workers_alive / pi_vendor —— F379：worker 拓扑与
+ *                                vendor 入口形态不对匿名调用方披露）
  * - GET /api/v1/health/live     存活探针
  * - GET /api/v1/ready           就绪（503 body 极简）
  * - GET /api/v1/status/detailed JWT 组件级（db/redis/llm/worker/object_store）
@@ -100,7 +102,9 @@ export interface PiCapabilityEpochDigest {
 }
 
 export async function getHealthBasic(opts: { signal?: AbortSignal } = {}): Promise<HealthBasic> {
-  return apiFetch<HealthBasic>('/api/v1/health', { signal: opts.signal, skipAuth: true });
+  // F379：/health 仍是匿名公开端点（探针不带 token 照常 200），但运营面板在已登录时
+  // 带上 JWT，才能拿到后端只对已认证调用方返回的 pi_workers_alive / pi_vendor。
+  return apiFetch<HealthBasic>('/api/v1/health', { signal: opts.signal });
 }
 
 export async function getLiveProbe(opts: { signal?: AbortSignal } = {}): Promise<LiveProbe> {

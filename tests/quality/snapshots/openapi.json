@@ -90911,6 +90911,11 @@
       "description": "Successful Response"
      }
     },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
     "summary": "Health Check",
     "tags": [
      "健康检查"

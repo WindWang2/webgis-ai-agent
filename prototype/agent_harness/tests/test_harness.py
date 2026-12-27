@@ -55,15 +55,18 @@ def test_stream_turn_permission_approve_and_projection():
     async def run():
         session = harness.create_session(title="新会话")
         events = []
+        requested_tools = []
         async for event in harness.stream_turn(session.id, "把成都小学 POI 做 300m 缓冲区"):
             events.append(event)
             if event["type"] == "permission.requested":
-                assert event["payload"]["tool"] == "webgis_buffer"
+                requested_tools.append(event["payload"]["tool"])
                 harness.resolve_permission(event["payload"]["id"], "approved")
-        return session.id, events
+        return session.id, events, requested_tools
 
-    session_id, events = _run(run())
+    session_id, events, requested_tools = _run(run())
     types = [e["type"] for e in events]
+    # F380：数据查看（加点位图层 + 登记产物）与缓冲区一样都要过权限闸
+    assert requested_tools == ["webgis_data_inspect", "webgis_buffer"]
     assert "permission.requested" in types
     assert "permission.decided" in types
     assert "subagent.started" in types
@@ -102,18 +105,27 @@ def test_permission_denied_and_plan_mode():
             events = []
             async for event in harness.stream_turn(session.id, "做缓冲区"):
                 events.append(event)
-                if event["type"] == "permission.requested" and mode == "ask":
-                    harness.resolve_permission(event["payload"]["id"], "denied")
+                if event["type"] == "permission.requested":
+                    # F380：数据查看现在也要过闸——ask 模式先批准点位图层、只拒绝缓冲区
+                    # （plan 模式由 harness 自动拒绝全部，这里的决定不会覆盖）。
+                    decision = (
+                        "denied" if event["payload"]["tool"] == "webgis_buffer" else "approved"
+                    )
+                    harness.resolve_permission(event["payload"]["id"], decision)
             return events
 
         events = _run(run())
         decided = [e for e in events if e["type"] == "permission.decided"]
-        assert decided and decided[0]["payload"]["decision"] == "denied"
+        assert decided and any(e["payload"]["decision"] == "denied" for e in decided)
         proj = harness.get_bundle(session.id)["projection"]
         assert any(t["status"] == "denied" for t in proj["tools"])
         assert proj["plan"]["steps"][2]["status"] == "cancelled"
         assert proj["artifacts"] == []
-        assert [layer["id"] for layer in proj["map_layers"]] == ["chengdu_schools"]
+        # F380：ask 模式点位图层已获批上图、只缺缓冲区；plan 模式首个副作用步骤
+        # （数据查看）就被自动拒绝，地图保持空白。
+        assert [layer["id"] for layer in proj["map_layers"]] == (
+            ["chengdu_schools"] if mode == "ask" else []
+        )
         store.close()
 
 
@@ -246,7 +258,9 @@ def test_panel_action_prompts_generate_layers_and_artifacts():
 
 def test_school_distribution_prompt_maps_points():
     harness, store = _harness()
-    session = harness.create_session(permission_mode="ask")
+    # F380：展示点位会改地图（新增图层）+ 登记产物，现在同样先发 permission.requested；
+    # 用 auto 模式让 harness 自动批准，保持本用例对分布场景本身的断言不变。
+    session = harness.create_session(permission_mode="auto")
 
     async def run():
         return [e async for e in harness.stream_turn(session.id, "成都小学分布")]
@@ -257,7 +271,9 @@ def test_school_distribution_prompt_maps_points():
         if e["type"] == "map.layer.updated" and e["payload"]["id"] == "chengdu_schools"
     ]
     assert layer_events and layer_events[0]["payload"]["count"] == 982
-    assert not any(e["type"] == "permission.requested" for e in events)
+    decided = [e for e in events if e["type"] == "permission.decided"]
+    assert decided and decided[0]["payload"]["tool"] == "webgis_data_inspect"
+    assert decided[0]["payload"]["decision"] == "approved"
     proj = harness.get_bundle(session.id)["projection"]
     assert {layer["id"] for layer in proj["map_layers"]} == {"chengdu_schools"}
     last_assistant = proj["messages"][-1]["text"]

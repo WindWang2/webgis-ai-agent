@@ -1,6 +1,8 @@
 # WebGIS Agent Workbench — Desktop (Electron)
 
-Electron desktop shell for the WebGIS Agent Workbench. **默认模式（`WEBGIS_DESKTOP_MODE=real`）直接承载真实 WebGIS 产品栈**：真实 FastAPI 后端（`app.main:app`，711 个真实工具）+ 真实 Next.js Web 前端（`frontend`，所有真实面板/API）+ 真实 Pi runtime；不再加载静态假面板。设置 `WEBGIS_DESKTOP_MODE=prototype` 可回退到独立静态 Workbench 原型。
+Electron desktop shell for the WebGIS Agent Workbench. **默认模式随运行形态而定（F384）**：开发态（`npm start`，未打包）默认 `real`——直接承载真实 WebGIS 产品栈：真实 FastAPI 后端（`app.main:app`，711 个真实工具）+ 真实 Next.js Web 前端（`frontend`，所有真实面板/API）+ 真实 Pi runtime；**打包安装版（`npm run pack` / `npm run dist`）默认 `prototype`**——自包含的静态 Workbench 原型（随包带 Python 源码 + MapLibre），因为安装包不携带源码 `.venv` 与 `frontend/node_modules`。显式设置 `WEBGIS_DESKTOP_MODE` 可在两种形态下覆盖默认值。
+
+**在打包版运行真实栈**（可选）：`WEBGIS_DESKTOP_MODE=real` + `WEBGIS_REPO_ROOT=<源码 checkout>`（其中需已装好 `.venv` 与 `frontend/node_modules`；`WEBGIS_PYTHON` 可替代 `.venv` 解释器）。源码仓库根目录只从显式的 `WEBGIS_REPO_ROOT` 与应用自身安装目录（`__dirname` / `resources` 上溯）解析，**不会**从启动时的当前工作目录上溯（F382，防假仓库二进制植入）。
 
 ## What the desktop shell owns
 
@@ -52,4 +54,4 @@ npm run dist    # nsis target (installer; requires electron-builder download)
 
 真实 Pi 模式（模型选 `pi/glm-5.3`）在桌面版里同样可用：Python 后端通过 `~/.pi/agent/bin/pi-launcher.js` 启动本机已登录的 Pi，并加载打包后的 `pi_extension.mjs`。目标机器需要安装并登录 Pi（或设置 `AGENT_HARNESS_PI_LAUNCHER` / `AGENT_HARNESS_PI_BIN`）；Pi 不可用时自动回退 `mock-gis-1` 离线演示。
 
-**Packaging limitation:** the staged package includes Python *source code* and MapLibre assets, but not an embedded Python interpreter. On this machine an unpacked build finds the repo `.venv` by walking upward from the app/exe; on another machine set `WEBGIS_PYTHON` to a Python environment with `fastapi` and `uvicorn`. Shipping a self-contained installer needs an embedded Python (or sidecar PyInstaller binary) — that is a later production packaging step, not part of this prototype.
+**Packaging limitation:** the staged package includes Python *source code* and MapLibre assets, but not an embedded Python interpreter. Packaged builds therefore default to the self-contained `prototype` mode (see above); on a machine without a Python environment set `WEBGIS_PYTHON` to an interpreter with `fastapi` and `uvicorn` installed. An unpacked build placed *inside* the repo checkout (e.g. `desktop/dist/win-unpacked`) still finds the repo `.venv` by walking upward from the app/`resources` directory. The `real` mode additionally needs a source checkout with `frontend/node_modules/next` and is only reachable in packaged builds through `WEBGIS_REPO_ROOT`. Shipping a self-contained installer needs an embedded Python (or sidecar PyInstaller binary) — that is a later production packaging step, not part of this prototype.

@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, MutableMapping, Optional, Union
 
+from app.lib.public_api_cache_quota import ENV_MAX_BYTES, ENV_MAX_FILES, DiskCacheQuota
 from app.services.provider_health import RESPONSE_CAP_POLICY, tracked_provider_get
 
 logger = logging.getLogger(__name__)
@@ -79,6 +80,21 @@ class _Entry:
 
 #: 进程内缓存：key → 条目。OrderedDict 尾端 = 最近使用（LRU 淘汰从首端起）。
 _MEM: OrderedDict[str, _Entry] = OrderedDict()
+
+#: 落盘缓存的配额实例：目录 → 配额（R6 review F413）。``PUBLIC_API_CACHE_DIR`` 配置后每个
+#: provider/URL 组合各写一个文件，此前磁盘面没有累计上限也没有过期清扫——轮换 URL 即可
+#: 缓慢写满磁盘。实例按（目录, 环境变量原值）复用，让清扫节流与用量统计跨写入生效。
+_DISK_QUOTAS: Dict[tuple, DiskCacheQuota] = {}
+
+
+def _disk_quota(d: Path) -> DiskCacheQuota:
+    """``d`` 对应的落盘配额（``PUBLIC_API_CACHE_MAX_BYTES`` / ``_MAX_FILES``）。"""
+    cache_key_ = (str(d), os.getenv(ENV_MAX_BYTES) or "", os.getenv(ENV_MAX_FILES) or "")
+    quota = _DISK_QUOTAS.get(cache_key_)
+    if quota is None:
+        quota = DiskCacheQuota.for_env(d)
+        _DISK_QUOTAS[cache_key_] = quota
+    return quota
 
 
 def cache_dir() -> Optional[Path]:
@@ -206,15 +222,18 @@ def _write_disk(key: str, url: str, data: JsonDoc, ttl_s: float) -> None:
         name = _disk_file_name(key)
         d.mkdir(parents=True, exist_ok=True)
         now = time.time()
-        (d / name).write_text(
-            json.dumps({
-                "url": url,
-                "fetched_at": now,
-                "expires_at": now + ttl_s,
-                "ttl_s": ttl_s,
-                "data": data,
-            }, ensure_ascii=False)
-        )
+        payload = json.dumps({
+            "url": url,
+            "fetched_at": now,
+            "expires_at": now + ttl_s,
+            "ttl_s": ttl_s,
+            "data": data,
+        }, ensure_ascii=False)
+        # F413：落盘前先预留——累计字节 / 文件数超预算时清扫过期并按 mtime-LRU 驱逐；
+        # 单条就超预算则不落盘（回源结果照常交付）。
+        if not _disk_quota(d).reserve(incoming_bytes=len(payload.encode("utf-8")), keep_name=name):
+            return
+        (d / name).write_text(payload)
     except Exception:  # noqa: BLE001 — 缓存写失败不影响返回（回源结果照常交付）
         logger.debug("public api cache write failed for %s", key, exc_info=True)
 
@@ -475,6 +494,7 @@ async def cached_get_text(
 def clear_memory_cache() -> None:
     """测试/诊断用：清空进程内缓存与命中统计（计数器一并归零，保证隔离）。"""
     _MEM.clear()
+    _DISK_QUOTAS.clear()
     with _STATS_LOCK:
         _STATS["hits"] = 0
         _STATS["misses"] = 0
