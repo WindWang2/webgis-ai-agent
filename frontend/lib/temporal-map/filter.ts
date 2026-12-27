@@ -147,17 +147,36 @@ export function temporalWhereAst(
   };
 }
 
-/** 同窗指纹（前端一致性锚点；与后端 sha256 指纹算法不同、无交叉比较）。 */
+/**
+ * 同窗指纹（前端一致性锚点；与后端 sha256 指纹算法不同、无交叉比较）。
+ *
+ * F363：指纹必须覆盖**全部**决定 where 的成分。此前只有 source_ref /
+ * content_revision / time_field / frameId / time_representation —— 同 ref、同
+ * revision、同帧 id 下只改 timezone / granularity / time_format_hint / 帧
+ * start-end，地图按新 where 过滤，而表格与图表的 effectiveWhere memo 以本指纹
+ * 为键不重算 → 同一界面两种时间窗（统计、选择、导出基于旧窗口）。
+ *
+ * ``frame`` 给出时以其 start/end 入键（live 帧可与 committed 同 id 帧起止不同）；
+ * 缺省回查 ``config.frames``。where 的输入集 = temporalWhereAst 读取的字段，
+ * 二者必须同步演进。
+ */
 export function temporalFingerprint(
   config: MapSpecTemporalConfig,
   frameId: string,
+  frame?: Pick<TemporalFrame, 'start' | 'end'> | null,
 ): string {
+  const resolved = frame ?? (config.frames || []).find((f) => f.id === frameId) ?? null;
   const payload = [
     config.source_ref,
     config.content_revision ?? '',
     config.time_field,
     frameId,
     config.time_representation,
+    config.granularity,
+    config.timezone || 'UTC',
+    (config as { time_format_hint?: string }).time_format_hint || '',
+    resolved?.start ?? '',
+    resolved?.end ?? '',
   ].join('|');
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;

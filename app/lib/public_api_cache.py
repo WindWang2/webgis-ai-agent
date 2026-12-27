@@ -89,15 +89,27 @@ def cache_dir() -> Optional[Path]:
 
 _KEY_UNSAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
+#: 缓存键的表示类型命名空间（R6 review F317）：``cached_get_json`` 存 JSON 文档，
+#: ``cached_get_text`` 存 ``{"_text": ...}`` 信封。修复前两者共用 ``cache_key(provider,
+#: url)`` —— 同一 TTL 内先 ``fetch_external_table`` 再 ``fetch_external_json`` 同一 URL，
+#: 后者拿到成功的 ``{"_text": "<raw>"}`` 当作 JSON 数据交付。
+KIND_JSON = "json"
+KIND_TEXT = "text"
 
-def cache_key(provider: str, url: str) -> str:
+
+def cache_key(provider: str, url: str, kind: str = KIND_JSON) -> str:
     """稳定的缓存键（provider + URL 的 sha256 前 24 位）。
 
     provider 只保留 ``[A-Za-z0-9._-]`` 并截断到 64 字符（F161：provider 可由 LLM
     给定，键不得携带任意字节 / 超长串）；良构 provider 的键与历史逐字节一致。
+
+    ``kind`` 是表示类型命名空间（F317）：缺省 ``"json"`` 的键与历史逐字节一致
+    （既有落盘缓存照常命中）；``"text"`` 的摘要材料带类型前缀，与同一 URL 的 JSON
+    条目互不覆盖、互不命中。
     """
     safe = _KEY_UNSAFE_RE.sub("_", str(provider))[:64]
-    return f"{safe}_{hashlib.sha256(url.encode()).hexdigest()[:24]}"
+    material = url if kind == KIND_JSON else f"{kind}:{url}"
+    return f"{safe}_{hashlib.sha256(material.encode()).hexdigest()[:24]}"
 
 
 def _flat_cache_file_name(name: str) -> str:
@@ -128,6 +140,15 @@ def _disk_file_name(key: str) -> str:
 
 def _is_error_doc(data: Any) -> bool:
     return isinstance(data, dict) and "error" in data
+
+
+def _is_text_envelope(data: Any) -> bool:
+    """``cached_get_text`` 的 ``{"_text": <raw>}`` 信封判定（F317）。
+
+    JSON 路径据此拒绝命中：修复前文本信封与本函数共用同一缓存键，磁盘上仍可能
+    留有旧进程按 JSON 键写入的文本信封——对 ``cached_get_json`` 而言它绝不是数据。
+    """
+    return isinstance(data, dict) and "_text" in data
 
 
 def _read_disk(key: str, ttl_s: float) -> Optional[tuple[JsonDoc, float]]:
@@ -335,19 +356,21 @@ async def cached_get_json(
             json_content_type=json_content_type, max_bytes=max_bytes, redirect_gate=redirect_gate,
         )
 
-    key = cache_key(provider, url)
+    key = cache_key(provider, url, kind=KIND_JSON)
     now = time.time()
     if ttl_s <= 0:
         with _STATS_LOCK:
             _STATS["misses"] += 1
         return await fetch()
     hit = _mem_get(key, now)
-    if hit is not None and now - hit.fetched_at < ttl_s:
+    # F317：文本信封（``cached_get_text`` 的载荷形态）对 JSON 路径不是命中——
+    # 按未命中回源，绝不把 ``{"_text": "<raw>"}`` 当 JSON 数据返回。
+    if hit is not None and now - hit.fetched_at < ttl_s and not _is_text_envelope(hit.data):
         with _STATS_LOCK:
             _STATS["hits"] += 1
         return hit.data
     disk_entry = await asyncio.to_thread(_read_disk, key, ttl_s)
-    if disk_entry is not None:
+    if disk_entry is not None and not _is_text_envelope(disk_entry[0]):
         disk, disk_ttl = disk_entry
         await _mem_put(key, disk, min(ttl_s, disk_ttl), now)
         with _STATS_LOCK:
@@ -407,23 +430,24 @@ async def cached_get_text(
     """``cached_get_json`` 的 raw-text 变体 —— qa-cases-v2（CSV/DAT 表格接入层）。
 
     与 JSON 版共享：熔断/限流（tracked 同通道）+ 进程内 TTL + 磁盘缓存
-    （文本载荷以 {"_text": ...} 封套复用同一落盘格式——键派生/读取链不变）。
+    （文本载荷以 {"_text": ...} 封套复用同一落盘格式）。缓存键按表示类型
+    命名空间（F317）：与同一 URL 的 JSON 条目互不覆盖、互不命中。
     返回文本字符串；失败返回 {"error": ...}（不缓存）。
 
     F211：与 JSON 版同款传输层字节帽（``max_bytes`` 缺省由本层施加
     ``DEFAULT_MAX_BYTES``，经 ContextVar 下传；有界读在解析/解码前拒绝超帽）
     与可选 ``redirect_gate``（逐跳重定向门）。
     """
-    key = cache_key(provider, url)
+    key = cache_key(provider, url, kind=KIND_TEXT)
     now = time.time()
     if ttl_s > 0:
         hit = _mem_get(key, now)
-        if hit is not None and now - hit.fetched_at < ttl_s and isinstance(hit.data, dict) and "_text" in hit.data:
+        if hit is not None and now - hit.fetched_at < ttl_s and _is_text_envelope(hit.data):
             return hit.data["_text"]
         disk_entry = await asyncio.to_thread(_read_disk, key, ttl_s)
         if disk_entry is not None:
             disk, disk_ttl = disk_entry
-            if isinstance(disk, dict) and "_text" in disk:
+            if _is_text_envelope(disk):
                 await _mem_put(key, disk, min(ttl_s, disk_ttl), now)
                 return disk["_text"]
 

@@ -79,7 +79,8 @@
     "submitted": "Batch run submitted: {jobId}",
     "idempotent": "Idempotent reuse (same plan, no duplicate job)",
     "submitFailed": "Submit failed: {code}",
-    "loginRequired": "Batch submit requires a signed-in account (please sign in first; anonymous session tokens cannot submit)"
+    "loginRequired": "Batch submit requires a signed-in account (please sign in first; anonymous session tokens cannot submit)",
+    "planChanged": "Preview is stale: the model package or inputs changed after the preview ({code}); nothing was executed. Re-run the preview and confirm again."
   },
   "monitor": {
     "title": "Run monitor",

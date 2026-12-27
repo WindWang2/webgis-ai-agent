@@ -54,6 +54,21 @@ async def apply_flow_product(ctx: MutationContext) -> MutationPlan | MapSpecResu
             ctx, "FLOW_SOURCE_STALE", "The OD source changed after this preview was created.",
             "Create a fresh preview against the current source revision; the old preview cannot overwrite newer settings.",
         )
+    # F340：节点表与 OD 表同为准据——显式节点表决定节点几何与名称，修订变化后
+    # 旧预览同样失效（此前只比对 OD 源修订）。产品未记录节点表身份时无从比对。
+    nodes_ref = str(product.get("nodes_source_ref") or "")
+    if nodes_ref:
+        nodes_descriptor = await session_data_manager.get_ref_descriptor(ctx.session_id, nodes_ref)
+        if nodes_descriptor is None:
+            return _refusal(
+                ctx, "FLOW_SOURCE_NOT_FOUND", "The original node table is no longer readable.",
+                "Reattach the node table and create a fresh preview.",
+            )
+        if int(nodes_descriptor.get("content_revision") or 0) != int(product.get("nodes_source_revision") or 0):
+            return _refusal(
+                ctx, "FLOW_SOURCE_STALE", "The node table changed after this preview was created.",
+                "Create a fresh preview against the current sources; the old preview cannot overwrite newer settings.",
+            )
 
     fragment = product.get("mapspec")
     if not isinstance(fragment, dict):

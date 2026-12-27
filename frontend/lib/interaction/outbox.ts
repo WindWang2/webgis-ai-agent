@@ -6,8 +6,10 @@
  *
  * - per-tab 稳定身份：clientInstanceId 存 sessionStorage（刷新延续，关页即
  *   失效 —— 多标签页天然独立实例、独立 client_seq）；
- * - 单调 client_seq：计数器存 sessionStorage（仅一个数字，无队列持久化 ——
- *   刷新不回卷序号，不产生 localStorage 无界增长）；
+ * - 单调 client_seq：计数器按**会话**分区存 sessionStorage（每会话一个数字，
+ *   无队列持久化 —— 不产生无界增长）；切会话不重置（服务端按
+ *   per-(session, instance) 水印判重，回卷即 stale_seq 丢事件，F359）；存储
+ *   不可用时进程内仍单调递增；
  * - replace_pending 合并：viewport_settled 等高频 kind 在队列中只保留最新
  *   待发条目（风暴合并）；
  * - 水印同步：ack 信封的 watermarks 用于裁剪队列中已被服务端记账的事件
@@ -153,33 +155,99 @@ export function getClientInstanceId(
   }
 }
 
-/** 会话切换时重置 seq（per-(session, tab) 从 1 起 —— ADR-0227 C7 契约）。 */
-export function resetClientSeq(storage?: InteractionOutboxOptions['storage']): void {
-  const store = resolveStorage(storage);
-  try {
-    store?.setItem(CLIENT_SEQ_KEY, '0');
-  } catch { /* storage 不可用 → 内存退化，无持久序号可重置 */ }
+/*
+ * F359：client_seq 按 **会话** 维度铸造，且绝不回卷到服务端已记账水印之下。
+ *
+ * 服务端 ingest 以 per-(session, client_instance) 水印判重：``client_seq <=
+ * watermark`` 直接 ``stale_seq`` 丢弃（幂等收敛面，不可协商）。此前两处与之
+ * 冲突：(1) 切会话一律 ``resetClientSeq()`` 把计数器归 0 —— A→B→A 切回后 A 的
+ * 新事件从 1 起全部 ≤ 旧水印被静默丢弃；(2) 存储不可用时每次都返回 1 —— 同批
+ * 除首条外全是重复序号。修复：每个会话独立的计数器（存储键按会话分区，内存
+ * 影子计数按存储实例隔离）、切会话不重置、铸造时取
+ * ``max(本地计数, 服务端 acked 水印) + 1``。
+ */
+const CLIENT_SEQ_SESSION_KEY_PREFIX = `${CLIENT_SEQ_KEY}:`;
+
+/** 无存储（sessionStorage 禁用/抛异常）时的进程内计数：scope → 已铸造最大 seq。 */
+const MEM_SEQ_WITHOUT_STORAGE = new Map<string, number>();
+
+/** 存储实例 → { scope → 已铸造最大 seq }：setItem 失败（配额/隐私模式）时仍单调。 */
+const MEM_SEQ_BY_STORAGE = new WeakMap<object, Map<string, number>>();
+
+/** scope（会话 id）→ 服务端已 ack 的最大 client_seq（outbox 收到 watermarks 时同步）。 */
+const ACKED_SEQ = new Map<string, number>();
+
+function memorySeqMap(store: object | null): Map<string, number> {
+  if (store === null) return MEM_SEQ_WITHOUT_STORAGE;
+  let map = MEM_SEQ_BY_STORAGE.get(store);
+  if (!map) {
+    map = new Map<string, number>();
+    MEM_SEQ_BY_STORAGE.set(store, map);
+  }
+  return map;
+}
+
+function parseSeqRaw(raw: string | null | undefined): number | null {
+  return raw != null && /^\d+$/.test(raw) ? Number.parseInt(raw, 10) : null;
+}
+
+/** outbox 收到服务端水印时同步（只升不降；裁剪队列与铸造序号共用同一事实）。 */
+export function noteAcknowledgedSeq(sessionId: string, ackedSeq: number): void {
+  if (!sessionId || !Number.isFinite(ackedSeq) || ackedSeq <= 0) return;
+  if (ackedSeq > (ACKED_SEQ.get(sessionId) ?? 0)) ACKED_SEQ.set(sessionId, Math.floor(ackedSeq));
+}
+
+/** 测试/进程退出：清空进程内序号态（水印与无存储计数）。 */
+export function resetClientSeqStateForTests(): void {
+  MEM_SEQ_WITHOUT_STORAGE.clear();
+  ACKED_SEQ.clear();
 }
 
 /**
- * 读取并推进 per-tab 单调 seq（持久化仅一个数字）。
- * 测试/回放可传 override 与显式初始值。
+ * 读取并推进 per-(session, tab) 单调 seq。
+ * 测试/回放可传 override 与显式初始值；无会话作用域（历史全局键）。
  */
 export function nextClientSeq(
   storage?: InteractionOutboxOptions['storage'],
   initialFrom?: number,
 ): number {
-  const store = resolveStorage(storage);
+  return mintClientSeq('', resolveStorage(storage), initialFrom);
+}
+
+/** 铸造某会话的下一条 client_seq（F359：按会话分区、以 acked 水印为下界）。 */
+export function nextSessionClientSeq(
+  sessionId: string,
+  storage?: InteractionOutboxOptions['storage'],
+): number {
+  return mintClientSeq(sessionId, resolveStorage(storage));
+}
+
+function mintClientSeq(
+  scope: string,
+  store: Pick<Storage, 'getItem' | 'setItem'> | null,
+  initialFrom?: number,
+): number {
+  const key = scope ? `${CLIENT_SEQ_SESSION_KEY_PREFIX}${scope}` : CLIENT_SEQ_KEY;
+  const memory = memorySeqMap(store);
+  let stored: number | null = null;
   try {
-    const raw = store?.getItem(CLIENT_SEQ_KEY);
-    const parsed = raw != null && /^\d+$/.test(raw) ? Number.parseInt(raw, 10) : 0;
-    const base = initialFrom ?? parsed;
-    const next = Math.max(0, base) + 1;
-    store?.setItem(CLIENT_SEQ_KEY, String(next));
-    return next;
+    stored = parseSeqRaw(store?.getItem(key));
   } catch {
-    return (initialFrom ?? 0) + 1;
+    stored = null; // 读失败 → 以内存影子 + acked 水印为基线
   }
+  const base = Math.max(
+    0,
+    initialFrom ?? 0,
+    stored ?? 0,
+    memory.get(scope) ?? 0,
+    ACKED_SEQ.get(scope) ?? 0,
+  );
+  const next = base + 1;
+  memory.set(scope, next);
+  try {
+    store?.setItem(key, String(next));
+  } catch { /* 写失败 → 内存影子已推进，下一次仍单调 */ }
+  return next;
 }
 
 export function createInteractionOutbox(options: InteractionOutboxOptions): InteractionOutbox {
@@ -301,6 +369,9 @@ export function createInteractionOutbox(options: InteractionOutboxOptions): Inte
     const mark = response.watermarks?.[instanceId];
     if (typeof mark === 'number' && mark > (ackedWatermarks.get(sessionId) ?? 0)) {
       ackedWatermarks.set(sessionId, mark);
+      // F359：同步到序号铸造面的下界 —— 本地计数无论因何回卷（存储被清、
+      // 写失败），下一条 client_seq 都必须 > 服务端已记账水印，否则 stale_seq。
+      noteAcknowledgedSeq(sessionId, mark);
       // 服务端已记账的旧事件不再重发（ack 丢失重试的收敛面）。只裁剪同一
       // 会话的条目 —— 不同会话的 client_seq 是独立序空间，跨会话比对会把
       // 新会话的事件误判为"已记账"而静默丢弃。

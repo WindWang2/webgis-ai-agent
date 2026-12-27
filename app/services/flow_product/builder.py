@@ -362,7 +362,15 @@ def build_flow_product(
     source_scope: str,
     source_revision: Any,
     node_payload: Any = None,
+    node_source_ref: Optional[str] = None,
+    node_source_revision: Any = None,
 ) -> FlowProductResult:
+    """Build one OD flow product.
+
+    ``node_source_ref`` / ``node_source_revision``（R6 review F340）是节点表的
+    准据身份：显式节点表决定节点几何与名称，产品必须像记录 OD 源那样记录它，
+    下游 query / apply 才能同时比对两张表的修订。
+    """
     rows = _extract_rows(payload)
     if not rows:
         raise FlowProductError(
@@ -895,6 +903,8 @@ def build_flow_product(
         "product_id": config.product_id or f"od-flow-{analysis_fingerprint[:12]}",
         "source_ref": config.od_table_ref,
         "source_revision": source_revision,
+        "nodes_source_ref": node_source_ref,
+        "nodes_source_revision": node_source_revision,
         "source_fingerprint": source_fingerprint,
         "analysis_fingerprint": analysis_fingerprint,
         "fingerprint": analysis_fingerprint,

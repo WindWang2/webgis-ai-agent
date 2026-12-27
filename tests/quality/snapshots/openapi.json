@@ -3729,6 +3729,20 @@
       "title": "Model Slug",
       "type": "string"
      },
+     "package_version": {
+      "default": "",
+      "description": "预览确认绑定：plan 解析出的 package.version；非空时 submit重解析版本不一致即拒绝",
+      "maxLength": 16,
+      "title": "Package Version",
+      "type": "string"
+     },
+     "plan_fingerprint": {
+      "default": "",
+      "description": "预览确认绑定：plan 响应的 fingerprint；非空时 submit 重算指纹不一致即拒绝（不携带 = 直接提交语义，沿用旧行为）",
+      "maxLength": 64,
+      "title": "Plan Fingerprint",
+      "type": "string"
+     },
      "project_id": {
       "maxLength": 255,
       "minLength": 1,
