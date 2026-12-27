@@ -866,7 +866,6 @@ class InstanceStore:
         node_id: str,
         *,
         owner_scope: Optional[str] = None,
-        need_instance_reset: bool,
         expected_instance_revision: Optional[int],
         expected_from: str,
         reason: str,
@@ -878,6 +877,13 @@ class InstanceStore:
         （否则并发恢复清扫会读到「RUNNING + 空租约 + 旧 created_at」半复位实例并
         重新判 FAILED 卡死）。节点 CAS 内同时锁定并复核父实例行，确保节点重排
         发生时父实例处于可驱动非终态。
+
+        是否复位实例**只看锁定的实例行**（``FOR UPDATE`` 之后读到的 status）：
+        调用方的预读可能已过期——预读 RUNNING、随后 ``_finalize_if_decided`` 把
+        实例落成 FAILED，若仍按预读跳过复位，提交出来的就是「FAILED 实例里的
+        READY 节点」。实例行无论复位与否都 bump revision：持旧 revision 的并发
+        写手（finalize 的 ``update_instance`` CAS）必须被判冲突，否则它会基于
+        「节点仍 FAILED」的旧读把刚重排的实例再落成 FAILED。
 
         返回 ``{"ok": bool, "code": str, ...}``，不在内部抛出业务竞争异常。
         """
@@ -895,11 +901,11 @@ class InstanceStore:
                 if inst_row.status in (C.InstanceStatus.CANCELLED, C.InstanceStatus.SUPERSEDED):
                     db.rollback()
                     return {"ok": False, "code": "INSTANCE_TERMINAL"}
+                reset_needed = inst_row.status == C.InstanceStatus.FAILED
                 inst_values: Dict[str, Any] = {}
-                if need_instance_reset:
-                    if (inst_row.status != C.InstanceStatus.FAILED
-                            or (expected_instance_revision is not None
-                                and inst_row.revision != expected_instance_revision)):
+                if reset_needed:
+                    if (expected_instance_revision is not None
+                            and inst_row.revision != expected_instance_revision):
                         db.rollback()
                         return {"ok": False, "code": "CONCURRENT_RETRY"}
                     inst_values = {
@@ -907,22 +913,29 @@ class InstanceStore:
                         "error_code": "", "error_detail": "",
                         "cancel_requested": False, "terminal_at": None,
                     }
+                elif inst_row.cancel_requested:
+                    # 预读之后才被请求取消的 RUNNING 实例：重排没有意义，
+                    # 与入口的 cancel_requested 拒绝同一语义。
+                    db.rollback()
+                    return {"ok": False, "code": "CONCURRENT_RETRY"}
                 inst_rev = inst_row.revision
-                if inst_values:
-                    inst_values["revision"] = inst_rev + 1
-                    inst_values["updated_at"] = now
-                    upd_inst = db.execute(
-                        sa.update(WorkflowInstanceRow)
-                        .where(
-                            WorkflowInstanceRow.instance_id == instance_id,
-                            WorkflowInstanceRow.revision == inst_rev,
-                            WorkflowInstanceRow.status == C.InstanceStatus.FAILED,
-                        )
-                        .values(**inst_values)
-                    )
-                    if not upd_inst.rowcount:
-                        db.rollback()
-                        return {"ok": False, "code": "CONCURRENT_RETRY"}
+                inst_values["revision"] = inst_rev + 1
+                inst_values["updated_at"] = now
+                inst_where = [
+                    WorkflowInstanceRow.instance_id == instance_id,
+                    WorkflowInstanceRow.revision == inst_rev,
+                ]
+                if reset_needed:
+                    inst_where.append(
+                        WorkflowInstanceRow.status == C.InstanceStatus.FAILED)
+                upd_inst = db.execute(
+                    sa.update(WorkflowInstanceRow)
+                    .where(*inst_where)
+                    .values(**inst_values)
+                )
+                if not upd_inst.rowcount:
+                    db.rollback()
+                    return {"ok": False, "code": "CONCURRENT_RETRY"}
 
                 node_row = db.query(WorkflowInstanceNodeRow).filter(
                     WorkflowInstanceNodeRow.instance_id == instance_id,

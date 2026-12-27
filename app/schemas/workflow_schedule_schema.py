@@ -95,7 +95,8 @@ class ScheduleRunView(BaseModel):
     #: 被认领的到期时刻（naive UTC ISO；run_now 为其触发时刻）。
     slot: str
     run_id: Optional[str] = None
-    #: pending / triggered / failed（skipped 词表预留）。
+    #: pending（durable job 已认领）/ running（run_now 同步在途）/ triggered /
+    #: failed / skipped（misfire 或预算暂停收敛）。
     status: str
     triggered_at: Optional[datetime] = None
     error_code: Optional[str] = None

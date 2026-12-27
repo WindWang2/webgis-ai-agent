@@ -91,4 +91,21 @@ describe('SchedulePanel 历史（WP3）', () => {
     fireEvent.click(screen.getByTestId('wf-schedule-tab-history'));
     expect(screen.getByText(defaultTranslator('workflowSchedule.history.empty'))).toBeInTheDocument();
   });
+
+  it('④ run_now 同步在途的 running 行渲染为本地化状态徽标（F374 follow-up）', async () => {
+    const running: ScheduleRunView = {
+      id: 9, slot: '2026-12-09T12:00:00', runId: null, status: 'running',
+      triggeredAt: '2026-12-09T12:00:00', errorCode: null,
+    };
+    const api = makeApi(async () => ({ items: [running], total: 1 }));
+    render(<SchedulePanel projectId="p1" workflowId="wf1" api={api} />);
+    await waitFor(() => expect(screen.getByTestId('wf-schedule-row')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('wf-schedule-tab-history'));
+    await waitFor(() => expect(screen.getAllByTestId('wf-history-row')).toHaveLength(1));
+    const label = defaultTranslator('workflowSchedule.history.status.running');
+    expect(label).not.toBe('workflowSchedule.history.status.running');
+    expect(screen.getByText(label)).toBeInTheDocument();
+    // 与 durable 的 pending（已投递）徽标不是同一个文案
+    expect(label).not.toBe(defaultTranslator('workflowSchedule.history.status.pending'));
+  });
 });

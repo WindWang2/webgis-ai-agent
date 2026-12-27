@@ -15,6 +15,13 @@ worker 崩溃后 slot 由 ``analysis_tasks`` 行承载、stale 清扫可重派�
 ``workflow_schedule_runs`` 台账写一行，``(schedule_id, slot)`` 唯一
 约束与 durable 幂等键互为第二道锁（WP3）。
 
+台账 ``status`` 语义（F374）：``pending`` **只**表示「tick 已认领、
+durable job 待建 / 在途」——补偿扫描（:func:`recover_orphan_pending_ticks`）
+据此补投硬崩丢在「台账已提交、job 未建」间隙的 slot。``run_now`` 走
+同步通路、从不建 durable job，其台账行以 ``running``（同步在途）落账，
+收尾写 ``triggered`` / ``failed``——与 ``pending`` 分开，补偿扫描才不会
+把一次尚未跑完的手动运行当成孤儿再投递一遍。
+
 锁语义：到期行选取 ``SELECT … ORDER BY next_run_at LIMIT n`` +
 ``with_for_update(skip_locked=True)``——PostgreSQL 行锁使多 worker 下
 同一到期行只被一个 tick 认领；SQLite 方言自动忽略 FOR UPDATE 子句
@@ -51,7 +58,7 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Tuple, TypedDict
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select, update
+from sqlalchemy import String, exists, func, literal, not_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -637,7 +644,7 @@ def _ledger_insert(
     status: str = "pending",
     error_code: Optional[str] = None,
 ) -> bool:
-    """认领事务内写台账行（status=pending / skipped）；同 slot 已存在则跳过。
+    """认领事务内写台账行（status=pending / skipped；run_now 为 running）；同 slot 已存在则跳过。
 
     幂等性：PG 下调度行本身被 FOR UPDATE 锁定，同 slot 的并发写者只能
     是持有同一行锁的 tick —— 不可能；SQLite 测试路径顺序化成立。唯一
@@ -647,6 +654,9 @@ def _ledger_insert(
     ADR-0336 WP6：misfire-skip 也落账（``status=skipped``、
     ``error_code=misfire_skipped``、无 run_id）——「停摆期间丢掉的到期
     时刻」从词表预留变成执行历史的诚实行，历史面板可见。
+
+    ``status`` 按通路区分：durable 认领 = ``pending``（补偿扫描的
+    目标），同步 run_now = ``running``（从不补投，F374）。
     """
     existing = db.execute(
         select(WorkflowScheduleRun.id).where(
@@ -738,6 +748,34 @@ def list_schedule_runs(
 #: 投递前进程硬崩」丢失派发，由补偿扫描补建（默认 60s，远长于正常投递毫秒窗口）。
 DEFAULT_PENDING_GRACE_S = 60.0
 
+#: run_now 同步在途行的台账状态（见 :func:`_ledger_insert`）。
+RUN_NOW_INFLIGHT_STATUS = "running"
+
+
+def _no_durable_job_clause():
+    """「该 slot 尚无 durable job 行」的 SQL 侧判定（F374）。
+
+    ``NOT EXISTS (SELECT 1 FROM analysis_tasks WHERE idempotency_key =
+    'wf-schedule:' || schedule_id || ':' || slot)``。下推到扫描查询里，
+    「job 已建但台账行长期 pending」的行（job 被取消、重试耗尽后无人
+    收尾）才不会占满 ``LIMIT`` 窗口、把真正的孤儿行挤出扫描范围。
+
+    只覆盖**未触发长键钳制**的 slot（见 ``slot_idempotency_key``：键长
+    超过 ``analysis_tasks.idempotency_key`` 的 128 字符时以
+    sha256(schedule_id)[:24] 替换原 id）。钳制行在这里恒为「无 job」
+    而被放行，由调用方的 Python 复核按真实幂等键剔除——复核是权威，
+    本谓词只是缩小窗口内的噪声。
+    """
+    from app.models.db_model import AnalysisTask
+
+    plain_key = (
+        literal("wf-schedule:", String)
+        + WorkflowScheduleRun.schedule_id
+        + literal(":", String)
+        + WorkflowScheduleRun.slot
+    )
+    return not_(exists().where(AnalysisTask.idempotency_key == plain_key))
+
 
 def recover_orphan_pending_ticks(
     factory: Optional[Callable[[], Session]] = None,
@@ -752,6 +790,11 @@ def recover_orphan_pending_ticks(
     status=pending，必须同时满足 ``analysis_tasks`` 中不存在
     ``idempotency_key = wf-schedule:{schedule_id}:{slot}`` 的 job 行（若 job 已建，
     ``dispatch_schedule_fire`` 本身也会按唯一幂等键复用，双保险绝不重复执行 run）。
+
+    只认 ``pending``：``run_now`` 的同步在途行是 ``running``（无 durable job
+    是其常态，不是孤儿），一个耗时超过宽限期的手动运行绝不能被这里再投一遍。
+    「无 job 行」在 SQL 侧预筛（:func:`_no_durable_job_clause`，防 LIMIT 饿死），
+    取出后仍逐行按真实幂等键复核（覆盖长键钳制）。
     """
     from app.models.db_model import AnalysisTask
     from app.services.workflow_runtime.schedule_jobs import (
@@ -772,6 +815,7 @@ def recover_orphan_pending_ticks(
                 WorkflowScheduleRun.status == "pending",
                 WorkflowScheduleRun.triggered_at < cutoff,
                 WorkflowSchedule.enabled.is_(True),
+                _no_durable_job_clause(),
             )
             .order_by(WorkflowScheduleRun.triggered_at.asc())
             .limit(max(1, min(int(limit), 128)))
@@ -1028,20 +1072,30 @@ def run_now(
     ``(schedule_id, slot)`` 唯一约束只让先落行者通过；落败方 typed 返回
     ``triggered=False`` / ``misfire_applied="already_triggered"``，**不再
     触发**（否则同一 slot 的工作流执行两遍）。
+
+    台账状态（F374）：本通路同步执行、从不建 durable job，行以 ``running``
+    落账、收尾写 ``triggered`` / ``failed``。它**不能**是 ``pending``——
+    ``pending`` 专指「durable 已认领、job 待建」，补偿扫描
+    (:func:`recover_orphan_pending_ticks`) 会把超过宽限期仍无 job 的
+    ``pending`` 行再投一遍，一个耗时 > 60s 的手动运行就会被执行两次。
+    ``running`` 行不参与补偿，所以 trigger 抛错时必须在这里把行收尾成
+    ``failed``，否则它会永远停在 ``running``。
     """
     if trigger is None:
         trigger = _default_trigger
     now = _naive_utc(datetime.now(dt_timezone.utc))
     slot = slot_of(now)
+    # rollback 会让 ORM 行属性过期：先把标识读出来，异常路径不再碰 row。
+    schedule_id = row.id
     claim = {
-        "schedule_id": row.id,
+        "schedule_id": schedule_id,
         "workflow_id": row.workflow_id,
         "project_id": row.project_id,
         "inputs_json": dict(row.inputs_json or {}),
         "slot": slot,
     }
     try:
-        inserted = _ledger_insert(db, row.id, slot, now)
+        inserted = _ledger_insert(db, schedule_id, slot, now, status=RUN_NOW_INFLIGHT_STATUS)
         if not inserted:
             # 同 slot 已落账（前一次 run_now 已提交）—— 不能只让唯一约束兜住
             # 「检查与插入之间」的竞态，已存在账目也必须阻止第二次触发。
@@ -1062,7 +1116,22 @@ def run_now(
         # 其余提交错误保持既有「回滚后继续执行」语义。
         if _same_slot_conflict(db, row.id, slot, exc):
             return _already_triggered(row, slot)
-    run_id = trigger(claim)
+    try:
+        run_id = trigger(claim)
+    except Exception:
+        # trigger 用的是自己的会话（SessionLocal），本会话仍可用：把在途行
+        # 收尾成 failed 后原样抛出（running 行不会被补偿扫描收尾）。
+        db.rollback()
+        db.execute(
+            update(WorkflowScheduleRun)
+            .where(
+                WorkflowScheduleRun.schedule_id == schedule_id,
+                WorkflowScheduleRun.slot == slot,
+            )
+            .values(run_id=None, status="failed", error_code="TRIGGER_FAILED")
+        )
+        db.commit()
+        raise
     row.last_run_at = now
     if run_id:
         row.last_run_id = run_id

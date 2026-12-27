@@ -6145,6 +6145,7 @@
     "tests/unit/test_map_product_design_trace_v1.py",
     "tests/unit/test_map_product_finalization_scenarios.py",
     "tests/unit/test_pi_dynamic_surface.py",
+    "tests/unit/test_r6_p3_conc_fixes.py",
     "tests/unit/test_session_fork_merge.py",
     "tests/unit/tools/test_behavioral_data_discovery.py",
     "tests/unit/workflow_runtime/test_fingerprints_binding.py",
@@ -6298,6 +6299,7 @@
     "tests/unit/task_data_supply/test_supply_routes.py",
     "tests/unit/task_data_supply/test_supply_tools.py",
     "tests/unit/test_dataset_descriptor_v1.py",
+    "tests/unit/test_r6_p3_conc_fixes.py",
     "tests/unit/test_reproducible_gis_runtime.py",
     "tests/unit/tools/test_behavioral_data_discovery.py",
     "tests/unit/tools/test_behavioral_workspace.py"
@@ -7011,6 +7013,7 @@
     "tests/unit/dataset_semantics/test_wp10_scenarios_v1.py",
     "tests/unit/gis/test_data_access_capability_pack.py",
     "tests/unit/test_model_naive_utc_defaults.py",
+    "tests/unit/test_r6_p3_conc_b_fixes.py",
     "tests/unit/tools/test_dataset_authoring_tools_dispatch.py"
    ]
   },
@@ -7309,6 +7312,7 @@
     "tests/unit/test_map_product_design_trace_v1.py",
     "tests/unit/test_map_product_finalization_scenarios.py",
     "tests/unit/test_pi_dynamic_surface.py",
+    "tests/unit/test_r6_p3_conc_fixes.py",
     "tests/unit/test_session_fork_merge.py",
     "tests/unit/tools/test_behavioral_data_discovery.py",
     "tests/unit/workflow_runtime/test_fingerprints_binding.py",
@@ -8809,7 +8813,9 @@
     "tests/unit/project_exchange/test_verify.py",
     "tests/unit/project_exchange/test_writer.py",
     "tests/unit/test_project_exchange_session_owner.py",
-    "tests/unit/test_r5_review_fixes_batch_auth_workflow.py"
+    "tests/unit/test_r5_review_fixes_batch_auth_workflow.py",
+    "tests/unit/test_r6_p3_conc_b_fixes.py",
+    "tests/unit/test_r6_p3_conc_followup_fixes.py"
    ]
   },
   {
@@ -10596,7 +10602,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "c35b9c1402e244d9d8e57e5d44a65522d6d3ec5aa81f9d7b755a9dd75e692cc4",
+ "fingerprint": "19f79490ed9397c839fe2160781a33844428fd641dbe83001eed4ec10d0cd14a",
  "gate": {
   "fields": {
    "capabilities": {
@@ -19736,6 +19742,7 @@
     "tests/unit/test_gis_round_865_873.py",
     "tests/unit/test_issue_735_auto_mount_mapspec.py",
     "tests/unit/test_local_first_routing.py",
+    "tests/unit/test_r6_p3_conc_fixes.py",
     "tests/unit/test_review_f5_local_first_offloop.py",
     "tests/unit/test_tool_catalog.py",
     "tests/unit/test_tool_dispatch_service.py",
@@ -20342,6 +20349,7 @@
    ],
    "tests": [
     "tests/unit/gis/test_algo_conformance_v2.py",
+    "tests/unit/test_r6_p3_conc_fixes.py",
     "tests/unit/test_review_p3_api_routes_00.py",
     "tests/unit/tools/test_behavioral_workspace.py"
    ],

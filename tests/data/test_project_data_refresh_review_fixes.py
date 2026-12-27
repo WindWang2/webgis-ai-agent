@@ -495,8 +495,11 @@ def test_p3_release_lease_keeps_token_file_for_inode_safety():
 
 
 @pytest.mark.asyncio
-async def test_p3_cap_sweep_never_unlinks_lease_files():
-    """F398：cap 清理不再 unlink 任何 *.lease（含陈旧未持有的），避免 inode 复用双持有。"""
+async def test_p3_cap_sweep_hands_only_stale_leases_to_safe_reclaim(monkeypatch):
+    """F398 follow-up：release 仍绝不 unlink lease，但 lease 不能只增不减——cap 只把
+    「超过 1h」的 lease 交给 inode 安全的回收（回收方自己按 flock 拒绝持有中的）；
+    新鲜 lease 与非 lease 文件绝不触碰。回收本体（持锁核对 inode 再 unlink）见
+    tests/unit/test_r6_p3_conc_followup_fixes.py。"""
     import os
     import time
 
@@ -507,22 +510,33 @@ async def test_p3_cap_sweep_never_unlinks_lease_files():
     d.mkdir(parents=True, exist_ok=True)
     stale = d / "g10p-old-exec.lease"
     stale.write_text("{}", encoding="utf-8")
+    held_stale = d / "g10p-held-exec.lease"
+    held_stale.write_text("{}", encoding="utf-8")
     fresh = d / "g10p-new-exec.lease"
     fresh.write_text("{}", encoding="utf-8")
+    manifest = d / "g10p-new-exec.json"
+    manifest.write_text("{}", encoding="utf-8")
     old = time.time() - 7200
     os.utime(stale, (old, old))
-    ok, _holder = store.acquire_lease("proj-r1", "g10p-active-exec")
-    assert ok
-    active = d / "g10p-active-exec.lease"
-    os.utime(active, (old, old))
+    os.utime(held_stale, (old, old))
+    handed: list[str] = []
+
+    def _reclaim(path: str) -> bool:
+        name = os.path.basename(path)
+        handed.append(name)
+        if path != str(held_stale):
+            os.unlink(path)  # 空闲且陈旧：回收成功
+            return True
+        return False  # 仍被持有：真实回收方在此 flock(LOCK_EX|LOCK_NB) 失败
+
+    monkeypatch.setattr(store_mod, "reclaim_lease_file", _reclaim)
 
     await store._enforce_cap("proj-r1")
 
-    assert stale.exists(), "F398: even stale lease files must not be unlinked by GC"
-    assert fresh.exists()
-    assert active.exists(), "actively held lease must never be swept"
-    store.release_lease("proj-r1", "g10p-active-exec")
-    assert active.exists()
+    assert sorted(handed) == ["g10p-held-exec.lease", "g10p-old-exec.lease"], handed
+    assert not stale.exists(), "过期且空闲的 lease 必须被回收"
+    assert held_stale.exists(), "持有中的 lease 不得被回收"
+    assert fresh.exists() and manifest.exists(), "新鲜 lease / 非 lease 文件不得触碰"
 
 
 @pytest.mark.asyncio

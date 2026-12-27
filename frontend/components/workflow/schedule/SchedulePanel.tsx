@@ -54,6 +54,7 @@ const DEFAULT_TIMEZONES = ['UTC', 'Asia/Shanghai', 'Asia/Tokyo', 'Europe/London'
 
 const HISTORY_STATUS_KEYS = {
   pending: 'workflowSchedule.history.status.pending',
+  running: 'workflowSchedule.history.status.running',
   triggered: 'workflowSchedule.history.status.triggered',
   failed: 'workflowSchedule.history.status.failed',
   skipped: 'workflowSchedule.history.status.skipped',
@@ -154,6 +155,7 @@ function ScheduleHistoryList({
   const statusClass = (status: ScheduleRunView['status']): string => {
     if (status === 'triggered') return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300';
     if (status === 'failed') return 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300';
+    if (status === 'running') return 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300';
     return 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300';
   };
 

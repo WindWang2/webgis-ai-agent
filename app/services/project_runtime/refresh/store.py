@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.services.project_runtime.lease_file import acquire_lease_fd, reclaim_lease_file
 from app.services.project_runtime.store import runtime_snapshots_dir
 
 from .records import RefreshCandidate, RefreshProposal
@@ -32,6 +33,9 @@ logger = logging.getLogger(__name__)
 MAX_PROPOSALS_PER_PROJECT = 25
 PROPOSAL_PREFIX = "g10p-"
 CANDIDATE_PREFIX = "g10c-"
+
+#: lease 文件超过这个时长且此刻无人持有才会被 cap 扫描回收（F398 follow-up）。
+LEASE_STALE_S = 3600.0
 
 #: R1-P2：所有拼进文件路径的 id 必须过白名单（复用 project_runtime.store
 #: 的同款 charset 纪律），禁止 ``../`` / 绝对路径 / 空串。
@@ -263,16 +267,15 @@ class RefreshStore:
         if d is None:
             return False, {"reason": "invalid ids"}
         try:
-            import fcntl
+            import fcntl  # noqa: F401 -- 平台可用性探测：无 fcntl 时先于 mkdir 返回
         except ImportError:
             return False, {"reason": "advisory file locks unavailable"}
         d.mkdir(parents=True, exist_ok=True)
         lease = d / f"{key}.lease"
-        fd = os.open(str(lease), os.O_CREAT | os.O_RDWR, 0o600)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except (BlockingIOError, OSError):
-            os.close(fd)
+        # F398 follow-up：flock 成功后复核 inode（lease_file.acquire_lease_fd）——
+        # 与 cap 扫描的 lease 回收配套，否则回收会重新制造同路径双持有者。
+        fd = acquire_lease_fd(str(lease))
+        if fd is None:
             return False, {"reason": "operation already running",
                            **(_read_json_sync(lease) or {})}
         try:
@@ -321,12 +324,19 @@ class RefreshStore:
                         tmp.unlink()
                 except OSError:
                     continue
-            # lease 令牌不是账本：崩溃/未走 release 的残留文件在此回收。
-            # 只处理旧文件，且必须能非阻塞加锁成功（证明无人持有）才删，
-            # 避免误删仍在 execute/adopt 的互斥令牌。
-            # F398：不再由 GC unlink ``*.lease`` —— 即使 unlink 前短暂抢到 flock，
-            # 他进程仍可在 unlink 与 close 窗口对已打开旧 inode 的 fd 等待锁，或
-            # open(O_CREAT) 新建 inode 并发加锁，造成同路径双持有者。锁文件常驻。
+            # F398 follow-up：release 不再 unlink（防同路径双持有者），lease 键又
+            # 按 proposal 逐个生成 → 不回收就是目录只增不减、每次 glob 都更慢。
+            # 只回收「mtime 超过 1h 且此刻无人持有」的 lease：回收方全程持锁并
+            # 核对 inode（lease_file.reclaim_lease_file），在途 execute/adopt 的
+            # 令牌（flock 被持有，NB 抢锁失败）绝不会被删；acquire 侧的 inode
+            # 复核兜住「open 之后、flock 之前被回收」的交错。
+            for lease in d.glob("*.lease"):
+                try:
+                    if now - lease.stat().st_mtime <= LEASE_STALE_S:
+                        continue
+                except OSError:
+                    continue
+                reclaim_lease_file(str(lease))
             # R2-P2：glob 会同时匹配隔离基线 doc（*.doc.json）。它们不是
             # proposal manifest，既不能计入配额，也不能被当作可回收项删除。
             # F337：proposal 是 owner 私有资源（service._require_proposal / list_proposals
