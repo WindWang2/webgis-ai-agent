@@ -1698,6 +1698,7 @@ def compile_mapspec_to_svg_detailed(
     feature_count = 0
     truncated_features = False
     timed_out = False
+    _layer_render_failures: List[str] = []
 
     # W6：确定性标签碰撞模式（spec.layout.labels.collision == "deterministic"，
     # v1.1 additive）。缺省关闭 —— legacy 路径 byte-stable。
@@ -3235,6 +3236,12 @@ def compile_mapspec_to_svg_detailed(
                     logger.warning(
                         "[mapspec-to-svg] layer %s render failed: %s",
                         _lid, _layer_exc)
+                    _layer_render_failures.append(str(_lid or ""))
+                    _emit_diag(
+                        "layer_render_failed",
+                        detail=f"{_lid}: {type(_layer_exc).__name__}: {_layer_exc}"[:220],
+                        layer_id=_lid,
+                    )
                     continue
 
         # G16：覆写失效披露（有界 ≤8 条/类）。orphan = 覆写目标在当前数据
@@ -3607,7 +3614,13 @@ def compile_mapspec_to_svg_detailed(
         if _symasset_defs:
             _symasset_defs_str = (
                 '<defs>' + "".join(_symasset_defs.values()) + '</defs>')
-        svg_output = f"""<svg{a11y_role_attr} width="{width_val}" height="{height_val}" viewBox="0 0 {viewbox_w} {viewbox_h}" xmlns="http://www.w3.org/2000/svg">{a11y_title_elems}{_g34_defs}{_symasset_defs_str}
+        _layer_degraded_attr = ""
+        if _layer_render_failures:
+            _reasons = "layer_render_failed"
+            _layer_degraded_attr = (
+                f' data-export-degraded="true" data-export-degraded-reason="{_reasons}"'
+            )
+        svg_output = f"""<svg{a11y_role_attr}{_layer_degraded_attr} width="{width_val}" height="{height_val}" viewBox="0 0 {viewbox_w} {viewbox_h}" xmlns="http://www.w3.org/2000/svg">{a11y_title_elems}{_g34_defs}{_symasset_defs_str}
   <rect width="100%" height="100%" fill="#ffffff" />
   <g class="mapspec-vector-layers"{_g34_clip_attr}>
     {elements_svg}

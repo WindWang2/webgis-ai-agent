@@ -110,7 +110,8 @@ def cached_file_sha256(path: str) -> str:
     _sha_memo[key] = digest
     return digest
 
-#: checkpoint 指纹采样参数（输出指纹：count + 首尾样本；有界且确定性）。
+#: checkpoint 输出指纹改为全量流式 SHA-256（不再采样首尾；F348）。
+#: 旧采样常量仅保留兼容引用，不再参与 _output_fingerprint 计算。
 _FP_SAMPLE_HEAD = 16
 _FP_SAMPLE_TAIL = 4
 
@@ -168,30 +169,34 @@ class _RunChargeLedger:
 
 
 def _output_fingerprint(payload: dict[str, object]) -> str:
-    """节点输出的有界内容指纹（checkpoint 校验用，非身份真相）。
+    """节点输出的全量内容指纹（checkpoint 新鲜度校验用）。
 
-    确定性：features/rows 取「总数 + 首 16 尾 4 条的 canonical 摘要」，
-    其余取 ref_id / raster_path / metadata 标量投影。弱于内容级哈希是
-    诚实的取舍 —— 它只为检测「上游已变化，缓存陈旧」，身份仍由
-    fingerprint/revision 体系承担（ADR-0101 D4）。
+    F348：对 ``features`` / ``rows`` 的**每一条记录**（不截断、不抽样首尾）
+    流式喂入 SHA-256，并把非列表字段（含嵌套 ``metadata`` / ``query_plan`` 等）
+    的完整 canonical 序列化一并纳入。行数与首尾不变但中间行或嵌套参数变化
+    时指纹必变，缓存不会被误判为新鲜而盖上 ``checkpoint_verified=True``。
     """
-    projection: dict[str, object] = {}
+    digest = hashlib.sha256()
     for key in ("features", "rows"):
         items = payload.get(key)
         if isinstance(items, list):
-            head = [canonical_dumps(v)[:256] for v in items[:_FP_SAMPLE_HEAD]]
-            tail = [canonical_dumps(v)[:256] for v in items[-_FP_SAMPLE_TAIL:]] if len(items) > _FP_SAMPLE_HEAD else []
-            projection[key] = {"count": len(items), "head": head, "tail": tail}
-    for key in ("ref_id", "raster_path"):
-        if payload.get(key) is not None:
-            projection[key] = str(payload[key])
-    meta = payload.get("metadata")
-    if isinstance(meta, dict):
-        projection["metadata"] = {
-            k: v for k, v in meta.items()
-            if isinstance(v, (str, int, float, bool, type(None)))
-        }
-    return "fp:" + hashlib.sha256(canonical_dumps(projection).encode("utf-8")).hexdigest()[:16]
+            digest.update(f"{key}:list:{len(items)}:".encode("utf-8"))
+            for item in items:
+                blob = canonical_dumps(item).encode("utf-8")
+                digest.update(len(blob).to_bytes(8, "big"))
+                digest.update(blob)
+        elif key in payload:
+            blob = canonical_dumps(items).encode("utf-8")
+            digest.update(f"{key}:scalar:".encode("utf-8") + len(blob).to_bytes(8, "big") + blob)
+    for key in sorted(k for k in payload if k not in ("features", "rows") and not str(k).startswith("__")):
+        try:
+            blob = canonical_dumps(payload[key]).encode("utf-8")
+        except Exception:  # noqa: BLE001 — 非 canonical 值保底 repr 不中断执行
+            blob = repr(payload[key]).encode("utf-8")
+        digest.update(f"key:{key}:".encode("utf-8"))
+        digest.update(len(blob).to_bytes(8, "big"))
+        digest.update(blob)
+    return "fp:" + digest.hexdigest()[:16]
 
 
 def cache_owner_isolated(owner_scope: Optional[str]) -> bool:

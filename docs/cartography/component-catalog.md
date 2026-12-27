@@ -2,14 +2,14 @@
 
 > 由 registry 生成；真值：`component_registry.py` + `component_templates.py`。
 
-共 24 个组件类型 / 115 个变体模板。
+共 25 个组件类型 / 117 个变体模板。
 
 | type | 类目 | variants | 默认 | 卡数 | 位置 | 绑定 | 状态 |
 |---|---|---|---|---|---|---|---|
 | annotation | annotation.text | text, callout, group, footer, timestamp, projection_note, data_source, highlight | text | multiple | top-left | — | native |
 | attribution | annotation.attribution | default, compact | default | single | bottom-left | — | native |
 | categorical_legend | legend.categorical | academic, compact, report, horizontal, nested, presentation | academic | multiple | bottom-left | layerId | native |
-| chart_panel | analysis.chart_panel | default, compact, transparent, report, bar, horizontal_bar, grouped_bar, stacked_bar, line, area, scatter, histogram, box_plot, pie, donut, radar, rose, timeseries, cumulative, heat_matrix, kpi_card, ranking_list | default | multiple | top-left | — | native |
+| chart_panel | analysis.chart_panel | default, compact, transparent, report, bar, horizontal_bar, grouped_bar, stacked_bar, line, area, scatter, histogram, box_plot, pie, donut, radar, rose, timeseries, cumulative, heat_matrix, kpi_card, ranking_list, parallel_coordinates | default | multiple | top-left | — | native |
 | continuous_colorbar | legend.continuous_colorbar | horizontal, vertical, slim, scientific, stepped | horizontal | multiple | bottom-right | layerId | native |
 | decision_panel | disclosure.decision_panel | default, compact | default | zero_or_one | top-left | — | native |
 | design_candidates | disclosure.design_candidates | default, compact | default | zero_or_one | top-left | — | native |
@@ -23,6 +23,7 @@
 | map_border | frame.map_border | minimal, academic, report, neatline | minimal | single | none | — | native |
 | methodology_note | disclosure.methodology_note | default, compact, data_quality | default | zero_or_one | bottom-left | — | native |
 | north_arrow | navigation.north_arrow | compass_minimal_black, compass_needle, compass_rose, arrow_simple, monochrome, dual_convention | compass_minimal_black | single | top-right | — | native |
+| param_slider | analysis.param_slider | default | default | multiple | bottom-right | — | native |
 | scale_bar | navigation.scale_bar | minimal, boxed, academic, dual_unit | minimal | single | bottom-right | — | native |
 | scene_disclosure | disclosure.scene_disclosure | default, compact | default | zero_or_one | bottom-right | — | native |
 | statistics_panel | analysis.statistics_panel | default, compact, kpi, explanation | default | zero_or_one | top-left | — | native |
@@ -78,6 +79,7 @@
 - `chart-panel/kind-heat-matrix`（variant=heat_matrix）
 - `chart-panel/kind-kpi-card`（variant=kpi_card）
 - `chart-panel/kind-ranking-list`（variant=ranking_list）
+- `chart-panel/kind-parallel-coordinates`（variant=parallel_coordinates）
 
 ### continuous_colorbar
 - `colorbar/horizontal`（variant=horizontal）
@@ -155,6 +157,9 @@
 - `north-arrow/compass-rose`（variant=compass_rose）
 - `north-arrow/dual-convention`（variant=dual_convention）
 - `north-arrow/monochrome`（variant=monochrome）
+
+### param_slider
+- `param-slider/default`（variant=default）
 
 ### scale_bar
 - `scale-bar/minimal`（variant=minimal）

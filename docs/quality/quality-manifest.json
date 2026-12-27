@@ -8925,6 +8925,7 @@
    "tests": [
     "frontend/test/results/normalize.test.ts",
     "tests/unit/gis_tool_conformance/test_e2e_raster_ndvi_scenario.py",
+    "tests/unit/test_r6_p2_proto_fixes.py",
     "tests/unit/test_raster_runtime_v3.py",
     "tests/unit/test_raster_tools.py",
     "tests/unit/test_spatial_analyzer_deepening.py"
@@ -10583,7 +10584,7 @@
   "waived_current": 0,
   "waivers_active": 0
  },
- "fingerprint": "00aec314ceb492965a05e24a5ad3ed1b68063e3e8a4056022907dafdc6bf6c4e",
+ "fingerprint": "27faf9e2704417ffecab2706fe6ed1f08255fd322137f4ba1cd800b3f503f95c",
  "gate": {
   "fields": {
    "capabilities": {
@@ -19857,6 +19858,7 @@
    "tests": [
     "frontend/test/results/normalize.test.ts",
     "tests/unit/gis_tool_conformance/test_e2e_raster_ndvi_scenario.py",
+    "tests/unit/test_r6_p2_proto_fixes.py",
     "tests/unit/test_raster_runtime_v3.py",
     "tests/unit/test_raster_tools.py",
     "tests/unit/test_spatial_analyzer_deepening.py"

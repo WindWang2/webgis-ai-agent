@@ -1569,9 +1569,37 @@ class ToolDispatchService:
                         f"把对应参数设为 \"{analysis_ref}\"。")
             # Mount inline raster contracts and strip ndarray payloads before
             # the result crosses the LLM JSON boundary.
-            result = await mount_inline_raster_source(
-                result, session_id=session_id, tool_name=tool_name,
-            )
+            try:
+                result = await mount_inline_raster_source(
+                    result, session_id=session_id, tool_name=tool_name,
+                )
+            except BaseException:
+                # F352：取消/异常不得泄漏 dedup 占位键，原样上抛给工具管道
+                self._release_key(executed_tools, tool_key, session_id or "")
+                raise
+            if isinstance(result, dict) and result.get("raster_mount_error"):
+                # F352：栅格结果未真正写入 MapSpec → 如实失败返回，不标 completed、
+                # 不记 tool_executed、不写 recovery 成功账本。
+                _rm_err = sanitize_error_msg(str(result.get("raster_mount_error")))[:300]
+                self._release_key(executed_tools, tool_key, session_id or "")
+                result = dict(result)
+                result["success"] = False
+                result["code"] = "RASTER_MOUNT_FAILED"
+                result["message"] = _rm_err
+                result["error"] = _rm_err
+                return ToolDispatchResult(
+                    status="error",
+                    llm_payload=(
+                        f"{_rm_err}。图层未写入地图，本次调用不作为成功结果；"
+                        "请重试或检查 MapSpec 写入状态。"
+                    ),
+                    slim_event={"type": "tool_error", "name": tool_name, "error": _rm_err},
+                    geojson_ref=None,
+                    raw_result=result,
+                    error_msg=_rm_err,
+                    capability_evidence=capability_evidence,
+                    action_evidence=action_evidence,
+                )
             # H-1: a Redis outage makes store() return the unavailable-ref
             # sentinel (``ref:redis-unavailable-…``) per the session-data
             # protocol. Treating that sentinel as a real ref authored a MapSpec

@@ -118,18 +118,39 @@ class TestFormatSupportRows:
 
 
 class TestVerifyPng:
+    @staticmethod
+    def _pil_png(color=(255, 255, 255, 255), *, nonblank: bool = True) -> bytes:
+        import io
+        from PIL import Image
+
+        buf = io.BytesIO()
+        img = Image.new("RGBA", (4, 4), color)
+        if nonblank:
+            img.putpixel((1, 1), (220, 38, 38, 255))
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+
     def test_valid_png_passes(self):
-        # 1x1 透明 PNG（固定字节，最小合法 PNG）。
-        png = bytes.fromhex(
-            "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4"
-            "890000000a49444154789c6360000002000100ffff03000006000557bfabd400"
-            "00000049454e44ae426082"
-        )
+        # 真 PIL 可完整解码的有效 PNG
+        png = self._pil_png((10, 20, 30, 255))
         result = verify_export_artifact("png", png)
         assert result.ok is True
         assert any(r.check == "png_signature" and r.ok for r in result.rows)
         assert any(r.check == "png_dimensions" and r.ok for r in result.rows)
+        assert any(r.check == "png_nonblank" and r.ok for r in result.rows)
         assert result.checksum.startswith("sha256:")
+
+    def test_undecodable_png_is_error_even_when_nonblank_not_required(self):
+        # 旧测试的硬编码伪 PNG（只有签名/正数 IHDR，IDAT 流损坏）现在必须 error 失败
+        broken = bytes.fromhex(
+            "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4"
+            "890000000a49444154789c6360000002000100ffff03000006000557bfabd400"
+            "00000049454e44ae426082"
+        )
+        result = verify_export_artifact("png", broken)
+        content = next(r for r in result.rows if r.check == "png_content")
+        assert content.ok is False and content.severity == "error"
+        assert result.ok is False
 
     def test_nonblank_png_reports_content_and_dpi(self):
         import io
@@ -147,19 +168,12 @@ class TestVerifyPng:
         assert dpi.detail["dpi"] == pytest.approx([150.0, 150.0], abs=0.02)
 
     def test_blank_png_is_disclosed_without_claiming_content(self):
-        result = verify_export_artifact("png", bytes.fromhex(
-            "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4"
-            "890000000a49444154789c6360000002000100ffff03000006000557bfabd400"
-            "00000049454e44ae426082"
-        ))
+        png = self._pil_png((255, 255, 255, 255), nonblank=False)
+        result = verify_export_artifact("png", png)
         content = next(r for r in result.rows if r.check == "png_nonblank")
         assert content.ok is False and content.severity == "warning"
-        assert result.ok is True  # 通用预览：结构有效；内容缺失是显式披露
-        strict = verify_export_artifact("png", bytes.fromhex(
-            "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4"
-            "890000000a49444154789c6360000002000100ffff03000006000557bfabd400"
-            "00000049454e44ae426082"
-        ), require_nonblank=True)
+        assert result.ok is True  # 纯函数预览默认：可完整解码但视觉空白是 warning 披露
+        strict = verify_export_artifact("png", png, require_nonblank=True)
         assert strict.ok is False
         assert next(row for row in strict.rows if row.check == "png_nonblank").severity == "error"
 

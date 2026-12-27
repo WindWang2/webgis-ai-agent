@@ -422,6 +422,27 @@ def discard_staged_exports(staged: List[Dict[str, Any]]) -> None:
             pass
 
 
+def discard_published_exports(staged: List[Dict[str, Any]]) -> None:
+    """Remove already-committed export files + owner receipts (best effort).
+
+    用于「文件已发布但随后核验失败或取消终态已抢先成立」的回滚路径。
+    """
+    from app.services import export_paths
+    from app.services.export_storage import EXPORT_OWNERS
+
+    root = Path(export_paths.ensure_exports_root())
+    for item in staged:
+        filename = str(item.get("filename") or "")
+        if not filename:
+            continue
+        try:
+            (root / filename).unlink(missing_ok=True)
+            (root / f"{filename}.owner").unlink(missing_ok=True)
+        except OSError:
+            pass
+        EXPORT_OWNERS.pop(filename, None)
+
+
 def publish_bytes(filename: str, data: bytes, ext: str,
                   principal: str) -> str:
     """原子发布到既有 exports 根 + 注册 .owner；返回签名下载 URL。"""
@@ -463,6 +484,7 @@ __all__ = [
     "initial_state", "save_state", "load_state", "submit_lock",
     "update_state", "request_cancel", "is_cancelled", "frame_key",
     "cached_frame", "put_cached_frame", "stage_export_bytes",
-    "commit_staged_exports", "discard_staged_exports", "publish_bytes",
+    "commit_staged_exports", "discard_staged_exports", "discard_published_exports",
+    "publish_bytes",
     "new_artifact_name", "list_jobs",
 ]

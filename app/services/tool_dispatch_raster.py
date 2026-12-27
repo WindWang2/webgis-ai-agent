@@ -4,6 +4,8 @@ from __future__ import annotations
 import logging
 import uuid
 
+from app.lib.cancellation import OperationCancelled
+
 logger = logging.getLogger(__name__)
 
 
@@ -41,7 +43,7 @@ async def mount_inline_raster_source(
     try:
         from app.services.mapspec_store import mapspec_store
 
-        await mapspec_store.layer_upsert(
+        upsert_res = await mapspec_store.layer_upsert(
             session_id,
             {"id": raster_id, "type": "raster", "source": raster_id},
             # The converter owns the nested raster_source contract; pass it
@@ -52,7 +54,25 @@ async def mount_inline_raster_source(
             },
             actor="tool_dispatch_raster_seam",
         )
+        if (
+            not isinstance(upsert_res, dict)
+            or upsert_res.get("success") is not True
+            or upsert_res.get("is_error")
+            or upsert_res.get("superseded")
+        ):
+            detail = ""
+            if isinstance(upsert_res, dict):
+                detail = str(
+                    upsert_res.get("error")
+                    or upsert_res.get("message")
+                    or upsert_res.get("error_code")
+                    or ""
+                )
+            raise RuntimeError(detail or "layer_upsert did not commit layer")
         mounted_result["raster_layer_id"] = raster_id
+    except OperationCancelled:
+        # F352：取消绝不在挂载 seam 被吞 —— 原样上抛给工具管道记为 cancelled。
+        raise
     except Exception as exc:  # noqa: BLE001 — degradation must remain truthful
         logger.warning(
             "[dispatch] raster_source mount failed for %s: %s",
@@ -74,6 +94,7 @@ async def mount_inline_raster_source(
         slim_raster_source["layer_id"] = raster_id
     mounted_result["raster_source"] = slim_raster_source
     if mount_error is not None:
+        mounted_result.pop("raster_layer_id", None)
         mounted_result["raster_mount_error"] = mount_error
     return mounted_result
 

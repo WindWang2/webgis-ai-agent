@@ -330,11 +330,12 @@ def _observation_layers_by_id(observation: Optional[dict[str, object]]
     out: Dict[str, dict[str, object]] = {}
     for entry in observation.get("layers") or []:
         if isinstance(entry, dict):
-            key = entry.get("id") or entry.get("runtime_store_id")
-            if isinstance(key, str) and key:
-                out.setdefault(key, entry)
-                family = key.split("__")[0]
-                out.setdefault(family, entry)
+            # F354：只按精确 id / 显式声明的 runtime_store_id 建索引，绝不按
+            # split("__")[0] 隐式族别名借证（foo__bar 的观察不能借给 foo）。
+            for field_name in ("id", "runtime_store_id"):
+                key = entry.get(field_name)
+                if isinstance(key, str) and key:
+                    out.setdefault(key, entry)
     return out
 
 

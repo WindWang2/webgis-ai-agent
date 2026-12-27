@@ -18,9 +18,9 @@ from .encode import build_encoded_frames, encode_media
 from .manifest import build_manifest, package_evidence, stage_manifest_exports
 from .render import build_compile_doc, render_digital_frame
 from .store import (
-    cache_dir, cached_frame, commit_staged_exports, discard_staged_exports,
-    frame_key, is_cancelled, job_dir, load_plan, put_cached_frame,
-    update_state,
+    cache_dir, cached_frame, commit_staged_exports, discard_published_exports,
+    discard_staged_exports, frame_key, is_cancelled, job_dir, load_plan,
+    put_cached_frame, update_state,
 )
 from .verify import verify_delivery
 
@@ -221,9 +221,34 @@ def execute_media_job(
         publish_state(lambda s: _phase_mutate(s, "publishing", 92, "原子发布与授权下载"))
         manifest = build_manifest(plan, effective, media, verification, digital)
         evidence_zip = package_evidence(manifest, frames_dir, svgs_dir)
-        # 先只写隐藏 staging；终态 CAS 成功后才 rename 到 exports 根。
+        # 先只写隐藏 staging；随后先 commit 发布文件并核验落盘，最后才把状态
+        # 写成 completed（F350：杜绝 completed 先成立、发布失败写不进 failed）。
         artifacts, staged_exports = stage_manifest_exports(
             plan, principal, job_id, manifest, media, evidence_zip)
+
+        try:
+            commit_staged_exports(staged_exports)
+        except BaseException:
+            discard_staged_exports(staged_exports)
+            staged_exports = None
+            raise
+
+        from app.services import export_paths
+        from pathlib import Path as _Path
+
+        _exports_root = _Path(export_paths.ensure_exports_root())
+        for _item in staged_exports:
+            _dest = _exports_root / str(_item["filename"])
+            _expected_bytes = int(_item.get("bytes") or 0)
+            if not _dest.is_file() or (_expected_bytes and _dest.stat().st_size != _expected_bytes):
+                discard_published_exports(staged_exports)
+                discard_staged_exports(staged_exports)
+                staged_exports = None
+                raise TemporalMediaError(
+                    "PUBLISH_VERIFY_FAILED",
+                    "published temporal media file missing or byte size mismatch",
+                    status_code=500,
+                )
 
         def finalize(state: Dict[str, Any]) -> None:
             state["status"] = "completed"
@@ -239,16 +264,12 @@ def execute_media_job(
             state["error"] = None
         final = update_state(principal, job_id, finalize)
         if final.get("status") != "completed":
+            # 取消终态在发布窗口内抢先成立：回收刚发布的文件，不留下伪完成或孤儿文件。
+            discard_published_exports(staged_exports)
             discard_staged_exports(staged_exports)
             staged_exports = None
             return {"status": "cancelled", "job_id": job_id,
                     "message": "取消终态保持，迟到成果未登记"}
-        try:
-            commit_staged_exports(staged_exports)
-        except BaseException:
-            discard_staged_exports(staged_exports)
-            staged_exports = None
-            raise
         staged_exports = None
         return {
             "status": "completed",

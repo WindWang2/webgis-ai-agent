@@ -178,15 +178,50 @@ async def preview_ramp_endpoint(
                      "disclosures": [*preview_info["disclosures"],
                                      "validation_failed"]})
     if isinstance(req.mapspec, dict) and req.mapspec:
+        from app.lib.cartography.mapspec_schema import parse_mapspec
         from app.services.mapspec_to_svg import compile_mapspec_to_svg_detailed
 
         try:
+            parsed_ms = await asyncio.to_thread(parse_mapspec, req.mapspec)
+        except Exception:  # noqa: BLE001 — 解析失败不进入编译
+            preview_info["disclosures"].append("mapspec_invalid")
+            return RampEditorPreviewResponse(
+                legend_spec=legend_spec, colors=[str(c) for c in colors],
+                validation=_to_validation_model(validation),
+                preview=preview_info)
+        if not getattr(parsed_ms, "valid", True):
+            preview_info["disclosures"].append("mapspec_invalid")
+            return RampEditorPreviewResponse(
+                legend_spec=legend_spec, colors=[str(c) for c in colors],
+                validation=_to_validation_model(validation),
+                preview=preview_info)
+
+        try:
             compilation = await asyncio.to_thread(
-                compile_mapspec_to_svg_detailed, req.mapspec,
+                compile_mapspec_to_svg_detailed, parsed_ms.document,
                 96, int(req.width), int(req.height), 24,
                 None, None, True, None, None, None, None, None, "", None, None)
             svg_text = getattr(compilation, "svg", "") or ""
-            if svg_text:
+            diags = list(getattr(compilation, "diagnostics", None) or [])
+            degraded_codes = [
+                str(d.get("code") or "render_degraded")
+                for d in diags
+                if isinstance(d, dict) and (
+                    d.get("severity") == "error" or d.get("code") == "layer_render_failed")
+            ]
+            if getattr(compilation, "timed_out", False):
+                degraded_codes.append("export_timeout_partial")
+            root_tag = svg_text.split(">", 1)[0] if svg_text else ""
+            if 'data-export-degraded="true"' in root_tag and not degraded_codes:
+                degraded_codes.append("export_degraded")
+            if svg_text and degraded_codes:
+                # 单层异常/超时导致缺层或降级产物：拒绝判为 compiled=True 完整预览
+                preview_info["disclosures"] = [
+                    *preview_info["disclosures"],
+                    "layer_render_degraded",
+                    *[f"diagnostic:{c}" for c in dict.fromkeys(degraded_codes)][:8],
+                ]
+            elif svg_text:
                 from app.services import export_storage
 
                 filename = f"ramp-preview-{uuid.uuid4().hex[:12]}.svg"
