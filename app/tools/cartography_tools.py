@@ -87,6 +87,33 @@ def _looks_like_url_or_path(name: str) -> bool:
   )
 
 
+import re as _re
+
+_PSEUDO_REF_RE = _re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+_PSEUDO_REF_ALLOWED_SCHEMES = ("http:", "https:", "ftp:", "file:", "data:", "ref:")
+
+
+def _is_unresolvable_pseudo_ref(value: str) -> bool:
+  """scheme 样伪 ref 串判定（QA-25 Case-10 r2：upload:25 静默沦为伪 URL）。
+
+  `upload:25`/`export:3` 这类串不是合法 URL（无 `//`、scheme 非受信词表），
+  MapLibre 永远取不到数；它们穿透别名/目录解析后会被 store_data 当作 url
+  静默写入 source entry——图层空载、agent 零反馈。此处只认形态：scheme 样
+  前缀 + 无 `//` + scheme 不在受信词表。合法 data:URI 与 ref: 显式引用放行。
+  """
+  if not isinstance(value, str) or "://" in value:
+    return False
+  m = _PSEUDO_REF_RE.match(value)
+  if not m:
+    return False
+  lowered = value.lower()
+  # data: 仅当构成合法 data URI（含逗号分隔的载荷）时放行——`data:7`
+  # 这类裸串不是 data URI，按伪 ref 处理。
+  if lowered.startswith("data:"):
+    return "," not in value
+  return not any(lowered.startswith(s) for s in _PSEUDO_REF_ALLOWED_SCHEMES)
+
+
 async def _bare_name_catalog_candidates(
     session_id: str, name: str
 ) -> List[Dict[str, Any]]:
@@ -684,6 +711,24 @@ def register_mapspec_cartography_tools(registry: ToolRegistry) -> None:
             }
           resolved_alias = bare["ref"]
           # 唯一命中披露：模型应知道 ref 是按名解析的结果（非用户显式 ref）。
+      # QA-25 Case-10 r2 守卫：伪 ref 串（upload:25 等）到此仍未解析，
+      # 继续下去会被 store_data 当 URL 静默写入 source entry——前端永远取
+      # 不到数，图层空载而 agent 零反馈。写边界拒收并给出纠正路径。
+      if (
+          not source_data.startswith("ref:")
+          and resolved_alias == source_data
+          and _is_unresolvable_pseudo_ref(source_data)
+      ):
+        return {
+            "success": False,
+            "code": "UNRESOLVABLE_SOURCE_REF",
+            "message": (
+                f"数据源引用「{source_data}」无法解析：它不是已注册的 ref（ref: 前缀）、"
+                "会话别名或目录中的数据集名。请用 list_datasets 查看可用引用，"
+                "并使用完整的 ref:xxx 形式重新绑定。"
+            ),
+            "correction_hint": "Use list_datasets to find the exact ref:xxx reference, then pass it as source_data.",
+        }
       # URL/path sources are valid MapSpec inputs.  Only an explicit ref or a
       # session-known alias is dereferenced; arbitrary strings must not become
       # fabricated session cursors.
