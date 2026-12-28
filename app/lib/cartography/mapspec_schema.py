@@ -1685,6 +1685,7 @@ SCHEMA_EXPORT_MODELS: Tuple[Tuple[str, type], ...] = (
     ("SceneAssetPlacement", SceneAssetPlacement),
     ("SceneAssetVertical", SceneAssetVertical),
     ("SceneAssetLodPolicy", SceneAssetLodPolicy),
+    ("SceneProjectionSpec", SceneProjectionSpec),
     # v1.8（GOAL 03）：时态控制层契约类型。
     ("MapSpecTemporalConfig", MapSpecTemporalConfig),
     ("TemporalFrame", TemporalFrame),

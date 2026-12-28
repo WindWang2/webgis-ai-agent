@@ -570,6 +570,11 @@ export interface SceneAssetLodPolicy {
   max_visible_tiles?: number;
 }
 
+export interface SceneProjectionSpec {
+  type: "mercator" | "globe" | "vertical-perspective";
+  center?: number[];
+}
+
 export interface MapSpecTemporalConfig {
   schema_version?: "temporal_view.v1";
   enabled: boolean;
