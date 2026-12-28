@@ -681,6 +681,21 @@ def build_default_components(
     components.sort(key=lambda c: (c.priority, c.id))
     return components
 
+def _flatten_nested_props(options: Dict[str, Any]) -> "tuple[Dict[str, Any], bool]":
+    """``options.props`` 嵌套拍平（QA-25 Case-12 根因修复）。
+
+    ABI 的 ``props_schema`` 命名诱导 LLM 把组件键裹进 ``options.props``——
+    渲染器（parseSliderOptions 等）一律读平铺键，嵌套静默穿透校验即成死
+    组件（滑块「重算绑定未配置」）。写边界拍平：props 为 dict 时其键提升
+    顶层（顶层已有同名键优先），props 键移除；props 非 dict 原样保留不猜测。
+    """
+    props = options.get("props")
+    if not isinstance(props, dict):
+        return options, False
+    flattened = {**props, **{k: v for k, v in options.items() if k != "props"}}
+    return flattened, True
+
+
 def mutate_component(
     components: List[CartographyComponent],
     *,
@@ -773,6 +788,7 @@ def mutate_component(
         # 显示旧数据（review P1-3）。
         # points ↔ profileRef 同理（G3D-V2-C / ADR-0276）：points 优先
         # 渲染，保留旧 points 会让 ref 绑定静默失效——chart 族同一互斥纪律。
+        options, _props_flattened = _flatten_nested_props(options)
         merged_opts = {**mutated.options}
         if "chart" in options:
             merged_opts.pop("chartRef", None)

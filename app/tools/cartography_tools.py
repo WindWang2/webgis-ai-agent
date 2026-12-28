@@ -354,6 +354,53 @@ def _coerce_stringified_paint(layer_dict: Dict[str, Any]) -> Dict[str, Any]:
   return layer_dict
 
 
+#: maplibre style-spec 的 layout 属性格式键（按图层类型）。QA-25 Case-10 根因：
+#: LLM 高频把 line-cap/line-join 写进 paint——style-spec 校验 error 级，前端
+#: addLayer 静默吞错整层不上图且 agent 零反馈。写边界归位比渲染边界试错诚实。
+_LAYOUT_ONLY_PROPS: Dict[str, frozenset] = {
+  "line": frozenset({
+    "line-cap", "line-join", "line-miter-limit", "line-round-limit",
+    "line-sort-key",
+  }),
+  "fill": frozenset({"fill-sort-key"}),
+  "circle": frozenset({"circle-sort-key"}),
+}
+
+
+def _rebucket_misplaced_layout_props(
+  layer_dict: Dict[str, Any],
+) -> "tuple[Dict[str, Any], list[str]]":
+  """paint 桶中发现的 layout-only 属性格式键移入 layout，返回 (layer, 披露)。
+
+  layout 已有同名键时不覆盖（agent 显式 layout 优先）——paint 侧键丢弃并
+  如实披露。跨类型零误伤：只匹配当前图层 type 的 layout-only 键，paint
+  合法属性（line-offset/line-width 等）不动。
+  """
+  corrections: list[str] = []
+  layer_type = str(layer_dict.get("type") or "")
+  layout_only = _LAYOUT_ONLY_PROPS.get(layer_type)
+  paint = layer_dict.get("paint")
+  if not layout_only or not isinstance(paint, dict):
+    return layer_dict, corrections
+  misplaced = [k for k in list(paint) if k in layout_only]
+  if not misplaced:
+    return layer_dict, corrections
+  layout = layer_dict.get("layout")
+  if not isinstance(layout, dict):
+    layout = {}
+    layer_dict["layout"] = layout
+  for key in misplaced:
+    value = paint.pop(key)
+    if key in layout:
+      corrections.append(
+        f"{key} 属 layout 非 paint 且 layout 已有显式值——paint 侧重复键已丢弃"
+      )
+      continue
+    layout[key] = value
+    corrections.append(f"{key} 属 layout 非 paint——已自动归位 layout")
+  return layer_dict, corrections
+
+
 
 def register_mapspec_cartography_tools(registry: ToolRegistry) -> None:
   """注册 MapSpec Harness 规范化 webgis_* 工具。"""
@@ -601,6 +648,7 @@ def register_mapspec_cartography_tools(registry: ToolRegistry) -> None:
     if not session_id:
       return {"success": False, "message": "Missing session_id"}
     layer = _coerce_stringified_paint(dict(layer))
+    layer, rebucket_corrections = _rebucket_misplaced_layout_props(layer)
     source_ref: Optional[str] = None
     source_descriptor: Optional[Dict[str, Any]] = None
     if isinstance(source_data, str):
@@ -698,6 +746,8 @@ def register_mapspec_cartography_tools(registry: ToolRegistry) -> None:
         "layer_id": layer.get("id"),
         "mapspec": res.get("mapspec"),
     }
+    if rebucket_corrections:
+      out["layout_corrections"] = rebucket_corrections
     if res.get("success"):
       out["summary"] = f"Layer '{layer.get('id')}' upserted into MapSpec"
       out["next_action"] = {
