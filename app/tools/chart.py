@@ -397,6 +397,46 @@ def generate_chart(chart_type: str = "", title: str = "", data: ChartDataArg = "
     if len(parsed_data) > MAX_DATA_POINTS:
         return {"error": f"Too many data points (max {MAX_DATA_POINTS})"}
 
+    # QA-25 Case-07/24：多序列嵌套形态 [{name, data:[{name,value}]}] ——
+    # 潮位双曲线、多年对比等天然多序列场景的直觉输入。系列行以嵌套 data
+    # 数组为判别（单序列点无此键）；全行皆系列形才走多序列路径，混杂
+    # 输入跌回逐点校验产出逐点错误。透出 chart.series（前端 chart-core
+    # 消费面既有），data 置空——与 validate_chart_payload 的 series 契
+    # 约及 parallel_coordinates 透视路径同形。
+    def _series_row(row: Any) -> bool:
+        return (
+            isinstance(row, dict)
+            and isinstance(row.get("name"), str)
+            and bool(row.get("name"))
+            and isinstance(row.get("data"), list)
+        )
+
+    if (
+        isinstance(parsed_data, list)
+        and parsed_data
+        and all(_series_row(row) for row in parsed_data)
+    ):
+        for si, ser in enumerate(parsed_data):
+            if len(ser["data"]) > MAX_DATA_POINTS:
+                return {"error": f"series[{si}] 超过 {MAX_DATA_POINTS} 点上限（请聚合/降采样）"}
+            if not ser["data"]:
+                return {"error": f"series[{si}]（{ser['name']}）data 不能为空"}
+            for i, point in enumerate(ser["data"]):
+                is_valid, error_msg = _validate_data_point(point, effective_type)
+                if not is_valid:
+                    return {"error": f"Invalid data point at series[{si}] index {i}: {error_msg}"}
+        chart = {
+            "type": effective_type,
+            "title": safe_title,
+            "data": [],
+            "series": parsed_data,
+        }
+        if safe_x_label:
+            chart["x_label"] = safe_x_label
+        if safe_y_label:
+            chart["y_label"] = safe_y_label
+        return {"chart": chart}
+
     # Validate each data point
     for i, point in enumerate(parsed_data):
         is_valid, error_msg = _validate_data_point(point, effective_type)
