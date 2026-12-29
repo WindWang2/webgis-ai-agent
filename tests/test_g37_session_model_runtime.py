@@ -925,3 +925,143 @@ async def test_put_preference_rejects_nonpositive_token_cap(monkeypatch, cap):
             "conv-cap", req, _conv=SimpleNamespace(id="conv-cap"),
             db=MagicMock())
     assert exc_info.value.status_code == 400
+
+
+class _PoisonedRpc(_StubRpc):
+    """12-29 事故形态 stub：set_model 报 Model not found（worker 目录缺基础模型）。"""
+
+    async def request(self, cmd, data=None):
+        self.calls.append((cmd, dict(data or {})))
+        if cmd == "set_model":
+            raise RuntimeError(f"Model not found: webgis/{(data or {}).get('modelId')}")
+        if cmd == "get_state":
+            provider, model = self.state_model
+            return {
+                "model": ({"id": model, "provider": provider} if model else None),
+                "thinkingLevel": self.thinking,
+                "isStreaming": False,
+            }
+        return {}
+
+
+async def test_poisoned_worker_catalog_missing_flagged(db_factory, monkeypatch):
+    """issue #2566：worker 目录缺基础模型——set_model Model-not-found + 回读
+    错配 → 结果携带 worker_catalog_missing 结构化信号（桥接自愈的触发面）。"""
+    _catalog_env(monkeypatch, base="step-5")
+    rpc = _PoisonedRpc(state_model=("webgis", "step-3.7-flash"))
+    async with db_factory() as db:
+        result = await apply_session_model(
+            rpc, db, session_id="conv-poison", turn_id="t-p1", bound_message="x",
+            force_apply=True,
+        )
+    assert not result.ok
+    assert result.reason_code == "pi_readback_mismatch"
+    assert result.worker_catalog_missing is True
+
+
+async def test_mismatch_without_model_not_found_not_flagged(db_factory, monkeypatch):
+    """普通回读错配（set_model 成功但状态滑走）不误判毒化——信号必须锚定
+    Model-not-found 事实，防瞬态抖动触发无谓 respawn。"""
+    _catalog_env(monkeypatch, base="m-base")
+    rpc = _StubRpc(state_model=("webgis", "m-other"))
+    async with db_factory() as db:
+        result = await apply_session_model(
+            rpc, db, session_id="conv-slip", turn_id="t-s1", bound_message="x",
+            force_apply=True,
+        )
+    assert not result.ok
+    assert result.worker_catalog_missing is False
+
+
+async def test_explicit_base_model_not_found_flagged(db_factory, monkeypatch):
+    """explicit 点名基础模型 + Model-not-found → APPLY_FAILED 早退路径同样
+    携带信号（目录项必先验在册——在册而 worker 不识 = 毒化定义面）。"""
+    _catalog_env(monkeypatch, base="step-5")
+    rpc = _PoisonedRpc(state_model=("webgis", "step-3.7-flash"))
+    async with db_factory() as db:
+        await set_pref(db, "conv-exp", mode="explicit", catalog_item_id="step-5",
+                       expected_revision=0)
+        result = await apply_session_model(
+            rpc, db, session_id="conv-exp", turn_id="t-e1", bound_message="x",
+            force_apply=True,
+        )
+    assert not result.ok
+    assert result.worker_catalog_missing is True
+
+
+# ── issue #2566：worker catalog 毒化桥接自愈 ─────────────────────
+
+class _HealableRpc(_StubRpc):
+    """首代毒化（Model-not-found + 错配回读）、respawn 后痊愈的 stub。"""
+
+    def __init__(self, healable=True):
+        super().__init__(state_model=("webgis", "step-3.7-flash"))
+        self.healable = healable
+        self.start_count = 0
+        self.stop_count = 0
+        self._alive = True
+
+    def is_alive(self):
+        return self._alive
+
+    async def start(self):
+        self.start_count += 1
+        if self.healable and self.start_count >= 1:
+            # fresh spawn 重写 catalog —— 基础模型就位
+            self.state_model = ("webgis", "step-5")
+        self._alive = True
+
+    async def stop(self):
+        self.stop_count += 1
+        self._alive = False
+
+    async def request(self, cmd, data=None):
+        self.calls.append((cmd, dict(data or {})))
+        if cmd == "set_model":
+            if self.state_model[1] != "step-5":
+                raise RuntimeError("Model not found: webgis/step-5")
+            return {}
+        if cmd == "prompt":
+            await self.events.put(make_token_event("愈合后工作中"))
+            await self.events.put(_message_end_event(model="step-5", usage={"input": 3, "output": 2}))
+            await self.events.put(make_agent_settled())
+            return {}
+        if cmd == "get_state":
+            provider, model = self.state_model
+            return {"model": {"id": model, "provider": provider}, "thinkingLevel": "off"}
+        return {}
+
+
+async def test_stream_prompt_selfheals_poisoned_worker(db_factory, monkeypatch):
+    """issue #2566 主场景：毒化 worker 触发一次性 respawn 自愈——fresh spawn
+    重写 catalog 后重试应用成功，turn 照常推进（不再零工具死亡）。"""
+    _catalog_env(monkeypatch, base="step-5")
+    rpc = _HealableRpc(healable=True)
+    bridge = _bridge_with_stub_rpc(rpc)
+    events = await _collect_sse(bridge, session_id="conv-heal")
+    parsed = _parse_events(events)
+    types = [e for e, _ in parsed]
+    # respawn 发生（stop+start 各至少一次，start 总数 ≥2 含首轮 spawn 语义外调用）
+    assert rpc.stop_count >= 1 and rpc.start_count >= 1
+    # 愈合后 prompt 实际发出且 turn 完成
+    assert any(c == "prompt" for c, _ in rpc.calls)
+    assert types[-1] == "done"
+    # model_status 终态为成功应用而非 mismatch 拒绝
+    status_payloads = [p for e, p in parsed if e == "model_status"]
+    assert status_payloads and status_payloads[-1].get("ok") is True
+
+
+async def test_stream_prompt_unhealable_poisoning_fails_honestly(db_factory, monkeypatch):
+    """自愈不可达（respawn 后仍毒化——配置本体坏）→ 一次性尝试后诚实失败，
+    绝不无限 respawn 锤击，绝不静默错模运行。"""
+    _catalog_env(monkeypatch, base="step-5")
+    rpc = _HealableRpc(healable=False)  # respawn 后仍 step-3.7-flash
+    bridge = _bridge_with_stub_rpc(rpc)
+    events = await _collect_sse(bridge, session_id="conv-nohope")
+    parsed = _parse_events(events)
+    types = [e for e, _ in parsed]
+    # prompt 绝不发出（未确认模型上不 prompt 的既有红线不退化）
+    assert not any(c == "prompt" for c, _ in rpc.calls)
+    # respawn 恰好一轮（stop 一次——不锤击）
+    assert rpc.stop_count == 1
+    assert "done" in types or "task_error" in types
