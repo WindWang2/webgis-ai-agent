@@ -942,3 +942,120 @@ async def test_send_ui_response_maps_closed_stdin_value_error():
     with pytest.raises(PiRpcError):
         await client.send_ui_response({"type": "extension_ui_response", "id": "u"})
     client._process = None
+
+
+@pytest.mark.asyncio
+async def test_spawn_models_json_always_contains_configured_default(monkeypatch, tmp_path):
+    """回归守卫（12-29 基建事故）：spawn 写出的 models.json 必须包含
+    resolve_llm_config 解析出的默认模型，且 settings.json defaultModel 一致。
+
+    事故形态：pi worker 目录不含 webgis/step-5 → set_model inherit 路径报
+    Model not found → readback 与目标不符 → 运行时拒绝 prompt，会话零工具死亡。
+    catalog 投影（SESSION_MODEL_CATALOG_EXTRA）无论如何都不得丢基础模型。
+    """
+    import json as _json
+
+    from app.services.chat import pi_rpc_client as mod
+    from app.services.chat.model_config import resolve_llm_config
+
+    def fake_popen(*args, **kwargs):
+        proc = MagicMock()
+        proc.stdin = MagicMock()
+        proc.stdout = DummyPipe([])
+        proc.stderr = DummyPipe([])
+        proc.poll.return_value = None
+        return proc
+
+    monkeypatch.setattr(mod, "PI_AGENT_DIR", tmp_path)
+    monkeypatch.setattr(mod.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(
+        "app.services.chat.pi_native_surface.dump_surface_file",
+        lambda _p: tmp_path / "native-tools.json",
+    )
+    entry = tmp_path / "rpc-entry.js"
+    entry.write_text("// stub", encoding="utf-8")
+    client = mod.PiRpcClient(pi_rpc_entry=entry)
+    monkeypatch.setattr(client, "_wait_for_ready", AsyncMock(return_value=None))
+    try:
+        await client.start()
+    finally:
+        if client._reader_task:
+            client._reader_task.cancel()
+        if client._stderr_task:
+            client._stderr_task.cancel()
+
+    configured = str(resolve_llm_config().model or "")
+    assert configured, "test precondition: a default model must resolve"
+
+    models_text = (tmp_path / "models.json").read_text(encoding="utf-8")
+    models_doc = _json.loads(models_text)
+    entries = models_doc["providers"]["webgis"]["models"]
+    ids = [m["id"] for m in entries]
+    assert configured in ids, (
+        f"configured default model {configured!r} missing from generated "
+        f"models.json catalog {ids!r} — pi would refuse set_model with "
+        "Model not found and every turn dies before first tool use"
+    )
+
+    settings_doc = _json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert settings_doc["defaultModel"] == configured
+    assert settings_doc["defaultProvider"] == "webgis"
+
+
+@pytest.mark.asyncio
+async def test_spawn_overwrites_stale_models_json(monkeypatch, tmp_path):
+    """回归守卫：spawn 必须覆写上一世代遗留的 models.json——即使其中只含
+    其他模型。worker 池跨会话长存，毒化文件若不覆写则污染一切后续会话。"""
+    import json as _json
+
+    from app.services.chat import pi_rpc_client as mod
+    from app.services.chat.model_config import resolve_llm_config
+
+    stale = {
+        "providers": {
+            "webgis": {
+                "baseUrl": "https://stale.example.com/v1",
+                "api": "openai-completions",
+                "apiKey": "$OPENAI_API_KEY",
+                "models": [{"id": "step-3.7-flash", "name": "step-3.7-flash"}],
+            }
+        }
+    }
+    (tmp_path / "models.json").write_text(_json.dumps(stale), encoding="utf-8")
+    (tmp_path / "settings.json").write_text(
+        _json.dumps({"defaultProvider": "webgis", "defaultModel": "step-3.7-flash"}),
+        encoding="utf-8",
+    )
+
+    def fake_popen(*args, **kwargs):
+        proc = MagicMock()
+        proc.stdin = MagicMock()
+        proc.stdout = DummyPipe([])
+        proc.stderr = DummyPipe([])
+        proc.poll.return_value = None
+        return proc
+
+    monkeypatch.setattr(mod, "PI_AGENT_DIR", tmp_path)
+    monkeypatch.setattr(mod.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(
+        "app.services.chat.pi_native_surface.dump_surface_file",
+        lambda _p: tmp_path / "native-tools.json",
+    )
+    entry = tmp_path / "rpc-entry.js"
+    entry.write_text("// stub", encoding="utf-8")
+    client = mod.PiRpcClient(pi_rpc_entry=entry)
+    monkeypatch.setattr(client, "_wait_for_ready", AsyncMock(return_value=None))
+    try:
+        await client.start()
+    finally:
+        if client._reader_task:
+            client._reader_task.cancel()
+        if client._stderr_task:
+            client._stderr_task.cancel()
+
+    configured = str(resolve_llm_config().model or "")
+    doc = _json.loads((tmp_path / "models.json").read_text(encoding="utf-8"))
+    ids = [m["id"] for m in doc["providers"]["webgis"]["models"]]
+    assert configured in ids, f"stale models.json not overwritten: {ids!r}"
+    settings_doc = _json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert settings_doc["defaultModel"] == configured
