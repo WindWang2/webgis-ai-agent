@@ -228,6 +228,45 @@ async def _handle_setframeproduct(ctx: MutationContext) -> HandlerOut:
         merged = {**existing}
         for key, value in intent.patch.items():
             merged[key] = value
+        # case09r3 实证死因（frames 深合并）：浅合并下 patch 携带 frames 即
+        # 整表替换——agent 只发 [{frame_id,title}] 改标题，既有 data/where/
+        # sync_group 绑定全丢，shared legend 校验以「no data.field binding」
+        # 误杀。帧级语义：patch 条目按 frame_id 并入既有槽（未提及键原样
+        # 保留）；全枚举时数组序即最终排序；未提及的画幅保持原位。
+        patch_frames = intent.patch.get("frames")
+        _all_entries_have_id = all(
+            isinstance(f, dict) and f.get("frame_id") for f in patch_frames
+        ) if isinstance(patch_frames, list) else False
+        if (isinstance(patch_frames, list) and isinstance(existing.get("frames"), list)
+                and _all_entries_have_id):
+            existing_by_id = {
+                str(f.get("frame_id")): f
+                for f in existing["frames"]
+                if isinstance(f, dict) and f.get("frame_id")
+            }
+            patch_by_id = {
+                str(f.get("frame_id")): f
+                for f in patch_frames
+                if isinstance(f, dict) and f.get("frame_id")
+            }
+
+            def _merge_frame(frame_id: str) -> dict:
+                base = dict(existing_by_id.get(frame_id) or {})
+                for k, v in (patch_by_id.get(frame_id) or {}).items():
+                    base[k] = v
+                return base
+
+            patch_ids = [str(f.get("frame_id")) for f in patch_frames
+                         if isinstance(f, dict) and f.get("frame_id")]
+            if patch_ids and all(fid in patch_by_id for fid in existing_by_id):
+                # 全枚举：patch 数组序即最终排序（排序/重组语义保留）。
+                order = patch_ids
+            else:
+                # 部分更新：既有画幅保持原位，新身份按 patch 序追加。
+                order = [str(f.get("frame_id")) for f in existing["frames"]
+                         if isinstance(f, dict) and f.get("frame_id")]
+                order += [fid for fid in patch_ids if fid not in existing_by_id]
+            merged["frames"] = [_merge_frame(fid) for fid in order]
         try:
             cfg = FrameProductConfig.model_validate(merged)
         except ValidationError as exc:
