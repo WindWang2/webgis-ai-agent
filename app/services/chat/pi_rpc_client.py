@@ -1210,6 +1210,24 @@ class PiRpcClient:
                 + "\n",
                 encoding="utf-8",
             )
+            # 12-29 基建事故教训：spawn 写盘内容此前零可观测性——worker 目录
+            # 缺失默认模型时无任何日志可定罪，只能靠事后考古。锚定 catalog
+            # ids + 配置代际指纹（无凭证），供 set_model 失败时对账。
+            logger.info(
+                "[PiRpcClient] spawn catalog written: default=%s ids=%s generation=%s",
+                llm_model,
+                ",".join(catalog_model_ids),
+                self.spawn_config_generation or "-",
+            )
+        else:
+            # 解析失败/缺三元组 → 写盘整体跳过 → pi 将读到上一世代遗留文件
+            # （内容可能不含当前默认模型——12-29 事故的候选形态之一）。此前
+            # 该路径完全静默。
+            logger.warning(
+                "[PiRpcClient] spawn catalog write skipped (base=%r model=%r) — pi will read whatever stale models.json remains on disk",
+                llm_base,
+                llm_model,
+            )
 
         # Build CLI args with --extension flags for each extension path
         rpc_entry = self._pi_rpc_entry.expanduser().resolve()

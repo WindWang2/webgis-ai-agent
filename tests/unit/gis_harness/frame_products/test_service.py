@@ -253,14 +253,22 @@ async def test_panel_patch_must_carry_data_bindings(ref_store):
     ok_frames[1]["title"] = "2022（改名）"
     out = await fps.update_frame_product(sid, {"frames": ok_frames})
     assert out["status"] == "ok", out
-    # 旧缺陷负载（丢 data）→ 契约拒绝（不静默删除帧过滤）。
-    bad_frames = [
+    # 深合并语义（case09r3）：省略 data 的条目按 frame_id 并入——绑定保留
+    # 而非删除，「不静默丢绑定」不变量由拒绝升级为结构性不可能。
+    # 显式 data=None 仍触发契约拒绝（可表达的删除意图不静默放行）。
+    sparse_frames = [
         {"frame_id": f["frame_id"], "title": f.get("title"), "legend": f["legend"]}
         for f in frames
     ]
-    out2 = await fps.update_frame_product(sid, {"frames": bad_frames})
-    assert out2["status"] == "refused"
-    assert "data" in out2["message"] or "field" in out2["message"]
+    out2 = await fps.update_frame_product(sid, {"frames": sparse_frames})
+    assert out2["status"] == "ok", out2
+    spec2 = await _spec(sid)
+    assert all(f["data"]["field"] == "per_10k" for f in spec2["frame_product"]["frames"])
+    delete_intent = [dict(f) for f in frames]
+    delete_intent[0]["data"] = None
+    out3 = await fps.update_frame_product(sid, {"frames": delete_intent})
+    assert out3["status"] == "refused"
+    assert "data" in out3["message"] or "field" in out3["message"]
 
 
 async def test_rate_shared_with_denominator_journey(ref_store):
@@ -361,3 +369,55 @@ def test_plan_dedup_long_colliding_slugs_terminates():
     ids = [f["frame_id"] for f in out["frames"]]
     assert len(set(ids)) == len(ids) == 3
     assert all(len(i) <= 64 for i in ids)
+
+
+async def test_update_partial_frame_entries_merge_by_frame_id(ref_store):
+    """case09r3 实证死因：agent 只发 ``[{frame_id, title}]`` 部分条目改标题——
+    旧浅合并把 frames 整表替换 → data 绑定全丢 → shared legend 校验拒绝。
+    深合并语义：patch 条目按 frame_id 并入既有槽，未提及键原样保留。"""
+    sid = f"g15-{uuid.uuid4().hex[:10]}"
+    await _seed_layer(sid)
+    await fps.bind_frame_product(
+        sid, "ref:three", product_kind="time_series", field="per_10k")
+    out = await fps.update_frame_product(
+        sid, {"frames": [{"frame_id": "fp-t-2022", "title": "二〇二二"}]})
+    assert out["status"] == "ok", out
+    spec = await _spec(sid)
+    frames = spec["frame_product"]["frames"]
+    target = next(f for f in frames if f["frame_id"] == "fp-t-2022")
+    assert target["title"] == "二〇二二"
+    # 数据绑定/图例归属在部分条目下完整保留——不再触发 shared legend 误杀。
+    assert target["data"]["field"] == "per_10k"
+    # 未提及的画幅逐位不变。
+    others = [f for f in frames if f["frame_id"] != "fp-t-2022"]
+    assert [f["title"] for f in others] == ["2020", "2024"]
+    assert all(f["data"]["field"] == "per_10k" for f in others)
+
+
+async def test_update_full_enumeration_still_reorders(ref_store):
+    """全枚举 patch 保留排序语义：patch 数组序即最终序（身份不变）。"""
+    sid = f"g15-{uuid.uuid4().hex[:10]}"
+    await _seed_layer(sid)
+    await fps.bind_frame_product(
+        sid, "ref:three", product_kind="time_series", field="per_10k")
+    out = await fps.update_frame_product(
+        sid, {"frames": [
+            {"frame_id": "fp-t-2024"}, {"frame_id": "fp-t-2022"},
+            {"frame_id": "fp-t-2020"}]})
+    assert out["status"] == "ok", out
+    spec = await _spec(sid)
+    assert [f["frame_id"] for f in spec["frame_product"]["frames"]] == [
+        "fp-t-2024", "fp-t-2022", "fp-t-2020"]
+    # 倒置后绑定仍随身份走。
+    assert spec["frame_product"]["frames"][0]["data"]["field"] == "per_10k"
+
+
+async def test_update_unknown_frame_id_still_refused(ref_store):
+    """未知 frame_id 仍终局拒绝（悬空引用防线不因深合并退化）。"""
+    sid = f"g15-{uuid.uuid4().hex[:10]}"
+    await _seed_layer(sid)
+    await fps.bind_frame_product(
+        sid, "ref:three", product_kind="time_series", field="per_10k")
+    out = await fps.update_frame_product(
+        sid, {"frames": [{"frame_id": "fp-t-ghost", "title": "幽"}]})
+    assert out["status"] != "ok"

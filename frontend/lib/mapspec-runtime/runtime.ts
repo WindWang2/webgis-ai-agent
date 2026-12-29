@@ -900,7 +900,7 @@ export class MapSpecRuntime {
     }
     const nextLayout = (next.layout ?? {}) as Record<string, unknown>;
     const prevLayer = this.appliedSpec?.layers.find((l) => l.id === id);
-    const prevLayout = ((prevLayer?.layout ?? {}) as Record<string, unknown>) ?? {};
+    const prevLayout = (prevLayer?.layout ?? {}) as Record<string, unknown>;
     const targets = new Set([...Object.keys(prevLayout), ...Object.keys(nextLayout)]);
     try {
       let applied = 0;

@@ -70,6 +70,34 @@ def _parse_upload_id(ref_id: str) -> Optional[int]:
     return None
 
 
+def _resolve_upload_backing_path(filename: str, data_dir: str) -> str:
+    """Resolve an ``UploadRecord.filename`` to the backing path for validation.
+
+    The write side stores ``str(Path(settings.DATA_DIR) / "uploads" / …)`` —
+    absolute when DATA_DIR is absolute (prod images), but process-CWD-relative
+    like ``data/uploads/<hex>/original.geojson`` when DATA_DIR is itself
+    relative (dev default ``./data``). Every other consumer treats the value
+    as CWD-relative-or-absolute; feeding the relative form straight into
+    ``validate_data_path`` joins it onto DATA_DIR a second time
+    (``<data>/data/uploads/…``) and every numeric ``upload:<id>`` ref failed
+    staging with ``UPLOAD_NOT_FOUND: backing file does not exist`` even though
+    the file was on disk.
+
+    Relative paths resolve against the process CWD first (the write-side
+    semantic shared by all other readers); when that misses, fall back to the
+    DATA_DIR join for rows written under different conventions. The result is
+    NOT yet containment-validated — callers still run ``validate_data_path``.
+    """
+    trimmed = (filename or "").strip()
+    if not trimmed or os.path.isabs(trimmed):
+        return trimmed
+    cwd_joined = os.path.abspath(trimmed)
+    if os.path.isfile(cwd_joined):
+        return cwd_joined
+    data_dir_real = os.path.realpath(data_dir or "./data")
+    return os.path.join(data_dir_real, trimmed)
+
+
 def _fetch_upload_record(session_id: str, upload_id: int) -> Optional[_UploadSnapshot]:
     with _db.SessionLocal() as db:
         record = (
@@ -223,7 +251,10 @@ async def stage_inputs(
                     f"Upload '{ref_id}' was not found in the current session",
                 )
             try:
-                safe_src = validate_data_path(snapshot.filename, settings.DATA_DIR)
+                safe_src = validate_data_path(
+                    _resolve_upload_backing_path(snapshot.filename, settings.DATA_DIR),
+                    settings.DATA_DIR,
+                )
             except ValueError as exc:
                 raise StagingError(
                     "UPLOAD_NOT_FOUND",

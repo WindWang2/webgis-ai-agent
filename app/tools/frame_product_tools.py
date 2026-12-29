@@ -245,6 +245,10 @@ def register_frame_product_tools(registry: ToolRegistry) -> None:
             "增量更新多画幅产品（键级 CAS patch）：active_frame（当前编辑/"
             "对话画幅）、frames（排序/标题/同步组/图例策略 —— frame_id 身份"
             "稳定）、grid 等。只改声明的键；悬空 frame 引用被拒绝。"
+            "\nframes 深合并语义：patch 条目按 frame_id 并入既有槽——只发 "
+            "[{frame_id, title}] 即改标题，data/where/sync_group 等未提及键"
+            "原样保留（绝不因省略而丢失）；全枚举所有 frame_id 时数组序即"
+            "最终排序；显式 data=null 表删除意图仍受契约校验。"
         ),
         tier=2,
         domains=["cartography", "map"],

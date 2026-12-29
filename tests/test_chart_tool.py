@@ -266,3 +266,49 @@ async def test_generate_chart_tool_samples_large_fc_off_loop():
     assert "chart" in result, result
     assert len(result["chart"]["data"]) == MAX_DATA_POINTS
     assert result["sampled_from"] == n
+
+
+# ── QA-25 Case-07/24：多序列嵌套 data 输入（平台缺口#5 修复）────────────
+
+
+def test_multi_series_nested_data_produces_series_field():
+    """多序列嵌套 [{name, data:[{name,value}]}] → chart.series 透出，data 置空。
+
+    QA-25 两案死因：潮位双曲线/多年对比等天然多序列场景，agent 按直觉嵌套
+    传入却被逐点校验误杀（series 对象缺 value → Invalid data point）。
+    """
+    payload = json.dumps([
+        {"name": "实测水位", "data": [{"name": "00:00", "value": 0.5}, {"name": "01:00", "value": 0.9}]},
+        {"name": "天文潮预报", "data": [{"name": "00:00", "value": 0.6}, {"name": "01:00", "value": 1.0}]},
+    ])
+    result = generate_chart(chart_type="line", title="潮位", data=payload)
+    assert "error" not in result, result.get("error")
+    chart = result["chart"]
+    assert chart["type"] == "line"
+    assert isinstance(chart.get("series"), list) and len(chart["series"]) == 2
+    assert chart["series"][0]["name"] == "实测水位"
+    assert chart["series"][0]["data"][0] == {"name": "00:00", "value": 0.5}
+    assert chart["data"] == []
+
+
+def test_multi_series_rejects_missing_inner_data():
+    payload = json.dumps([{"name": "A"}, {"name": "B", "data": []}])
+    result = generate_chart(chart_type="line", title="T", data=payload)
+    assert "error" in result
+
+
+def test_multi_series_rejects_bad_point():
+    payload = json.dumps([
+        {"name": "A", "data": [{"name": "x"}]},
+    ])
+    result = generate_chart(chart_type="line", title="T", data=payload)
+    assert "error" in result
+
+
+def test_single_series_shape_unchanged():
+    """既有单序列 [{name,value}] 路径零漂移。"""
+    data = json.dumps([{"name": "1月", "value": 10}])
+    result = generate_chart(chart_type="line", title="趋势", data=data)
+    assert "error" not in result
+    assert result["chart"]["data"][0]["value"] == 10
+    assert not result["chart"].get("series")
