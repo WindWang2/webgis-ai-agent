@@ -58,6 +58,11 @@ class ModelApplicationResult:
     # WP2（GOAL-20261127-01）：inherit 路径健康感知选择的理由码（与
     # ModelRouter 词表同源；explicit 恒空）。有界（≤8，每条 ≤64 字符）。
     strategy_codes: List[str] = field(default_factory=list)
+    # issue #2566（12-29 基建事故）：worker 目录毒化结构化信号——目录在册
+    # 模型被 vendor 以 Model-not-found 拒绝（fresh spawn 写盘必含全部目录
+    # 项，缺失 = 该 worker 携带陈旧/损坏 catalog）。桥接据此刻意 respawn
+    # 自愈一次；绝不进 SSE 投影（内部检修信号）。
+    worker_catalog_missing: bool = False
 
     def sse_payload(self, session_id: str, turn_id: str) -> Dict[str, Any]:
         """model_status SSE 的有界投影（无凭证/无内部路径）。"""
@@ -467,16 +472,22 @@ async def apply_session_model(
         or result.mode == "explicit"
         or (result.mode == "inherit" and not item.is_default)
     )
+    # issue #2566：vendor 以 Model-not-found 拒绝目录在册项 = worker catalog
+    # 毒化定义面（fresh spawn 必写全目录项）。结构化记录供桥接自愈决策；
+    # inherit 路径的终局成败仍由 readback 裁决（瞬态错配不误触发 respawn）。
+    model_not_found = False
     if apply_needed:
         try:
             await rpc.request("set_model", {
                 "provider": item.provider_id, "modelId": item.item_id,
             })
         except Exception as exc:  # noqa: BLE001
+            model_not_found = "model not found" in str(exc).lower()
             if result.mode == "explicit":
                 # 用户点名选择：应用失败绝不假成功、不静默跑旧模型。
                 result.reason_code = REASON_APPLY_FAILED
                 result.reason_detail = f"set_model failed: {exc}"[:240]
+                result.worker_catalog_missing = model_not_found
                 return result
             # inherit：目标即 spawn 快照默认 —— set_model 失败不阻断，
             # 继续 get_state 回读验证（读不回/读不懂 → degraded 披露）。
@@ -541,6 +552,7 @@ async def apply_session_model(
             f"{item.provider_id}/{item.item_id}; refusing to prompt on an "
             "unconfirmed model"
         )
+        result.worker_catalog_missing = model_not_found
         return result
 
     result.ok = True

@@ -1815,6 +1815,8 @@ class PiBridge:
         self._last_respawn_attempt: float = 0.0
         self._respawn_backoff_s: float = 1.0
         self._consecutive_respawn_failures: int = 0
+        # issue #2566：catalog 毒化自愈冷却截止时刻（monotonic；0 = 无冷却）。
+        self._catalog_heal_cooldown_until: float = 0.0
         self._bound_gis_session_id = None
         # G37（WP05）：当前 vendor 会话上已应用并经 get_state 回读验证的
         # 模型状态 (bound_session_id, provider, model_id, spawn_epoch)。
@@ -1912,6 +1914,38 @@ class PiBridge:
                 mode="inherit",
             )
             return result
+
+        # issue #2566：worker catalog 毒化 → 一次性 respawn 自愈 + 重试应用。
+        # 失败/冷却/不可愈全部落回原失败结果（诚实诊断，绝不静默错模运行）。
+        if not result.ok and getattr(result, "worker_catalog_missing", False):
+            if await self._heal_catalog_poisoned_worker():
+                try:
+                    from app.core.database import async_db_session as _heal_db
+
+                    async with _heal_db() as db:
+                        retry = await apply_session_model(
+                            self._rpc, db,
+                            session_id=turn_sid, turn_id=turn_id,
+                            bound_message=bound_message, force_apply=True,
+                        )
+                    if retry.ok:
+                        logger.info(
+                            "[PiBridge] catalog-poison heal succeeded; model application retried ok (session=%s)",
+                            turn_sid,
+                        )
+                        result = retry
+                        # respawn 后 spawn_epoch 已递增——跟踪态必须锚定新代，
+                        # 否则下个 turn 因 epoch 漂移无谓重应用。
+                        rpc_epoch = getattr(self._rpc, "spawn_epoch", 0)
+                    else:
+                        logger.warning(
+                            "[PiBridge] catalog-poison heal did not fix application (session=%s): %s",
+                            turn_sid, retry.reason_detail[:160],
+                        )
+                except SQLAlchemyError:
+                    logger.warning("[PiBridge] heal retry degraded (db unavailable)", exc_info=True)
+                except Exception:  # noqa: BLE001 — 重试异常落回原失败诊断
+                    logger.exception("[PiBridge] heal retry apply failed")
 
         if result.ok:
             self._vendor_model_state = (
@@ -2595,6 +2629,44 @@ class PiBridge:
         if is_alive_fn and callable(is_alive_fn):
             return is_alive_fn()
         return not self._rpc.process_died
+
+    async def _heal_catalog_poisoned_worker(self) -> bool:
+        """issue #2566（12-29 基建事故）：worker catalog 毒化的一次性自愈。
+
+        触发面 = apply_session_model 结构化信号 ``worker_catalog_missing``
+        （目录在册模型被 vendor 以 Model-not-found 拒绝——fresh spawn 写盘
+        必含全部目录项，缺失 = 该 worker 携带陈旧/损坏 catalog，且在其
+        生命周期内绝无自愈可能）。respawn 重写 models.json 后重试应用。
+
+        与 ``_recycle_worker`` 的分工：回收骨架在 turn 边界运作（无在飞
+        turn 前提）；毒化信号只在 turn 中段（模型应用点）可得，此刻本桥
+        已持 turn 锁——回收锁内自 defer 永远不可达，故直停直起（持锁者
+        即本 turn，无第三方受害面；vendor 会话转录损失与既有 respawn/
+        代漂移回收同语义，context assembly 按 turn 重建可承受）。
+
+        冷却纪律：无论成败一次尝试即进 120s 冷却——配置本体损坏时
+        （respawn 也写不出正确 catalog）杜绝逐 turn respawn 锤击；冷却
+        期满后恢复尝试（管理员修复配置即可自愈）。
+        """
+        now = time.monotonic()
+        if now < self._catalog_heal_cooldown_until:
+            logger.warning(
+                "[PiBridge] catalog-poison heal on cooldown (%.1fs); refusing to hammer respawn",
+                self._catalog_heal_cooldown_until - now,
+            )
+            return False
+        self._catalog_heal_cooldown_until = now + 120.0
+        async with self._respawn_lock:
+            try:
+                logger.info("[PiBridge] healing catalog-poisoned worker via respawn")
+                await self.stop()
+                await self.start()
+            except Exception:  # noqa: BLE001 — 失败落回诚实诊断（原失败结果）
+                logger.exception("[PiBridge] catalog-poison heal respawn failed")
+                return False
+        # spawn_epoch 随 start 递增 → 模型应用态天然作废；显式置空防读旧值。
+        self._vendor_model_state = None
+        return bool(self.is_alive())
 
     async def respawn_if_dead(self) -> bool:
         """Attempt lazy respawn of the Pi subprocess with exponential backoff.
