@@ -70,6 +70,10 @@ from app.services.chat.pi_turn_closing_window import (
     turn_budget_elapsed,
 )
 from app.services.chat.pi_turn_tool_ledger import TurnToolLedger
+from app.services.chat.pi_turn_budget_surface import (  # ADR-0366
+    empty_settle_error_payload, keepalive_line, timeout_error_payload,
+)
+from app.services.chat.pi_runtime_audit import emit_catalog_heal_observability
 from app.services.chat.pi_native_surface import (
     EXECUTE_PROXY_NAME,
     NATIVE_TOOL_NAME_SET,
@@ -1919,25 +1923,14 @@ class PiBridge:
         # issue #2566：worker catalog 毒化 → 一次性 respawn 自愈 + 重试应用。
         # 失败/冷却/不可愈全部落回原失败结果（诚实诊断，绝不静默错模运行）。
         if not result.ok and getattr(result, "worker_catalog_missing", False):
-            # ADR-0366（组 B）：毒化信号结构化可观测 —— 进程内计数 + 持久化
-            # 审计事件（never-raise；只记模型 id，零凭据/零路径）。
-            _heal_model = str(getattr(result, "effective_model", "") or "")
-            try:
-                from app.services.chat.pi_runtime_audit import (
-                    record_pi_runtime_audit_event,
-                )
-                from app.services.chat.pi_surface_metrics import record_catalog_heal
-
-                record_catalog_heal("triggered", model=_heal_model,
-                                    detail=f"session={turn_sid[:32]}")
-                record_pi_runtime_audit_event(
-                    "catalog_heal_worker_missing",
-                    session_id=turn_sid, turn_id=turn_id,
-                    detail={"model": _heal_model[:96]},
-                )
-            except Exception:  # noqa: BLE001 — 观测绝不阻断自愈
-                logger.debug("[PiBridge] catalog-heal trigger observability failed",
-                             exc_info=True)
+            # ADR-0366（组 B）：毒化信号结构化可观测（指标+审计；薄调用，
+            # 构造层 pi_runtime_audit.emit_catalog_heal_observability）。
+            emit_catalog_heal_observability(
+                "triggered",
+                session_id=turn_sid, turn_id=turn_id,
+                model=str(getattr(result, "effective_model", "") or "")[:96],
+                detail={"session": turn_sid[:32]},
+            )
             if await self._heal_catalog_poisoned_worker():
                 try:
                     from app.core.database import async_db_session as _heal_db
@@ -2674,23 +2667,12 @@ class PiBridge:
                 "[PiBridge] catalog-poison heal on cooldown (%.1fs); refusing to hammer respawn",
                 self._catalog_heal_cooldown_until - now,
             )
-            # ADR-0366（组 B）：cooldown 跳过分支结构化可观测。
-            try:
-                from app.services.chat.pi_runtime_audit import (
-                    record_pi_runtime_audit_event,
-                )
-                from app.services.chat.pi_surface_metrics import record_catalog_heal
-
-                record_catalog_heal("cooldown_skipped",
-                                    detail=f"cooldown_remaining_s={self._catalog_heal_cooldown_until - now:.1f}")
-                record_pi_runtime_audit_event(
-                    "catalog_heal_cooldown_skip",
-                    detail={"cooldown_remaining_s": round(
-                        self._catalog_heal_cooldown_until - now, 1)},
-                )
-            except Exception:  # noqa: BLE001 — 观测绝不阻断
-                logger.debug("[PiBridge] catalog-heal cooldown observability failed",
-                             exc_info=True)
+            # ADR-0366（组 B）：cooldown 跳过分支结构化可观测（薄调用）。
+            emit_catalog_heal_observability(
+                "cooldown_skipped",
+                detail={"cooldown_remaining_s": round(
+                    self._catalog_heal_cooldown_until - now, 1)},
+            )
             return False
         self._catalog_heal_cooldown_until = now + 120.0
         async with self._respawn_lock:
@@ -2712,22 +2694,9 @@ class PiBridge:
         return alive
 
     def _record_catalog_heal_outcome(self, outcome: str, detail: str) -> None:
-        """respawn 结果分支的结构化观测（never-raise；ADR-0366 组 B）。"""
-        try:
-            from app.services.chat.pi_runtime_audit import (
-                record_pi_runtime_audit_event,
-            )
-            from app.services.chat.pi_surface_metrics import record_catalog_heal
-
-            record_catalog_heal(outcome, detail=detail[:160])
-            record_pi_runtime_audit_event(
-                "catalog_heal_respawn" if outcome == "respawned"
-                else "catalog_heal_failed",
-                detail={"outcome": outcome, "detail": detail[:96]},
-            )
-        except Exception:  # noqa: BLE001 — 观测绝不阻断
-            logger.debug("[PiBridge] catalog-heal outcome observability failed",
-                         exc_info=True)
+        """respawn 结果分支的结构化观测（never-raise；薄调用，构造层在审计模块）。"""
+        emit_catalog_heal_observability(
+            outcome, detail={"outcome": outcome, "detail": detail[:96]})
 
     async def respawn_if_dead(self) -> bool:
         """Attempt lazy respawn of the Pi subprocess with exponential backoff.
@@ -3298,10 +3267,7 @@ class PiBridge:
                 # 方向 09（parity D2/D7）：非流式 turn 收口的完成度负载
                 # （settle 管线产出，finally 的轨迹录制使用 —— 与流式对齐）。
                 _turn_map_product = None
-                # ADR-0366（组 B）：非流式路径同款工具期限账本（超时 raise 与
-                # 空正文结算携带已执行工具进展）。
-                _turn_tool_ledger = TurnToolLedger()
-                _turn_tool_ledger.mark_turn_start()
+                _turn_tool_ledger = TurnToolLedger()  # ADR-0366 工具期限账本
                 # G37（WP05/WP08）：非流式同款 —— 模型应用结果 + usage 采集器。
                 _ns_model_result = None
                 _ns_usage_collector = None
@@ -3655,8 +3621,7 @@ class PiBridge:
                                 # PI-01（ADR-0286）：tool_execution_start/end 驱动
                                 # TOOL_WAIT⇀RUNNING（仅在相应相位起作用）。
                                 _phase.observe_tool_event(event_type)
-                                # ADR-0366（组 B）：非流式路径同款账本观察。
-                                _turn_tool_ledger.observe(event)
+                                _turn_tool_ledger.observe(event)  # ADR-0366 账本
                                 # GOAL-20261201-01（WP03）：组合双源注册
                                 # （vendor 内置工具无 HTTP 回调）。
                                 _record_composition_event(turn_sid, turn_id, event)
@@ -3714,30 +3679,9 @@ class PiBridge:
                         # (mirrors stream_prompt's stall handling). 方向 09
                         # （parity D6）：failure_class 与流式同 taxonomy
                         # （pi_turn_budget / pi_stall），不再用私有 drain_timeout。
-                        # ADR-0366（组 B）：异常消息携带已执行工具进展（调用方
-                        # JSON 错误面不再是零证据的超时），并落审计事件。
+                        # ADR-0366（组 B）：异常消息携带已执行工具进展并落审计
+                        #（构造层 pi_turn_budget_surface，audit_path=non_stream）。
                         _ns_progress = _turn_tool_ledger.snapshot()
-                        try:
-                            from app.services.chat.pi_runtime_audit import (
-                                record_pi_runtime_audit_event,
-                            )
-
-                            record_pi_runtime_audit_event(
-                                "turn_budget_exhausted"
-                                if timeout_reason == "total"
-                                else "turn_stall_exhausted",
-                                session_id=turn_sid, turn_id=turn_id,
-                                detail={
-                                    "executed_count": _ns_progress.get("executed_count", 0),
-                                    "open_count": len(_ns_progress.get("open", [])),
-                                    "elapsed_ms": _ns_progress.get("elapsed_ms", 0),
-                                    "reason": timeout_reason,
-                                    "path": "non_stream",
-                                },
-                            )
-                        except Exception:  # noqa: BLE001 — 审计绝不阻断
-                            logger.debug("[PiBridge] non-stream timeout audit failed",
-                                         exc_info=True)
                         rt_ev.settle(
                             Outcome.FAILED,
                             failure_class=(
@@ -4138,11 +4082,7 @@ class PiBridge:
                 _turn_map_product = None
                 _turn_final_text = ""
                 _turn_tool_steps = 0
-                # ADR-0366（组 B）：回合工具期限账本 —— tool_execution_* 开账/
-                # 销账记时长；预算耗尽 / stall / 空正文 settle 的 typed 错误载荷
-                # 携带 tool_progress 快照，禁止无证据的空响应。
-                _turn_tool_ledger = TurnToolLedger()
-                _turn_tool_ledger.mark_turn_start()
+                _turn_tool_ledger = TurnToolLedger()  # ADR-0366 工具期限账本
                 # 模型文本通道的放行闸（每回合一只）：调用头开头的文本块、调用前
                 # 叙述的溢出不进气泡（见 pi_text_gate）。
                 _turn_text_gate = TurnTextGate(clean=strip_tool_call_markup)
@@ -4649,9 +4589,7 @@ class PiBridge:
                                 # PI-01（ADR-0286）：tool_execution_start/end 驱动
                                 # TOOL_WAIT⇀RUNNING（仅在相应相位起作用）。
                                 _phase.observe_tool_event(str(event.get("type") or ""))
-                                # ADR-0366（组 B）：工具期限账本开账/销账
-                                #（never-raise；重复 end 已由上游去重面挡住，
-                                # 账本侧幂等跳过）。
+                                # ADR-0366（组 B）：工具期限账本开账/销账。
                                 _turn_tool_ledger.observe(event)
                                 # GOAL-20261201-01（WP03）：组合双源注册
                                 # （vendor 内置工具无 HTTP 回调）。
@@ -4900,55 +4838,16 @@ class PiBridge:
                                             turn_id,
                                         )
                                     if empty_completion:
+                                        # ADR-0366（组 B / QA-25「空响应/预算暴毙」）：
+                                        # 工具活动 → typed 预算耗尽 + 进展；零活动
+                                        # 保留 generic empty_result（构造层
+                                        # pi_turn_budget_surface）。
                                         rt_ev.inc_sse_event()
-                                        _empty_progress = _turn_tool_ledger.snapshot()
-                                        if _empty_progress.get("executed_count") or _empty_progress.get("open"):
-                                            # ADR-0366（组 B / QA-25「空响应/预算暴毙」）：
-                                            # 工具链烧掉回合预算后 vendor 空正文 settle
-                                            # —— typed 预算耗尽 + 已执行工具进展 +
-                                            # 可操作提示，禁止无证据的「空响应」话术。
-                                            try:
-                                                from app.services.chat.pi_runtime_audit import (
-                                                    record_pi_runtime_audit_event,
-                                                )
-
-                                                record_pi_runtime_audit_event(
-                                                    "turn_empty_settled_with_progress",
-                                                    session_id=turn_sid, turn_id=turn_id,
-                                                    detail={
-                                                        "executed_count": _empty_progress.get("executed_count", 0),
-                                                        "open_count": len(_empty_progress.get("open", [])),
-                                                        "elapsed_ms": _empty_progress.get("elapsed_ms", 0),
-                                                    },
-                                                )
-                                            except Exception:  # noqa: BLE001 — 审计绝不阻断
-                                                logger.debug("[PiBridge] empty-settle audit failed",
-                                                             exc_info=True)
-                                            yield sse_event("task_error", {
-                                                "task_id": turn_sid,
-                                                "session_id": turn_sid,
-                                                "turn_id": turn_id,
-                                                "run_id": run_id,
-                                                "error": (
-                                                    f"回合预算耗尽：本轮已执行 "
-                                                    f"{_empty_progress.get('executed_count', 0)} 个工具调用"
-                                                    f"（在途 {len(_empty_progress.get('open', []))} 个）"
-                                                    "但模型未产出可见正文。请缩小任务范围或拆分为多轮后重试；"
-                                                    "已执行进展见 tool_progress 字段。"
-                                                ),
-                                                "error_class": error_class_for_turn_failure("pi_turn_budget"),
-                                                "tool_progress": _empty_progress,
-                                                "budget_s": int(PI_TURN_TOTAL_TIMEOUT),
-                                            })
-                                        else:
-                                            yield sse_event("task_error", {
-                                                "task_id": turn_sid,
-                                                "session_id": turn_sid,
-                                                "turn_id": turn_id,
-                                                "run_id": run_id,
-                                                "error": "模型返回了空响应，请重试。",
-                                                "error_class": error_class_for_turn_failure("empty_result"),
-                                            })
+                                        yield sse_event("task_error", empty_settle_error_payload(
+                                            session_id=turn_sid, turn_id=turn_id,
+                                            run_id=run_id, ledger=_turn_tool_ledger,
+                                            total_timeout_s=PI_TURN_TOTAL_TIMEOUT,
+                                        ))
                                     break
                                 # Re-arm the queue waiter for the next event; the
                                 # completed waiter task is dropped from `pending` by
@@ -4975,18 +4874,8 @@ class PiBridge:
                                 # LLM context, but it produces bytes on the wire so proxies
                                 # and browsers see activity and don't drop the connection.
                                 # ADR-0366（组 B）：有在途工具时 keepalive 携带工具
-                                # 运行上下文（进展保活——重 execute_python 链期间
-                                # 客户端能看到存活证据，注释行不进气泡/历史）。
-                                _ka_open_secs = _turn_tool_ledger.open_tool_seconds()
-                                if _ka_open_secs > 0:
-                                    _ka_names = "/".join(
-                                        _turn_tool_ledger.open_tool_names())[:80]
-                                    yield (
-                                        f": keepalive (tool={_ka_names} "
-                                        f"running={int(_ka_open_secs)}s)\n\n"
-                                    )
-                                else:
-                                    yield ": keepalive\n\n"
+                                # 运行上下文（进展保活；构造层 pi_turn_budget_surface）。
+                                yield keepalive_line(_turn_tool_ledger)
                     finally:
                         # G: cancel the parked wait tasks so no queue-get / death-wait
                         # task outlives the turn; await their completion so nothing
@@ -4998,56 +4887,16 @@ class PiBridge:
                             await asyncio.gather(*pending, return_exceptions=True)
 
                     if timed_out:
-                        # INV-7：错误事件携带 error_class（settle seam 同款
-                        # failure_class 词表经 error_taxonomy 统一映射）。
-                        # ADR-0366（组 B）：预算/停滞终态额外携带已执行工具
-                        # 进展（tool_progress）与预算事实，附审计事件。
-                        _timeout_progress = _turn_tool_ledger.snapshot()
-                        try:
-                            from app.services.chat.pi_runtime_audit import (
-                                record_pi_runtime_audit_event,
-                            )
-
-                            record_pi_runtime_audit_event(
-                                "turn_budget_exhausted"
-                                if timeout_reason == "total"
-                                else "turn_stall_exhausted",
-                                session_id=turn_sid, turn_id=turn_id,
-                                detail={
-                                    "executed_count": _timeout_progress.get("executed_count", 0),
-                                    "open_count": len(_timeout_progress.get("open", [])),
-                                    "elapsed_ms": _timeout_progress.get("elapsed_ms", 0),
-                                    "reason": timeout_reason,
-                                },
-                            )
-                        except Exception:  # noqa: BLE001 — 审计绝不阻断
-                            logger.debug("[PiBridge] timeout audit failed", exc_info=True)
-                        if timeout_reason == "total":
-                            yield sse_event("error", {
-                                "session_id": turn_sid, "turn_id": turn_id, "run_id": run_id,
-                                "error": (
-                                    f"Pi agent turn exceeded the total budget of "
-                                    f"{int(PI_TURN_TOTAL_TIMEOUT)}s — events were still "
-                                    "flowing but the whole turn ran too long. The turn "
-                                    "has been aborted; please retry with a narrower request. "
-                                    f"Tools executed this turn: "
-                                    f"{_timeout_progress.get('executed_count', 0)} "
-                                    f"(open: {len(_timeout_progress.get('open', []))}) — "
-                                    "see tool_progress."
-                                ),
-                                "error_class": error_class_for_turn_failure("pi_turn_budget"),
-                                "tool_progress": _timeout_progress,
-                                "budget_s": int(PI_TURN_TOTAL_TIMEOUT),
-                                "elapsed_s": int(_timeout_progress.get("elapsed_ms", 0) / 1000),
-                            })
-                        else:
-                            yield sse_event("error", {
-                                "session_id": turn_sid, "turn_id": turn_id, "run_id": run_id,
-                                "error": f"Pi agent stalled — no events for {int(PI_EVENT_STREAM_TIMEOUT)}s. The agent may be stuck; please retry. Tools executed this turn: {_timeout_progress.get('executed_count', 0)} — see tool_progress.",
-                                "error_class": error_class_for_turn_failure("pi_stall"),
-                                "tool_progress": _timeout_progress,
-                                "stall_budget_s": int(PI_EVENT_STREAM_TIMEOUT),
-                            })
+                        # INV-7：错误事件携带 error_class（error_taxonomy 统一
+                        # 映射）。ADR-0366（组 B）：终态载荷携带 tool_progress
+                        # 与预算事实并落审计（构造层 pi_turn_budget_surface）。
+                        yield sse_event("error", timeout_error_payload(
+                            reason=timeout_reason,
+                            session_id=turn_sid, turn_id=turn_id, run_id=run_id,
+                            ledger=_turn_tool_ledger,
+                            total_timeout_s=PI_TURN_TOTAL_TIMEOUT,
+                            stall_timeout_s=PI_EVENT_STREAM_TIMEOUT,
+                        ))
                     if process_died:
                         yield sse_event("error", {
                             "session_id": turn_sid, "turn_id": turn_id, "run_id": run_id,

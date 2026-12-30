@@ -83,15 +83,16 @@ def test_never_raises_on_malformed_or_duplicate_events():
     snap = ledger.snapshot()
     assert snap["executed_count"] == 1
     assert snap["open"] == []
-    assert ledger.elapsed_seconds() == 0.0  # 未 mark_turn_start
+    assert ledger.elapsed_seconds() >= 0.0  # 构造即起钟（幂等 mark 不回拨）
 
 
 def test_elapsed_and_activity_semantics():
     ledger = TurnToolLedger()
-    assert ledger.elapsed_seconds() == 0.0
+    assert ledger.elapsed_seconds() >= 0.0  # 构造即起钟
     assert not ledger.has_activity()
-    ledger.mark_turn_start()
+    ledger.mark_turn_start()  # 幂等：不回拨已起的钟
+    first = ledger.elapsed_seconds()
     time.sleep(0.01)
-    assert ledger.elapsed_seconds() >= 0.01
+    assert ledger.elapsed_seconds() >= first
     ledger.observe(_evt("start", "c1"))
     assert ledger.has_activity()

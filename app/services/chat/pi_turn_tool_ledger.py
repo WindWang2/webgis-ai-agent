@@ -35,7 +35,8 @@ class TurnToolLedger:
         self._open: dict[str, dict[str, Any]] = {}  # call_id -> {tool, started}
         self._executed: list[dict[str, Any]] = []   # 销账明细（有界）
         self._executed_overflow = 0
-        self._started_monotonic: float | None = None
+        # 构造即回合起点（桥在 turn 旗标区创建账本）；mark_turn_start 幂等。
+        self._started_monotonic: float | None = time.monotonic()
 
     def mark_turn_start(self) -> None:
         if self._started_monotonic is None:

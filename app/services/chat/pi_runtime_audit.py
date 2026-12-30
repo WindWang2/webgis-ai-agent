@@ -94,6 +94,45 @@ def record_pi_runtime_audit_event(
         logger.debug("[pi-audit] audit spawn failed (no loop)", exc_info=True)
 
 
+#: catalog 自愈 outcome → 审计 kind（封闭映射；桥内四分支共用）。
+_HEAL_OUTCOME_KIND = {
+    "triggered": "catalog_heal_worker_missing",
+    "cooldown_skipped": "catalog_heal_cooldown_skip",
+    "respawned": "catalog_heal_respawn",
+    "failed": "catalog_heal_failed",
+}
+
+
+def emit_catalog_heal_observability(
+    outcome: str,
+    *,
+    session_id: str = "",
+    turn_id: str = "",
+    model: str = "",
+    detail: Optional[dict[str, Any]] = None,
+) -> None:
+    """catalog 自愈分支双写观测（进程内指标 + 持久化审计；never-raise）。
+
+    outcome 封闭词表：triggered / cooldown_skipped / respawned / failed。
+    桥内只留薄调用（god_modules 棘轮纪律）。
+    """
+    try:
+        from app.services.chat.pi_surface_metrics import record_catalog_heal
+
+        record_catalog_heal(
+            outcome, model=model, detail=str(detail or "")[:160])
+    except Exception:  # noqa: BLE001 — 观测绝不阻断
+        pass
+    kind = _HEAL_OUTCOME_KIND.get(outcome)
+    if kind is None:
+        return
+    payload = dict(detail or {})
+    if model:
+        payload["model"] = model
+    record_pi_runtime_audit_event(
+        kind, session_id=session_id, turn_id=turn_id, detail=payload)
+
+
 async def _persist_audit_row(row: dict) -> bool:
     """独立短事务插入一行审计事件；失败只留 debug（诚实降级）。"""
     try:
