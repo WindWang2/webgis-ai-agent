@@ -64,6 +64,11 @@
     "strict_clean": true,
     "strict_upload": true
   },
+  "bivariate_choropleth": {
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": true
+  },
   "bivariate_join_count": {
     "bucket": "clean",
     "strict_clean": true,
@@ -118,6 +123,11 @@
     "bucket": "clean",
     "strict_clean": true,
     "strict_upload": true
+  },
+  "building_solar_shadow": {
+    "bucket": "bare",
+    "strict_clean": false,
+    "strict_upload": false
   },
   "cancel_execution_run": {
     "bucket": "clean",
@@ -220,6 +230,11 @@
     "strict_upload": true
   },
   "compute_vegetation_index": {
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": true
+  },
+  "concave_hull": {
     "bucket": "clean",
     "strict_clean": true,
     "strict_upload": true
@@ -369,6 +384,11 @@
     "strict_clean": true,
     "strict_upload": true
   },
+  "dorling_cartogram": {
+    "bucket": "bare",
+    "strict_clean": false,
+    "strict_upload": false
+  },
   "emerging_hotspot_analysis": {
     "bucket": "clean",
     "strict_clean": true,
@@ -428,6 +448,11 @@
     "bucket": "clean",
     "strict_clean": true,
     "strict_upload": true
+  },
+  "fetch_external_table": {
+    "bucket": "bare",
+    "strict_clean": false,
+    "strict_upload": false
   },
   "fetch_sentinel": {
     "bucket": "clean",
@@ -545,9 +570,9 @@
     "strict_upload": true
   },
   "generate_chart": {
-    "bucket": "clean",
-    "strict_clean": true,
-    "strict_upload": true
+    "bucket": "bare",
+    "strict_clean": false,
+    "strict_upload": false
   },
   "generate_monitoring_report": {
     "bucket": "clean",
@@ -824,6 +849,11 @@
     "strict_clean": false,
     "strict_upload": false
   },
+  "idw_contours": {
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": true
+  },
   "idw_interpolation": {
     "bucket": "clean",
     "strict_clean": true,
@@ -1024,6 +1054,11 @@
     "strict_clean": true,
     "strict_upload": true
   },
+  "lorenz_gini": {
+    "bucket": "bare",
+    "strict_clean": false,
+    "strict_upload": false
+  },
   "ls_factor_analysis": {
     "bucket": "clean",
     "strict_clean": true,
@@ -1169,6 +1204,11 @@
     "strict_clean": true,
     "strict_upload": true
   },
+  "nearest_distance_to_lines": {
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": true
+  },
   "nearest_facility": {
     "bucket": "clean",
     "strict_clean": true,
@@ -1255,6 +1295,11 @@
     "strict_upload": true
   },
   "osrm_route": {
+    "bucket": "bare",
+    "strict_clean": false,
+    "strict_upload": false
+  },
+  "osrm_trip": {
     "bucket": "bare",
     "strict_clean": false,
     "strict_upload": false
@@ -1420,9 +1465,9 @@
     "strict_upload": true
   },
   "query_osm_boundary": {
-    "bucket": "clean",
-    "strict_clean": true,
-    "strict_upload": true
+    "bucket": "bare",
+    "strict_clean": false,
+    "strict_upload": false
   },
   "query_osm_buildings": {
     "bucket": "clean",
@@ -1834,6 +1879,11 @@
     "strict_clean": true,
     "strict_upload": true
   },
+  "stac_imagery_search": {
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": true
+  },
   "standard_deviational_ellipse": {
     "bucket": "clean",
     "strict_clean": true,
@@ -1855,6 +1905,11 @@
     "strict_upload": true
   },
   "suggest_analysis_patterns": {
+    "bucket": "clean",
+    "strict_clean": true,
+    "strict_upload": true
+  },
+  "suitability_grid": {
     "bucket": "clean",
     "strict_clean": true,
     "strict_upload": true
@@ -2106,6 +2161,11 @@
   },
   "update_layer_appearance": {
     "bucket": "bare",
+    "strict_clean": false,
+    "strict_upload": false
+  },
+  "valhalla_isochrone": {
+    "bucket": "typed_non_strict",
     "strict_clean": false,
     "strict_upload": false
   },

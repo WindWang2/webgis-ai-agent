@@ -52,29 +52,54 @@ CORE_HOST_WATCH_PATHS: tuple[str, ...] = (
 )
 
 
-def _seed_model_data_cache(iso_root: Path, iso_vendor: Path) -> str:
-    """宿主 model-data 缓存 → 隔离仓（ADR-0326，goal P5 WP2）。
+def _seed_model_data_cache(iso_root: Path, iso_vendor: Path, to_sha: str) -> str:
+    """宿主 model-data 缓存 → 隔离仓（ADR-0326，goal P5 WP2；ADR-0366 来源绑定）。
 
     缓存是机器本地（gitignored），``git clone`` 天然不带 —— 不播种则隔离
     构建只能走在线路径，每次都要赌六个在线目录的可用性（radius TLS 抖动
-    在矩阵 §4.6 与本哨兵实测中均已两次暴露）。按目标 pin 的聚合器摘要
-    取同键缓存复制；宿主无缓存则如实返回 skip 说明（走在线路径）。
+    在矩阵 §4.6 与本哨兵实测中均已两次暴露）。ADR-0366 起缓存命名空间 =
+    ``<agg16>-p<pin12>`` 复合键（SOURCE 来源指纹）：按**目标 pin**（非宿主
+    gitlink）取复合键缓存复制；复合键缺席而遗留 ``<agg16>`` 条目带 SOURCE
+    且其 pin 与目标 pin 一致时按同构复制（隔离构建脚本内完成迁移校验）。
+    键同来源异一律 skip（诚实降级走在线路径），绝不跨 pin 供给。
     """
     import hashlib
 
     aggregator = iso_vendor / "packages/ai/src/models.generated.ts"
     if not aggregator.is_file():
         return "cache seed skipped: aggregator missing"
-    key = hashlib.sha256(aggregator.read_bytes()).hexdigest()[:16]
-    src = REPO_ROOT / "vendor-build-cache" / "models" / key
+    agg16 = hashlib.sha256(aggregator.read_bytes()).hexdigest()[:16]
+    pin12 = to_sha[:12]
+    cache_root = REPO_ROOT / "vendor-build-cache" / "models"
+    dst = iso_root / "vendor-build-cache" / "models" / f"{agg16}-p{pin12}"
+    src = cache_root / f"{agg16}-p{pin12}"
     if not (src / "SHA256SUMS").is_file():
-        return f"cache seed skipped: no host cache for key {key}"
-    dst = iso_root / "vendor-build-cache" / "models" / key
+        legacy = cache_root / agg16
+        legacy_note = ""
+        if (legacy / "SHA256SUMS").is_file():
+            src_pin = ""
+            src_file = legacy / "SOURCE"
+            if src_file.is_file():
+                for line in src_file.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if line.startswith("pin="):
+                        src_pin = line[4:].strip()
+                        break
+            if src_pin == to_sha:
+                src = legacy
+                legacy_note = " (legacy entry, provenance pin verified)"
+            else:
+                return (
+                    f"cache seed skipped: provenance mismatch for key {agg16} "
+                    f"(entry pin {src_pin[:12] or 'unknown/absent'} != target pin {pin12})"
+                )
+        else:
+            return f"cache seed skipped: no host cache for key {agg16}-p{pin12}"
+    dst.parent.mkdir(parents=True, exist_ok=True)
     try:
         shutil.copytree(src, dst)
     except OSError as exc:  # review P2-4：播种失败如实降级（在线路径），不炸 run
         return f"cache seed failed ({type(exc).__name__}); fallback to online path"
-    return f"cache seeded key {key}"
+    return f"cache seeded key {agg16}-p{pin12}{legacy_note}"
 
 
 @dataclass
@@ -452,7 +477,7 @@ def _run_isolated_checks(
 
         # ADR-0326：播种必须在 to_sha checkout 之后（聚合器文件才存在），
         # 构建之前（缓存命中 → 离线通道，不赌在线目录可用性）。
-        cache_seed_note = _seed_model_data_cache(iso_root, iso_vendor)
+        cache_seed_note = _seed_model_data_cache(iso_root, iso_vendor, to_sha)
         rc_b, out_b, err_b, dur_b = _run(
             ["bash", str(build_script)],
             cwd=iso_root,

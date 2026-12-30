@@ -691,3 +691,108 @@ fallback_signal_live_sample_capture` 在 armed 运行时写入，每次覆盖）
 - **破坏性变化**：无协议面破坏；
 - **项目策略**：**不升到 main（pin = `968e93846` / v1.11.0）、floor 不动
   （`v1.5.1`）**；若后续发布 v1.11.x 后继或 v1.12+，另出评估报告。
+
+## 17. 正式升级：`v1.11.0` → `v1.12.0` + 哨兵复跑（2026-12-30，GOAL-20261230-P / ADR-0366）
+
+> 工具：`python scripts/pi_upstream_sentinel.py --from v1.11.0 --to v1.12.0`
+> （隔离克隆，串行；报告原文 =
+> `planning/GOAL-20261230-P-PI-V112-INTEGRATION/sentinel-v1110-to-v1120.md`）。
+> 双职责：本节同时是哨兵复跑记录与正式升级六步执行记录（六步全量证据 =
+> 矩阵 §3 `v1.12.0` 小节与 `planning/GOAL-20261230-P-PI-V112-INTEGRATION/`）。
+
+### 17.1 上游事实（报告生成 2026-12-30T15:37:48Z）
+
+- `v1.12.0` = `145f6b3a1f9239e82e587ad60a17290227ae1b55`
+  （lightweight tag 直指提交，commit "Release v1.12.0"，2026-12-25 19:26:38 +0100）；
+  release 页（web_reader 服务器侧取数，D4 口径）佐证：github-actions 于
+  2026-12-25 18:51 发布，badge=Latest，无 Pre-release/Draft 标记
+  （prerelease=false、draft=false），"66 commits to main since this release"；
+- v1.11.0 → v1.12.0 领先 **600 commits** / 3308 files；
+- 协议四文档**逐字节零 diff**（json/rpc/rpc-commands/rpc-extension-ui 四份全 0-byte）；
+- `modes/rpc` 零变更；`constrained-sampling.ts`
+  （`packages/ai/src/api/constrained-sampling.ts`）逐字节零 diff（人工 `git diff` 核对，
+  哨兵自动核对仅覆盖 ai 桶计数）；
+- 源码变更全量甄别（宿主关注面）：`coding-agent` core/ext 仅 3 文件——
+  `client-identity.ts`（纯注释，Pi Roam 共享 OAuth client 说明）、
+  `preferred-providers.ts`（**删除**，整体迁 `packages/ai/src/providers/preferred.ts`，
+  消费方仅 TUI 交互模式 `oauth-selector.ts`/`interactive-mode.ts`，RPC/扩展面零消费）、
+  `tools/bash.ts`（#11613 超时计时起点修复，详见 §17.3）；
+- `coding-agent` 元数据 `1.11.0` → `1.12.0`；`engines.node >=22.19.0` 不变；
+  `typescript 7.1.1-rc` 延续（构建输入漂移）；
+- 上游取数口径：v1.12.0 对象与 tag 在本机 submodule 对象库已备
+  （此前会话按 D4 显式 URL 自真身取数），本次复跑零 fetch。
+
+### 17.2 隔离验证实测
+
+| 步骤 | v1.11.0 → v1.12.0 |
+|---|---|
+| 1. 隔离构建 | PASS（rc=0，bundle=ready，38.48s；缓存键 `843110b7616ae3bb` 播种命中 → build:offline） |
+| 2. pi_doctor | vendor=WARN（隔离目录对宿主 gitlink 的预期口径）+ 其余六域全 PASS（mode=native，27.6s） |
+| 3. 契约测试 | PASS（23 passed，137.76s） |
+| 4. PI_JOURNEY_E2E | 升级车道实测 1 passed（34.50s，`test_pi_stub_llm_journeys.py`） |
+| 5. C 项逐条复核 | 四文档 0-byte diff=true；core_ext 3 文件甄别见 §17.1；host 侧 directCallError 8 面/事件词表/扩展加载/registerTool 形状零漂移（`tests/unit/chat/test_pi_v1110_direct_call_error.py` + 活体旅程 6 passed） |
+| 6. 发布守卫 | 正式 tag（release 页佐证 prerelease=false/draft=false）→ 许升 pin |
+
+### 17.3 v1.12.0 发布说明四段逐条甄别（宿主影响标注）
+
+发布说明无 New Features / Added 段；仅 Changed / Fixed 各两项：
+
+Changed（2）：
+
+| 条目 | 宿主影响 |
+|---|---|
+| Changed the Radius MCP install description | 无。`packages/ai/src/auth/oauth/radius.ts` 安装描述文案（+7 行）；宿主不经上游 OAuth 选择器装 MCP（RPC 模式 + 宿主自有 models.json），零消费 |
+| Changed the Google AI Ultra plan's expired sign-in and sign-in errors to say "Please sign in again" instead of "Run /login to sign in again" | 无。`google-ai-ultra.ts` 登录过期文案（17 行 diff，另 `client-identity.ts` 纯注释）；宿主不用上游 Google OAuth TUI 流程，零消费 |
+
+Fixed（2）：
+
+| 条目 | 宿主影响 |
+|---|---|
+| Fixed a moderate ReDoS in version range parsing by updating `semver` to 7.8.6 (GHSA-rfgr-cjwv-66j6) | 供应链收益。vendor 锁 `package-lock.json`：semver `7.8.5`（v1.11.0）→ `7.8.6`（v1.12.0），本次 `--reinstall` 构建后 `node_modules/semver` 实装 7.8.6。宿主零改动（vendor 内部依赖） |
+| Fixed the `bash` tool's timeout message for a shell that had already exited counting the shell's run time from after the setup … (#11613) | 无宿主解析面影响。`tools/bash.ts` 计时起点从 setup 后移到 `spawn()` 返回（`timeoutMs - (performance.now() - startedAt)`），消息词形不变（"exited with code N after X seconds"）；宿主错误分类只做泛子串匹配（`app/agent_pi_bridge.py:2089-2090` "timed out"/"timeout"），不受计时起点影响 |
+
+### 17.4 四栏裁决与六步义务（矩阵 §3/§4 口径）
+
+- **已消费协议**：协议四文档 + `modes/rpc` + constrained-sampling.ts 零 diff —— 全部
+  消费面在 v1.12.0 保持（directCallError / dispose() / constrained_sampling 语义不变）；
+- **新能力**：无（Changed/Fixed 均非新 API；preferred.ts 迁移属上游内部重组，消费方
+  仅上游 TUI）；
+- **破坏性变化**：无协议面破坏；`engines.node`/`typescript` 构建输入漂移实测 PASS；
+- **项目策略**：**升 pin（`968e93846` → `145f6b3a1f`）、floor 不动（`v1.5.1`）**；
+  升级落地 = 本波 A 组提交（分支 `zcode/p-20261230-b2494b95b`，gitlink
+  `vendor/pi` mode 160000 指向 `145f6b3a1f9239e82e587ad60a17290227ae1b55`）。
+
+## 18. 哨兵复跑：`v1.11.0` → `main`（2026-12-30，GOAL-20261230-P / ADR-0366）
+
+> 工具：`python scripts/pi_upstream_sentinel.py --from v1.11.0 --to main`
+> （隔离克隆，串行；报告原文 =
+> `planning/GOAL-20261230-P-PI-V112-INTEGRATION/sentinel-v1110-to-main.md`）。
+> 本节数据以远端主干 `origin/main`（D4 真身 URL 取数，本机对象库已同步至
+> 2026-12-30 02:00 +0100）为准。
+
+### 18.1 上游事实（报告生成 2026-12-30T15:52:50Z 区间）
+
+- `origin/main` = `6549fef836a13f6e9e8a073761c809616e5dd19a`
+  （`v1.11.0-666-g6549fef83` = `v1.12.0-66-g6549fef83`，**无正式 release tag ——
+  未发布 rev，禁止升 pin**）；v1.11.0 → main 领先 **666 commits** / 3685 files；
+- 协议四文档**逐字节零 diff**；`modes/rpc` 零变更；
+- `coding-agent` 元数据 `1.12.0`；`engines.node` 不变；`typescript 7.1.1-rc` 延续。
+
+### 18.2 隔离验证实测
+
+| 步骤 | v1.11.0 → main |
+|---|---|
+| 1. 隔离构建 | PASS（rc=0，bundle=ready，12.91s；缓存键 `843110b7616ae3bb` 播种命中） |
+| 2. pi_doctor | vendor=WARN（预期口径）+ 其余六域全 PASS（mode=native，23.62s） |
+| 3. 契约测试 | PASS（23 passed，139.01s） |
+| 4. PI_JOURNEY_E2E | 未在哨兵默认路径执行（升级车道已在 §17 实测） |
+| 5. C 项逐条复核 | 四文档 0-byte diff=true；`coding_agent_core_ext` 相对 v1.12.0 的 main 增量全部属未发布候选，挂下一波 release-notes 甄别 |
+| 6. 发布守卫 | main 无正式 tag → 禁止升 pin |
+
+### 18.3 四栏裁决与六步义务（矩阵 §3/§4 口径）
+
+- **已消费协议**：零 diff —— 消费面在当前 main 全部保持；
+- **新能力**：无已确认必接（v1.12.0 之后 main 的 66 commits 全部属未发布候选）；
+- **破坏性变化**：无协议面破坏；
+- **项目策略**：**不升到 main（pin = `145f6b3a1f` / v1.12.0）、floor 不动
+  （`v1.5.1`）**；main 后续增量挂下一波哨兵复跑。

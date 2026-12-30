@@ -148,6 +148,40 @@
   实测 `prerelease=false`/`draft=false`，published 2026-12-21T22:24:09Z）；
   零未发布 API 消费（`directCallError` 已随本正式版发布，解禁）
 
+### v1.12.0 六步执行记录（ADR-0366，2026-12-30；逐项证据 = SENTINEL §17 与 planning/GOAL-20261230-P-PI-V112-INTEGRATION/）
+
+- [x] 1. gitlink 切 `145f6b3a1f9239e82e587ad60a17290227ae1b55`（v1.12.0
+  标签提交，lightweight tag，mode 160000 保持；`git -C vendor/pi describe
+  --tags` 输出 `v1.12.0`）→ `npm_config_registry=https://registry.npmmirror.com
+  bash scripts/build-vendor-pi.sh --reinstall`：EXIT=0（模型数据 = 缓存键
+  `843110b7616ae3bb` 播种命中 → build:offline 离线构建；check:model-data
+  校验通过；entry sha16 `dce81ffb709a8e55`——机器本地值；manifest
+  `pin=145f6b3a1f…`、`model_data_mode=cache`）
+- [x] 2. `python scripts/pi_doctor.py`：无 FAIL（升级提交前 vendor 域 WARN
+  gitlink drift = 预期口径，升级提交后消除；surface 域首跑 WARN = strict
+  清单基线既有漂移，按命令重生成后 PASS 644/644 constrained_sampling
+  100%）；rpc 域活体事件词表全量（agent_start…agent_end,agent_settled）；
+  **预算字段与升级前逐字节一致**（14 项 facts 全等：tier2 16910/18432
+  headroom=1522 evicted=13 / surface 31473/32768 headroom=1295 dropped=8；
+  `pi_doctor.before.json` vs `pi_doctor.after.json` 逐键比对脚本实测）
+- [x] 3. 两份契约测试（vendor_contract + coercion_golden）：23 passed
+  （137.35s）；**golden 零变化**（golden 文件未改动，`git status` 仅
+  `vendor/pi` gitlink——`constrained-sampling.ts` 逐字节零 diff 的旁证）
+- [x] 4. `PI_JOURNEY_E2E=1` stub 旅程：1 passed（34.50s）
+- [x] 5. 对照 C 项逐一复核：C1–C41 保持零漂移（协议四文档 + `modes/rpc` +
+  constrained-sampling.ts 逐字节零 diff，哨兵两跑自证；core_ext 3 文件
+  甄别 = client-identity 纯注释 / preferred-providers 迁 pi-ai 仅 TUI 消费 /
+  bash.ts #11613 计时起点）；增量记账 **C42**（preferred provider 排序
+  迁 `packages/ai/src/providers/preferred.ts` —— 宿主/RPC 零消费）、
+  **C43**（bash 工具超时计时起点修复 #11613 —— 消息词形不变，宿主
+  泛子串分类零触及）、**C44**（Google AI Ultra 登录文案 + Radius MCP
+  安装描述 —— 上游 TUI/OAuth 文案，宿主零消费）；semver 7.8.6 供应链
+  修复随 vendor 锁生效（宿主零改动）
+- [x] 6. 发布守卫：`v1.12.0` = 正式 release tag（`145f6b3a1f`，release 页
+  web_reader 实测 badge=Latest、无 Pre-release/Draft 标记 =
+  `prerelease=false`/`draft=false`，published 2026-12-25T18:51Z）；
+  零未发布 API 消费（Changed/Fixed 四条均非新 API）
+
 ## 4b. v1.5.2 → v1.6.0 差异裁决（ADR-0305，2026-11-25）
 
 四栏口径：
@@ -507,6 +541,21 @@ C25 之外的 stderr 新行形态。
 | H62 | **模型数据缓存键碰撞（WP5）** | v1.10.0/v1.11.0/main 三版 `models.generated.ts` sha256[:16] 同为 `843110b7616ae3bb`；v1.11.0 模型数据相对 v1.10.0 已变（≥10 provider JSON + .manifest.json；三新模型 claude-opus-5-6 / claude-sonnet-5-6 / gemini-helium 在架） | build 脚本缓存键 = 聚合器摘要 → 跨 pin 键碰撞：旧数据可被静默供给新 pin；`model_catalog_drift_check.py` 的「键 vs 聚合器 digest」比较两侧同源，检不出此类漂移（实测 NO DRIFT） | 升级构建模型数据取 pi-ai@1.11.0 官方 tarball（check:model-data 校验通过）；drift check 本地命令 EXIT=0 NO DRIFT（如实记录）；三新模型存在性只核对不手改 | **核对结论入档**；改进（键掺数据 digest）另行成 PR；v1.10.0 缓存条目备份 `models-v1100-backup/` |
 | H63 | **哨兵复跑** | `main` = `9df9d5dfa9`（v1.11.0-52，无正式 tag）；四文档零 diff；隔离构建 PASS + doctor 全 PASS + 契约 23 passed（两跑） | pin 已在本波升到 v1.11.0、floor 不动 | 报告 = SENTINEL §15/§16 | main 未发布 → 不再继续升；`coding_agent_core_ext` 33 文件甄别义务已在本波 release-notes 四段逐条清偿（SENTINEL §15 甄别表） |
 
+## 4.18 正式升级 v1.11.0 → v1.12.0 与新能力消费评估（ADR-0366，2026-12-30）
+
+> 延续 §4.17 体例。本波**正式升级 pin**：gitlink `968e93846` →
+> `145f6b3a1f`（v1.12.0 标签提交），floor 不动；六步执行记录见 §3。
+> 上游事实 = 哨兵两跑（→v1.12.0 / →main，隔离克隆）+ release 页
+> web_reader 服务器侧佐证 + 本机 diff 对三处 core_ext 变更源码实读；
+> 四栏口径 = 上游事实 → 宿主影响 → 实验 → 裁决。
+
+| # | 项 | 上游事实（v1.12.0 实读） | 宿主影响 | 实验 | 裁决 |
+|---|---|---|---|---|---|
+| H64 | **a：v1.12.0 四条发布项甄别** | Changed×2（Radius MCP 安装描述 `radius.ts`+7；Google AI Ultra 登录过期文案 `google-ai-ultra.ts` 17 行）；Fixed×2（semver 7.8.6 ReDoS GHSA-rfgr-cjwv-66j6；bash 超时计时起点 #11613）；无 New Features/Added | Radius/Google OAuth 文案属上游 TUI 选择器（`oauth-selector.ts`），宿主 RPC 模式零消费；bash 计时起点修复不改消息词形，宿主错误分类为泛子串匹配（`app/agent_pi_bridge.py:2089-2090`） | `git diff v1.11.0 v1.12.0` 三文件实读；宿主侧 `grep "timed out\|timeout" app/agent_pi_bridge.py` 确认泛匹配不受计时起点影响；semver 锁版本 7.8.5→7.8.6 且 `node_modules/semver` 实装 7.8.6 | **零宿主改动**；Changed/Fixed 全部记账 C43/C44；semver 供应链修复随 vendor 锁生效 |
+| H65 | **b：模型数据缓存键碰撞延续至第三 pin** | v1.10.0/v1.11.0/v1.12.0 三版 `models.generated.ts` sha256[:16] 同为 `843110b7616ae3bb`（`git diff v1.11.0 v1.12.0 -- packages/ai/src/models.generated.ts` 为空；零新增模型） | 同键跨三 pin：无 (pin,key) 绑定时旧数据可被静默供给新 pin；`model_catalog_drift_check.py`「键 vs 聚合器 digest」两侧同源检不出 | 本波升级构建缓存播种命中 → build:offline 的 check:model-data 对 v1.12.0 in-repo 聚合器校验通过（种子数据内容有效）；drift check EXIT=0 NO DRIFT | **根因修复落地（本波组 C）**：构建清单绑定 (pin commit digest, 聚合器 digest, lockfile digest) 来源指纹，键同来源异拒绝复用（§4.18 H66 与 scripts/build-vendor-pi.sh 缓存键校验段） |
+| H66 | **c：缓存来源绑定与防旧数据供给** | build 脚本缓存条目仅按聚合器 digest 命名，`SHA256SUMS` 只证条目自身完整、不证来源 pin | 缓存命中路径（本波实测）依赖 check:model-data 兜底；需要显式来源指纹把「键同来源异」从兜底变硬拒 | 构建后 manifest 新增 `model_data_source_pin` + `model_data_aggregator_sha256_16` + `model_data_lockfile_sha256_16`；播种前校验 `SOURCE` 指纹 vs 目标 pin 实算三元组，失配按 cache-miss 处理并给 typed 理由；构造「键同来源异」缓存条目 → 校验拒绝复用（测试实跑输出） | **消费（根因修复）**：`build-vendor-pi.sh` 缓存键校验段 + `model_catalog_drift_check.py` 对账扩展 + 升级构建拒绝旧缓存测试 |
+| H67 | **d：哨兵复跑与发布守卫** | `v1.12.0` 正式 tag（release 页 Latest，prerelease/draft=false，2026-12-25T18:51Z）；`main` = `6549fef83`（v1.12.0-66，无正式 tag）；两跑四文档零 diff；隔离构建 PASS + doctor 全 PASS + 契约 23 passed（两跑各 23 passed） | pin 升至 v1.12.0、floor 不动；main 66 commits 挂下一波甄别 | 报告 = SENTINEL §17/§18 | v1.12.0 正式 → 升 pin；main 未发布 → 不再继续升 |
+
 ## 5. 版本历史
 
 | pin | 引入 | 备注 |
@@ -520,7 +569,8 @@ C25 之外的 stderr 新行形态。
 | **v1.7.0** | goal-pi-v170-gis-host-20261128（ADR-0307，2026-11-28） | 协议四文档 + rpc/session/扩展/schema 源码零 diff（C1–C24 全保持）；新契约面 C25（models.json 诊断 stderr 投影）+ C26（--agent-dir compatible）；C27–C32 记账（OSC 7577 terminal-only / telemetry 移除 / catalog / imageOutput / provider 修复 / Ctrl+Break）；能力快照 +2 |
 | **v1.8.0** | goal-p5-pi-v180-upgrade-usage-20261204（ADR-0326，2026-12-05） | 协议四文档 + modes/rpc 零 diff（C1–C32 全保持）；新契约面 C33（`pi.appendUsage` 用量记账：扩展 usage_recorder 管道 + 宿主 pi_usage_ledger 台账 + 检查点 usage 块 + runtime `last_usage`，经 entry_appended 透传）；C34/C35 记账（并发 prompt 入队修复 compatible / 树导航摘要、自定义 session dir、catalog 漂移 no-consumer）；构建可重复性（上游官方 build:offline 通道 + model-data 仓库缓存 + lockfile 过期守卫）；能力快照 +1（17 项，v1.8.0 下 17/17） |
 | **v1.10.0** | GOAL-20261218-P6（ADR-0353，2026-12-19） | pin 一步跨过 v1.9.0/v1.9.1/v1.10.0（逐版本接口梳理后单步升级，协议四文档 + modes/rpc 全区间零 diff）；C1–C35 全保持零漂移（含 constrained-sampling/appendUsage/fork/get_tree/事件词表）；增量记账 C36（`registerPendingNamespace`/`getPendingNamespaces`，受控实验后 no-consumer）；1.10.0 codemode reachesTools Breaking 不触及（宿主扩展 load() 一次性注册）；能力快照不变（17 项，v1.10.0 下 17/17）；决策辅助缺省改启用 + 预算护栏四项残余收口（宿主面，见 §4.15 H46/H47） |
-| **v1.11.0**（当前） | GOAL-20261222-P5（ADR-0362，2026-12-23） | 协议四文档 + modes/rpc + constrained-sampling.ts（`packages/ai/src/api/`）逐字节零 diff（C1–C36 全保持）；增量记账 C37（`directCallError`+`missingToolError` —— **消费**：前门 direct 工具代言 deferred 长尾，指引=tool_search 激活，§4.17 H57）、C38（`ModelRuntime.dispose`，no-consumer）、C39（models.json classifier/image schema，no-consumer）、C40（as-written 路径语义 + normalizeUnicodeSpaces 移除，宿主零命中）、C41（Claude 5.6 schema 非严格重发，零触及）；能力快照不变（17 项，v1.11.0 下 17/17）；模型数据缓存键碰撞核对（H62）+ 三新模型存在性核对；预算字段与升级前逐字节一致 |
+| **v1.11.0** | GOAL-20261222-P5（ADR-0362，2026-12-23） | 协议四文档 + modes/rpc + constrained-sampling.ts（`packages/ai/src/api/`）逐字节零 diff（C1–C36 全保持）；增量记账 C37（`directCallError`+`missingToolError` —— **消费**：前门 direct 工具代言 deferred 长尾，指引=tool_search 激活，§4.17 H57）、C38（`ModelRuntime.dispose`，no-consumer）、C39（models.json classifier/image schema，no-consumer）、C40（as-written 路径语义 + normalizeUnicodeSpaces 移除，宿主零命中）、C41（Claude 5.6 schema 非严格重发，零触及）；能力快照不变（17 项，v1.11.0 下 17/17）；模型数据缓存键碰撞核对（H62）+ 三新模型存在性核对；预算字段与升级前逐字节一致 |
+| **v1.12.0**（当前） | GOAL-20261230-P（ADR-0366，2026-12-30） | 协议四文档 + modes/rpc + constrained-sampling.ts 逐字节零 diff（C1–C41 全保持）；增量记账 C42（preferred provider 排序迁 pi-ai，仅 TUI 消费）、C43（bash 超时计时起点 #11613，宿主泛子串分类零触及）、C44（Google AI Ultra 登录文案 + Radius MCP 安装描述，上游 TUI/OAuth 文案零消费）；semver 7.8.6 ReDoS 供应链修复随 vendor 锁生效；能力快照不变（17 项，v1.12.0 下 17/17）；缓存键碰撞延续第三 pin → 根因修复落地（H65/H66：manifest 来源三元组 + 播种前 (pin,聚合器,lockfile) 指纹校验）；预算字段与升级前逐字节一致（14 项 facts 全等） |
 
 ## 6. 能力消费与决策治理（goal-pi-native-decision-governance，2026-11-27）
 
