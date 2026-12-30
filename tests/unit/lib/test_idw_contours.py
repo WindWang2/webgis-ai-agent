@@ -2,8 +2,7 @@
 → isolines/isobands clipped to the sample convex hull. [NEW_FEATURE]"""
 import random
 
-import pytest
-from shapely.geometry import shape, Point
+from shapely.geometry import shape
 from shapely.ops import unary_union
 
 from app.lib.geo_analysis.interpolation import idw_contours

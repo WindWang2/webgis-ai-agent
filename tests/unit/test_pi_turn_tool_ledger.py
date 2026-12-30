@@ -30,7 +30,7 @@ def test_open_close_records_duration():
     assert snap["executed"][0]["tool_call_id"] == "c1"
     assert snap["executed"][0]["duration_ms"] >= 15
     assert snap["open"] == []
-    assert not ledger.has_activity() is False  # 有销账记录 → 有活动
+    assert ledger.has_activity() is not False  # 有销账记录 → 有活动
     assert ledger.has_activity()
 
 

@@ -21,7 +21,6 @@ from app.services.chat.model_runtime.egress_gate import (
     ProviderEgressPinningError,
     assert_provider_origin_match,
     canonical_provider_origin,
-    provider_pinning_hook,
 )
 
 

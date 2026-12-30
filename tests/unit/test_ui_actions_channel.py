@@ -1,5 +1,5 @@
 """red: 裸 FC 结果重构不得剥 ui_actions；ui_actions 不得泄入 LLM 载荷；details 溢出保留。"""
-import sys, json
+import json
 
 
 
@@ -41,8 +41,6 @@ def test_slim_tool_result_excludes_ui_actions():
     assert "ui_actions" not in payload, f"ui_actions leaked into llm payload: {payload[:300]}"
     assert "mount_widget" not in payload
 """red: cache-miss 降级路径须从 pi 回声的 details 嵌套层提取 ui_actions。"""
-import json
-import sys
 
 
 def test_fallback_extracts_from_nested_details():

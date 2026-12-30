@@ -60,7 +60,7 @@ async def test_stringified_match_expression_coerced_to_array(registry, clean_ses
     )
     assert res["success"] is True
     spec_layers = (res.get("mapspec") or {}).get("layers") or []
-    target = [l for l in spec_layers if l.get("id") == "hot"]
+    target = [ly for ly in spec_layers if ly.get("id") == "hot"]
     assert target, "layer must land in authoritative spec"
     fc = (target[0].get("paint") or {}).get("fill-color")
     assert isinstance(fc, list), f"fill-color must be array, got {type(fc).__name__}: {str(fc)[:80]}"
@@ -83,7 +83,7 @@ async def test_plain_color_strings_untouched(registry, clean_session):
     )
     assert res["success"] is True
     spec_layers = (res.get("mapspec") or {}).get("layers") or []
-    target = [l for l in spec_layers if l.get("id") == "plain"]
+    target = [ly for ly in spec_layers if ly.get("id") == "plain"]
     assert target
     assert (target[0].get("paint") or {}).get("circle-color") == "hsla(98,61%,72%,0.7)"
     assert (target[0].get("paint") or {}).get("circle-stroke-color") == "#3182bd"
@@ -103,7 +103,7 @@ async def test_malformed_stringified_json_kept_as_is(registry, clean_session):
     )
     # 允许失败或保留原串——唯独不许崩
     spec_layers = (res.get("mapspec") or {}).get("layers") or []
-    target = [l for l in spec_layers if l.get("id") == "broken"]
+    target = [ly for ly in spec_layers if ly.get("id") == "broken"]
     if target:
         fc = (target[0].get("paint") or {}).get("fill-color")
         assert not isinstance(fc, list), "malformed string must not become array"

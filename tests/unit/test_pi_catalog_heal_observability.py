@@ -18,7 +18,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-import app.agent_pi_bridge as bridge_mod
 from app.agent_pi_bridge import PiBridge
 
 
