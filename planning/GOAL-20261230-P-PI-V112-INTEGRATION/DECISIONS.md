@@ -74,3 +74,14 @@
 - 决策：增量式扩展（三可选块 + 有事实才渲染），归属矩阵与接触理由记入
   `DEDUP_MATRIX.md`；收尾 `simulate_merge` 对同波分支实测单写者冲突，
   BLOCKED 则按任务书在本分支内消除。
+
+## D7（2026-12-31）：P-vs-F 迁移 fork 的 BLOCKED 处置
+
+- 事实：`simulate_merge`（P vs `zcode/f-20261230-b2494b95b`）判 BLOCKED——
+  F 分支的 0132（modelops_lineage_owner）与本波 0134 都以 0131 为 down；
+  任务书预分配写 0132=P1 / 0133=P2 / 0134=P3，实际 F 用了 0132。P-vs-A 全轴 clear。
+- 决策：本分支内**不改**——把 0134 改挂尚不存在的 0133 会断本支单头
+  （`alembic heads`/`alloc_migration --check` 立红），比合并时 fork 更糟。
+  按仓库既有集成收口纪律（`104bab1f9` 五路集成「迁移撞号重编」先例）在
+  合并时重挂 0134 的 down_revision 到彼时链头并复验单头；PR body 如实
+  携带该判定与消除计划。收尾前对 A/F 两分支各复跑一次 simulate_merge 取最新判定。

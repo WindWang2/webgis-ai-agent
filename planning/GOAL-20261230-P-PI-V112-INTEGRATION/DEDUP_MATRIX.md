@@ -16,7 +16,7 @@
 | `frontend/components/chat/pi-observability-panel.tsx` | ADR-0339/0347 | 未占用 | 三块渲染 + 类型 | 唯一写者 = 本波（所有权明示） |
 | `frontend/messages/{zh-CN,en-US}/chat.json` | 各波 i18n 键 | 未占用（同波无记录） | +5 键（piObservability 段内） | 增量接触；同上实测 |
 | `app/extensions/webgis-tools/strict-tool-manifest.json` | #2551 护栏链 | 未占用 | 按命令重生成（基线既有漂移清偿，+66/−6） | 唯一写者 = 本波（所有权明示） |
-| `migrations/versions/0134_*.py` + `.alloc.json` P3 段位 | 链头 0131 | 0132=P1、0133=P2（任务书预分配） | 0134（B 组审计表，down=0131） | 段位互斥，无冲突 |
+| `migrations/versions/0134_*.py` + `.alloc.json` P3 段位 | 链头 0131 | 实测：`zcode/f-20261230-b2494b95b` 已用 **0132**（modelops_lineage_owner，down=0131）；0133 未现 | 0134（B 组审计表，down=0131） | `simulate_merge` P-vs-F 判 **BLOCKED**（migration_forked_down：双方 down=0131）；段位互斥但挂点相叉。迁移 fork 无法在本分支内消除（改挂尚不存在的 0133 会断本支单头），按仓库既有集成收口纪律（P5 波 0127→0128 撞号重编先例）在合并时把 0134 的 down_revision 重挂到彼时链头（0132/0133 链尾），合并树上 `alloc_migration --check` + `alembic heads` 单头复验。本分支独立合入 master 时 down=0131 无冲突 |
 | `frontend/e2e/helpers/registry.ts` | 至 j96 | j97–j100 / j103–j105（波内预分配，未 push 未见文件） | j101（j93 行前）/ j102（j92 行前）——任务书显式锚点 | 指定插入位置互斥 |
 | `frontend/e2e/journeys/j101/j102-*.journey.ts` | 无 | 无 | 新增两文件 | 唯一写者 = 本波 |
 | `requirements*` / `frontend/package.json` / `pnpm-lock.yaml` / `.github/workflows/**` / `scripts/ci-local.sh` / `CHANGELOG.md` | — | 本波零改动红线 | **零改动**（`git diff --name-only` 收尾复核） | 无接触 |
