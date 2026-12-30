@@ -3,9 +3,10 @@
 QA-25 横断模式「空响应/预算暴毙」修复后的行为锁定（修复前证据 =
 ``planning/GOAL-20261230-P-PI-V112-INTEGRATION/b1-repro-before.log``）：
 
-- B1：重工具链跑完 + vendor 空正文 settle → task_error 必须是 typed
-  预算耗尽（``error_class=pi_turn_budget`` 映射面）且携带
-  ``tool_progress``（已执行工具与时长），禁止 generic「模型返回了空响应」；
+- B1：重工具链跑完 + vendor 空正文 settle → task_error 按事实分档：
+  elapsed 未达预算 → 中性表述 + ``tool_progress``（不夸称预算耗尽）；
+  elapsed 已达预算 → typed 预算耗尽 + ``tool_progress``。两档都禁止
+  generic「模型返回了空响应」；
 - B2 边界：无任何工具活动的快速空 settle → 保留 generic empty_result
   （真空响应与预算烧尽不同罪同罚是误报）；
 - B3：整轮预算耗尽（事件滴流）→ error 事件携带 tool_progress +
@@ -73,10 +74,8 @@ def _sse_comment(raw_event: str) -> str:
     return raw_event.splitlines()[0] if raw_event.startswith(":") else ""
 
 
-@pytest.mark.asyncio
-async def test_heavy_tool_chain_empty_settle_returns_typed_budget_with_progress(_turn_env):
-    """B1：工具链跑完 + 空正文 settle → typed 预算耗尽 + tool_progress。"""
-    rpc = _make_rpc()
+def _feed_heavy_tool_chain(rpc: object) -> None:
+    """向 fake RPC 投喂两工具全周期 + agent_end/agent_settled 的闭包工厂。"""
 
     async def fake_request(cmd, data=None):
         if cmd == "prompt":
@@ -89,22 +88,52 @@ async def test_heavy_tool_chain_empty_settle_returns_typed_budget_with_progress(
             await rpc.events.put({"type": "agent_end", "willRetry": False})
             await rpc.events.put({"type": "agent_settled"})
     rpc.request = AsyncMock(side_effect=fake_request)
+
+
+@pytest.mark.asyncio
+async def test_heavy_tool_chain_empty_settle_is_neutral_within_budget(_turn_env):
+    """B1（预算未耗尽档）：工具链跑完 + 空正文 settle 且 elapsed<budget →
+    中性表述 + tool_progress；禁止 generic 空响应、禁止夸称预算耗尽。"""
+    rpc = _make_rpc()
+    _feed_heavy_tool_chain(rpc)
     bridge = PiBridge(rpc=rpc)
     events = [ev async for ev in bridge.stream_prompt("hi", session_id="s-b2b1")]
 
     errs = [_sse_payload(ev) for ev in events if "task_error" in ev]
     assert errs, "expect a task_error event"
     payload = errs[0]
-    assert payload["error_class"] == "turn_timeout", (
-        f"typed budget class expected, got {payload['error_class']}")
+    assert payload["error_class"] == "empty_result", (
+        f"neutral class expected, got {payload['error_class']}")
     assert "空响应" not in payload["error"], "generic empty-response wording is banned here"
-    assert "预算耗尽" in payload["error"] and "拆分" in payload["error"], (
-        "actionable hint must be present")
+    assert "预算耗尽" not in payload["error"], (
+        "must not claim budget exhaustion when elapsed < budget")
+    assert "tool_progress" in payload and "elapsed_s" in payload and "budget_s" in payload
     progress = payload["tool_progress"]
     assert progress["executed_count"] == 2
     assert progress["executed"][0]["tool"] == "execute_python"
     assert progress["executed"][0]["duration_ms"] >= 1
-    assert "budget_s" in payload
+
+
+@pytest.mark.asyncio
+async def test_empty_settle_after_budget_burn_gets_typed_budget_wording(_turn_env, monkeypatch):
+    """B1（预算烧尽档）：elapsed>=budget 的空正文 settle → typed 预算耗尽
+    + tool_progress + budget_s/elapsed_s（turn_timeout 映射面）。"""
+    monkeypatch.setattr(bridge_mod, "PI_TURN_TOTAL_TIMEOUT", 0.01)
+    rpc = _make_rpc()
+    _feed_heavy_tool_chain(rpc)
+    bridge = PiBridge(rpc=rpc)
+    events = [ev async for ev in bridge.stream_prompt("hi", session_id="s-b2b1b")]
+
+    errs = [_sse_payload(ev) for ev in events if "task_error" in ev]
+    assert errs, "expect a task_error event"
+    payload = errs[0]
+    assert payload["error_class"] == "turn_timeout", (
+        f"typed budget class expected, got {payload['error_class']}")
+    assert "预算耗尽" in payload["error"] and "拆分" in payload["error"], (
+        "actionable hint must be present")
+    progress = payload["tool_progress"]
+    assert progress["executed_count"] == 2
+    assert payload["elapsed_s"] >= 0 and "budget_s" in payload
 
 
 @pytest.mark.asyncio

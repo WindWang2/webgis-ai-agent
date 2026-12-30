@@ -121,6 +121,7 @@ egress pinning 覆盖无锁定测试。
   `frontend/components/chat/pi-observability-panel.tsx`、
   `frontend/messages/{zh-CN,en-US}/chat.json`、
   `frontend/e2e/helpers/registry.ts`（j101/j102）、
-  `docs/PI_UPGRADE_*`/SENTINEL §17/§18/矩阵 §3/§4.18/§5/运行时契约 §27、
+  `docs/PI_UPSTREAM_SENTINEL.md` §17/§18/`docs/PI_UPSTREAM_COMPAT_MATRIX.md`
+  §3/§4.18/§5/`docs/PI_RUNTIME_CONTRACT.md` §27、
   `app/extensions/webgis-tools/strict-tool-manifest.json`（按命令重生成）、
   `migrations/.alloc.json`（P3 段位登记）。

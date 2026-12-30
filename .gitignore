@@ -21,6 +21,10 @@ scripts/
 # ADR-0347 WP2：工具面预算护栏 CLI（--check | --report；测量单一来源
 # pi_surface_budget_report 的 CLI 面，质量闸/doctor/端点同源）。
 !/scripts/pi_tool_description_budget.py
+# ADR-0366 组 C2：决策辅助精度采样评估入口（本地回放口径，无线上采样；
+# importlib 复用 tests/unit/chat/test_pi_decision_assist_default_eval.py
+# 评估语料，产出 ledger JSONL + summary 到 planning 目录）。
+!/scripts/pi_decision_assist_eval.py
 # G06：能力生态 5 分钟本地验收入口（CLI/检查器/离线演示/Oracle pytest/catalog 漂移门）
 !/scripts/verify_capability_ecosystem.py
 # P3 2026-12-12：分片顺序独立性校验（默认序 vs 逆序 junitxml 失败集比对）

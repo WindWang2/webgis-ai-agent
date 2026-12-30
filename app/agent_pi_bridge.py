@@ -71,7 +71,8 @@ from app.services.chat.pi_turn_closing_window import (
 )
 from app.services.chat.pi_turn_tool_ledger import TurnToolLedger
 from app.services.chat.pi_turn_budget_surface import (  # ADR-0366
-    empty_settle_error_payload, keepalive_line, timeout_error_payload,
+    audit_turn_terminal, empty_settle_error_payload, keepalive_line,
+    timeout_error_payload,
 )
 from app.services.chat.pi_runtime_audit import emit_catalog_heal_observability
 from app.services.chat.pi_native_surface import (
@@ -3688,6 +3689,12 @@ class PiBridge:
                                 "pi_turn_budget" if timeout_reason == "total" else "pi_stall"
                             ),
                         )
+                        audit_turn_terminal(
+                            "turn_budget_exhausted" if timeout_reason == "total"
+                            else "turn_stall_exhausted",
+                            session_id=turn_sid or "", turn_id=turn_id or "",
+                            ledger=_turn_tool_ledger, path="non_stream_drain",
+                        )
                         raise PiRpcError(
                             f"Pi agent did not emit agent_settled (continuous silence exceeded "
                             f"{PI_EVENT_STREAM_TIMEOUT}s or the turn exceeded "
@@ -4896,6 +4903,7 @@ class PiBridge:
                             ledger=_turn_tool_ledger,
                             total_timeout_s=PI_TURN_TOTAL_TIMEOUT,
                             stall_timeout_s=PI_EVENT_STREAM_TIMEOUT,
+                            audit_path="stream",
                         ))
                     if process_died:
                         yield sse_event("error", {

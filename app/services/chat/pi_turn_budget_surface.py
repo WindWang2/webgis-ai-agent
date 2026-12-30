@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.services.chat.error_taxonomy import error_class_for_turn_failure
 from app.services.chat.pi_turn_tool_ledger import TurnToolLedger
 
 
@@ -73,7 +74,7 @@ def timeout_error_payload(
                 f"Tools executed this turn: {executed} "
                 f"(open: {open_count}) — see tool_progress."
             ),
-            "error_class": "turn_timeout",
+            "error_class": error_class_for_turn_failure("pi_turn_budget"),
             "tool_progress": progress,
             "budget_s": int(total_timeout_s),
             "elapsed_s": int(progress.get("elapsed_ms", 0) / 1000),
@@ -85,8 +86,8 @@ def timeout_error_payload(
             "The agent may be stuck; please retry. "
             f"Tools executed this turn: {executed} — see tool_progress."
         ),
-        # error_taxonomy：pi_stall → provider_error（与既有映射逐字节一致）。
-        "error_class": "provider_error",
+        # 单一事实源：pi_stall → provider_error（error_taxonomy 映射）。
+        "error_class": error_class_for_turn_failure("pi_stall"),
         "tool_progress": progress,
         "stall_budget_s": int(stall_timeout_s),
     }
@@ -96,38 +97,65 @@ def empty_settle_error_payload(
     *, session_id: str, turn_id: str, run_id: str,
     ledger: TurnToolLedger, total_timeout_s: float,
 ) -> dict[str, Any]:
-    """agent_settled 空正文结算的 task_error 载荷（二选一）。
+    """agent_settled 空正文结算的 task_error 载荷（按 elapsed/budget 三档）。
 
-    账本有活动（工具烧尽预算后 vendor 未产出正文）→ typed 预算耗尽 +
-    tool_progress + 可操作提示并落审计；零工具活动 → generic empty_result
-    （真空响应与预算烧尽不同罪同罚是误报，边界不误报）。
+    零工具活动 → generic empty_result（真空响应与预算烧尽不同罪同罚是
+    误报）；elapsed 已达预算（工具烧尽预算后 vendor 未产出正文）→ typed
+    预算耗尽 + tool_progress + 可操作提示；elapsed 未达预算 → 中性表述
+    （有工具活动但缺正文不必然是预算耗尽，按事实分档不夸大口径）。
+    有活动两档都落审计（kind 按档位取封闭词表）。
     """
     progress = ledger.snapshot()
-    if not (progress.get("executed_count") or progress.get("open")):
+    executed = progress.get("executed_count", 0)
+    open_count = len(progress.get("open", []))
+    elapsed_s = int(progress.get("elapsed_ms", 0) / 1000)
+    budget_exhausted = elapsed_s >= int(total_timeout_s)
+    if not (executed or open_count):
         return {
             "task_id": session_id, "session_id": session_id,
             "turn_id": turn_id, "run_id": run_id,
             "error": "模型返回了空响应，请重试。",
-            "error_class": "empty_result",
+            "error_class": error_class_for_turn_failure("empty_result"),
+        }
+    if budget_exhausted:
+        _audit_budget_terminal(
+            "turn_budget_exhausted", session_id=session_id,
+            turn_id=turn_id, progress=progress, path="empty_settle")
+        return {
+            "task_id": session_id,
+            "session_id": session_id,
+            "turn_id": turn_id,
+            "run_id": run_id,
+            "error": (
+                f"回合预算耗尽：本轮已执行 {executed} 个工具调用"
+                f"（在途 {open_count} 个，用时 {elapsed_s}s/预算 "
+                f"{int(total_timeout_s)}s）但模型未产出可见正文。"
+                "请缩小任务范围或拆分为多轮后重试；"
+                "已执行进展见 tool_progress 字段。"
+            ),
+            "error_class": error_class_for_turn_failure("pi_turn_budget"),
+            "tool_progress": progress,
+            "budget_s": int(total_timeout_s),
+            "elapsed_s": elapsed_s,
         }
     _audit_budget_terminal(
-        "turn_empty_settled_with_progress",
-        session_id=session_id, turn_id=turn_id, progress=progress)
+        "turn_empty_settled_with_progress", session_id=session_id,
+        turn_id=turn_id, progress=progress, path="empty_settle")
     return {
         "task_id": session_id,
         "session_id": session_id,
         "turn_id": turn_id,
         "run_id": run_id,
         "error": (
-            f"回合预算耗尽：本轮已执行 "
-            f"{progress.get('executed_count', 0)} 个工具调用"
-            f"（在途 {len(progress.get('open', []))} 个）"
-            "但模型未产出可见正文。请缩小任务范围或拆分为多轮后重试；"
+            f"模型未产出可见正文：本轮已执行 {executed} 个工具调用"
+            f"（在途 {open_count} 个，用时 {elapsed_s}s/预算 "
+            f"{int(total_timeout_s)}s）。请重试或缩小任务范围；"
             "已执行进展见 tool_progress 字段。"
         ),
-        "error_class": "turn_timeout",
+        "error_class": error_class_for_turn_failure("empty_result"),
         "tool_progress": progress,
         "budget_s": int(total_timeout_s),
+        "elapsed_s": elapsed_s,
     }
 
 

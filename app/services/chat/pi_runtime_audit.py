@@ -44,8 +44,26 @@ _ABS_PATH_RE = re.compile(r"(?:/[^/\s]+)+|(?:[A-Za-z]:)?(?:\\[^\\\s]+)+")
 _audit_tasks: set[asyncio.Task] = set()
 
 
-def _sanitize_detail(detail: Optional[dict]) -> dict:
-    """凭据形键丢弃 + 绝对路径值红划 + 字符串截断（有界 16 键 × 160 字符）。"""
+def _sanitize_value(key: str, v: Any, depth: int = 0) -> Any:
+    """单值脱敏：凭据形键丢弃由调用方判定；此处红划/截断/递归（深度有界 3）。"""
+    if depth >= 3:
+        return str(v)[:80]
+    if isinstance(v, str):
+        return _ABS_PATH_RE.sub("[path]", v)[:160]
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return v
+    if isinstance(v, dict):
+        return _sanitize_detail(v, depth=depth + 1)
+    if isinstance(v, (list, tuple)):
+        return [_sanitize_value(key, item, depth + 1) for item in v[:16]]
+    return str(v)[:80]
+
+
+def _sanitize_detail(detail: Optional[dict], depth: int = 0) -> dict:
+    """凭据形键丢弃（任意层）+ 绝对路径值红划 + 字符串截断
+    （有界 16 键 × 160 字符；嵌套 dict/list 递归脱敏，深度有界）。"""
     if not isinstance(detail, dict):
         return {}
     out: dict[str, Any] = {}
@@ -53,15 +71,7 @@ def _sanitize_detail(detail: Optional[dict]) -> dict:
         key = str(k)[:48]
         if _CRED_KEY_RE.search(key):
             continue
-        if isinstance(v, str):
-            v = _ABS_PATH_RE.sub("[path]", v)[:160]
-        elif isinstance(v, (int, float)) and not isinstance(v, bool):
-            v = v
-        elif isinstance(v, bool):
-            v = v
-        else:
-            v = str(v)[:80]
-        out[key] = v
+        out[key] = _sanitize_value(key, v, depth)
     return out
 
 

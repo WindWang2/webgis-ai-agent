@@ -147,3 +147,24 @@ def test_audit_kind_wordlist_is_closed():
     finally:
         audit_mod._persist_audit_row = real_persist
     assert captured == [], "unknown kind must be refused before persistence"
+
+
+def test_audit_sanitization_recurses_into_nested_structures():
+    """脱敏纪律（递归）：嵌套 dict/list 内的凭据形键整键丢弃、绝对路径
+    值红划——调用面未来传嵌套结构不得绕过顶层扫描。"""
+    from app.services.chat.pi_runtime_audit import _sanitize_detail
+
+    detail = {
+        "model": "qwen3",
+        "paths": ["/home/kevin/secret.txt", "relative.txt"],
+        "nested": {"api_key": "SHOULD-DROP", "note": "see /var/log/app.log",
+                   "deeper": {"token": "DROP-ME", "count": 2}},
+    }
+    out = _sanitize_detail(detail)
+    assert out["model"] == "qwen3"
+    assert out["paths"] == ["[path]", "relative.txt"]
+    nested = out["nested"]
+    assert "api_key" not in nested, "credential-shaped key must be dropped at depth"
+    assert nested["note"] == "see [path]"
+    assert "token" not in nested["deeper"]
+    assert nested["deeper"]["count"] == 2

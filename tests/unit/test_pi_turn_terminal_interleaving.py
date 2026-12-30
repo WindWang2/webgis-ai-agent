@@ -197,8 +197,8 @@ async def test_agent_end_without_retry_is_not_terminal_f314(_turn_env, monkeypat
         await agen.aclose()  # break 退出 async-for 后 finally 尚未跑：显式收口
     feeder.cancel()
     await asyncio.gather(feeder, return_exceptions=True)
-    # agent_end 已到（无 willRetry），但在 agent_settled 前不得有 done。
-    assert any("agent_end" not in ev for ev in events)
+    # agent_end（无 willRetry）非终态：turn 必须走到 settled → done。
+    # （wire 级事件流不含裸 agent_end 字串——终态交错由下行序断言锁定。）
     assert any("event: done" in ev for ev in events), "settled turn must terminate"
     done_idx = next(i for i, ev in enumerate(events) if "event: done" in ev)
     assert all("agent_settled" not in events[i] or i < done_idx for i in range(done_idx)), (

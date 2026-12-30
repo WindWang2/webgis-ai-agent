@@ -30,25 +30,29 @@
 | # | 命令 | 结果 |
 |---|---|---|
 | 1 | `git -C vendor/pi describe --tags` | `v1.12.0`（gitlink `145f6b3a1f`，mode 160000） |
-| 2 | `npm_config_registry=https://registry.npmmirror.com bash scripts/build-vendor-pi.sh --reinstall` | EXIT=0（构建计数 1/2；entry sha16 `dce81ffb709a8e55`；模型数据缓存播种命中 → build:offline） |
+| 2 | `npm_config_registry=https://registry.npmmirror.com bash scripts/build-vendor-pi.sh --reinstall` | EXIT=0（构建计数 1/2；entry sha16 `dce81ffb709a8e55`；模型数据缓存播种命中 → build:offline——命中发生在复合键代码落地前，为 legacy 键直取 `843110b7616ae3bb`，manifest 为 legacy 格式；复合键 + SOURCE 指纹契约由 `tests/test_build_vendor_pi_script.py` 行为锁交付，磁盘实况与回退口径见 DECISIONS D3） |
 | 3 | `python scripts/pi_doctor.py` | 升级前 no FAIL（vendor PASS/build PASS/…）→ 升级提交后 `✔ vendor PASS pin ok (v1.12.0-0-g145f6b3a1f); floor v1.5.1; version 1.12.0; capabilities 17/17`，整体 **no FAIL** |
 | 4 | 预算字段逐字节比对（`pi_doctor.before.json` vs `pi_doctor.after.json` 逐键脚本） | **14 项 facts 全等**：tier2 16910/18432 headroom=1522 evicted=13 / surface 31473/32768 headroom=1295 dropped=8；其余 surface facts 零差异 |
 | 5 | `pytest tests/integration/test_pi_vendor_contract.py tests/integration/test_pi_schema_coercion_golden.py --no-cov -q` | **23 passed**（137.35s）；golden 文件零改动 |
 | 6 | `PI_JOURNEY_E2E=1 pytest tests/integration/test_pi_stub_llm_journeys.py --no-cov -q` | **1 passed**（34.50s） |
 | 7 | A5 回归两批 | **235 passed**（11:19）+ **152 passed, 1 skipped**（9:53）；directCallError 单元+活体旅程 6 passed；strict 双闸 7 passed |
-| 8 | B 组新测试 | 账本 6 passed；typed 进展契约 4 passed（before/after 对照 = planning `b1-repro-before.log` / `b1-repro-after.log`）；终态交错 4 passed（零 active_turn 残留 + 预算钟已 pop）；自愈观测 5 passed |
+| 8 | B 组新测试 | 账本 6 passed；typed 进展契约 **5 passed**（B1 按事实分档：中性/预算耗尽 + B2 零活动边界 + B3 整轮耗尽 + B4 keepalive；before/after 对照 = planning `b1-repro-before.log` / `b1-repro-after.log`——后者于 review 清偿后从已入库测试重取，PYTEST-EXIT=0）；终态交错 4 passed（零 active_turn 残留 + 预算钟已 pop）；自愈观测+审计脱敏（含嵌套递归）**6 passed** |
 | 9 | C 组新测试 | 构建脚本行为 11 passed（含 legacy 拒绝/匹配迁移/键同 pin 异拒绝/聚合器漂移拒绝——「键同来源不同拒绝复用」的测试输出）；drift check 11 passed；egress 对齐 5 passed |
 | 10 | `python scripts/model_catalog_drift_check.py` | `NO DRIFT … 843110b7616ae3bb` EXIT=0（升级后实测；语义见「关键验证跑两遍」） |
 | 11 | `python scripts/pi_tool_description_budget.py --check --report --json` | exit 0；stdout 单 JSON |
 | 12 | 迁移 0134 实跑（临时 SQLite：stamp 0131 → upgrade head → downgrade -1 → 再 upgrade） | upgrade 建表（6 列 + 3 索引）✓ / downgrade 落表 ✓ / 再升级 ✓；`python scripts/alloc_migration.py --check` OK（121 迁移）；`alembic heads` 单头 `0134_pi_runtime_audit_events` |
-| 13 | 旅程 j101 / j102（`E2E_MODE=mock playwright test --project=journeys … --workers=1`） | **2 passed**（合跑 11.3s；单跑亦各自通过） |
-| 14 | `bash scripts/ci-local.sh --fast` | 见「关键验证跑两遍」 |
+| 13 | 旅程 j101 / j102（`E2E_MODE=mock playwright test --project=journeys … --workers=1`） | **2 passed**（单跑各自通过 + 合跑两轮：11.3s 与 9.7s；中途一次合跑 j102 偶发失败，单跑与再次合跑均过——偶发记录如实保留） |
+| 14 | `bash scripts/ci-local.sh --fast` | ruff / mypy / debt-ratchet 三段绿后于 dependency-bounds 段 abort（**基线同红**：门脚本+requirements.txt+pyproject.toml 三输入与 b2494b95b 逐字节同，红线文件不可修——DECISIONS D8）；其后六段以同款命令手动补跑：eslint=1（9 错，11 报错文件全部 byte-same 基线）/ typecheck=2（11 错，与 F 分支「清偿 9+11」精确对应）/ vitest=1（mock 漂移 + 延时棘轮 84vs83，涉案文件 byte-same、本波零触及 frontend `*.test.*`）/ contract-tier=1（100 过，1 败=import_boundaries 同条）/ import-boundaries=1（`bridge_secret.py` 违规，byte-same）/ skills-lock+source-registry=0/0 绿——**全部红点归属基线既有债（F 分支 `84962c5ab` 已在其分支清偿），本波自有文件全部门零违规**（D8–D11） |
 | 15 | `python scripts/check_integration_preflight.py` | migration_heads [ok]（水位推进 129→134——master 的 0131 波即漏推）；余两个 RED 为派生物漂移（见下） |
 | 16 | `python scripts/refresh_derived_artifacts.py --check`（只取证未重生成） | 漂移清单：`docs/quality/CONTRACT_DRIFT_REPORT.md`、`docs/quality/QUALITY_MANIFEST.md`、`docs/quality/contract-drift-report.json`、`docs/quality/quality-manifest.json`（输入指纹变）、`api-docs`、`RELEASE_READINESS.json`、`endpoint-scope-matrix`、`execution-catalog-docs`、`field-contract-snapshot`、`lockfile-freshness`、`openapi-snapshot(显式闸)`——按任务书纪律，统一再生成放在三条分支合并之后 |
 
-**关键验证跑两遍**：doctor + 预算 CLI 双读一致；j101/j102 单跑+合跑三过；F383/F387 低负载复跑、B/C 新测试集二遍与 ci-local --fast 终值以本节最终数字为准（收尾回填）。
+**同波合并模拟（收尾终跑，2026-12-31）**：
+- P vs `zcode/a-20261230-b2494b95b`（A 分支收尾时仍在基线 `b2494b95b`）：`ok=true`，13 轴 checked 全 clear、unknown=0。
+- P vs `zcode/f-20261230-b2494b95b`（F 分支头部 `84962c5ab`）：**BLOCKED**——`migration_forked_down`（本波 0134 与 F 的 0132 同挂 0131；消除计划见「风险与回滚」②）；另有 registry/algorithm/capability 三轴 unknown（工具「分支语义 ID 提取降级 ids_extracted=False」，非冲突断言）；其余 10 轴 clear。
 
-**f383/f387 说明**：`tests/unit/test_r6_p3_proto_ops_fixes.py::test_f383/f387`（真实进程编排 kill 竞态）在全仓并行回归时 4 failed——机器负载 26.6（同机兄弟波全量 `tests/unit -n 2` 在跑）下已复现两次失败、低负载复跑挂后台等待；该两文件本波零接触，失败属负载敏感偶发族（SHARD_RED_LIST 记载的同类）。最终判定以低负载复跑为准。
+**关键验证跑两遍**：doctor 两跑一致（均 no FAIL，exit 0）；预算 CLI `--check --report --json` 两跑 exit 0（ok=true；`budget.before.json`/`budget.after.json` 双件在档）；j101/j102 单跑+合跑多轮全过；B/C 新测试集二遍 **48 passed**（9.03s，review 清偿后终值——B1 分档新用例与嵌套脱敏新用例在内）；升级前后 14 项预算 facts 双读全等。
+
+**f383/f387 说明**：`tests/unit/test_r6_p3_proto_ops_fixes.py` 的 f383×4+f387×1（真实进程编排 kill 竞态，`allKilled` 回收判定）本波零接触（测试文件经 `git show b2494b95b:` 比对逐字节相同）。定性证据链：高负载 26.6 下 4 failed → 降载 6.94 复跑仍 4 failed 1 passed（「负载敏感」假设被推翻）→ **基线原样 worktree（b2494b95b）负载 6.11 复跑同样 4 failed 1 passed**——判定为基线既有红（同机环境相关的真实进程回收判定失败），与本分支零代码关联；不在本波所有权内，不越权修复。
 
 ## Review 意见与清偿（Independent Review）
 
@@ -57,7 +61,7 @@
 ## 风险与回滚（Compatibility & Rollback）
 
 - **兼容性**：协议四文档 + modes/rpc + constrained-sampling.ts 逐字节零 diff → 全部消费面保持；C1–C44 记账零漂移（三栏表见运行时契约 §27.1）。
-- **回滚口径**：`git revert` gitlink（vendor/pi 回 968e9384 = v1.11.0）→ 重跑 `build-vendor-pi.sh`——遗留缓存条目 `843110b7616ae3bb` 的 SOURCE（pin=968e9384，来源=pi-ai@1.11.0 官方 tarball，P5 D5 记录）经复合键迁移路径命中 → 离线构建（行为锁 `test_build_vendor_pi_script.py::test_legacy_entry_with_matching_pin_source_migrates_and_hits`）。组 B/C 应用面回滚 = revert 对应 commit，迁移 0134 `downgrade` 已实跑验证（落表干净）。
+- **回滚口径**：`git revert` gitlink（vendor/pi 回 968e9384 = v1.11.0）→ 重跑 `build-vendor-pi.sh`——本机现存缓存条目 `843110b7616ae3bb` 为 legacy 格式（无 SOURCE 指纹，升级构建先于复合键代码落地），脚本按 fail-closed **typed 拒绝**（行为锁 `tests/test_build_vendor_pi_script.py` legacy-无-SOURCE 拒绝 / 键同 pin 异拒绝 / SOURCE 匹配迁移命中三契约，11 passed）→ 真实回退走在线构建或按 P5 D5 官方 tarball 通道重新播种后离线构建。诚实边界见 DECISIONS D3（review P1-② 修正）。组 B/C 应用面回滚 = revert 对应 commit，迁移 0134 `downgrade` 已实跑验证（落表干净）。
 - **残余风险**：①共享聚合器 digest 的 pin 切换不再免费命中（SOURCE pin 失配 → 在线构建或官方 tarball 重新播种）——诚实换便利的显式取舍；②`zcode/f-20261230-b2494b95b` 的 0132 与本波 0134 同挂 0131（simulate_merge 判 BLOCKED，migration_forked_down）——迁移 fork 无法在本分支内消除（改挂尚不存在的 0133 会断本支单头），按仓库既有集成收口纪律（`104bab1f9` 五路集成「迁移撞号重编」先例）在合并时把 0134 的 down 重挂到彼时链头并复验单头；③派生物漂移按纪律合并后统一再生成。
 
 ## Out of Scope

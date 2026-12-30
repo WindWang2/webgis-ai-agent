@@ -1,0 +1,85 @@
+# f383/f387 复跑（2026-12-31 02:01:41；D9 定性证据——真实退出码直取，无管道吞没）
+# 定性：基线既有红——同机基线原样 worktree（wt-20261230-f-base @ b2494b95b）复跑同败（见 DECISIONS D9）
+# PYTEST-EXIT=1
+
+.FFFF                                                                    [100%]
+=================================== FAILURES ===================================
+_____ test_f383_start_happy_path_distinct_ports_and_all_children_reclaimed _____
+
+tmp_path = PosixPath('/home/kevin/projects/webgis/wt-20261230-p/tmp/pytest-of-kevin/pytest-23/test_f383_start_happy_path_dis0')
+
+    @requires_node
+    def test_f383_start_happy_path_distinct_ports_and_all_children_reclaimed(tmp_path):
+        result = _run_real_stack(tmp_path, "happy")
+        assert result["started"] is True, result
+        assert result["kinds"] == ["redis", "backend", "frontend"]
+        ports = re.findall(r"port=(\d+)", "\n".join(result["logs"]))
+        assert len(ports) == 3 and len(set(ports)) == 3, ports
+>       assert result["allKilled"] is True, result
+E       AssertionError: {'repoRoot': '/home/kevin/projects/webgis/wt-20261230-p/tmp/pytest-of-kevin/pytest-23/test_f383_start_happy_path_dis0/....0.0.1:35683', 'backendUrl': 'http://127.0.0.1:39447', 'tokenLen': 64}, 'kinds': ['redis', 'backend', 'frontend'], ...}
+E       assert False is True
+
+tests/unit/test_r6_p3_proto_ops_fixes.py:488: AssertionError
+_______ test_f383_start_rejects_impostor_200_without_child_bind_evidence _______
+
+tmp_path = PosixPath('/home/kevin/projects/webgis/wt-20261230-p/tmp/pytest-of-kevin/pytest-23/test_f383_start_rejects_impost0')
+
+    @requires_node
+    def test_f383_start_rejects_impostor_200_without_child_bind_evidence(tmp_path):
+        """端口上有人回 200、但我们的 uvicorn 从未打印 running-on 就退出：不能报就绪
+        （修复前第一个 200 即视为后端就绪，Electron 会连到假冒后端）。"""
+        result = _run_real_stack(tmp_path, "impostor")
+        assert result["started"] is False
+        assert "提前退出" in result["error"], result
+        assert "frontend" not in result["kinds"], "impostor must not let the stack proceed to the frontend"
+>       assert result["allKilled"] is True
+E       assert False is True
+
+tests/unit/test_r6_p3_proto_ops_fixes.py:500: AssertionError
+___________ test_f383_start_fails_when_next_reports_a_different_port ___________
+
+tmp_path = PosixPath('/home/kevin/projects/webgis/wt-20261230-p/tmp/pytest-of-kevin/pytest-23/test_f383_start_fails_when_nex0')
+
+    @requires_node
+    def test_f383_start_fails_when_next_reports_a_different_port(tmp_path):
+        """Next 遇到端口占用会自动换 +1 端口继续跑——只认它自己打印的 Local 端口。"""
+        result = _run_real_stack(tmp_path, "happy", nextPortDelta=1)
+        assert result["started"] is False
+        assert "没有监听预期端口" in result["error"], result
+>       assert result["allKilled"] is True
+E       assert False is True
+
+tests/unit/test_r6_p3_proto_ops_fixes.py:509: AssertionError
+_______ test_f387_stop_during_backend_wait_never_spawns_orphans_frontend _______
+
+tmp_path = PosixPath('/home/kevin/projects/webgis/wt-20261230-p/tmp/pytest-of-kevin/pytest-23/test_f387_stop_during_backend_0')
+
+    @requires_node
+    def test_f387_stop_during_backend_wait_never_spawns_orphans_frontend(tmp_path):
+        """F387：backend 健康等待期间 stop()，随后即使健康检查通过也不得再拉起 next dev。"""
+        result = _run_real_stack(tmp_path, "stop_race")
+        assert result["started"] is False
+        assert "已取消启动" in result["error"], result
+        assert "frontend" not in result["kinds"], f"orphan next dev spawned after stop(): {result}"
+        assert set(result["kinds"]) == {"redis", "backend"}
+>       assert result["allKilled"] is True, result
+E       AssertionError: {'repoRoot': '/home/kevin/projects/webgis/wt-20261230-p/tmp/pytest-of-kevin/pytest-23/test_f387_stop_during_backend_0/repo', 'started': False, 'error': '已取消启动', 'kinds': ['redis', 'backend'], ...}
+E       assert False is True
+
+tests/unit/test_r6_p3_proto_ops_fixes.py:520: AssertionError
+=============================== warnings summary ===============================
+tests/unit/test_r6_p3_proto_ops_fixes.py::test_f383_reserve_free_ports_holds_distinct_ports_until_release
+  /home/kevin/projects/webgis/wt-20261230-p/app/schemas/session_context_views_schema.py:227: UserWarning: Field name "schema" in "SourcePolicyView" shadows an attribute in parent "BaseModel"
+    class SourcePolicyView(BaseModel):
+
+tests/unit/test_r6_p3_proto_ops_fixes.py::test_f383_reserve_free_ports_holds_distinct_ports_until_release
+  /home/kevin/projects/webgis/wt-20261230-p/app/schemas/session_context_views_schema.py:261: UserWarning: Field name "schema" in "ContextPreviewResponse" shadows an attribute in parent "BaseModel"
+    class ContextPreviewResponse(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/unit/test_r6_p3_proto_ops_fixes.py::test_f383_start_happy_path_distinct_ports_and_all_children_reclaimed
+FAILED tests/unit/test_r6_p3_proto_ops_fixes.py::test_f383_start_rejects_impostor_200_without_child_bind_evidence
+FAILED tests/unit/test_r6_p3_proto_ops_fixes.py::test_f383_start_fails_when_next_reports_a_different_port
+FAILED tests/unit/test_r6_p3_proto_ops_fixes.py::test_f387_stop_during_backend_wait_never_spawns_orphans_frontend
+4 failed, 1 passed, 42 deselected, 2 warnings in 5.99s

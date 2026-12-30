@@ -36,11 +36,20 @@
   pin 实算校验；遗留条目（无 SOURCE）拒绝、SOURCE pin 匹配则迁移复用。
   **代价显式化**：共享同一聚合器 digest 的 pin 切换不再免费命中——SOURCE
   pin 失配 → 在线构建或按官方 tarball 重新播种（P5 D5 的官方离线通道）。
-  本机现存 `843110b7616ae3bb` 条目按 P5 D5 记录的真实来源回填 SOURCE
-  （harvest pin=968e9384…、来源=pi-ai@1.11.0 官方 tarball）；回退验证构建
-  （计数 2/2）以该条目走迁移命中路径，同时验证回退与迁移两契约。
+  **磁盘实况与交付边界（review P1-② 修正，2026-12-31）**：真实构建先于
+  复合键代码落地（升级构建命中 legacy 键 `843110b7616ae3bb`，manifest 亦
+  为 legacy 格式），故本机现存条目**无 SOURCE 文件**——「按 P5 D5 记录
+  回填 SOURCE」未执行（事后无法机器验证彼时来源记录，冒写即伪造出处）；
+  「回退验证构建 2/2 实跑迁移命中」未执行（结构性不可行：cap=2 内先建
+  v1.11.0 会覆盖 v1.12.0 构建产物，尾建需第 3 次构建超上限——这正是
+  回退验证改由脚本行为测试承载的原因，见 REVIEW 自检）。迁移命中 /
+  legacy 无 SOURCE 拒绝 / 键同 pin 异拒绝三契约由
+  `tests/test_build_vendor_pi_script.py` 行为锁覆盖（11 passed）。
+  **真实回退口径**：revert gitlink → 构建脚本对 legacy 条目 typed 拒绝
+  （fail-closed）→ 在线构建或按 P5 D5 官方 tarball 通道重新播种后离线构建。
 - 拒绝的替代：把 SOURCE pin 改记为当前 pin 以保住命中（= 伪造来源，违背
-  D5 根因语义）——否决。
+  D5 根因语义）——否决；事后手写 SOURCE 回填本机条目（无法验证彼时
+  来源记录，同罪）——否决。
 
 ## D4（2026-12-30）：B3 审计事件的持久化承载
 
@@ -85,3 +94,65 @@
   按仓库既有集成收口纪律（`104bab1f9` 五路集成「迁移撞号重编」先例）在
   合并时重挂 0134 的 down_revision 到彼时链头并复验单头；PR body 如实
   携带该判定与消除计划。收尾前对 A/F 两分支各复跑一次 simulate_merge 取最新判定。
+
+## D8（2026-12-31）：ci-local --fast 的 dependency-bounds 门基线同红处置
+
+- 事实：收尾 `ci-local --fast` 在 ruff/mypy/debt-ratchet 三段全绿后，于
+  `dependency bounds (lint job, #1512)` 段 abort——`sqlalchemy[asyncio]
+  >=2.0.25,<2.2` 被门本身判「放行击穿版本（首个不安全版本 2.1.0；#1512
+  实测 2.1.1）」，requirements 与 pyproject 各计一处，共 2 处 FAIL。
+  三个门输入（`scripts/check_dependency_bounds.py`、`requirements.txt`、
+  `pyproject.toml`）经 `git show b2494b95b:<file>` 逐字节比对与基线全同
+  ——判定按构造等同基线：**基线在该门同样红**。
+- 决策：requirements.txt / requirements.lock 属零改动红线，本分支不可修
+  该门（收紧上界必然改红线文件）。处置 = 如实记录基线红 + 手动补跑该门
+  之后的全部 --fast 段（eslint / typecheck / vitest / contract tier /
+  import boundaries / skills lock + source registry），逐段留退出码证据；
+  PR body「验证命令」节写明 ci-local --fast 的真实退出码与唯一红点归属
+  （基线既有、红线不可改），不以跳过或改门换取 exit 0。
+
+## D9（2026-12-31）：F383/F387 定性修正——基线既有红，非负载敏感
+
+- 事实：`tests/unit/test_r6_p3_proto_ops_fixes.py` 的 f383×4 + f387×1
+  （真实进程编排 kill 竞态，测试文件内嵌 Node 编排脚本）先在负载 26.6
+  下两败；降载后（6.94）本分支仍 4 failed 1 passed——「负载敏感」假设
+  被推翻；在基线原样 worktree `wt-20261230-f-base`（b2494b95b）负载
+  6.11 复跑同样 4 failed 1 passed。测试文件经 `git show` 比对与基线
+  逐字节相同。
+- 决策：定性从「负载敏感偶发族」修正为「基线既有红（同机环境相关，
+  真实进程回收判定）」，与本分支零代码关联；PR body 相应节按此口径
+  改写并携带基线 worktree 对照数据。该文件不在本波 21 项所有权内，
+  不越权修复。
+
+## D10（2026-12-31）：eslint/typecheck 两段基线同红处置（手动补跑证据链）
+
+- 事实：ci-local --fast 手动补跑中 eslint 段 9 errors+6 warnings、
+  typecheck 段 11 errors——与 F 分支提交 `84962c5ab`「eslint 9 错 +
+  tsc 11 错清偿」数字精确对应，即基线既有前端债（F 波在其分支清偿）。
+  eslint 报错文件（chart-core / mcda-weights.test / frame-grid /
+  bivariate-legend.test / legends.tsx）与本波 frontend diff
+  （pi-observability-panel / registry / j101 / j102 / chat.json×2）
+  零交集；tsc 11 错全部位于 python-workbench / workbench / mapspec 等
+  基线测试文件——11 个报错文件经 `git show b2494b95b:` 逐一比对
+  全部与基线逐字节相同。
+- 决策：与 D8 同口径——如实记录基线红归属 + 本波零关联证据；本波
+  frontend 触碰文件自身 eslint/tsc 干净（不在任何报错清单）。逐段
+  退出码与文件级证据写入 PR body 验证节。
+
+## D11（2026-12-31）：vitest / contract-tier / import-boundaries 三段基线同红处置
+
+- 事实（手动补跑六段全量退出码：eslint=1 / typecheck=2 / vitest=1 /
+  contract-tier=1 / import-boundaries=1 / skills+source-registry=0/0）：
+  ① contract-tier 与 import-boundaries 同败一条——
+  `app/core/bridge_secret.py` import `app.lib.runtime.file_lock` 违反
+  ADR-0216（bridge_secret 与基线 byte-same；本波 diff 零触及
+  app/core/**、app/lib/**）；② vitest 两红——
+  `use-sse-stream.explorer.test.ts` 的 `vi.mock(tokenStore)` 缺
+  `onAuthIdentityLeft`（mock 漂移；涉案两文件 byte-same，正对 F 分支
+  提交 `84962c5ab`「mock 漂移清偿」）与固定延时棘轮实测 84/41 vs 基线
+  83/41（本波未触碰任何 frontend `*.test.*` 文件——`git diff --name-only`
+  为空，故 84 按构造继承自基线；F 分支在同基线亦实测 84，其分支清偿至
+  51 并下调 json）；③ 其余 100/101 contract 用例全过。
+- 决策：三段红全部归属基线既有债（F 波在其分支清偿），本波零关联、
+  不越权清偿（F 波已认领，重复清偿制造合并冲突）。本波自有权重文件在
+  全部门零违规。逐段退出码与 byte-same 证据入 PR body 验证节。
