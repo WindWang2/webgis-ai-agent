@@ -1,0 +1,22 @@
+LLM_API_KEY is set to placeholder value 'your-api-key-here'. LLM calls will fail. Set LLM_API_KEY in .env for full functionality.
+
+[B1-S1] task_error payloads:
+{"task_id": "s-b1s1", "session_id": "s-b1s1", "turn_id": "turn-ef6c92de22fd", "run_id": "run-272d9a02b59e", "error": "回合预算耗尽：本轮已执行 2 个工具调用（在途 0 个）但模型未产出可见正文。请缩小任务范围或拆分为多轮后重试；已执行进展见 tool_progress 字段。", "error_class": "turn_timeout", "tool_progress": {"executed_count": 2, "executed": [{"tool": "execute_python", "tool_call_id": "c1", "duration_ms": 3}, {"tool": "execute_python", "tool_call_id": "c2", "duration_ms": 0}], "open": [], "executed_total_ms": 3, "executed_truncated": false, "elapsed_ms": 355}, "budget_s": 300}
+.
+[B1-S2] error/task_error payloads:
+{"session_id": "s-b1s2", "turn_id": "turn-5a76e6669117", "run_id": "run-f5a4091dffcc", "error": "Pi agent turn exceeded the total budget of 0s — events were still flowing but the whole turn ran too long. The turn has been aborted; please retry with a narrower request. Tools executed this turn: 1 (open: 0) — see tool_progress.", "error_class": "turn_timeout", "tool_progress": {"executed_count": 1, "executed": [{"tool": "execute_python", "tool_call_id": "c1", "duration_ms": 0}], "open": [], "executed_total_ms": 0, "executed_truncated": false, "elapsed_ms": 626}, "budget_s": 0, "elapsed_s": 0}
+.
+[B1-S3] task_error payloads:
+{"task_id": "s-b1s3", "session_id": "s-b1s3", "turn_id": "turn-6d157ba5d02e", "run_id": "run-a2f043f4fd2c", "error": "回合预算耗尽：本轮已执行 2 个工具调用（在途 0 个）但模型未产出可见正文。请缩小任务范围或拆分为多轮后重试；已执行进展见 tool_progress 字段。", "error_class": "turn_timeout", "tool_progress": {"executed_count": 2, "executed": [{"tool": "execute_python", "tool_call_id": "c1", "duration_ms": 0}, {"tool": "execute_python", "tool_call_id": "c2", "duration_ms": 0}], "open": [], "executed_total_ms": 0, "executed_truncated": false, "elapsed_ms": 79}, "budget_s": 3600}
+.
+=============================== warnings summary ===============================
+app/schemas/session_context_views_schema.py:217
+  /home/kevin/projects/webgis/wt-20261230-p/app/schemas/session_context_views_schema.py:217: UserWarning: Field name "schema" in "SourcePolicyView" shadows an attribute in parent "BaseModel"
+    class SourcePolicyView(BaseModel):
+
+app/schemas/session_context_views_schema.py:251
+  /home/kevin/projects/webgis/wt-20261230-p/app/schemas/session_context_views_schema.py:251: UserWarning: Field name "schema" in "ContextPreviewResponse" shadows an attribute in parent "BaseModel"
+    class ContextPreviewResponse(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+3 passed, 2 warnings in 6.15s

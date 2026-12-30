@@ -161,9 +161,13 @@ async def assist_map_request_intent(
         bind_out_of_band_scope,
     )
 
+    import time as _decision_time
+
+    _assist_started = _decision_time.monotonic()
     with bind_out_of_band_scope(scope):
         outcome = await helper.assist(
             request, scope=scope, budget_scope=_turn_budget_scope(scope))
+    _assist_latency_ms = int((_decision_time.monotonic() - _assist_started) * 1000)
     assisted_task = pd.apply_task_choice(outcome, decision.candidates,
                                          intent.task)
     proposed_task = assisted_task != intent.task
@@ -201,6 +205,31 @@ async def assist_map_request_intent(
         # 原因码随 entry 披露（not_applicable 是未出题的干净 no-op，不标）。
         entry["decision_assist_unavailable"] = outcome.reason_code
     meta["assists"].append(entry)
+    # ADR-0366（组 C）：采样账本观测 —— 类别/候选集/触发原因/结论/延迟逐条
+    # 记账（never-raise；观测面绝不打断决策主链）。
+    try:
+        from app.services.chat.pi_decision_observations import (
+            record_decision_observation,
+        )
+
+        record_decision_observation(
+            session_id=scope,
+            category="task_identification",
+            request_id=outcome.request_id,
+            domain=outcome.domain,
+            status=outcome.status,
+            reason_code=outcome.reason_code,
+            choice=outcome.choice,
+            applied=entry["applied"],
+            confidence=outcome.confidence,
+            response_id=outcome.response_id,
+            candidates_count=len(decision.candidates),
+            candidates=tuple(str(c[1]) for c in decision.candidates[:8]),
+            latency_ms=_assist_latency_ms,
+            usage_total_tokens=outcome.usage_total_tokens,
+        )
+    except Exception:  # noqa: BLE001 — 观测绝不打断
+        logger.debug("decision observation record failed", exc_info=True)
     logger.info("pi_decision_assist task_identification status=%s reason=%s "
                 "applied=%s response_id=%s classify_choice=%s task=%s",
                 outcome.status, outcome.reason_code, entry["applied"],

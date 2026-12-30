@@ -200,6 +200,16 @@ class PiObservabilityResponse(BaseModel):
     #: canonical 单域代表查询 —— 代码树治理面，非会话事实；registry 缺席
     #: → available=false typed 降级）。
     tool_budget: JsonPayload = Field(default_factory=dict)
+    #: ADR-0366（GOAL-20261230-P 组 C）：决策辅助触发观测 —— 会话过滤的
+    # 最近观测（触发原因码/候选集/置信/采纳）+ 进程合计与延迟分位。
+    decision_assist: JsonPayload = Field(default_factory=dict)
+    #: ADR-0366（组 C）：直呼面观测 —— deferred 长尾直呼的代理/拒绝/直调
+    # 计数（vendor 侧 directCallError 回答在 vendor 进程内完成，宿主观测面
+    # 为其宿主可见的代理与拒绝事件，note 字段如实标注口径）。
+    direct_call_surface: JsonPayload = Field(default_factory=dict)
+    #: ADR-0366（组 B）：catalog 中毒自愈观测 —— 触发/冷却跳过/respawn/失败
+    # 计数 + 最近样本 + 会话过滤审计事件（迁移 0134 表，缺席诚实降级）。
+    catalog_selfheal: JsonPayload = Field(default_factory=dict)
 
 
 # ── G43 上下文资料视图 ────────────────────────────────────────────────────

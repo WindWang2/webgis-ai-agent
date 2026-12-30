@@ -1,0 +1,220 @@
+{
+ "runtime_mode": {
+  "mode": "native",
+  "reason": ""
+ },
+ "domains": [
+  {
+   "domain": "vendor",
+   "status": "PASS",
+   "detail": "pin ok (v1.11.0-0-g968e93846b); floor v1.5.1; version 1.11.0 (entry_probe); manifest consistent; capabilities 17/17",
+   "remediation": "",
+   "facts": {
+    "head": "968e93846beaa5c881d32ed95dd8b7be072e323f",
+    "describe": "v1.11.0-0-g968e93846b",
+    "expected_pin": "968e93846beaa5c881d32ed95dd8b7be072e323f",
+    "entry": "bundle",
+    "node": "v24.21.0",
+    "runtime_version": "1.11.0",
+    "runtime_version_source": "runtime_probe",
+    "capabilities": {
+     "clear_queue_ordered_shutdown": true,
+     "prompt_disposition": true,
+     "nested_parent_tool_call_id": true,
+     "abort_batch_tool_results": true
+    },
+    "tree_mode": "160000",
+    "vendor_dir_source": "env_override",
+    "observed_version": "1.11.0",
+    "observed_version_source": "entry_probe",
+    "manifest_state": "consistent",
+    "manifest_pin": "968e93846beaa5c881d32ed95dd8b7be072e323f",
+    "capabilities_supported": 17,
+    "capabilities_total": 17,
+    "expected_config_generation": "c19c23b3ecc96109"
+   }
+  },
+  {
+   "domain": "build",
+   "status": "PASS",
+   "detail": "rpc entry ready (bundle); node v24.21.0; manifest consistent",
+   "remediation": "",
+   "facts": {
+    "entry": "bundle",
+    "entry_path": "/home/kevin/projects/webgis/webgis-ai-agent/vendor/pi/packages/coding-agent/dist/bundle/rpc-entry.js"
+   }
+  },
+  {
+   "domain": "extension",
+   "status": "PASS",
+   "detail": "loads clean; registers 2 tools; constrained_sampling=1",
+   "remediation": "",
+   "facts": {}
+  },
+  {
+   "domain": "surface",
+   "status": "WARN",
+   "detail": "698 tools; native 7/7; proxy=webgis_execute; abi=v3; fingerprints=698; exposure direct=7 deferred=691; strict_ratio=644/698 (92.3%); strict_upload_eligible=644 optout_transform_unsafe=0; strict_upload_eligible_ratio=0.923; constrained_sampling_enabled=true; constrained_sampling_ratio=640/644 (99.4%); provider_strict_upload=enabled; strict_fallbacks_observed=0; fallback_signal_precision=1.0 (chaos 55/55; sample_source=chaos); cache_hit_rate=unavailable (OperationalError); provider_switch_count=0 (decision_log); provider_switch_attributed_ratio=unavailable; tier2_budget=16910/18432 (headroom=1522, evicted=13); surface_budget=31473/32768 (headroom=1295, dropped=8); probe_samples=1",
+   "remediation": "manifest drifted from the live strict surface — rerun python -m app.services.chat.pi_strict_hygiene --dump-manifest app/extensions/webgis-tools/strict-tool-manifest.json",
+   "facts": {
+    "strict_ratio": 0.9226,
+    "strict_clean": 644,
+    "strict_total": 698,
+    "strict_upload_eligible": 644,
+    "strict_upload_optout_transform_unsafe": 0,
+    "constrained_sampling_enabled": true,
+    "constrained_sampling_names_count": 640,
+    "constrained_sampling_ratio": 0.9937888198757764,
+    "provider_strict_upload": "enabled",
+    "strict_fallbacks_observed": 0,
+    "strict_upload_eligible_ratio": 0.9226,
+    "fallback_signal_precision": 1.0,
+    "fallback_signal_sample_source": "chaos",
+    "fallback_signal_chaos": {
+     "hits": 55,
+     "total": 55,
+     "per_category": {
+      "strict": {
+       "samples": 11,
+       "hits": 11,
+       "predicted": {
+        "invalid_tool_schema": 11
+       }
+      },
+      "json_schema": {
+       "samples": 11,
+       "hits": 11,
+       "predicted": {
+        "invalid_tool_schema": 11
+       }
+      },
+      "tool_schema": {
+       "samples": 11,
+       "hits": 11,
+       "predicted": {
+        "invalid_tool_schema": 11
+       }
+      },
+      "context_length": {
+       "samples": 11,
+       "hits": 11,
+       "predicted": {
+        "context_too_large": 11
+       }
+      },
+      "other": {
+       "samples": 11,
+       "hits": 11,
+       "predicted": {
+        "unsupported": 11
+       }
+      }
+     }
+    },
+    "cache_hit_rate": "unavailable",
+    "provider_switch_count": 0,
+    "provider_switch_attributed_ratio": "unavailable",
+    "provider_switch_attribution": {
+     "total": 0,
+     "attributed": 0,
+     "unattributed": 0,
+     "unattributed_by_design": 0,
+     "ratio": null
+    },
+    "tier2_budget_chars": 18432,
+    "tier2_used_chars": 16910,
+    "tier2_headroom_chars": 1522,
+    "tier2_reserve_chars": 1024,
+    "tier2_evicted": [
+     "osrm_route",
+     "osrm_trip",
+     "route_with_poi",
+     "valhalla_isochrone",
+     "service_area_simple",
+     "plan_route",
+     "search_transit_route",
+     "network_shortest_path",
+     "network_temporal_inspect",
+     "network_temporal_route",
+     "network_temporal_accessibility",
+     "od_flow_edges",
+     "network_service_coverage_consistency"
+    ],
+    "tier2_packed_count": 15,
+    "tier2_evicted_count": 13,
+    "surface_budget_chars": 32768,
+    "surface_used_chars": 31473,
+    "surface_headroom_chars": 1295,
+    "surface_reserve_chars": 1024,
+    "surface_dropped": [
+     "nearest_neighbor",
+     "geodesy_overlay",
+     "viewshed_analysis",
+     "webgis_analysis_workflow_plan",
+     "zonal_stats",
+     "zoom_to_layer",
+     "webgis_preview_project_data_refresh",
+     "fetch_dem"
+    ],
+    "surface_active_count": 26,
+    "surface_dropped_count": 8,
+    "budget_probe_samples": 1
+   }
+  },
+  {
+   "domain": "rpc",
+   "status": "PASS",
+   "detail": "handshake/turn/settled ok; events: agent_start,turn_start,message_start,message_end,message_update,tool_execution_start,tool_execution_end,turn_end,agent_end,agent_settled",
+   "remediation": "",
+   "facts": {
+    "events": [
+     "agent_start",
+     "turn_start",
+     "message_start",
+     "message_end",
+     "message_update",
+     "tool_execution_start",
+     "tool_execution_end",
+     "turn_end",
+     "agent_end",
+     "agent_settled"
+    ],
+    "stderr": "[webgis-tools] active surface (default(session_start)): 11 tools | [webgis-tools] active surface (turn-default): 11 tools | ",
+    "modelsJsonWarning": true,
+    "modelsJsonStderr": [
+     "Warning: models.json error: Invalid models.json schema:"
+    ]
+   }
+  },
+  {
+   "domain": "env",
+   "status": "PASS",
+   "detail": "bridge secret resolvable; entry self-contained",
+   "remediation": "",
+   "facts": {}
+  },
+  {
+   "domain": "continuation",
+   "status": "PASS",
+   "detail": "restore seam supported (entries: 4); export_import_check=ok; fork_seam=supported",
+   "remediation": "",
+   "facts": {
+    "restore_continuation_defined": true,
+    "host_fork_entry_wired": true,
+    "host_fork_entries": [
+     "tool_action:webgis_continuation_inspect:action=restore",
+     "runtime:GET /chat/sessions/{id}/runtime?restore=1&source=",
+     "panel:ContinuationPanel restore action",
+     "http:POST /chat/sessions/{id}/fork"
+    ],
+    "host_fork_residual": null,
+    "vendor_tree_supported": false,
+    "vendor_tree_reason_code": "tree_restore_unsupported",
+    "note": "host restore entries wired (tool action / runtime param / panel); restore remains read-only disclosure — vendor tree capability still governed by the --no-session probe",
+    "restore_seam": "supported",
+    "export_import_check": "ok",
+    "fork_seam": "supported"
+   }
+  }
+ ]
+}

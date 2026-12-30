@@ -605,7 +605,12 @@
     "budgetDynamic": "动态面：{used} / {budget} 字符（余量 {headroom}）",
     "budgetEvicted": "Tier-2 被挤出：{n} 件（如 {names}）",
     "budgetDropped": "动态面被挤出：{n} 件（如 {names}）",
-    "budgetUnavailable": "工具预算：不可用（registry 未注入）"
+    "budgetUnavailable": "工具预算：不可用（registry 未注入）",
+    "runtimeAria": "决策辅助与运行时自愈观测",
+    "decisionAssist": "决策辅助：共 {total} 次（采纳 {applied}），本会话 {session} 次，p95 {p95}ms",
+    "decisionReasons": "触发原因：{reasons}",
+    "directCallSurface": "直呼面：代理包装 {proxied} / 直调 {direct} / 面外拒绝 {rejected}（vendor directCallError 应答不经宿主遥测）",
+    "catalogSelfheal": "catalog 自愈：触发 {triggered} / respawn 成功 {respawned} / 失败 {failed} / 冷却跳过 {cooldown}"
   },
   "sources": {
     "label": "会话资料选择",

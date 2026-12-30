@@ -860,6 +860,86 @@ async def get_session_pi_observability(
         logger.debug("[pi-observability] tool budget unavailable",
                      exc_info=True)
 
+    # 7) 决策辅助触发观测（ADR-0366 组 C，只读）：会话过滤最近观测 + 进程
+    #    合计/延迟分位；触发原因码直出（决策触发原因可观测）。
+    decision_assist: dict = {"available": False, "reason": "observations_unavailable"}
+    try:
+        from app.services.chat.pi_decision_observations import (
+            decision_observation_stats,
+            recent_decision_observations,
+        )
+
+        stats = decision_observation_stats()
+        recent = recent_decision_observations(session_id, limit=12)
+        decision_assist = {
+            "available": stats.get("total", 0) > 0 or bool(recent),
+            "totals": stats,
+            "session_recent": recent,
+            "session_observations": len(recent),
+            "session_tokens_total": sum(
+                o.get("usage_total_tokens", 0) for o in recent),
+            # 成本锚点：usage_summary 块的 cost_total_micro_usd 已含决策
+            # 带外调用（caller=decision_assist）——此处不重复计价，只引用。
+            "cost_note": "cost_total_micro_usd 见 usage_summary（含 decision_assist 带外入账）",
+        }
+    except Exception as exc:  # noqa: BLE001 — typed 降级
+        decision_assist = {"available": False, "reason": type(exc).__name__[:40]}
+        logger.debug("[pi-observability] decision assist stats unavailable",
+                     exc_info=True)
+
+    # 8) 直呼面观测（ADR-0366 组 C，只读）：deferred 长尾直呼的宿主可见
+    #    代理/拒绝/直调计数。vendor 侧 directCallError 回答（types.ts 钩子）
+    #    在 vendor 进程内完成、不经宿主遥测 —— note 字段如实标注口径，
+    #    绝不把宿主计数伪装成 vendor directCallError 事件数。
+    direct_call_surface: dict = {"available": False, "reason": "metrics_unavailable"}
+    try:
+        from app.services.chat.pi_surface_metrics import (
+            catalog_heal_stats as _heal_stats,  # noqa: F401 — 引用面统一
+        )
+        from app.services.chat import pi_surface_metrics as surface_metrics
+
+        counters = dict(getattr(surface_metrics, "_counters", {}) or {})
+        direct_call_surface = {
+            "available": True,
+            "counters": {
+                k: counters.get(k, 0)
+                for k in ("proxy_wrapped", "direct_surface", "invalid_tool_name",
+                          "composition_rejected", "duplicate_tool_end_dropped")
+            },
+            "note": (
+                "vendor directCallError 应答发生在 vendor 进程内（ToolDefinition."
+                "directCallError 钩子，ADR-0362 C37 消费面），不经宿主遥测；"
+                "本块为宿主可见的代理包装/拒绝/直调计数"
+            ),
+        }
+    except Exception as exc:  # noqa: BLE001 — typed 降级
+        direct_call_surface = {"available": False, "reason": type(exc).__name__[:40]}
+        logger.debug("[pi-observability] direct call surface unavailable",
+                     exc_info=True)
+
+    # 9) catalog 自愈观测（ADR-0366 组 B，只读）：进程计数/最近样本 + 会话
+    #    过滤的持久化审计事件（迁移 0134 表；表缺席 → 诚实降级）。
+    catalog_selfheal: dict = {"available": False, "reason": "stats_unavailable"}
+    try:
+        from app.services.chat.pi_runtime_audit import (
+            recent_pi_runtime_audit_events,
+        )
+        from app.services.chat.pi_surface_metrics import catalog_heal_stats
+
+        heal = catalog_heal_stats()
+        audit_rows = await recent_pi_runtime_audit_events(session_id, limit=8)
+        catalog_selfheal = {
+            "available": True,
+            "counters": heal.get("counters", {}),
+            "recent": heal.get("recent", [])[:8],
+            "session_audit_events": audit_rows,
+            "audit_available": bool(audit_rows) or bool(heal.get("counters")),
+        }
+    except Exception as exc:  # noqa: BLE001 — typed 降级
+        catalog_selfheal = {"available": False, "reason": type(exc).__name__[:40]}
+        logger.debug("[pi-observability] catalog selfheal stats unavailable",
+                     exc_info=True)
+
     return PiObservabilityResponse(
         session_id=session_id,
         provider_health=health_view,
@@ -869,6 +949,9 @@ async def get_session_pi_observability(
         cache_hit_rate=cache_hit_rate,
         continuation_checkpoint=checkpoint_view,
         tool_budget=tool_budget,
+        decision_assist=decision_assist,
+        direct_call_surface=direct_call_surface,
+        catalog_selfheal=catalog_selfheal,
     )
 
 

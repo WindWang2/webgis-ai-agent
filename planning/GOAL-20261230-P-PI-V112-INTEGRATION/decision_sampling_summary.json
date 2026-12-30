@@ -1,0 +1,27 @@
+{
+ "口径": "本地回放（stub 传输脚本化答案）= 回放精度；无线上采样",
+ "cost_口径": "价格表本地估算（estimate_cost_micro_usd；stub 模型缺价 → None，不写假值）",
+ "cases": 38,
+ "observations": 19,
+ "tokens_total": 14,
+ "by_status": {
+  "rejected": 17,
+  "accepted": 2
+ },
+ "by_reason": {
+  "not_applicable": 15,
+  "accepted": 2,
+  "unknown_choice": 1,
+  "low_confidence": 1
+ },
+ "applied": 1,
+ "latency_by_category": {
+  "task_identification": {
+   "n": 19,
+   "p50_ms": 0,
+   "max_ms": 30
+  }
+ },
+ "ledger": "/home/kevin/projects/webgis/wt-20261230-p/planning/GOAL-20261230-P-PI-V112-INTEGRATION/decision_sampling_ledger.jsonl",
+ "generated_at": "2026-12-30T16:30:34Z"
+}

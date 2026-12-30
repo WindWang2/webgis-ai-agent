@@ -101,6 +101,38 @@ export interface PiObservabilityView {
     };
     dynamic_dropped?: string[];
   };
+  /** ADR-0366（组 C）：决策辅助触发观测。 */
+  decision_assist?: {
+    available?: boolean;
+    reason?: string;
+    totals?: {
+      total?: number;
+      applied?: number;
+      by_status?: Record<string, number>;
+      by_reason?: Record<string, number>;
+      latency_p50_ms?: number | null;
+      latency_p95_ms?: number | null;
+    };
+    session_observations?: number;
+    session_tokens_total?: number;
+  };
+  /** ADR-0366（组 C）：直呼面观测（vendor directCallError 应答不经宿主遥测）。 */
+  direct_call_surface?: {
+    available?: boolean;
+    reason?: string;
+    counters?: Record<string, number>;
+  };
+  /** ADR-0366（组 B）：catalog 中毒自愈观测。 */
+  catalog_selfheal?: {
+    available?: boolean;
+    reason?: string;
+    counters?: Record<string, number>;
+    session_audit_events?: Array<{
+      kind?: string;
+      turn_id?: string;
+      detail?: Record<string, unknown>;
+    }>;
+  };
 }
 
 interface Props {
@@ -265,6 +297,10 @@ export function PiObservabilityPanel({ sessionId, ownerToken }: Props) {
     budget.available === true &&
     typeof budget.tier2?.budget_chars === 'number' &&
     typeof budget.dynamic?.budget_chars === 'number';
+  // ADR-0366：决策辅助触发 / 直呼面 / catalog 自愈（缺省键 → 不可用态）。
+  const decisionAssist = view.decision_assist ?? {};
+  const directCall = view.direct_call_surface ?? {};
+  const selfheal = view.catalog_selfheal ?? {};
   const tier2 = budget.tier2 ?? {};
   const dyn = budget.dynamic ?? {};
 
@@ -486,6 +522,57 @@ export function PiObservabilityPanel({ sessionId, ownerToken }: Props) {
             <p className="text-meta text-ink-muted">
               {t('chat.piObservability.budgetUnavailable')}
             </p>
+          )}
+
+          {/* ADR-0366：决策辅助触发 / 直呼面 / catalog 自愈（有事实才渲染） */}
+          {(decisionAssist.available || directCall.available || selfheal.available) && (
+            <div
+              className="space-y-1 border-t border-line pt-1.5"
+              data-testid="pi-observability-runtime"
+              aria-label={t('chat.piObservability.runtimeAria')}
+            >
+              {decisionAssist.available && (
+                <p className="text-meta text-ink-muted" role="status">
+                  {t('chat.piObservability.decisionAssist', {
+                    total: decisionAssist.totals?.total ?? 0,
+                    applied: decisionAssist.totals?.applied ?? 0,
+                    session: decisionAssist.session_observations ?? 0,
+                    p95: decisionAssist.totals?.latency_p95_ms ?? '—',
+                  })}
+                  {(Object.entries(decisionAssist.totals?.by_reason ?? {}).length ?? 0) > 0 && (
+                    <>
+                      {' '}
+                      {t('chat.piObservability.decisionReasons', {
+                        reasons: Object.entries(decisionAssist.totals?.by_reason ?? {})
+                          .sort((a, b) => b[1] - a[1])
+                          .slice(0, 3)
+                          .map(([k, v]) => `${k}×${v}`)
+                          .join(', '),
+                      })}
+                    </>
+                  )}
+                </p>
+              )}
+              {directCall.available && (
+                <p className="text-meta text-ink-muted" role="status">
+                  {t('chat.piObservability.directCallSurface', {
+                    proxied: directCall.counters?.proxy_wrapped ?? 0,
+                    direct: directCall.counters?.direct_surface ?? 0,
+                    rejected: directCall.counters?.invalid_tool_name ?? 0,
+                  })}
+                </p>
+              )}
+              {selfheal.available && (
+                <p className="text-meta text-ink-muted" role="status">
+                  {t('chat.piObservability.catalogSelfheal', {
+                    triggered: selfheal.counters?.catalog_heal_triggered ?? 0,
+                    respawned: selfheal.counters?.catalog_heal_respawned ?? 0,
+                    failed: selfheal.counters?.catalog_heal_failed ?? 0,
+                    cooldown: selfheal.counters?.catalog_heal_cooldown_skipped ?? 0,
+                  })}
+                </p>
+              )}
+            </div>
           )}
         </div>
       )}
