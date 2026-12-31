@@ -24,7 +24,7 @@ import { MODE, REAL_ONLY_REASON } from '../helpers/mode';
 test.use({ trace: 'off' });
 
 /** 聚类专题产品 SSE 夹具：簇分色 + 滑块 + 候选浮层，无 heatmap 层。 */
-function clusterProductTurn(opts: { sessionId?: string; revision?: number } = {}): string {
+function clusterProductTurn(opts: { sessionId?: string; taskId?: string; revision?: number } = {}): string {
   const sessionId = opts.sessionId ?? 's-j97';
   const taskId = opts.taskId ?? 't-j97';
   const revision = opts.revision ?? 5;

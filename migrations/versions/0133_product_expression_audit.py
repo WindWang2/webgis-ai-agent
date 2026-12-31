@@ -19,7 +19,15 @@ branch_labels = None
 depends_on = None
 
 
+def _table_exists(name: str) -> bool:
+    return name in set(sa.inspect(op.get_bind()).get_table_names())
+
+
 def upgrade() -> None:
+    # §4 共存守卫（migration-protocol）：additive 新表若已由 create_all
+    # 建出（无版本库/并行启动），不重复建。
+    if _table_exists("product_expression_audit"):
+        return
     op.create_table(
         "product_expression_audit",
         sa.Column("id", sa.BigInteger().with_variant(sa.Integer, "sqlite"),

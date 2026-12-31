@@ -177,8 +177,15 @@ async def test_oversize_evidence_verifies_to_none_not_ready(producers_env):  # n
 
 
 @pytest.mark.asyncio
-async def test_group_expansion_dedup_and_skip_invariants(producers_env):  # noqa: F811 (imported fixture)
-    """四类组 id 形态判定 + 展开去重/typed skip（严禁整包放宽授权）。"""
+async def test_group_id_shape_and_batch_caps(producers_env):  # noqa: F811 (imported fixture)
+    """D1 矩阵锚点：四类组 id 形态判定（成员/ref id 不是组）+ 批包字节帽常量。
+
+    展开去重与 typed skip 的**行为**契约由既有测试覆盖
+    （tests/test_generated_files_producers.py::test_batch_collection_
+    expands_groups_and_dedupes / ::test_batch_collection_selective_member；
+    tests/test_generated_files_tools.py::test_batch_eligibility_reports_
+    rejections）——本测试只钉它们依赖的形态判定与帽值，不重复断言行为。
+    """
     from app.services.generated_files.batch import (
         MAX_BATCH_MEMBER_BYTES,
         MAX_BATCH_TOTAL_BYTES,

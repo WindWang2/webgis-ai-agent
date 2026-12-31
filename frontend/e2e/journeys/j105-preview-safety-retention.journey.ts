@@ -57,12 +57,32 @@ test.describe('journey-105 预览安全与保留语义 @smoke', () => {
     const panel = page.getByRole('region', { name: '生成的文件' });
     await expect(panel).toBeVisible({ timeout: 10_000 });
 
-    // 1) svg 行在目录可见，下载通道在案（attachment——面板无内嵌 svg
-    //    渲染面：零 img 元素、零指向 svg 的 src）。
+    // 1) svg 行：**仅下载通道**（有区分力的事实，非恒真元素计数）——
+    //    点击下载 → 经鉴权 fetch 取字节（Blob 路径，18KB < 32MiB）并以
+    //    `URL.createObjectURL` 落 `<a download>`（字节不进页面 DOM）；页面
+    //    **不**导航到 svg（零内联渲染面：svg 恒 attachment 在 UI 侧的对应
+    //    事实是"字节经下载通道取走而页面未跳转/未渲染"）。后端
+    //    attachment/nosniff/CSP 头由 test_f1 契约锁定。
     const svgRow = panel.getByRole('listitem').filter({ hasText: 'label-overlay.svg' });
     await expect(svgRow).toBeVisible();
-    await expect(svgRow.getByRole('button', { name: /下载 label-overlay\.svg/ })).toBeVisible();
-    await expect(panel.locator('img[src*=".svg"], img[src*="label-overlay"], svg[data-file], object, iframe, embed')).toHaveCount(0);
+    // 下载导航事件（若面板把 svg 当内联资源打开会触发 navigation）：全程
+    // 必须为 0 次主框架导航——字节经 fetch 取走，页面不跳转。
+    const navigations: string[] = [];
+    page.on('framenavigated', (f) => { if (f === page.mainFrame()) navigations.push(f.url()); });
+    const urlBefore = page.url();
+    const svgFetch = page.waitForRequest(
+      (req) => req.url().includes('/api/v1/export/download/label-overlay.svg') && req.method() === 'GET',
+      { timeout: 15_000 },
+    );
+    await svgRow.getByRole('button', { name: /下载 label-overlay\.svg/ }).click();
+    const svgResp = await svgFetch;
+    expect(svgResp.url()).toContain('/api/v1/export/download/label-overlay.svg');
+    // fetch 走鉴权头（Bearer/会话 token），不是裸 <img src>/导航——svg 字节
+    // 不进页面渲染面。
+    const auth = await svgResp.headerValue('authorization');
+    expect(auth).toBeTruthy();
+    expect(navigations).toEqual([]);
+    expect(page.url()).toBe(urlBefore);
 
     // 2) 损坏条目：typed「文件损坏」标签可见，且无下载按钮（corrupt 不可
     //    下载——不静默当作 ready）。

@@ -104,6 +104,9 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
   const [failedDownload, setFailedDownload] = useState<string | null>(null);
   // #qa25（E2）：票据过期/字节身份变化（typed 409/410）→ 一键重铸入口
   // （重试即重新铸票——TTL/签名域不变，安全边界不放宽）。
+  // 重铸 thunk：file 路径在点击时按 id 从当前目录重取（409 定义上即字节已
+  // 变：size 决定 native/Blob 通道，陈旧快照会走错通道）；member 路径成员
+  // 无目录行可重取，按同 id 重试。
   const [ticketStale, setTicketStale] = useState<{ name: string; retry: () => void } | null>(null);
   // GOAL-20261130-02：批量收取（受控组包；一次一个收取请求）。
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -286,10 +289,7 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
           // #qa25（E2）：票据过期/字节身份变化 typed 409/410 → 一键重铸。
           setTicketStale({
             name: member.name,
-            retry: () => {
-              setTicketStale(null);
-              void downloadMember(member);
-            },
+            retry: () => void downloadMember(member),
           });
         } else setFailedDownload(member.name);
       }
@@ -385,8 +385,9 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
           setTicketStale({
             name: file.name,
             retry: () => {
-              setTicketStale(null);
-              void download(file);
+              const fresh = files.find((f) => f.id === file.id);
+              if (fresh) void download(fresh);
+              else setFailedDownload(file.name);
             },
           });
         } else {
@@ -436,7 +437,12 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
             <span className="inline-flex items-center gap-2">
               <span>{t('ticketStale', { name: ticketStale.name })}</span>
               <button type="button" data-testid="files-retry-download"
-                onClick={ticketStale.retry}
+                disabled={downloading !== null || batchBusy}
+                onClick={() => {
+                  const retry = ticketStale.retry;
+                  setTicketStale(null);
+                  retry();
+                }}
                 className="min-h-8 shrink-0 rounded-md border border-edge px-2 text-meta font-medium text-ink focus-visible:ring-2 focus-visible:ring-status-accent">
                 {t('retryDownload')}
               </button>

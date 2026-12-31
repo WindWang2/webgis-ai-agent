@@ -20,6 +20,7 @@ import {
 } from '@/lib/cartography/frame-grid-store';
 import {
   commitMapSpecDocument,
+  getMapSpecLiveGeneration,
   setMapSpecSessionCursor,
 } from '@/lib/mapspec/session-cursor';
 import { useHudStore } from '@/lib/store/useHudStore';
@@ -263,30 +264,24 @@ describe('FrameProductGrid', () => {
       commitMapSpecDocument(threeFrameSpec() as never, 4);
     });
     const tile = screen.getByTestId('frame-grid-tiles').querySelector('[data-frame-id="fp-t-2020"]');
-    const btn = tile!.querySelector('[data-testid="frame-grid-activate"]') as HTMLElement | null;
-    if (btn) {
-      await act(async () => {
-        fireEvent.click(btn);
-        fireEvent.click(btn);
-      });
-    }
-    // 收敛结果断言：活帧实测 resolved 追平 desired r4（徽标一致，
-    // 不再回填 desired 的 r27/r4 式漂移）。
+    // 已是活帧的瓦片不渲染激活按钮（activate 只对非活帧出现）——断言
+    // 其缺席是真实 UI 事实，不再以 `if (btn)` 条件跳过后续断言。
+    const btn = tile!.querySelector('[data-testid="frame-grid-activate"]');
+    expect(btn).toBeNull();
+    // 收敛结果断言：活帧徽标 **精确**等于当前 store live generation（emit
+    // 计数，跨测试单调累加——硬编码 r4 或 ≥4 都不能区分它要防的漂移）。
+    // 徽标读 slot.resolvedSpecRevision（reconcile 后实测回填），必须与
+    // store 代际全等：既不落后于抬升（stale），也不冒充 desired（回填）。
+    const liveGen = getMapSpecLiveGeneration();
+    expect(liveGen).toBeGreaterThan(0);
     await waitFor(() => {
       const badge = tile!.querySelector('[data-testid="frame-grid-revision-badge"]');
-      // 实测收敛：活帧徽标 resolved 追平抬升后的 generation（≥4）——
-      // resolved 由物化实测派生，不再回填 desired（r27/r4 漂移根因）。
       const m = /spec r(\d+)/.exec(badge?.textContent ?? '');
       expect(m).not.toBeNull();
-      expect(Number(m![1])).toBeGreaterThanOrEqual(4);
+      expect(Number(m![1])).toBe(liveGen);
     });
-    // 点击发生时 active_frame CAS 照常持久化（若按钮瞬态未出现则跳过）。
-    if (btn) {
-      await waitFor(() => expect(mutations.length).toBeGreaterThanOrEqual(1));
-      const body = mutations[mutations.length - 1] as { intent: string; patch: { active_frame: string } };
-      expect(body.intent).toBe('set_frame_product');
-      expect(body.patch.active_frame).toBe('fp-t-2020');
-    }
+    // 外部 mutation 抬升 generation 不产生 CAS 写回（只读收敛，零持久化）。
+    expect(mutations.length).toBe(0);
   });
 
   it('#2569（B2）：不可用 payload 的 HUD ref 不再误判为已挂靠——帧视窗调度 ref 拉取', async () => {
@@ -314,10 +309,6 @@ describe('FrameProductGrid', () => {
     // 修复后：resolver 必须为 ref:c 调度拉取（fetch log 出现 data URL）。
     await waitFor(
       () => expect(fetchLog.some((u) => u.includes('layers/data'))).toBe(true),
-      { onTimeout: (error) => {
-          console.log('FETCH_LOG:', JSON.stringify(fetchLog.slice(0, 20)));
-          return error;
-        } },
     );
   });
 

@@ -321,7 +321,9 @@ class TestUnknownArgumentNamesGuard:
         assert detail["code"] == "UNKNOWN_ARGUMENT_NAMES"
         assert detail["unknown"] == ["radius_m"]
         assert "eps_m" in detail["valid_parameters"]
-        assert "半径" not in detail["message"] or True
+        # message 只含参数名与工具名（用户措辞「半径」不进服务端文本）。
+        assert "radius_m" in detail["message"]
+        assert "半径" not in detail["message"]
 
     async def test_schema_declared_name_passes_and_dispatches(
         self, client, registry, passthrough_auth,

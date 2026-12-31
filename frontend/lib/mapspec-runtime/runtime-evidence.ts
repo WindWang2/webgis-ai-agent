@@ -325,7 +325,15 @@ export function collectCartographicRuntimeObservation(
       const missingLayers: Array<{ id: string; reason: string; source?: string }> = [];
       for (const id of desiredIds) {
         if (map.getLayer?.(id)) continue;
-        let reason = 'unknown';
+        // 原因分级（typed，零 unknown 兜底才诚实）：
+        // - add_failed：runtime addLayer 抛错（reconcile lastError 链）；
+        // - style_not_ready：样式未加载，层不可判；
+        // - source_missing：源不在地图上；
+        // - not_in_style：样式已加载、源在、无 reconcile 错误，但层不在
+        //   真实地图上 —— MapLibre Style.addLayer 对校验失败的层（如未知
+        //   type）fire ErrorEvent 后**静默 return 不抛错**，runtime 不进
+        //   catch、lastError 为空，是此档的构造性特征。
+        let reason: 'add_failed' | 'style_not_ready' | 'source_missing' | 'not_in_style' | 'unknown' = 'unknown';
         if (reconcileError.includes(`add_layer_failed:${id}`)) reason = 'add_failed';
         else if (!styleLoaded) reason = 'style_not_ready';
         else {
@@ -333,6 +341,7 @@ export function collectCartographicRuntimeObservation(
             (l) => String((l as { id?: unknown }).id ?? '') === id) as { source?: unknown } | undefined;
           const sid = String(layerDef?.source ?? '');
           if (sid && !map.getSource?.(sid)) reason = 'source_missing';
+          else reason = 'not_in_style';
         }
         missingLayers.push({
           id, reason,

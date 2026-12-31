@@ -209,9 +209,13 @@ export class MapSpecRuntime {
    * —— 值比对：簇窗终点中途变更（representation 键变 → recompile，无
    * source patch）也要重建源，否则 [旧终点, 新终点) 段簇 filter 恒空）。 */
   private appliedClusterMaxZoom = new Map<string, number>();
-  // #qa25（C2）：addLayer 失败的逐层账本（id → 摘要）——错误级 style-spec
-  // 失败不再只留字符串 lastError（会被下一个成功层抹掉）。成功挂载即除名；
-  // 观察层经 getLayerAddFailures() 读取并落 typed 物化对账。
+  // #qa25（C2）：addLayer **抛错**的逐层账本（id → 摘要）——错误级 style-spec
+  // 失败不再只留字符串 lastError（会被下一个成功层抹掉）。成功挂载即除名。
+  // 经 getLayerAddFailures() 读取（公共 API，单测锁定）。口径边界：MapLibre
+  // 对校验失败的层（如未知 type）静默 return 不抛错，**不进此账本**——那
+  // 条路径的物化真值由 runtime-evidence 的 materialization 块以
+  // map.getLayer(id) 实测捕获（not_in_style），帧侧由 frame-viewport 的
+  // 期望层差集门捕获。
   private layerAddFailures = new Map<string, string>();
   /** v1.6：主层 id → 表达子层 id 列表（removeLayerSafe 级联清理）。 */
   private repSublayersByLayer = new Map<string, string[]>();

@@ -1253,7 +1253,7 @@ __all__ = [
     "WorkflowInstanceNodeRow", "WorkflowEventRow", "WorkflowWorkerRow",
     "WorkflowNodeReuseRow", "ChatSessionModelPref", "ChatTurnRuntime",
     "ChatUsageRecord", "TurnContextReceiptRow", "SessionSourcePolicyRow",
-    "get_init_sql",
+    "ProductExpressionAudit", "get_init_sql",
 ]
 
 

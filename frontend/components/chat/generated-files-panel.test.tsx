@@ -151,6 +151,11 @@ describe('GeneratedFilesPanel', () => {
     fireEvent.click(retry);
     await waitFor(() => expect(download).toHaveBeenCalledTimes(2));
     expect(screen.queryByTestId('files-retry-download')).toBeNull();
+    // 重铸按 id 从当前目录重取 file（非陈旧闭包快照）：第二次调用携带
+    // 同一 file id——若目录已刷新（size/状态演进），走的是新对象。
+    const [secondId, secondOpts] = download.mock.calls[1] as [string, { sizeBytes?: number | null }];
+    expect(secondId).toBe(map.id);
+    expect(secondOpts.sizeBytes).toBe(map.size_bytes);
   });
 
   it('shows lifecycle state and hides the download button for pending files', async () => {

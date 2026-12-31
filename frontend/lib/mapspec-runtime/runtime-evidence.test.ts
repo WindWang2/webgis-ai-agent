@@ -328,4 +328,26 @@ describe("#qa25 C1 materialization 对账", () => {
     expect(mat.missing_layers[0].id).toBe("bad-layer");
     expect(mat.missing_layers[0].reason).toBe("add_failed");
   });
+
+  it("MapLibre 静默拒绝的层（样式已载、源在、无 reconcile 错误、层不在地图）→ not_in_style（零 unknown 兜底）", () => {
+    // MapLibre Style.addLayer 对校验失败的层 fire ErrorEvent 后静默 return
+    // 不抛错 → runtime 无 lastError、账本无记录；唯一可观测事实是「期望层
+    // 不在真实地图上」。此前落 'unknown'，对感知/修复环零区分力。
+    const { map, spec, hud } = fixture();
+    const rejected = { id: "rejected-layer", type: "definitely-not-a-type", source: "ref:geojson-1" };
+    const spec2 = { ...spec, layers: [...spec.layers, rejected as any] } as MapSpec;
+    const baseGetLayer = (map as any).getLayer?.bind(map);
+    const map2 = {
+      ...map,
+      getLayer: (id: string) => (id === "rejected-layer" ? undefined : baseGetLayer?.(id)),
+    };
+    const observation = collectCartographicRuntimeObservation(
+      map2 as any, spec2, [hud], "carto-sha256:abc", "", spec2,
+    ) as any;
+    const mat = observation.materialization;
+    expect(mat.complete).toBe(false);
+    const row = mat.missing_layers.find((l: { id: string }) => l.id === "rejected-layer");
+    expect(row.reason).toBe("not_in_style");
+    expect(mat.missing_layers.every((l: { reason: string }) => l.reason !== "unknown")).toBe(true);
+  });
 });

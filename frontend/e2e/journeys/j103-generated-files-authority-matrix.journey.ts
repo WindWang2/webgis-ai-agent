@@ -75,7 +75,8 @@ test.describe('journey-103 权威覆盖矩阵 @smoke', () => {
 
     const oldEndpointBodies: string[] = [];
     await bootstrapMock(page, worldWithAuthorityRows());
-    // 记录旧端点响应（字节兼容对照面：同一 world 状态源）。被动监听而非
+    // 记录旧端点响应（面板仍调用旧端点这一事实的对照面；mock 档两端点
+    // 同出 world 状态源，不证后端字节等价）。被动监听而非
     // route 拦截——route.fetch 会绕开 stub 直连真实后端（mock 档无后端）。
     page.on('response', async (res) => {
       if (/\/api\/v1\/chat\/sessions\/[^/]+\/generated-files/.test(res.url())) {
@@ -112,7 +113,8 @@ test.describe('journey-103 权威覆盖矩阵 @smoke', () => {
     await expect(members.getByText('atlas_j41.pdf')).toBeVisible({ timeout: 10_000 });
     await expect(members.getByText(MANIFEST_FILENAME)).toBeVisible();
 
-    // 4) 旧端点响应与新目录同源（都含 manifest 条目 —— 字节兼容对照）。
+    // 4) 旧端点仍被调用且含 manifest 条目（与 v2 目录同源；mock 档不证
+            //    后端字节等价——后端投影等价由 closure 测试锁定）。
     await expect.poll(() => oldEndpointBodies.length).toBeGreaterThan(0);
     expect(oldEndpointBodies.some((b) => b.includes(MANIFEST_FILENAME))).toBe(true);
 

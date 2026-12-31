@@ -89,7 +89,7 @@ function badLayerFrameTurn(): string {
   ].join('');
 }
 
-test.describe('journey-99 物化对账与 popup @smoke', () => {
+test.describe('journey-99 物化对账 @smoke', () => {
   test.skip(MODE !== 'mock', REAL_ONLY_REASON);
   test.setTimeout(300_000);
 
@@ -141,7 +141,7 @@ test.describe('journey-99 物化对账与 popup @smoke', () => {
     if (await chip.isVisible()) await chip.click();
 
     // ③ 坏层 typed 可见：活帧瓦片显示 materialization_incomplete（期望层
-    //    ≠ 已应用层——addLayer 对未知 type 抛错，不进 applied spec），
+    //    ≠ 真实地图层——MapLibre 对未知 type 静默 return 不抛错、不入样式），
     //    观察行 source_error 披露 missing_layers=ly-bad。不以「已收敛」
     //    面貌出现：瓦片不显示 live_ok 徽标。
     const tile = page.locator('[data-frame-id="fp-main"]');

@@ -3,6 +3,8 @@
  * context loss 代际重建、卸载清理（runtime dispose + 注册释放）。
  */
 /* eslint-disable @typescript-eslint/no-require-imports -- vi.mock hoist 纪律 */
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { render, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { FrameViewport, type FrameViewportHandle } from './frame-viewport';
@@ -167,12 +169,15 @@ describe('FrameViewport 生命周期（P4）', () => {
     await waitFor(() => {
       expect(onMountedFact).toHaveBeenCalled();
     });
-    const facts = onMountedFact.mock.calls.map((c) => c[0] as { errorCode: string | null; errorMessage?: string });
+    const facts = onMountedFact.mock.calls.map((c) => c[0] as { errorCode: string | null; errorMessage?: string; resolvedSpecRevision?: number });
     const last = facts[facts.length - 1];
     expect(last.errorCode).toBe('materialization_incomplete');
     expect(String(last.errorMessage)).toContain('add_layer_failed:layer-bad');
-    // resolved 事实上报为 -1（未落定），而非回填 desired（3）
-    expect(facts.every((f) => f.errorCode !== null || f.errorCode === null)).toBe(true);
+    // resolved 事实上报为 -1（未落定），而非回填 desired。
+    expect(last.resolvedSpecRevision).toBe(-1);
+    // 物化差集走逐层 getLayer（#462：组件内零 getStyle 深克隆——源码级
+    // 不变式由 no-getstyle-in-frame-viewport 测试钉住）。
+    expect(map.getLayer.mock.calls.some(([id]) => id === 'layer-bad')).toBe(true);
     void handleRef;
   });
 
@@ -208,9 +213,20 @@ describe('FrameViewport 生命周期（P4）', () => {
     expect(String(last.errorMessage)).toContain('missing_layers=layer-bad');
     // 不回填 desired：resolved 保持 -1（未落定），徽标不冒充 live r{desired}。
     expect(last.resolvedSpecRevision).toBe(-1);
-    // 好层仍在真实样式上（静默拒绝只影响坏层）。
-    expect(map.getStyle().layers.some((l: { id: string }) => l.id === 'layer-good')).toBe(true);
-    expect(map.getStyle().layers.some((l: { id: string }) => l.id === 'layer-bad')).toBe(false);
+    // 好层仍在真实地图上（静默拒绝只影响坏层）——测试侧读样式做核对。
+    expect(map.getLayer('layer-good')).not.toBeNull();
+    expect(map.getLayer('layer-bad')).toBeNull();
+    expect(map.getLayer.mock.calls.some(([id]) => id === 'layer-bad')).toBe(true);
+  });
+
+  it('#462：FrameViewport 源码内零 getStyle() 调用（per-reconcile 热路径不深克隆样式）', async () => {
+    // 源码级不变式：#462 明确禁止在 per-reconcile 热路径调 map.getStyle()
+    // （深克隆整份样式，50-100 表达式子层时毫秒级）。物化差集必须走 O(1)
+    // 的 map.getLayer(id)。注释行不计。
+    const code = await readFile(path.resolve(import.meta.dirname, 'frame-viewport.tsx'), 'utf8');
+    const codeLines = code.split('\n').filter((l) => !l.trim().startsWith('//'));
+    expect(codeLines.some((l) => /\.getStyle\s*\(/.test(l))).toBe(false);
+    expect(codeLines.some((l) => /map\.getLayer\(/.test(l))).toBe(true);
   });
 
   it('#2569（B4b）：requestReconcile 重跑 reconcile（已活帧激活点击的收敛通路）', async () => {

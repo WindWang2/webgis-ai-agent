@@ -360,8 +360,6 @@ def _auto_framing_skipped(reason: str) -> Dict[str, object]:
     return {"issued": False, "executed": False, "reason": reason}
 
 
-
-
 async def _record_expression_audit(
     session_id: str, *, skipped: list, heatmap_suppressed: bool,
 ) -> None:

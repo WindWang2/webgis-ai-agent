@@ -355,6 +355,8 @@ def split_optional_analysis(
             })
             continue
         admitted.append(extra)
+        # 与原 `if extra not in capabilities` 同义：optional 内重复项只注入一次。
+        already.add(extra)
     return admitted, skipped
 
 

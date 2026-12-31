@@ -171,8 +171,8 @@ export const FrameViewport = forwardRef<FrameViewportHandle, FrameViewportProps>
           // #2569（B5）：resolved 事实改为**实测**——不再把 desired 回填成
           // resolved（r27/r4 徽标漂移的构造性根源）。三道实测门：
           // (1) runtime lastError（style/addLayer 失败链）；(2) patch 在途
-          // 不宣 resolved；(3) 期望层 vs getAppliedSpec 物化差集——缺层
-          // typed 披露，帧保持 stale/error 而非假 live。
+          // 不宣 resolved；(3) 期望层 vs **真实地图**物化差集——缺层 typed
+          // 披露，帧保持 stale/error 而非假 live。
           const rt = runtimeRef.current;
           const rtError = rt?.getLastError() ?? null;
           if (rtError) {
@@ -183,25 +183,18 @@ export const FrameViewport = forwardRef<FrameViewportHandle, FrameViewportProps>
             // 在途 patch：事实暂不落定（下一轮 effect/nonce 会再报）。
             return;
           }
-          const expectedIds = new Set(
-            (effectiveSpec.layers ?? []).map((l) => String((l as { id?: unknown }).id ?? '')),
-          );
-          expectedIds.delete('');
-          // 实测真值 = **真实地图样式**，不是 runtime 的 applied 账本：
-          // MapLibre 对非法层（如未知 type）经 style-spec 校验 fire
-          // ErrorEvent 后**静默 return**而非 throw —— runtime 不进 catch、
+          // 实测真值 = **真实地图**（逐层 map.getLayer），不是 runtime 的
+          // applied 账本：MapLibre 对非法层（如未知 type）经 style-spec 校验
+          // fire ErrorEvent 后**静默 return**而非 throw —— runtime 不进 catch、
           // 账本无失败记录、applied spec 照常推进，但地图上并没有这一层。
           // 以 getAppliedSpec 为差集基准会把这类层判成已物化（假 live）。
-          const styleLayerIds = new Set(
-            (map.getStyle()?.layers ?? []).map((l) => String(l.id)),
-          );
-          const applied = rt?.getAppliedSpec();
-          const appliedIds = styleLayerIds.size > 0
-            ? styleLayerIds
-            : new Set(
-                (applied?.layers ?? []).map((l) => String((l as { id?: unknown }).id ?? '')),
-              );
-          const missing = [...expectedIds].filter((id) => !appliedIds.has(id));
+          // 用 getLayer 而非 getStyle()：后者深克隆整份样式（#462 禁止在
+          // per-reconcile 热路径调用），前者是 O(1) id 查询，口径与
+          // runtime-evidence 的 materialization 块同源。
+          const expectedIds = (effectiveSpec.layers ?? [])
+            .map((l) => String((l as { id?: unknown }).id ?? ''))
+            .filter(Boolean);
+          const missing = expectedIds.filter((id) => !map.getLayer(id));
           if (missing.length > 0) {
             reportFact(
               'materialization_incomplete',
