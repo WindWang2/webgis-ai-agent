@@ -335,8 +335,10 @@ def test_migration_0131_extends_status_check_and_downgrade_refuses_in_flight_row
 
     res = _alembic(db_path, "stamp", "0129_notification_channel_config")
     assert res.returncode == 0, res.stderr
-    res = _alembic(db_path, "upgrade", "head")
-    assert res.returncode == 0, f"upgrade head 失败:\n{res.stdout}\n{res.stderr}"
+    # 集成收口（2026-12-31）：head 已推进到 0133/0134（#2573/#2572），
+    # 本用例契约只针对 0131 —— 显式钉到 0131，不随 head 漂移。
+    res = _alembic(db_path, "upgrade", "0131_workflow_schedule_run_running_status")
+    assert res.returncode == 0, f"upgrade 0131 失败:\n{res.stdout}\n{res.stderr}"
     assert _sql(db_path, "SELECT version_num FROM alembic_version") == [
         ("0131_workflow_schedule_run_running_status",)]
     _sql(db_path, "UPDATE workflow_schedule_runs SET status = 'running' WHERE id = 1")
@@ -350,11 +352,11 @@ def test_migration_0131_extends_status_check_and_downgrade_refuses_in_flight_row
         _sql(db_path, "INSERT INTO workflow_schedule_runs (id, schedule_id, slot, status, triggered_at) "
                      "VALUES (2, 'sch-1', '2026-12-01T00:00:00', 'pending', '2026-12-01T00:00:00')")
     # 幂等：在已是新词表的库上再跑一次 upgrade 也不报错
-    res = _alembic(db_path, "upgrade", "head")
+    res = _alembic(db_path, "upgrade", "0131_workflow_schedule_run_running_status")
     assert res.returncode == 0, res.stderr
 
     # 在途 running 行：downgrade 先于任何 DDL 拒绝，schema 与数据原样
-    res = _alembic(db_path, "downgrade", "-1")
+    res = _alembic(db_path, "downgrade", "0129_notification_channel_config")
     assert res.returncode != 0 and "status='running'" in (res.stderr + res.stdout), (
         res.stdout + res.stderr)
     assert _sql(db_path, "SELECT version_num FROM alembic_version") == [
@@ -362,13 +364,13 @@ def test_migration_0131_extends_status_check_and_downgrade_refuses_in_flight_row
     assert _sql(db_path, "SELECT status FROM workflow_schedule_runs WHERE id = 1") == [("running",)]
 
     _sql(db_path, "UPDATE workflow_schedule_runs SET status = 'triggered' WHERE id = 1")
-    res = _alembic(db_path, "downgrade", "-1")
+    res = _alembic(db_path, "downgrade", "0129_notification_channel_config")
     assert res.returncode == 0, res.stderr
     assert _sql(db_path, "SELECT version_num FROM alembic_version") == [
         ("0129_notification_channel_config",)]
     with pytest.raises(sqlite3.IntegrityError):
         _sql(db_path, "UPDATE workflow_schedule_runs SET status = 'running' WHERE id = 1")
-    res = _alembic(db_path, "upgrade", "head")
+    res = _alembic(db_path, "upgrade", "0131_workflow_schedule_run_running_status")
     assert res.returncode == 0, res.stderr
     _sql(db_path, "UPDATE workflow_schedule_runs SET status = 'running' WHERE id = 1")
 

@@ -1,0 +1,22 @@
+LLM_API_KEY is set to placeholder value 'your-api-key-here'. LLM calls will fail. Set LLM_API_KEY in .env for full functionality.
+
+[B1-S1] task_error payloads:
+{"task_id": "s-b1s1", "session_id": "s-b1s1", "turn_id": "turn-acef89ace39a", "run_id": "run-efa448d7ab18", "error": "模型返回了空响应，请重试。", "error_class": "empty_result"}
+.
+[B1-S2] error/task_error payloads:
+{"session_id": "s-b1s2", "turn_id": "turn-4028af4ce719", "run_id": "run-66591741332f", "error": "Pi agent turn exceeded the total budget of 0s — events were still flowing but the whole turn ran too long. The turn has been aborted; please retry with a narrower request.", "error_class": "turn_timeout"}
+.
+[B1-S3] task_error payloads:
+{"task_id": "s-b1s3", "session_id": "s-b1s3", "turn_id": "turn-b8145079fb7a", "run_id": "run-cb3ed2da0734", "error": "模型返回了空响应，请重试。", "error_class": "empty_result"}
+.
+=============================== warnings summary ===============================
+app/schemas/session_context_views_schema.py:217
+  /home/kevin/projects/webgis/wt-20261230-p/app/schemas/session_context_views_schema.py:217: UserWarning: Field name "schema" in "SourcePolicyView" shadows an attribute in parent "BaseModel"
+    class SourcePolicyView(BaseModel):
+
+app/schemas/session_context_views_schema.py:251
+  /home/kevin/projects/webgis/wt-20261230-p/app/schemas/session_context_views_schema.py:251: UserWarning: Field name "schema" in "ContextPreviewResponse" shadows an attribute in parent "BaseModel"
+    class ContextPreviewResponse(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+3 passed, 2 warnings in 5.81s

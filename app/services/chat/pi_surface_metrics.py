@@ -134,6 +134,39 @@ def record_surface_recycle(reason: str = "") -> None:
     })
 
 
+# ── ADR-0366（GOAL-20261230-P 组 B）：catalog 中毒自愈可观测 ────────────────
+# PR #2568 的 _heal_catalog_poisoned_worker 此前只有 logger —— 四个分支
+# （worker_catalog_missing 触发 / cooldown 跳过 / respawn 成功 / respawn 失败）
+# 无指标无审计。此处补进程内计数 + 有界样本；持久化审计事件由
+# pi_runtime_audit.record_pi_runtime_audit_event 承担（桥内同点双写）。
+
+_catalog_heal_counters: Dict[str, int] = defaultdict(int)
+_catalog_heal_samples: Deque[Dict[str, Any]] = deque(maxlen=_REJECT_SAMPLE_MAX)
+
+
+def record_catalog_heal(outcome: str, *, model: str = "", detail: str = "") -> None:
+    """catalog 自愈分支计数（outcome 封闭词表：triggered/cooldown_skipped/
+    respawned/failed）。``model`` 只记模型 id（非凭据），截断防膨胀。"""
+    if not _enabled():
+        return
+    key = f"catalog_heal_{outcome}"
+    _catalog_heal_counters[key] += 1
+    _catalog_heal_samples.append({
+        "outcome": str(outcome)[:32],
+        "model": str(model)[:96],
+        "detail": str(detail)[:160],
+        "ts": time.time(),
+    })
+
+
+def catalog_heal_stats() -> Dict[str, Any]:
+    """自愈计数投影（观测端点消费）：计数 + 有界最近样本（最新在前）。"""
+    return {
+        "counters": dict(_catalog_heal_counters),
+        "recent": list(reversed(_catalog_heal_samples))[:16],
+    }
+
+
 def record_timing(kind: str, value_ms: float) -> None:
     """PI-08（ADR-0286 D4）：时延样本入窗（白名单 kind；负值/NaN 忽略）。"""
     if not _enabled() or kind not in TIMING_KINDS:

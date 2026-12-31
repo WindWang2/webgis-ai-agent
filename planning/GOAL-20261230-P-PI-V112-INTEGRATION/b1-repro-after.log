@@ -1,0 +1,35 @@
+# b1-repro-after（review 清偿后重取，2026-12-31 02:01:29）
+# 证据载体 = 已入库行为锁测试 tests/unit/test_pi_bridge_budget_progress.py（5 用例）
+# B1 空正文 settle 按 elapsed/budget 事实分档：中性（未达预算）/预算耗尽（已达）两档均带 tool_progress；generic 空响应仅限零工具活动档。
+# PYTEST-EXIT=0
+
+============================= test session starts ==============================
+platform linux -- Python 3.12.15, pytest-9.2.0, pluggy-1.7.0 -- /home/kevin/projects/webgis/webgis-ai-agent/.venv/bin/python
+cachedir: .pytest_cache
+hypothesis profile 'default'
+rootdir: /home/kevin/projects/webgis/wt-20261230-p
+configfile: pytest.ini
+plugins: hypothesis-6.173.3, timeout-2.4.0, schemathesis-4.36.0, cov-7.1.0, anyio-4.16.0, platformdirs-4.15.0, xdist-3.9.0, asyncio-1.5.0
+timeout: 180.0s
+timeout method: thread
+timeout func_only: False
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 5 items
+
+tests/unit/test_pi_bridge_budget_progress.py::test_heavy_tool_chain_empty_settle_is_neutral_within_budget PASSED [ 20%]
+tests/unit/test_pi_bridge_budget_progress.py::test_empty_settle_after_budget_burn_gets_typed_budget_wording PASSED [ 40%]
+tests/unit/test_pi_bridge_budget_progress.py::test_pure_empty_settle_without_tools_keeps_generic_empty_result PASSED [ 60%]
+tests/unit/test_pi_bridge_budget_progress.py::test_total_budget_error_event_carries_tool_progress PASSED [ 80%]
+tests/unit/test_pi_bridge_budget_progress.py::test_keepalive_carries_open_tool_context PASSED [100%]
+
+=============================== warnings summary ===============================
+app/schemas/session_context_views_schema.py:227
+  /home/kevin/projects/webgis/wt-20261230-p/app/schemas/session_context_views_schema.py:227: UserWarning: Field name "schema" in "SourcePolicyView" shadows an attribute in parent "BaseModel"
+    class SourcePolicyView(BaseModel):
+
+app/schemas/session_context_views_schema.py:261
+  /home/kevin/projects/webgis/wt-20261230-p/app/schemas/session_context_views_schema.py:261: UserWarning: Field name "schema" in "ContextPreviewResponse" shadows an attribute in parent "BaseModel"
+    class ContextPreviewResponse(BaseModel):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 5 passed, 2 warnings in 6.20s =========================

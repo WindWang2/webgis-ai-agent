@@ -139,6 +139,9 @@
     ],
     "zcode/a-20261230-b2494b95b": [
       "0133"
+    ],
+    "zcode/p-20261230-b2494b95b": [
+      "0134"
     ]
   },
   "legacy_merged": {
@@ -308,6 +311,11 @@
       "branch": "zcode/a-20261230-b2494b95b",
       "revision": "0133_product_expression_audit",
       "down_revision": "0131_workflow_schedule_run_running_status"
+    },
+    "0134": {
+      "branch": "zcode/p-20261230-b2494b95b",
+      "revision": "0134_pi_runtime_audit_events",
+      "down_revision": "0133_product_expression_audit"
     }
   }
 }

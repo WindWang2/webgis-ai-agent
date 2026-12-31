@@ -10,8 +10,9 @@ sha256-16，算法见 build-vendor-pi.sh）与 ``--baseline-key``（pin 提交�
 ``docs/PI_UPSTREAM_COMPAT_MATRIX.md`` H20。
 
 退出码：
-    0  无漂移（键相等）
-    2  漂移（键不等 → workflow 据此继续开 issue，只报告）
+    0  无漂移（键相等；ADR-0366 复合键还须来源 pin 与 manifest pin 一致）
+    2  漂移（键不等，或复合键的 pin 段 / ``model_data_source_pin`` 与
+        manifest pin 不一致 → workflow 据此继续开 issue，只报告）
     3  构建失效（manifest 缺失 / 不可解析 / 缺 ``model_data_cache_key``，
         或 ``--baseline-key`` 非 16 位十六进制 —— 无法判定，直接红）
 
@@ -42,6 +43,8 @@ VENDOR_DIR = REPO_ROOT / "vendor" / "pi"
 AGGREGATOR_PATH = "packages/ai/src/models.generated.ts"
 
 _HEX16_RE = re.compile(r"^[0-9a-f]{16}$")
+# ADR-0366 复合缓存键：<agg16>-p<pin12>（遗留纯 <agg16> 仍接受，只报告口径）。
+_COMPOSITE_KEY_RE = re.compile(r"^([0-9a-f]{16})-p([0-9a-f]{12})$")
 
 EXIT_OK = 0
 EXIT_DRIFT = 2
@@ -62,8 +65,13 @@ def _compute_baseline_key() -> Optional[str]:
     return hashlib.sha256(blob).hexdigest()[:16]
 
 
-def _load_cache_key(manifest_path: Path) -> Optional[str]:
-    """读 manifest 的 model_data_cache_key；缺失/损坏/缺字段 → None（调用方 exit 3）。"""
+def _load_cache_key(manifest_path: Path) -> Optional[dict]:
+    """读 manifest 缓存键面；缺失/损坏 → None（调用方 exit 3）。
+
+    返回 ``{"key": <原文>, "agg16": <聚合器段>, "pin12": <pin 段或 None>,
+    "source_pin": <model_data_source_pin 或 None>}``。兼容 ADR-0326 遗留纯
+    ``<agg16>`` 键（pin12=None）与 ADR-0366 复合键。
+    """
     try:
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
@@ -71,9 +79,18 @@ def _load_cache_key(manifest_path: Path) -> Optional[str]:
     if not isinstance(data, dict):
         return None
     key = data.get("model_data_cache_key")
-    if not isinstance(key, str) or not _HEX16_RE.match(key):
+    if not isinstance(key, str) or not key:
         return None
-    return key
+    source_pin = data.get("model_data_source_pin")
+    if not isinstance(source_pin, str):
+        source_pin = None
+    composite = _COMPOSITE_KEY_RE.match(key)
+    if composite:
+        return {"key": key, "agg16": composite.group(1),
+                "pin12": composite.group(2), "source_pin": source_pin}
+    if _HEX16_RE.match(key):
+        return {"key": key, "agg16": key, "pin12": None, "source_pin": source_pin}
+    return None
 
 
 def _write_github_output(enabled: bool, drifted: Optional[bool]) -> None:
@@ -113,6 +130,7 @@ def _render_body(
     cache_key: str,
     baseline_key: str,
     pin: Optional[str],
+    reason: str = "",
 ) -> str:
     lines = [
         "## model catalog drift（只报告）",
@@ -121,13 +139,18 @@ def _render_body(
         f"- pin: `{pin or 'unknown'}`",
         f"- manifest `model_data_cache_key`: `{cache_key}`",
         f"- baseline（pin 提交聚合器 digest）: `{baseline_key}`",
+    ]
+    if reason:
+        lines.append(f"- 判定原因: {reason}")
+    lines += [
         "",
         "在线刷新后的聚合器 digest 与 pin 提交不一致 —— 上游 models.dev",
         "目录已漂移。本 issue 只报告：**绝不升 pin、不改 floor**；升级",
         "须按 PI_UPSTREAM_COMPAT_MATRIX §3 的六步证据流程评估。",
         "",
         f"baseline key 来源：`git -C vendor/pi show HEAD:{AGGREGATOR_PATH}`",
-        "的 sha256 前 16 位（见 `scripts/build-vendor-pi.sh`）。",
+        "的 sha256 前 16 位（见 `scripts/build-vendor-pi.sh`；ADR-0366 起",
+        "缓存键 = `<agg16>-p<pin12>` 复合键 + SOURCE 来源指纹）。",
     ]
     return "\n".join(lines) + "\n"
 
@@ -185,18 +208,55 @@ def main(argv: Optional[list] = None) -> int:
         _write_github_output(args.github_output, None)
         return EXIT_INVALID
 
-    if cache_key == baseline_key:
-        print(f"NO DRIFT: model_data_cache_key == baseline == {cache_key}")
+    manifest_pin = _read_manifest_pin(manifest_path)
+    # ADR-0366 来源绑定对账：复合键的 pin 段与 manifest pin、
+    # model_data_source_pin 与 manifest pin 三方一致才判无漂移。
+    if cache_key["pin12"] is not None:
+        pin_segment_ok = (
+            manifest_pin is not None and cache_key["pin12"] == manifest_pin[:12]
+        )
+        source_pin_ok = (
+            cache_key["source_pin"] is None or (
+                manifest_pin is not None
+                and cache_key["source_pin"] == manifest_pin
+            )
+        )
+        if not (pin_segment_ok and source_pin_ok):
+            body = _render_body(
+                manifest_path, cache_key["key"], baseline_key, manifest_pin,
+                reason=(
+                    "composite cache key provenance mismatch: "
+                    f"key pin segment={cache_key['pin12']}, "
+                    f"source_pin={cache_key['source_pin'] or 'absent'}, "
+                    f"manifest pin={manifest_pin or 'unknown'}"
+                ),
+            )
+            if args.body_file is not None:
+                args.body_file.parent.mkdir(parents=True, exist_ok=True)
+                args.body_file.write_text(body, encoding="utf-8")
+            print(
+                f"DRIFT: provenance mismatch — manifest pin={manifest_pin} "
+                f"key={cache_key['key']} source_pin={cache_key['source_pin']} "
+                "（只报告；升 pin 须六步证据）",
+            )
+            _write_github_output(args.github_output, True)
+            return EXIT_DRIFT
+
+    if cache_key["agg16"] == baseline_key:
+        legacy_note = (
+            "" if cache_key["pin12"] is not None
+            else "（遗留纯聚合器键：ADR-0366 后新构建写入复合键 + SOURCE 指纹）"
+        )
+        print(f"NO DRIFT: model_data_cache_key == baseline == {cache_key['key']}{legacy_note}")
         _write_github_output(args.github_output, False)
         return EXIT_OK
 
-    pin = _read_manifest_pin(manifest_path)
-    body = _render_body(manifest_path, cache_key, baseline_key, pin)
+    body = _render_body(manifest_path, cache_key["key"], baseline_key, manifest_pin)
     if args.body_file is not None:
         args.body_file.parent.mkdir(parents=True, exist_ok=True)
         args.body_file.write_text(body, encoding="utf-8")
     print(
-        f"DRIFT: manifest model_data_cache_key={cache_key} != "
+        f"DRIFT: manifest model_data_cache_key={cache_key['key']} != "
         f"baseline={baseline_key}（只报告；升 pin 须六步证据）",
     )
     _write_github_output(args.github_output, True)

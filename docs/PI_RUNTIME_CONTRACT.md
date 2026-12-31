@@ -1407,3 +1407,109 @@ tier2 headroom 18432/1522/1038、dynamic headroom 1046/1360/1403 前后两读
 逐字节相同；`--check --report --json` stdout 恒单 JSON 文档（可
 `json.loads`）。vendor 域：`pin ok (v1.11.0-0-g968e93846b); floor v1.5.1;
 version 1.11.0 (entry_probe); manifest consistent; capabilities 17/17`。
+
+## 27. Pi v1.12.0 升级、回合预算分层与决策辅助消费深化（ADR-0366，GOAL-20261230-P，pin v1.11.0 → v1.12.0）
+
+> 本节记账三件事：vendor Pi v1.12.0 正式六步升级（A 组）、回合预算分层
+> 与 catalog 自愈可观测（B 组）、决策辅助采样账本 / 缓存键来源绑定 /
+> egress 对齐（C 组）。上游事实与逐条甄别 = SENTINEL §17/§18 与兼容矩阵
+> §3 `v1.12.0` 小节、§4.18（H64–H67）；预算字段与升级前逐字节一致
+> （14 项 facts 全等：tier2 16910/18432 headroom=1522 / surface
+> 31473/32768 headroom=1295；surface 31408→31473 的 65 字符漂移发生在
+> P5 之后的宿主演进，与 vendor pin 无关——升级前后同读数即不变量）。
+
+### 27.1 增量记账 C42–C44 与消费三栏表
+
+C42（preferred provider 排序迁 `packages/ai/src/providers/preferred.ts`，
+消费方仅上游 TUI 交互模式，RPC/扩展面零消费——no-consumer）；C43（bash
+工具超时计时起点修复 #11613，消息词形不变，宿主错误分类泛子串匹配零
+触及——no-consumer）；C44（Google AI Ultra 登录文案 + Radius MCP 安装
+描述，上游 TUI/OAuth 文案，宿主零消费——no-consumer）。semver 7.8.6
+ReDoS 修复随 vendor 锁生效（宿主零改动）。
+
+| 上游能力 | 状态 | 触发条件 / 证据 |
+|---|---|---|
+| `ToolDefinition.directCallError` + `agent.missingToolError`（C37，v1.11.0 消费） | **已消费** | 前门 7 direct + `webgis_execute` 8 面常驻；v1.12.0 下 `tests/unit/chat/test_pi_v1110_direct_call_error.py` + 活体旅程 6 passed |
+| `ModelRuntime.dispose()`（C38） | 未消费 | vendor 内部生命周期；触发 = 宿主改进程内 SDK 嵌入 |
+| models.json classifier/image 条目 schema（C39） | 未消费（宿主直连传输） | 触发 = 决策分类需与对话模型同域路由；宿主 classify 走 pinned pool client |
+| preferred provider 排序（C42） | 未消费 | 仅上游 TUI；RPC 零命中 |
+| bash 计时起点修复（C43） | 被动受益 | vendor 内部修正；宿主零改动 |
+| 回合预算分层（宿主面，本波新增） | **已消费（宿主自建）** | `pi_turn_tool_ledger` + typed 进展（§27.2） |
+
+### 27.2 回合预算分层：工具期限账本与 typed 进展（B 组）
+
+QA-25 横断「空响应/预算暴毙」的宿主修复面：
+
+- **工具级期限账本**：`app/services/chat/pi_turn_tool_ledger.py`
+  （`TurnToolLedger`，never-raise、有界 64 条）在两条 turn 路径观察
+  `tool_execution_start/end` 开账/销账记时长；
+- **进展保活**：有在途工具时 SSE keepalive 注释行携带
+  `tool=<names> running=<seconds>s`（注释行不进气泡/历史）；
+- **typed 预算耗尽**：整轮硬预算（`PI_TURN_TOTAL_TIMEOUT` 每心跳迭代
+  检查，既有）耗尽 → `error`/`task_error` 事件携带 `tool_progress`
+  （executed/open 明细 + 时长）+ `budget_s`/`elapsed_s` + 可操作提示；
+  stall 同款。流式/非流式同构（非流式在异常消息携带进展摘要）；
+- **空响应禁令**：vendor 空正文 settle 且账本有活动 → task_error 升级为
+  `error_class=pi_turn_budget`（映射 `turn_timeout`）+ `tool_progress`，
+  禁止 generic「模型返回了空响应」；零工具活动的快速空 settle 保留
+  generic empty_result（边界不误报）；
+- **审计**：预算耗尽/停滞/空正文带进展 settle 落
+  `pi_runtime_audit_events`（迁移 0134，kind 封闭词表；`pi_runtime_audit`
+  fire-and-forget 独立短事务，表缺席诚实降级，detail 凭据形键丢弃 +
+  绝对路径红划）。
+- 回归：`tests/unit/test_pi_turn_tool_ledger.py`（6）、
+  `tests/unit/test_pi_bridge_budget_progress.py`（4：修复前对照 =
+  planning `b1-repro-before.log`，修复后 = `b1-repro-after.log`）、
+  `tests/unit/test_pi_turn_terminal_interleaving.py`（4：willRetry 窗口
+  断开 / 预算打断自动重试 / settled 竞态 aclose / F314 桥面不变量，
+  每例零 active_turn 残留 + 预算钟已 pop）。
+
+### 27.3 catalog 自愈可观测（B 组）
+
+PR #2568 的 `_heal_catalog_poisoned_worker` 四分支（触发 / 120s 冷却
+跳过 / respawn 成功 / 失败）补双面观测：进程内
+`pi_surface_metrics.record_catalog_heal`（计数 + 有界样本 +
+`catalog_heal_stats()`）与持久化审计（`catalog_heal_worker_missing /
+cooldown_skip / respawn / failed` 四 kind）。冷却纪律与失败诚实拒绝
+不变量不变（`tests/unit/test_pi_catalog_heal_observability.py`，5 例）。
+
+### 27.4 决策辅助采样账本与缓存键来源绑定（C 组）
+
+- **采样账本**：`pi_decision_observations`（有界 256 ring）在
+  `assist_map_request_intent` 逐观测记账（类别/候选集/触发原因码/状态/
+  置信/采纳/延迟/token）；评估入口
+  `scripts/pi_decision_assist_eval.py`（语料复用缺省评估测试，38 案两臂
+  → 19 观测：not_applicable×15 阴性对照、accepted×2、low_confidence×1、
+  unknown_choice×1，p95 30ms；**口径写死：本地回放精度，无线上采样**；
+  成本列 = 价格表本地估算，缺价 None）。观测面暴露于 pi-observability
+  端点 `decision_assist` 块（会话过滤）与面板（§27.5）。
+- **缓存键来源绑定（D5 碰撞根因修复）**：缓存命名空间升级为
+  `<agg16>-p<pin12>` 复合键 + 条目内 `SOURCE` 四元指纹
+  （pin/aggregator/lockfile/来源）；命中前校验 SOURCE 与当前 pin 实算
+  三元组，**键同来源异一律拒绝**；遗留 `<agg16>` 条目仅在 SOURCE pin
+  与当前 pin 一致时迁移复用，无 SOURCE 拒绝并给 typed 理由。manifest 新增
+  `model_data_source_pin` + `model_data_aggregator_sha256`。
+  `model_catalog_drift_check.py` 同步对账（复合键 pin 段 / source_pin
+  与 manifest pin 三方一致）。哨兵播种按目标 pin 复合键取数，跨 pin
+  一律 skip。回归：`tests/test_build_vendor_pi_script.py` 11 例（含
+  legacy 拒绝 / 匹配迁移 / 键同 pin 异拒绝 / 聚合器漂移拒绝）+
+  `tests/unit/test_model_catalog_drift_check.py` 11 例。
+  v1.10/v1.11/v1.12 三 pin 聚合器同键（`843110b7616ae3bb`）的碰撞自此
+  结构性闭合。
+- **egress 对齐（C4）**：v1.12.0 模型数据与 v1.11.0 全同（零新增条目）；
+  classifier/image 宿主消费面 pinning 覆盖不变量锁定
+  （`tests/unit/chat/test_pi_egress_model_catalog_alignment.py`，5 例：
+  池化 client 恒挂 pinning、决策传输 resolve 原点闭环、visual_judge
+  双通道 + legacy 通道挂点、聚合器 digest 全同断言）。
+
+### 27.5 观测面（C5）
+
+`GET /sessions/{id}/pi-observability` 新增三只读块（typed 降级，
+不产假值）：`decision_assist`（触发原因码/候选集/置信/采纳 + 进程合计
++ 延迟分位；成本引用 usage_summary 的带外入账，不重复计价）、
+`direct_call_surface`（deferred 直呼的宿主可见代理/拒绝/直调计数；note
+如实标注 vendor directCallError 应答不经宿主遥测）、`catalog_selfheal`
+（四分支计数 + 最近样本 + 会话过滤审计事件）。面板
+`pi-observability-panel.tsx` 同步渲染（有事实才出现；
+journey j101/j102 锁 UI 契约）。strict 清单按命令重生成
+（698 tools，constrained_sampling 644/644 = 100%）。

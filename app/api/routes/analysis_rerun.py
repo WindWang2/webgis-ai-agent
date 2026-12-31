@@ -226,7 +226,7 @@ async def analysis_rerun(
             spec = await mapspec_store.get_mapspec(req.session_id)
             layers = (spec or {}).get("layers") or []
             current = next(
-                (l for l in layers if isinstance(l, dict) and l.get("id") == req.target_layer_id),
+                (ly for ly in layers if isinstance(ly, dict) and ly.get("id") == req.target_layer_id),
                 None,
             )
             if current is None:

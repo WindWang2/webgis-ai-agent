@@ -157,3 +157,58 @@ def test_drift_script_is_tracked_not_swallowed_by_scripts_ignore():
     workflow = (REPO_ROOT / ".github" / "workflows" / "model-catalog-refresh.yml").read_text(
         encoding="utf-8")
     assert "python scripts/model_catalog_drift_check.py" in workflow
+
+
+# ── ADR-0366：复合缓存键与来源 pin 绑定对账 ─────────────────────────────────
+
+
+def _manifest_payload_composite(cache_key: str, *, source_pin: str | None = None) -> dict:
+    payload = _manifest_payload(cache_key)
+    if source_pin is not None:
+        payload["model_data_source_pin"] = source_pin
+    return payload
+
+
+def test_exit0_composite_key_with_matching_pin(tmp_path):
+    """复合键 <agg16>-p<pin12> 且 pin 段/source_pin 与 manifest pin 一致 → exit 0。"""
+    manifest_pin = "867444aa64f64a5dd69efe74a620530fa5fd37ea"
+    key = f"{BASELINE_KEY}-p{manifest_pin[:12]}"
+    manifest = _write_manifest(
+        tmp_path, _manifest_payload_composite(key, source_pin=manifest_pin))
+    done = _run(tmp_path, manifest, BASELINE_KEY)
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    assert "NO DRIFT" in done.stdout
+    assert done.github_output.read_text(encoding="utf-8") == "drifted=false\n"
+
+
+def test_exit2_composite_key_pin_segment_mismatch(tmp_path):
+    """复合键 pin 段 ≠ manifest pin → 来源失配 drift（exit 2）。"""
+    manifest_pin = "867444aa64f64a5dd69efe74a620530fa5fd37ea"
+    other_pin12 = "0" * 12
+    key = f"{BASELINE_KEY}-p{other_pin12}"
+    manifest = _write_manifest(
+        tmp_path, _manifest_payload_composite(key, source_pin=manifest_pin))
+    done = _run(tmp_path, manifest, BASELINE_KEY)
+    assert done.returncode == 2
+    assert "provenance mismatch" in done.stdout
+    assert done.github_output.read_text(encoding="utf-8") == "drifted=true\n"
+
+
+def test_exit2_composite_key_source_pin_mismatch(tmp_path):
+    """model_data_source_pin ≠ manifest pin → 来源失配 drift（exit 2）。"""
+    manifest_pin = "867444aa64f64a5dd69efe74a620530fa5fd37ea"
+    key = f"{BASELINE_KEY}-p{manifest_pin[:12]}"
+    manifest = _write_manifest(
+        tmp_path, _manifest_payload_composite(key, source_pin="1" * 40))
+    done = _run(tmp_path, manifest, BASELINE_KEY)
+    assert done.returncode == 2
+    assert "provenance mismatch" in done.stdout
+
+
+def test_exit0_legacy_key_still_accepted_with_note(tmp_path):
+    """遗留纯聚合器键（无 pin 段）→ 仍 exit 0，但注明复合键口径。"""
+    manifest = _write_manifest(tmp_path, _manifest_payload(BASELINE_KEY))
+    done = _run(tmp_path, manifest, BASELINE_KEY)
+    assert done.returncode == 0, done.stderr
+    assert "NO DRIFT" in done.stdout
+    assert "遗留纯聚合器键" in done.stdout

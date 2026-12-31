@@ -9,9 +9,7 @@
 - composite = 权重归一加权 ×100（0~100）；
 - top_candidates 非排除格、按分降序、最小间距压制（防连片占据名次）。
 """
-import json
 
-import pytest
 
 from app.lib.geo_analysis.suitability import suitability_overlay
 

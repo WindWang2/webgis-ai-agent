@@ -607,7 +607,12 @@
     "budgetDynamic": "Dynamic surface: {used} / {budget} chars (headroom {headroom})",
     "budgetEvicted": "Tier-2 evicted: {n} (e.g. {names})",
     "budgetDropped": "Dynamic dropped: {n} (e.g. {names})",
-    "budgetUnavailable": "Tool budget: unavailable (registry not injected)"
+    "budgetUnavailable": "Tool budget: unavailable (registry not injected)",
+    "runtimeAria": "Decision assist and runtime self-heal observability",
+    "decisionAssist": "Decision assist: {total} calls ({applied} applied), {session} in this session, p95 {p95}ms",
+    "decisionReasons": "Triggers: {reasons}",
+    "directCallSurface": "Direct-call surface: proxied {proxied} / direct {direct} / rejected {rejected} (vendor directCallError answers stay out of host telemetry)",
+    "catalogSelfheal": "Catalog self-heal: triggered {triggered} / respawned {respawned} / failed {failed} / cooldown-skipped {cooldown}"
   },
   "sources": {
     "label": "Session materials",

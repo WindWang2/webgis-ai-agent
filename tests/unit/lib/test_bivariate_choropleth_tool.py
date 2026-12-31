@@ -59,7 +59,6 @@ def test_rotate_palette_never_rewrites_bivariate_structural_colors():
     Set1——低对比误报驱动的色带轮换对位结构性色阵是语义全毁。
     与 visual_healer 修复同纪律：位阵色值不可按 ramp 轮换。"""
     from app.lib.cartography.selfheal_actions import build_presentation_commit
-    from app.lib.cartography.selfheal_actions import SelfHealActionSpec
     layer = {
         "id": "l1",
         "legend_spec": {

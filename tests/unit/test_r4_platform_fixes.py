@@ -31,7 +31,11 @@ import pytest
 # F160：SQLite 启动水位
 # ---------------------------------------------------------------------------
 
-EXPECTED_WATERMARK = "0129_notification_channel_config"
+# 集成收口（2026-12-31）：master 的 SQLite 水位随 #2573 迁移 0133 抬到
+# 0133_product_expression_audit，但本常量当时漏改（0129）→ 本测试在 master 红；
+# 对齐到实际水位。0134（pi_runtime_audit_events）刻意不抬 SQLite 水位
+# （无 ORM 模型、fresh create_all 开发库缺席时写入方诚实降级，见 0134 文件头）。
+EXPECTED_WATERMARK = "0133_product_expression_audit"
 
 #: 水位之上的修订给既有表补的列（迁移 → 表 → 列），逐项钉住，防止「水位上抬了
 #: 但某一列的 SQLite 分支其实是空操作」。
