@@ -276,3 +276,106 @@ def register_generated_files_tools(registry: ToolRegistry) -> None:
             "within_budget": total <= batch_svc.MAX_BATCH_TOTAL_BYTES,
             "hint": "实际收取走 REST POST /api/v1/files/batch-collection 或交付面板",
         }
+
+    @tool(
+        registry,
+        tier=2, domains=["dataset"], name="check_download_eligibility",
+        description=(
+            "查询生成文件的下载资格与保留语义（不铸票、不下载、不返回任何"
+            "凭据）：下载能力、阻断原因、物化证据等级（verified_outcome）与"
+            "逐权威保留/清理语义。实际下载由用户在面板/REST 完成。"
+            "\n返回：{status, file_id, downloadable, blockers, lifecycle,"
+            " verified_outcome, size_bytes, media_type, retention}"
+        ),
+        param_descriptions={
+            "file_id": "稳定 file id（list_generated_files 返回）",
+            "session_id": "georef 类文件的会话 hint（其他类型可省略）",
+        },
+        side_effect="pure",
+        network=False,
+        deterministic=False,
+        latency_class="fast",
+        memory_class="light",
+        result_size_policy="bounded",
+        scale_class="small",
+        tags=["生成文件", "下载资格", "保留语义", "文件管理"],
+        failure_modes=["not_found", "unauthorized", "invalid_id"],
+        capabilities=['generated_files_registry'],
+    )
+    async def check_download_eligibility_tool(
+        file_id: str,
+        session_id: Optional[str] = None,
+    ) -> dict:
+        from app.services.generated_files.detail import (
+            FileResolutionError,
+            resolve_file_detail,
+        )
+        from app.core.async_runner import get_thread_async_engine
+        from sqlalchemy.ext.asyncio import async_sessionmaker
+
+        origin_user, origin_token, _origin_session = _origin_context()
+        actor_user = {"user_id": origin_user} if origin_user else {"user_id": None}
+        factory = async_sessionmaker(bind=get_thread_async_engine(), expire_on_commit=False)
+        async with factory() as db:
+            try:
+                detail = await resolve_file_detail(
+                    db, str(file_id or ""), actor_user, origin_token,
+                    session_hint=session_id or _origin_session)
+            except FileResolutionError as exc:
+                return {"status": "error", "error_type": exc.reason.upper(),
+                        "error": "文件不存在或不可访问"}
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[generated-files-tool] eligibility failed: %s", exc)
+                return {"status": "error", "error_type": "UNAVAILABLE",
+                        "error": "资格查询暂不可用"}
+        blockers: list[str] = []
+        if not detail.capabilities.download:
+            blockers.append("download_capability_absent")
+        lifecycle_status = detail.lifecycle.status if detail.lifecycle else None
+        if lifecycle_status in ("pending", "verifying"):
+            blockers.append("not_ready")
+        elif lifecycle_status in ("expired", "superseded", "stale"):
+            blockers.append(f"lifecycle_{lifecycle_status}")
+        elif lifecycle_status in ("failed", "cancelled"):
+            blockers.append(f"terminal_{lifecycle_status}")
+        elif lifecycle_status in ("corrupt", "unavailable"):
+            blockers.append("bytes_missing")
+        retention = _retention_note(detail.source, detail.provenance.kind if detail.provenance else "")
+        evidence = detail.evidence
+        return {
+            "status": "success",
+            "file_id": detail.id,
+            "downloadable": bool(detail.capabilities.download) and not blockers,
+            "blockers": blockers,
+            "lifecycle": lifecycle_status,
+            "verified_outcome": evidence.verified_outcome if evidence else None,
+            "attestation": evidence.attestation if evidence else None,
+            "size_bytes": evidence.size_bytes if evidence else None,
+            "media_type": detail.media_type,
+            "retention": retention,
+            "hint": "实际下载由用户在交付面板或 REST 票据通道完成（本工具无凭据）",
+        }
+
+
+def _retention_note(source: Optional[str], provenance_kind: Optional[str]) -> dict:
+    """逐权威保留/清理语义（refs-only 披露；不新增 GC 通道）。"""
+    kind = str(provenance_kind or source or "").lower()
+    if kind == "batch":
+        return {
+            "policy": "batch_staging",
+            "note": "整包 staging 30min TTL + 容量帽 8；一次性兑换；未兑换包不入目录投影",
+        }
+    if kind in ("export", "atlas", "temporal"):
+        return {
+            "policy": "exports_dir",
+            "note": "exports 目录策略（owner sidecar）+ ledger 生命周期；expired/superseded 如实投影，字节被清→unavailable",
+        }
+    if kind == "delivery":
+        return {
+            "policy": "delivery_receipt",
+            "note": "receipt 生命周期 + staged 清理既有权威；stale→expired 如实投影",
+        }
+    return {
+        "policy": "authority_managed",
+        "note": "物理清理由既有权威执行（本工具面无删除/GC 通道）",
+    }

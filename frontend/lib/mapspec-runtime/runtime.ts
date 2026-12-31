@@ -209,6 +209,14 @@ export class MapSpecRuntime {
    * —— 值比对：簇窗终点中途变更（representation 键变 → recompile，无
    * source patch）也要重建源，否则 [旧终点, 新终点) 段簇 filter 恒空）。 */
   private appliedClusterMaxZoom = new Map<string, number>();
+  // #qa25（C2）：addLayer **抛错**的逐层账本（id → 摘要）——错误级 style-spec
+  // 失败不再只留字符串 lastError（会被下一个成功层抹掉）。成功挂载即除名。
+  // 经 getLayerAddFailures() 读取（公共 API，单测锁定）。口径边界：MapLibre
+  // 对校验失败的层（如未知 type）静默 return 不抛错，**不进此账本**——那
+  // 条路径的物化真值由 runtime-evidence 的 materialization 块以
+  // map.getLayer(id) 实测捕获（not_in_style），帧侧由 frame-viewport 的
+  // 期望层差集门捕获。
+  private layerAddFailures = new Map<string, string>();
   /** v1.6：主层 id → 表达子层 id 列表（removeLayerSafe 级联清理）。 */
   private repSublayersByLayer = new Map<string, string[]>();
 
@@ -428,6 +436,8 @@ export class MapSpecRuntime {
     // 一次多余源重建 —— 与既有索引清理同款纪律）。
     this.repSublayersByLayer.clear();
     this.appliedClusterMaxZoom.clear();
+    // #qa25（C2）：style wipe 后旧失败账本作废（下一次 reconcile 重记）。
+    this.layerAddFailures.clear();
     renderer.clearStyleLayerIds(this.map);
     // FE-P3-5: a base-style change wipes every source WITHOUT going through
     // removeSourceSafe — prune the inline-GeoJSON registry so the viewport
@@ -1150,6 +1160,21 @@ export class MapSpecRuntime {
     return this.appliedSpec;
   }
 
+  /**
+   * #qa25（C2/C1）：addLayer 逐层失败账本（有界快照；id → 错误摘要）。
+   * 观察层（runtime-evidence 物化对账）与宿主据此获得 typed 缺层原因，
+   * 不再静默无渲染。成功重挂载即除名；dispose 后为空。
+   */
+  getLayerAddFailures(): Record<string, string> {
+    const out: Record<string, string> = {};
+    let n = 0;
+    for (const [id, detail] of this.layerAddFailures) {
+      if (n++ >= 32) break; // 有界：观察面上限 32 条
+      out[id] = detail;
+    }
+    return out;
+  }
+
   /** Last bounded reconciliation failure, for structured runtime evidence. */
   getLastError(): string | null {
     return this.lastError;
@@ -1585,6 +1610,8 @@ export class MapSpecRuntime {
         this.removeLayerSafe(layer.id);
       }
       this.map.addLayer(def);
+      // #qa25（C2）：成功挂载即除名（重试恢复路径的失败记录不残留）。
+      this.layerAddFailures.delete(layer.id);
       // #462: keep the layer→source index + renderer id-order registry exact.
       this.layerSourceIndex.set(layer.id, layer.source);
       renderer.noteStyleLayerAdded(this.map, layer.id);
@@ -1651,6 +1678,9 @@ export class MapSpecRuntime {
       // #1008：addLayer 失败的裸 console.warn（泄漏内部层 id）→ devOnly，
       // 与同文件 reconcileAsync 的门禁一致。
       devOnly.warn(`[MapSpecRuntime] addLayer failed for ${layer.id}:`, err);
+      // #qa25（C2）：吞错治理——失败入逐层账本（typed 物化对账消费），
+      // 不再只是一个会被下一次成功抹掉的字符串 lastError。
+      this.layerAddFailures.set(layer.id, String(err).slice(0, 200));
       this.lastError = `add_layer_failed:${layer.id}`;
     }
 

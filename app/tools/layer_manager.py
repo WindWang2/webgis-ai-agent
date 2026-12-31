@@ -359,6 +359,21 @@ def register_layer_management_tools(registry: ToolRegistry):
         command_show_ids = resolved + [
             cid for cid in companion_ids if cid not in resolved
         ]
+        # #2570 产品决策 4：设计方案候选浮层 finalize 后自闭合（best-effort，
+        # 失败不阻断收口 —— 闭合状态如实进 result.design_overlay_closure）。
+        design_overlay_closure: dict = {"closed": False, "reason": "skipped"}
+        if batch.committed and not batch.is_error:
+            try:
+                from app.lib.cartography.design_candidates import (
+                    close_design_candidates_overlay,
+                )
+                design_overlay_closure = await close_design_candidates_overlay(
+                    session_id, actor="finalize_display",
+                    reason="finalize_display_self_close")
+            except Exception as exc:  # noqa: BLE001 — 自闭合不阻断收口
+                design_overlay_closure = {
+                    "closed": False, "reason": f"overlay_close_error: {exc}"[:120],
+                }
         result = {
             "success": not batch.is_error,
             "command": "FINALIZE_DISPLAY",
@@ -383,6 +398,8 @@ def register_layer_management_tools(registry: ToolRegistry):
                 "batch_committed": batch.committed,
                 "verification": "frontend_runtime",
             },
+            # #2570 产品决策 4：候选浮层闭合收据（closed=True = 面板已摘除）
+            "design_overlay_closure": design_overlay_closure,
             "message": message,
         }
         # 显式交付指引：章节契约里仍有未交付的地图出版格式（用户点名

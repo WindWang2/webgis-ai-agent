@@ -69,6 +69,7 @@ class TemplateSelector:
         recipe_id: str,
         profile: Optional[Dict[str, Any]] = None,
         preferred_template_ids: Optional[Set[str]] = None,
+        data_semantics: str = "",
     ) -> ProductTemplateSelection:
         candidates = self.catalog.find_product_candidates(recipe_id)
         if not candidates:
@@ -78,14 +79,25 @@ class TemplateSelector:
             )
 
         from app.lib.cartography.model_library import get_map_model_registry
+        from app.services.gis_harness.product_templates import (
+            template_primary_conflict,
+        )
         models = get_map_model_registry()
         profile_geom = _dominant_geometry(profile)
 
         scored: List[ScoredCandidate] = []
+        excluded: List[Dict[str, str]] = []
         for tpl in candidates:
             score = 0
             reasons: List[str] = []
             if tpl.deprecated:
+                continue
+            # #2570 产品决策 1：数据语义 × 主表达硬排除（categorical 数据
+            # 禁 density 主表达——排除进证据，不是静默跳过）。
+            conflict = template_primary_conflict(tpl, data_semantics) \
+                if data_semantics else None
+            if conflict:
+                excluded.append({"template_id": tpl.id, "reason": conflict})
                 continue
             # subject 亲和（#719 语义）
             subject = intent.subject.category
@@ -137,26 +149,33 @@ class TemplateSelector:
                 template_id=tpl.id, score=score, reasons=reasons[:_MAX_REASONS]))
 
         if not scored:
+            decision: Dict[str, Any] = {"reason": "all_candidates_deprecated"}
+            if excluded:
+                decision["excluded_data_semantics"] = excluded
+                decision["reason"] = "all_candidates_data_semantics_excluded"
             return ProductTemplateSelection(
                 status="none",
-                decision={"reason": "all_candidates_deprecated"},
+                decision=decision,
             )
         # 稳定排序：score 降序，id 升序 tie-break
         scored.sort(key=lambda c: (-c.score, c.template_id))
         chosen = scored[0]
+        decision = {
+            "reason": "; ".join(chosen.reasons),
+            "rejected": [
+                {"template_id": c.template_id,
+                 "reason": "; ".join(c.reasons),
+                 "score": c.score}
+                for c in scored[1:3]
+            ],
+        }
+        if excluded:
+            decision["excluded_data_semantics"] = excluded
         return ProductTemplateSelection(
             status="selected",
             template_id=chosen.template_id,
             candidates=scored[:_MAX_CANDIDATES],
-            decision={
-                "reason": "; ".join(chosen.reasons),
-                "rejected": [
-                    {"template_id": c.template_id,
-                     "reason": "; ".join(c.reasons),
-                     "score": c.score}
-                    for c in scored[1:3]
-                ],
-            },
+            decision=decision,
         )
 
     # ── 样式模板选择（layer role 的 style 候选，进 evidence）──────────

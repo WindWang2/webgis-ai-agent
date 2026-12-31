@@ -1,7 +1,9 @@
 """0134: Pi 运行时审计事件表（catalog 自愈 / 回合预算终态的可持久化审计面）。
 
 Revision ID: 0134_pi_runtime_audit_events
-Revises: 0131_workflow_schedule_run_running_status
+Revises: 0133_product_expression_audit
+（集成收口：原 down=0131_workflow_schedule_run_running_status；合并 #2573 的
+0133 后按迁移协议「合并时重挂到彼时链头」口径改挂 0133，保持单头。）
 
 GOAL-20261230-P 组 B（ADR-0366）：catalog 中毒自愈（PR #2568 引入的一次性
 respawn + 120s cooldown）与回合预算终态（300s 整轮预算耗尽 / stall / 空正文
@@ -29,7 +31,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = "0134_pi_runtime_audit_events"
-down_revision: Union[str, Sequence[str], None] = "0131_workflow_schedule_run_running_status"
+down_revision: Union[str, Sequence[str], None] = "0133_product_expression_audit"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

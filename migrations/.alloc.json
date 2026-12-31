@@ -137,6 +137,9 @@
     "fix/r6-p3-conc-followup-20261228": [
       "0131"
     ],
+    "zcode/a-20261230-b2494b95b": [
+      "0133"
+    ],
     "zcode/p-20261230-b2494b95b": [
       "0134"
     ]
@@ -304,10 +307,15 @@
       "revision": "0131_workflow_schedule_run_running_status",
       "down_revision": "0129_notification_channel_config"
     },
+    "0133": {
+      "branch": "zcode/a-20261230-b2494b95b",
+      "revision": "0133_product_expression_audit",
+      "down_revision": "0131_workflow_schedule_run_running_status"
+    },
     "0134": {
       "branch": "zcode/p-20261230-b2494b95b",
       "revision": "0134_pi_runtime_audit_events",
-      "down_revision": "0131_workflow_schedule_run_running_status"
+      "down_revision": "0133_product_expression_audit"
     }
   }
 }

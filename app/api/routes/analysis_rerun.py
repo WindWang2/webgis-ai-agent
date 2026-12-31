@@ -52,6 +52,37 @@ class AnalysisRerunRequest(BaseModel):
     target_layer_id: Optional[str] = Field(default=None, max_length=256)
 
 
+def _tool_param_names(registry: Any, tool: str) -> frozenset:
+    """工具 schema 的契约参数名（OpenAI properties 面）。
+
+    schema 缺席 → 空集（调用方跳过校验——无声明即无失配可断言）。
+    """
+    try:
+        for schema in registry.get_schemas():
+            fn = schema.get("function") if isinstance(schema, dict) else None
+            if not isinstance(fn, dict) or fn.get("name") != tool:
+                continue
+            props = (fn.get("parameters") or {}).get("properties") or {}
+            if isinstance(props, dict):
+                return frozenset(props.keys())
+            return frozenset()
+    except Exception:  # noqa: BLE001 — 校验面故障不阻断重算（fail-open）
+        return frozenset()
+    return frozenset()
+
+
+def _unknown_argument_names(
+    registry: Any, tool: str, arguments: Dict[str, Any],
+) -> set:
+    """arguments 键 ∉ 工具 schema 参数名 → 未知键集（schema 缺席 → 空集）。"""
+    valid = _tool_param_names(registry, tool)
+    if not valid:
+        return set()
+    if not isinstance(arguments, dict):
+        return set()
+    return {str(k) for k in arguments.keys() if str(k) not in valid}
+
+
 def _extract_geojson_payload(result: Any) -> tuple:
     """从重算工具结果提取可写回的 geojson 载荷。
 
@@ -138,6 +169,26 @@ async def analysis_rerun(
         raise HTTPException(
             status_code=403,
             detail=f"工具 {req.tool} tier={tier} 属破坏/RCE 档，交互重算通道永不放行",
+        )
+    # #qa25（C3/A5 参数名铁律）：baseArgsJson 键 × 工具 schema 参数名交叉
+    # 校验——失配 typed 422 + 有效参数名清单（可操作），不再静默无渲染
+    # （QA-25 case12 r6 死渲实证）。schema 缺席（无 properties 面）不校验。
+    _unknown_args = _unknown_argument_names(registry, req.tool, req.arguments)
+    if _unknown_args:
+        _valid = _tool_param_names(registry, req.tool)
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "UNKNOWN_ARGUMENT_NAMES",
+                "tool": req.tool,
+                "unknown": sorted(_unknown_args)[:16],
+                "valid_parameters": sorted(_valid)[:32],
+                "message": (
+                    f"参数名 {'、'.join(sorted(_unknown_args)[:4])} 不在工具"
+                    f" {req.tool} 的契约参数中——重算参数必须使用工具 schema"
+                    " 原名（见 valid_parameters），失配即渲染死绑定。"
+                ),
+            },
         )
 
     await authorize_and_audit_tool_execution(

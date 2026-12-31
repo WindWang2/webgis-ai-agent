@@ -3,6 +3,8 @@
  * context loss 代际重建、卸载清理（runtime dispose + 注册释放）。
  */
 /* eslint-disable @typescript-eslint/no-require-imports -- vi.mock hoist 纪律 */
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { render, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { FrameViewport, type FrameViewportHandle } from './frame-viewport';
@@ -70,6 +72,25 @@ function mount() {
   return { handleRef, onMountedFact, ...utils };
 }
 
+function mountWith(layered: MapSpec) {
+  const handleRef: { current: FrameViewportHandle | null } = { current: null };
+  const onMountedFact = vi.fn();
+  render(
+    <FrameViewport
+      ref={(h: FrameViewportHandle | null) => { handleRef.current = h; }}
+      frameId="fp-1"
+      effectiveSpec={layered}
+      onMountedFact={onMountedFact}
+      onCameraDraft={vi.fn()}
+      mapStyle={{ version: 8, sources: {}, layers: [] }}
+      initialCamera={cam}
+      desiredSpecRevision={3}
+      desiredDataRevision={7}
+    />,
+  );
+  return { handleRef, onMountedFact };
+}
+
 beforeEach(() => {
   mapInstanceRegistry.resetForTest();
   const map = makeMockMaplibreMap();
@@ -127,6 +148,95 @@ describe('FrameViewport 生命周期（P4）', () => {
     expect(cap).toBeNull();
     rmg.map = saved;
     unmount();
+  });
+
+  it('#2569（B5）：物化实测——addLayer 失败的层 → materialization_incomplete，不回填 desired', async () => {
+    const layeredSpec = {
+      ...spec,
+      layers: [
+        { id: 'layer-good', type: 'circle', source: 's0' },
+        { id: 'layer-bad', type: 'circle', source: 's0' },
+      ],
+    } as unknown as MapSpec;
+    // 注入：layer-bad 的 addLayer 抛 style-spec 错误（runtime 捕获 → lastError）。
+    const map = rmg.map!;
+    const orig = map.addLayer.getMockImplementation();
+    map.addLayer.mockImplementation((def: { id?: string }, beforeId?: string | null) => {
+      if (def?.id === 'layer-bad') throw new Error('style-spec: invalid layer');
+      return orig?.(def as never, beforeId as never);
+    });
+    const { handleRef, onMountedFact } = mountWith(layeredSpec);
+    await waitFor(() => {
+      expect(onMountedFact).toHaveBeenCalled();
+    });
+    const facts = onMountedFact.mock.calls.map((c) => c[0] as { errorCode: string | null; errorMessage?: string; resolvedSpecRevision?: number });
+    const last = facts[facts.length - 1];
+    expect(last.errorCode).toBe('materialization_incomplete');
+    expect(String(last.errorMessage)).toContain('add_layer_failed:layer-bad');
+    // resolved 事实上报为 -1（未落定），而非回填 desired。
+    expect(last.resolvedSpecRevision).toBe(-1);
+    // 物化差集走逐层 getLayer（#462：组件内零 getStyle 深克隆——源码级
+    // 不变式由 no-getstyle-in-frame-viewport 测试钉住）。
+    expect(map.getLayer.mock.calls.some(([id]) => id === 'layer-bad')).toBe(true);
+    void handleRef;
+  });
+
+  it('#2569（B5）：MapLibre 静默拒绝的层（addLayer 不 throw、层不入样式）→ 仍 materialization_incomplete', async () => {
+    // MapLibre Style.addLayer 对非法层经 style-spec 校验 fire ErrorEvent 后
+    // **静默 return**（不 throw）—— runtime 不进 catch、lastError 为空、
+    // applied spec 照常推进。实测真值须以真实地图样式（getStyle）为差集
+    // 基准，而非 runtime 的 applied 账本；否则这类层被判成已物化（假 live）。
+    const layeredSpec = {
+      ...spec,
+      layers: [
+        { id: 'layer-good', type: 'circle', source: 's0' },
+        { id: 'layer-bad', type: 'definitely-not-a-type', source: 's0' },
+      ],
+    } as unknown as MapSpec;
+    const map = rmg.map!;
+    const orig = map.addLayer.getMockImplementation();
+    map.addLayer.mockImplementation((def: { id?: string }, beforeId?: string | null) => {
+      if (def?.id === 'layer-bad') return; // 静默拒绝：不 throw、不入样式
+      return orig?.(def as never, beforeId as never);
+    });
+    const { onMountedFact } = mountWith(layeredSpec);
+    await waitFor(() => {
+      expect(onMountedFact).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      const facts = onMountedFact.mock.calls.map((c) => c[0] as { errorCode: string | null; errorMessage?: string; resolvedSpecRevision?: number });
+      const last = facts[facts.length - 1];
+      expect(last.errorCode).toBe('materialization_incomplete');
+    });
+    const facts = onMountedFact.mock.calls.map((c) => c[0] as { errorCode: string | null; errorMessage?: string; resolvedSpecRevision?: number });
+    const last = facts[facts.length - 1];
+    expect(String(last.errorMessage)).toContain('missing_layers=layer-bad');
+    // 不回填 desired：resolved 保持 -1（未落定），徽标不冒充 live r{desired}。
+    expect(last.resolvedSpecRevision).toBe(-1);
+    // 好层仍在真实地图上（静默拒绝只影响坏层）——测试侧读样式做核对。
+    expect(map.getLayer('layer-good')).not.toBeNull();
+    expect(map.getLayer('layer-bad')).toBeNull();
+    expect(map.getLayer.mock.calls.some(([id]) => id === 'layer-bad')).toBe(true);
+  });
+
+  it('#462：FrameViewport 源码内零 getStyle() 调用（per-reconcile 热路径不深克隆样式）', async () => {
+    // 源码级不变式：#462 明确禁止在 per-reconcile 热路径调 map.getStyle()
+    // （深克隆整份样式，50-100 表达式子层时毫秒级）。物化差集必须走 O(1)
+    // 的 map.getLayer(id)。注释行不计。
+    const code = await readFile(path.resolve(import.meta.dirname, 'frame-viewport.tsx'), 'utf8');
+    const codeLines = code.split('\n').filter((l) => !l.trim().startsWith('//'));
+    expect(codeLines.some((l) => /\.getStyle\s*\(/.test(l))).toBe(false);
+    expect(codeLines.some((l) => /map\.getLayer\(/.test(l))).toBe(true);
+  });
+
+  it('#2569（B4b）：requestReconcile 重跑 reconcile（已活帧激活点击的收敛通路）', async () => {
+    const { handleRef, onMountedFact } = mount();
+    await waitFor(() => expect(onMountedFact).toHaveBeenCalled());
+    const callsBefore = onMountedFact.mock.calls.length;
+    await act(async () => {
+      handleRef.current?.requestReconcile();
+    });
+    await waitFor(() => expect(onMountedFact.mock.calls.length).toBeGreaterThan(callsBefore));
   });
 
   it('webglcontextlost（canvas 有 addEventListener 时）→ 代际重建 + 事实上报', async () => {

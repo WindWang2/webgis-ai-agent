@@ -281,3 +281,38 @@ def test_websocket_transport_log_redacts_query_without_changing_status():
                                ('127.0.0.1:5000', '/ws/map?session_id=private&token=secret'), None)
     assert TransportQueryFilter().filter(record)
     assert record.getMessage() == '127.0.0.1:5000 - "WebSocket /ws/map" [accepted]'
+
+
+def test_download_ticket_sig_never_reaches_access_log():
+    """#qa25（E5）：/files/download 票据兑换的 sig/exp/binding query 在
+    uvicorn.access 日志中被整段剥除——票据 query 零日志泄漏（ADR-0365）。"""
+    from app.core.logging_config import TransportQueryFilter
+
+    record = logging.LogRecord(
+        'uvicorn.access', logging.INFO, __file__, 0,
+        '%s - "%s %s HTTP/%s" %d',
+        ('127.0.0.1:5000', 'GET',
+         '/api/v1/files/download?file_id=ref%3Aexport%2Fx.png'
+         '&binding=u%3A42&exp=9999999999&sig=SECRET-SIG&v=abc', '1.1', 200),
+        None)
+    assert TransportQueryFilter().filter(record)
+    rendered = record.getMessage()
+    assert 'SECRET-SIG' not in rendered
+    assert 'sig=' not in rendered
+    assert '/api/v1/files/download' in rendered  # path 保留（排障可用）
+
+
+def test_batch_download_ticket_query_also_redacted():
+    """整包一次性兑换的 query（含 sig 与 archive 名）同样剥除。"""
+    from app.core.logging_config import TransportQueryFilter
+
+    record = logging.LogRecord(
+        'uvicorn.access', logging.INFO, __file__, 0,
+        '%s - "%s %s HTTP/%s" %d',
+        ('10.0.0.8:5000', 'GET',
+         '/api/v1/files/batch-download?file_id=batch_x.zip&binding=s%3Aab%3As1&exp=1&sig=TICKET-SIG', '1.1', 206),
+        None)
+    assert TransportQueryFilter().filter(record)
+    rendered = record.getMessage()
+    assert 'TICKET-SIG' not in rendered
+    assert 'binding' not in rendered

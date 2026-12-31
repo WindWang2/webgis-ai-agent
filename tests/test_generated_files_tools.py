@@ -170,3 +170,96 @@ def tmp_export_path():
     import tempfile
 
     return tempfile.gettempdir()
+
+
+async def test_check_download_eligibility_dispatch_is_refs_only(tool_env, monkeypatch):
+    """返回值层契约（真实 dispatch）：精确键集 + 零凭据面。
+
+    输入 detail 故意携带 download_url（含 sig）/path/sha256 等敏感字段
+    （证明工具不透传），输出必须是封闭的 refs-only 形状。
+    """
+    import json as _json
+    from app.schemas.generated_files_schema import (
+        FileCapabilities, FileEvidence, FileLifecycle, FileProvenance,
+        GeneratedFileDetail,
+    )
+    registry, _engine = tool_env
+    detail = GeneratedFileDetail(
+        id="delivery:71:city-71.csv", name="city-71.csv", format="csv",
+        source="delivery", media_type="text/csv",
+        download_url="/api/v1/data-delivery/jobs/71/download?member=x&sig=SECRET",
+        path="/srv/exports/secret/abs/path.csv",
+        lifecycle=FileLifecycle(status="ready"),
+        evidence=FileEvidence(attestation="producer_receipt", size_bytes=48 * 1024 * 1024,
+                              sha256="a" * 64, verified_outcome="match"),
+        capabilities=FileCapabilities(download=True, range_requests=True, native_ticket=True),
+        provenance=FileProvenance(kind="delivery", authority_id="71"),
+    )
+    import app.core.async_runner as async_runner_mod
+    import app.services.generated_files.detail as detail_mod
+
+    async def _fake_resolve(db, file_id, actor, token, session_hint=None):
+        return detail
+
+    monkeypatch.setattr(detail_mod, "resolve_file_detail", _fake_resolve)
+    # 工具在调用点惰性导入 get_thread_async_engine —— patch 源模块。
+    monkeypatch.setattr(async_runner_mod, "get_thread_async_engine", lambda: _engine)
+    result = await registry.dispatch(
+        "check_download_eligibility", {"file_id": "delivery:71:city-71.csv"},
+    )
+    assert result["status"] == "success"
+    # 精确键集（封闭形状，非"不含黑名单"——新增键须显式审过）。
+    assert set(result.keys()) == {
+        "status", "file_id", "downloadable", "blockers", "lifecycle",
+        "verified_outcome", "attestation", "size_bytes", "media_type",
+        "retention", "hint",
+    }
+    assert result["downloadable"] is True
+    assert result["blockers"] == []
+    assert result["lifecycle"] == "ready"
+    assert result["verified_outcome"] == "match"
+    assert result["attestation"] == "producer_receipt"
+    assert result["file_id"] == "delivery:71:city-71.csv"
+    # 零凭据面：整份序列化里不得出现 url/票据 sig/服务器路径/摘要字节。
+    blob = _json.dumps(result, ensure_ascii=False).lower()
+    for forbidden in ("download_url", "ticket_url", "sig=", "secret",
+                      "/srv/", "/api/v1/data-delivery", "a" * 64):
+        assert forbidden not in blob, forbidden
+
+
+class TestCheckDownloadEligibilityTool:
+    """#qa25（F4）：refs-only 下载资格与保留语义查询——不返回 URL/票据/
+    路径/字节；阻断原因 typed；逐权威保留语义披露。"""
+
+    def _register(self):
+        from app.tools.generated_files_tools import register_generated_files_tools
+        from app.tools.registry import ToolRegistry
+
+        reg = ToolRegistry()
+        register_generated_files_tools(reg)
+        return reg
+
+    def test_tool_registered_and_schema_has_no_credential_surface(self):
+        reg = self._register()
+        assert reg.has("check_download_eligibility")
+        schemas = {s.get("function", {}).get("name"): s
+                   for s in reg.get_schemas()}
+        schema = schemas["check_download_eligibility"]
+        params = schema["function"].get("parameters", {})
+        # 入参面封闭：properties 只含 file_id（零 url/ticket/path/bytes 入参；
+        # schema 生成器只列必填项，可选 session_id hint 经 param_descriptions
+        # 披露——registry.get_schemas 不投影它，此处只钉必填面）。
+        assert set(params.get("properties", {}).keys()) == {"file_id"}
+        assert params.get("required") == ["file_id"]
+        desc = schema["function"].get("description", "").lower()
+        # 描述明示无凭据语义（不铸票/不下载/不返回凭据）。
+        assert "不返回任何" in desc and "凭据" in desc
+
+    def test_retention_note_per_authority(self):
+        from app.tools.generated_files_tools import _retention_note
+
+        assert _retention_note(None, "batch")["policy"] == "batch_staging"
+        assert "30min" in _retention_note(None, "batch")["note"]
+        assert _retention_note("export", None)["policy"] == "exports_dir"
+        assert _retention_note("delivery", None)["policy"] == "delivery_receipt"
+        assert _retention_note(None, None)["policy"] == "authority_managed"

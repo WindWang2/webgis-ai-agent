@@ -8,12 +8,16 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 
 vi.mock('@/lib/api/transport', () => {
+  // 与真实 ApiError 签名对齐 (status, statusText, body)——typecheck 下
+  // 测试内 new ApiError(...) 与真实构造函数同形。
   class ApiError extends Error {
     status: number;
+    statusText: string;
     body: unknown;
-    constructor(status: number, body: unknown) {
-      super(`API ${status}`);
+    constructor(status: number, statusText: string, body?: unknown) {
+      super(`API ${status}${statusText ? ` ${statusText}` : ''}`);
       this.status = status;
+      this.statusText = statusText;
       this.body = body;
     }
   }
@@ -103,6 +107,28 @@ describe('param_slider renderer', () => {
     fireEvent.change(input, { target: { value: '800' } });
     fireEvent.pointerUp(input);
     await waitFor(() => expect(screen.getByTestId('param-slider-status').textContent).toContain('eps out of range'));
+  });
+
+
+  it('#qa25（C3）：422 UNKNOWN_ARGUMENT_NAMES → 可操作披露（有效参数名清单）', async () => {
+    const { ApiError } = await import('@/lib/api/transport');
+    (apiFetch as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(
+      new ApiError(422, 'Unprocessable Entity', { detail: {
+        code: 'UNKNOWN_ARGUMENT_NAMES',
+        message: '参数名 radius_m 不在工具 spatial_cluster 的契约参数中',
+        unknown: ['radius_m'],
+        valid_parameters: ['eps_m', 'min_pts'],
+      } }));
+    render(<>{renderComponent(sliderComponent(VALID_OPTIONS), {} as never)}</>);
+    const input = screen.getByTestId('param-slider-input');
+    fireEvent.change(input, { target: { value: '800' } });
+    fireEvent.pointerUp(input);
+    await waitFor(() => {
+      const text = screen.getByTestId('param-slider-status').textContent ?? '';
+      expect(text).toContain('radius_m');
+      expect(text).toContain('eps_m');
+      expect(text).toContain('min_pts');
+    });
   });
 
   it('no session shows disclosure instead of POSTing', async () => {
