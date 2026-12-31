@@ -136,6 +136,9 @@
     ],
     "fix/r6-p3-conc-followup-20261228": [
       "0131"
+    ],
+    "zcode/a-20261230-b2494b95b": [
+      "0133"
     ]
   },
   "legacy_merged": {
@@ -300,6 +303,11 @@
       "branch": "fix/r6-p3-conc-followup-20261228",
       "revision": "0131_workflow_schedule_run_running_status",
       "down_revision": "0129_notification_channel_config"
+    },
+    "0133": {
+      "branch": "zcode/a-20261230-b2494b95b",
+      "revision": "0133_product_expression_audit",
+      "down_revision": "0131_workflow_schedule_run_running_status"
     }
   }
 }

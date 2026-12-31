@@ -80,6 +80,10 @@ GLOSSARY_SECTION_ADRS = {
     # 2026-12-22 P4 新增 section（ADR-0361：通知渠道扩展——适配层/三家 IM/
     # 邮件摘要/重试链行自愈；标题已按 docs/adr/0361 核验）。
     "Workflow notification channels": "0361",
+    # 2026-12-31 A 波新增 section（标题已按 docs/adr/0364、0365 核验：
+    # #qa25 产品通道 user-wins 与帧渲染闭环 / 生成文件交付全链路闭合）。
+    "QA25 product channel user-wins": "0364",
+    "Generated files delivery closure": "0365",
     "Workflow Runtime v6": "0341",
     # 8a9ade987（#2458）新增 section 进位；2026-12-19 P5 实测合并波次漏更
     # 后补入（标题已按 docs/adr/0346 核验：色带编辑器 + 审批会签/委派）。

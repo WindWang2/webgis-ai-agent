@@ -10,7 +10,7 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, model_validator
 
@@ -253,6 +253,113 @@ SEED_PRODUCT_TEMPLATES: List[MapProductTemplate] = [
 ]
 
 
+# ── #2570 产品决策 1：数据语义 × 主表达兼容矩阵 ─────────────────────
+# categorical（簇 id / 分类属性）与 density（热力/密度面）语义互斥：
+# 密度面把离散身份搅拌成连续强度，簇分色专题被热斑淹没（QA-25 case12
+# 五轮实证——用户聚类专题 100% 被平台自主 heatmap 主表达覆盖）。矩阵
+# 裁决点：模板选择（TemplateSelector）与模板→图层授权（tool_map_product
+# need_heatmap）。未知语义不裁决（保守：既有行为零变化）。
+DATA_SEMANTIC_CATEGORICAL = "categorical"
+DATA_SEMANTIC_CONTINUOUS_DENSITY = "continuous_density"
+
+# 密度族表达模型（主表达=这些模型 ⇒ 消费连续强度语义）
+_DENSITY_EXPRESSION_MODELS = frozenset({
+    "visual_heatmap", "heatmap", "hotspot_overlay", "kde_contours",
+})
+# 离散身份族表达模型（categorical 语义的正例表达）
+_CLUSTER_EXPRESSION_MODELS = frozenset({
+    "point_cluster", "categorical_thematic", "simple_point_map",
+    "proportional_symbol", "point_overlay",
+})
+
+
+def data_semantics_conflict(
+    cartography: str, data_semantics: str,
+) -> Optional[str]:
+    """主表达模型 × 数据语义兼容裁决（纯函数）。
+
+    返回冲突原因（不兼容）或 None（兼容 / 语义未知不裁决）。
+    正例锚点：categorical × 密度 → 冲突；categorical × 簇/点族 → 兼容；
+    continuous_density × 密度 → 兼容（确需密度时 density 主表达合法）。
+    """
+    sem = str(data_semantics or "").strip().lower()
+    cart = str(cartography or "").strip().lower()
+    if not sem or not cart:
+        return None
+    if sem == DATA_SEMANTIC_CATEGORICAL and cart in _DENSITY_EXPRESSION_MODELS:
+        return f"categorical_data_with_density_expression:{cart}"
+    return None
+
+
+def template_primary_conflict(
+    template: "MapProductTemplate", data_semantics: str,
+) -> Optional[str]:
+    """模板 primary 角色与数据语义的冲突原因（无 primary / 兼容 → None）。"""
+    primary = next(
+        (r for r in template.layer_roles if r.role == "primary"), None)
+    if primary is None:
+        return None
+    return data_semantics_conflict(primary.resolved_map_model, data_semantics)
+
+
+def data_semantics_from_query(query: str) -> str:
+    """确定性语义信号：query 显式点名聚类/分类 → categorical；显式点名
+    密度/热力 → continuous_density；都没有 → ""（不裁决）。
+
+    只认用户显式措辞（user-wins by construction），不做隐式推断。
+    """
+    text = str(query or "").lower()
+    if not text:
+        return ""
+    categorical_markers = (
+        "聚类", "簇", "分类", "cluster", "dbscan", "kmeans", "聚类专题",
+    )
+    density_markers = ("密度", "热力", "热点", "heatmap", "kde", "density")
+    is_categorical = any(m in text for m in categorical_markers)
+    is_density = any(m in text for m in density_markers)
+    # 双信号（如「聚类密度对比」）→ categorical 优先：密度词此时描述的
+    # 是分析视角，产品身份以离散/连续语义中更特异的 categorical 为准。
+    if is_categorical:
+        return DATA_SEMANTIC_CATEGORICAL
+    if is_density:
+        return DATA_SEMANTIC_CONTINUOUS_DENSITY
+    return ""
+
+
+# #2570 产品决策 2：optional_analysis 中须显式 opt-in 的密度分析能力。
+# preferred_analysis（密度身份配方 point_density）不受此门约束。
+DENSITY_OPT_IN_CAPABILITIES = frozenset({"kde_density", "hotspot"})
+
+
+def split_optional_analysis(
+    optional: Sequence[str], query: str, *, present: Sequence[str] = (),
+) -> Tuple[List[str], List[Dict[str, str]]]:
+    """opt-in 门：optional_analysis 按 query 显式密度语义分流。
+
+    返回 (admitted, skipped)：admitted 为可注入的能力；skipped 为被门拦下
+    的 ``{"capability", "reason"}`` 审计行（不静默）。已在 ``present``
+    （preferred_analysis 已含）的能力既不重复注入也不计跳过。preferred_
+    analysis 不经此门。
+    """
+    opt_in = data_semantics_from_query(query) == DATA_SEMANTIC_CONTINUOUS_DENSITY
+    already = set(present)
+    admitted: List[str] = []
+    skipped: List[Dict[str, str]] = []
+    for extra in optional:
+        if extra in already:
+            continue
+        if extra in DENSITY_OPT_IN_CAPABILITIES and not opt_in:
+            skipped.append({
+                "capability": str(extra),
+                "reason": "density_analysis_opt_in_not_requested",
+            })
+            continue
+        admitted.append(extra)
+        # 与原 `if extra not in capabilities` 同义：optional 内重复项只注入一次。
+        already.add(extra)
+    return admitted, skipped
+
+
 # legend_spec.type → chrome 组件。classified/graduated 必须挂离散 legend
 # （colorbar 拒收 graduated → 空图例）；heatmap/continuous 只挂 colorbar，
 # 除非绑定了分级层（#1389 C02/C06）。
@@ -362,4 +469,11 @@ __all__ = [
     "ProductTemplateRegistry",
     "get_product_template_registry",
     "chrome_for_legend_type",
+    "DATA_SEMANTIC_CATEGORICAL",
+    "DATA_SEMANTIC_CONTINUOUS_DENSITY",
+    "data_semantics_conflict",
+    "template_primary_conflict",
+    "data_semantics_from_query",
+    "DENSITY_OPT_IN_CAPABILITIES",
+    "split_optional_analysis",
 ]

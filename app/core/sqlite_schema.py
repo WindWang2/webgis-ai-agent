@@ -51,7 +51,10 @@ from sqlalchemy.engine import Engine
 #: workflow_notification_subscriptions 加 channel_config 列并放宽渠道 CHECK；
 #: 水位停在 0128 时 fresh SQLite 的 create_all 见订阅表已存在即跳过，缺
 #: channel_config（no such column: workflow_notification_subscriptions.channel_config）。
-_MANAGED_WATERMARK = "0129_notification_channel_config"
+#: R6 后续（12-30，#qa25 组 A / 迁移 0133）：0129→0133。0133 为加性新表
+#: product_expression_audit（append-only 审计；create_all 亦能建出新表，
+#: 但水位对齐 head 是 F210 教训纪律——启动迁移路径与维护面一致）。
+_MANAGED_WATERMARK = "0133_product_expression_audit"
 
 
 def upgrade_sqlite_schema(engine: Engine) -> None:

@@ -625,3 +625,34 @@ async def test_b10_scatter_is_bounded_but_counts_are_exact(session_id):
     assert prev["legend"]["approximate"] is False
     assert sum(c["count"] for c in prev["legend"]["cells"]) == 500
     assert prev["summary"]["valid_pairs"] == 500
+
+
+@pytest.mark.asyncio
+async def test_b27d_stale_preview_refusal_is_actionable_closure(session_id):
+    """#qa25（C5-case08 闭环）：STALE_PREVIEW 拒绝必须带可操作 correction_hint
+    （重新 preview 取新 candidate_digest）——agent 拿到拒绝即知下一步，
+    手工表达式回退路径（合法 preview→commit）在同一会话立即可用。"""
+    await seed_layer(session_id, make_fc(ROWS))
+    plan, prev = await _preview(session_id, bivariate_plan())
+    # 源代次推进（模拟预览后数据被刷新）→ 旧 digest 失效。
+    await seed_layer(session_id, make_fc([{"a": 1.0, "b": 2.0}]))
+    from app.services.bivariate_reliability_authoring import cache as cache_mod
+    cache_mod.clear_preview_plans()
+    with pytest.raises(AuthoringError) as exc:
+        await commit_expression(
+            session_id, "L1", parse_plan(bivariate_plan()),
+            expected_revision=await current_revision(session_id),
+            preview_digest=prev["candidate_digest"], trusted_dispatch=True)
+    assert exc.value.code == "STALE_PREVIEW"
+    # 闭环断言：拒绝载荷可操作（agent 有一键下一步）
+    payload = exc.value.payload()
+    assert payload.get("correction_hint"), payload
+    assert "preview" in str(payload["correction_hint"])
+    assert payload.get("field") == "preview_digest"
+    # 手工表达式回退路径立即可用：重新 preview → commit 成功（闭环出口）。
+    _plan2, prev2 = await _preview(session_id, bivariate_plan())
+    res = await commit_expression(
+        session_id, "L1", parse_plan(bivariate_plan()),
+        expected_revision=await current_revision(session_id),
+        preview_digest=prev2["candidate_digest"], trusted_dispatch=True)
+    assert res.get("committed") is True

@@ -443,3 +443,19 @@ opinionated glossary; where it disagrees with older docs, this file wins.
 | **回放草稿 (Replay draft)** | 历史运行 → 只读运行草稿（ADR-0358 WP4）：带入原脚本 / 输入引用 / 环境声明，**不建行、不自动执行**；用户确认后提交并携带 `replay_of` → 新运行记录落 `replay_of_run_id` 标注来源。代码来源三级如实披露：工作区脚本（服务端读文件）→ 本机草稿记忆（工作台 inline 运行提交时本机记住 run_id→代码；横幅注明「取自本机」）→ 诚实空码格（inline 原文未落库且本机无记忆）。 | 重新运行（回放零副作用）、代码落库（隐私口径不变）、模板 / 参数化（草稿是普通单元格） |
 | **依赖图预览 (Dependency graph preview)** | 单元格流 → 另存工作流将生成的步骤与依赖边的只读投影（ADR-0358 WP5）：与 `save_flow_as_workflow` 共用同一 AST 推导（`preview_flow_graph`）；前端原生 SVG 呈现，节点键盘可达（↑↓/Home/End + aria）。动态 globals / eval 无法静态捕获的口径不变。 | 工作流保存（preview 不落库不校验 DAG）、运行记录血缘（那是 publication 链）、变量查看器（那是 state 面板） |
 | **本地草稿 (Local draft)** | 未保存单元格草稿的浏览器本地存储（ADR-0358 WP6）：按会话键控（`geoagent-python-workbench-drafts:{sid}`）、帽 30 格 / 256KB（超帽丢最旧）、可清除；整页刷新后恢复并横幅披露（服务器历史仍是权威视图）。会话未选中时仅当**恰一个**会话有草稿才恢复（横幅注明来源会话；多会话不猜）。恢复守卫不覆盖用户已输入内容。 | 模块缓存（tab 切换面）、sessionStorage 在途清单（轮询恢复面）、运行历史（服务器权威视图） |
+
+## QA25 product channel user-wins (ADR-0364)
+
+| 术语 | 定义 | 不混淆 |
+|---|---|---|
+| **数据语义兼容矩阵 (Data semantics compatibility matrix)** | categorical（簇 id/分类属性）× 主表达模型的硬裁决面（ADR-0364）：categorical × 密度族表达（visual_heatmap/hotspot/kde）→ 冲突并排除出模板选择（typed `excluded_data_semantics` 证据）；语义信号只认 query 显式措辞（`data_semantics_from_query`）与 typed 聚类块（`style.cluster`/`metadata.cluster`/`producer_tool=spatial_cluster`），未知语义不裁决（存量零变化）。 | 表达钉选（user pin 是另一层——平台构图热图不 pin）、heatmap_guard（点数/几何守卫，正交）、产品通道封禁（战役处方绕过，已被本矩阵取代） |
+| **密度能力 opt-in (Density analysis opt-in)** | `optional_analysis` 中的 `kde_density`/`hotspot` 仅当 query 显式点名密度语义才注入计划（ADR-0364）；被跳过能力显式落 `plan.skipped_capabilities` 审计面（迁移 0133 持久化）。密度身份配方（point_density，能力在 preferred_analysis）不受门约束。 | 计划抗命授权（agent 执行纪律，正交）、年历类裁剪（既有 drop 先例，同缝）、参数名交叉校验（rerun 通道的另一道门） |
+| **实测物化事实 (Measured materialization fact)** | 帧视窗 resolved 事实由三道实测门派生（ADR-0364）：runtime lastError / patch 在途 / 期望层 vs `getAppliedSpec` 物化差集——不再回填 desired（r27/r4 徽标漂移根因）；缺层帧 typed `materialization_incomplete`。 | desiredSpecRevision（期望对照目标，非事实）、快照 revision（捕获时版本，合法不同步）、stale 态（事实落后 desired 的正常态） |
+
+## Generated files delivery closure (ADR-0365)
+
+| 术语 | 定义 | 不混淆 |
+|---|---|---|
+| **显式截断探针 (Explicit truncation probe)** | temporal 目录截断判定（ADR-0365）：producer 以 store 公开导出面精确计数全部可读 job 状态，`总数 > 50` 才 truncated（恰好 50 不再假阳性）；`meta.truncated_sources` 披露不变。 | store 内部帽（list_jobs 切尾——语义不变）、atlas/batch 单源行帽（各自独立）、探针失败退窗口长度（诚实保守） |
+| **一键重铸 (One-click re-mint)** | 票据 typed 409（字节身份变化）/410 → 面板 typed 通知 + 重铸按钮（ADR-0365）：重新铸票取当前版锚，TTL/签名域不变。过期票保持 404 fail-closed（#2311/J3 安全姿态，不泄漏票据状态）。 | 断点续传重放（TTL 内合法）、签名域放宽（明确不做）、owner rotate 404（安全失效，非过期） |
+| **逐权威保留语义 (Per-authority retention note)** | Agent `check_download_eligibility` 工具的 refs-only 披露（ADR-0365）：batch staging 30min/帽 8、exports 目录策略、delivery receipt 生命周期、其余 authority_managed——不返回任何凭据/路径。 | GC 通道（本线零新增）、目录投影状态（工具面是资格查询非投影）、下载动作（用户面完成） |

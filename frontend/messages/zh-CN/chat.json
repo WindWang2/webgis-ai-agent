@@ -63,7 +63,9 @@
     "authRequired": "请先登录或重新打开会话后再试。",
     "batchPartial": "已打包，{count} 个文件未入包（无权或不可收取）。",
     "batchOmitted": "所选文件总大小超限，未打包；请分批下载。",
-    "batchArchive": "收取包"
+    "batchArchive": "收取包",
+    "ticketStale": "「{name}」的下载票据已过期或文件已更新，请重新获取。",
+    "retryDownload": "重新获取"
   },
   "welcome": "你好！我是 GeoAgent。\n\n我感知地图、分析空间、生成洞察——地图上的一切都是我的一部分。",
   "authImageFailed": "图片加载失败（请先登录后重试）",

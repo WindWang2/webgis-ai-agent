@@ -14,8 +14,13 @@ async def webgis_map_design_select(
     session_id: Optional[str] = None,
     map_model_id: str = "",
     reason: str = "",
+    action: str = "select",
 ) -> dict:
-    """候选选择 → user-wins 表达 pin（幂等；typed 拒绝不静默改道）。"""
+    """候选选择 → user-wins 表达 pin（幂等；typed 拒绝不静默改道）。
+
+    action="dismiss"（#2570 产品决策 4）：不选方案，直接摘除设计候选
+    浮层面板（agent 关闭通路；与 finalize 自闭合共用同一摘除缝）。
+    """
     from app.lib.cartography.model_library import get_map_model_registry
     from app.services.gis_harness.requirement_ir.normalize import (
         normalize_geometry_kind,
@@ -41,7 +46,27 @@ async def webgis_map_design_select(
             session_id = str(getattr(_rt, "session_id", "") or "") if _rt else ""
         except Exception:  # noqa: BLE001
             session_id = ""
-    if not session_id or not map_model_id:
+    if not session_id:
+        return {"success": False, "message": "Missing session_id context"}
+    if action == "dismiss":
+        from app.lib.cartography.design_candidates import (
+            close_design_candidates_overlay,
+        )
+
+        closure = await close_design_candidates_overlay(
+            session_id, actor="webgis_map_design_select",
+            reason=reason or "agent_dismiss")
+        return {
+            "success": bool(closure.get("closed")),
+            "action": "dismiss",
+            **closure,
+            "message": (
+                "设计候选浮层已关闭（候选可由同会话事实确定性重放）"
+                if closure.get("closed")
+                else f"浮层未闭合：{closure.get('reason')}"
+            ),
+        }
+    if not map_model_id:
         return {"success": False, "message": "Missing session_id/map_model_id"}
 
     model = get_map_model_registry().resolve(str(map_model_id))
@@ -148,6 +173,8 @@ def register_map_design_select(registry: ToolRegistry) -> None:
             "（create_thematic_map 语法求解与 design_candidates 对齐面）尊重"
             "该 pin；自动调整/quality_loop 修复不得覆盖（既有 user-wins 守卫）。"
             "\n何时用：用户看到候选对比后说『就用区级统计图』『换成格网聚合』。"
+            "\naction='dismiss'：关闭通路——不选方案，直接摘除候选浮层面板"
+            "（finalize 收口也会自动闭合浮层；两路幂等）。"
             "\n注意：只接受可经 requirement IR 归一化还原的模型 id；无法还原的"
             "（如 dot_density_map 会被归一化改道）返回 typed 拒绝，绝不静默"
             "换目标。落选理由可由同一会话事实确定性重放（design_candidates "

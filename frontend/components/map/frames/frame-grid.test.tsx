@@ -20,6 +20,7 @@ import {
 } from '@/lib/cartography/frame-grid-store';
 import {
   commitMapSpecDocument,
+  getMapSpecLiveGeneration,
   setMapSpecSessionCursor,
 } from '@/lib/mapspec/session-cursor';
 import { useHudStore } from '@/lib/store/useHudStore';
@@ -244,6 +245,70 @@ describe('FrameProductGrid', () => {
     // scope 徽标显示新活动画幅（A02/P5：面板与地图同一服务端真相）。
     await waitFor(() =>
       expect(screen.getByTestId('frame-grid-scope-chip').textContent).toContain('fp-t-2024'),
+    );
+  });
+
+
+  it('#2569（B4b）：外部 mutation 抬升 revision 后活帧实测收敛追平（幂等点击容忍）', async () => {
+    commitMapSpecDocument(threeFrameSpec() as never, 3);
+    const h = harness();
+    renderGrid(h);
+    act(() => openFrameGrid('fp-t-2020'));
+    await waitFor(() => expect(screen.getAllByTestId('frame-grid-tile')).toHaveLength(3));
+
+    // 外部 mutation 抬升 live generation（r3→r4）：活帧事实短暂落后。
+    // 若 stale 窗口内按钮可见（QA case09 实录形态），连点两次——幂等：
+    // 已是活帧的点击走 requestReconcile 收敛通路，零副作用。
+    act(() => {
+      setMapSpecSessionCursor('s-g25', 4, 'tok');
+      commitMapSpecDocument(threeFrameSpec() as never, 4);
+    });
+    const tile = screen.getByTestId('frame-grid-tiles').querySelector('[data-frame-id="fp-t-2020"]');
+    // 已是活帧的瓦片不渲染激活按钮（activate 只对非活帧出现）——断言
+    // 其缺席是真实 UI 事实，不再以 `if (btn)` 条件跳过后续断言。
+    const btn = tile!.querySelector('[data-testid="frame-grid-activate"]');
+    expect(btn).toBeNull();
+    // 收敛结果断言：活帧徽标 **精确**等于当前 store live generation（emit
+    // 计数，跨测试单调累加——硬编码 r4 或 ≥4 都不能区分它要防的漂移）。
+    // 徽标读 slot.resolvedSpecRevision（reconcile 后实测回填），必须与
+    // store 代际全等：既不落后于抬升（stale），也不冒充 desired（回填）。
+    const liveGen = getMapSpecLiveGeneration();
+    expect(liveGen).toBeGreaterThan(0);
+    await waitFor(() => {
+      const badge = tile!.querySelector('[data-testid="frame-grid-revision-badge"]');
+      const m = /spec r(\d+)/.exec(badge?.textContent ?? '');
+      expect(m).not.toBeNull();
+      expect(Number(m![1])).toBe(liveGen);
+    });
+    // 外部 mutation 抬升 generation 不产生 CAS 写回（只读收敛，零持久化）。
+    expect(mutations.length).toBe(0);
+  });
+
+  it('#2569（B2）：不可用 payload 的 HUD ref 不再误判为已挂靠——帧视窗调度 ref 拉取', async () => {
+    // committed spec 的数据源是 ref-only（无 inlineData）——帧文档的
+    // 数据只能靠 resolver 拉取。HUD 层带同 ref 但 payload 不可用（旧
+    // 判据误判「已挂靠」→ resolver 跳过 → 活帧仅底图）。
+    const refOnly = {
+      ...threeFrameSpec(),
+      sources: {
+        'src-0': { type: 'geojson', ref: 'ref:c', content_revision: 7 },
+      },
+    } as unknown as MapSpec;
+    commitMapSpecDocument(refOnly as never, 3);
+    // HUD 挂靠同 ref，但 payload 不可用（无 features/tiles/inlineData）
+    useHudStore.setState({
+      mapLoaded: true,
+      layers: [
+        { id: 'hud-1', type: 'circle', _refId: 'ref:c', source: {} },
+      ],
+    } as never);
+    const h = harness();
+    renderGrid(h);
+    act(() => openFrameGrid('fp-t-2020'));
+    await waitFor(() => expect(screen.getAllByTestId('frame-grid-tile')).toHaveLength(3));
+    // 修复后：resolver 必须为 ref:c 调度拉取（fetch log 出现 data URL）。
+    await waitFor(
+      () => expect(fetchLog.some((u) => u.includes('layers/data'))).toBe(true),
     );
   });
 

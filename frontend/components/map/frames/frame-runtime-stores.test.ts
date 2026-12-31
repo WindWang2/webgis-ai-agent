@@ -96,6 +96,21 @@ describe('FrameSnapshotStore（A10/A11/A14）', () => {
     expect(store.stats().bytes).toBeLessThanOrEqual(250);
   });
 
+
+  it('#2569（B3）：捕获失败记账——recordCaptureFailure 进 stats，逐帧计数可查', () => {
+    const store = new FrameSnapshotStore();
+    expect(store.stats().captureFailures).toBe(0);
+    expect(store.captureFailureCount('f1')).toBe(0);
+    store.recordCaptureFailure('f1');
+    store.recordCaptureFailure('f1');
+    store.recordCaptureFailure('f2');
+    expect(store.stats().captureFailures).toBe(3);
+    expect(store.captureFailureCount('f1')).toBe(2);
+    expect(store.captureFailureCount('f2')).toBe(1);
+    // 快照本体不受失败记账影响（诚实缺席 ≠ 假条目）
+    expect(store.stats().count).toBe(0);
+  });
+
   it('invalidateFrame / invalidateSession 清除无残留（A14）', () => {
     const store = new FrameSnapshotStore();
     store.put(snap('f1', 'fp-1'));
