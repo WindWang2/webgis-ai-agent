@@ -102,6 +102,9 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
   const [sort, setSort] = useState('newest');
   const [downloading, setDownloading] = useState<string | null>(null);
   const [failedDownload, setFailedDownload] = useState<string | null>(null);
+  // #qa25（E2）：票据过期/字节身份变化（typed 409/410）→ 一键重铸入口
+  // （重试即重新铸票——TTL/签名域不变，安全边界不放宽）。
+  const [ticketStale, setTicketStale] = useState<{ name: string; retry: () => void } | null>(null);
   // GOAL-20261130-02：批量收取（受控组包；一次一个收取请求）。
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batchBusy, setBatchBusy] = useState(false);
@@ -279,7 +282,16 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
     } catch (err) {
       if (!controller.signal.aborted) {
         if (err instanceof ApiError && err.status === 401) setFailedDownload(t('authRequired'));
-        else setFailedDownload(member.name);
+        else if (err instanceof ApiError && (err.status === 409 || err.status === 410)) {
+          // #qa25（E2）：票据过期/字节身份变化 typed 409/410 → 一键重铸。
+          setTicketStale({
+            name: member.name,
+            retry: () => {
+              setTicketStale(null);
+              void downloadMember(member);
+            },
+          });
+        } else setFailedDownload(member.name);
       }
     } finally {
       if (!controller.signal.aborted) setDownloading(null);
@@ -368,6 +380,15 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
         // R1-C P2：401 给可操作文案（先登录/重开会话），其余归"请重试"。
         if (err instanceof ApiError && err.status === 401) {
           setFailedDownload(t('authRequired'));
+        } else if (err instanceof ApiError && (err.status === 409 || err.status === 410)) {
+          // #qa25（E2）：票据过期/字节身份变化 typed 409/410 → 一键重铸。
+          setTicketStale({
+            name: file.name,
+            retry: () => {
+              setTicketStale(null);
+              void download(file);
+            },
+          });
         } else {
           setFailedDownload(file.name);
         }
@@ -410,6 +431,18 @@ function SessionFiles({ sessionId, ownerToken, messages, onBack }: GeneratedFile
         {loading && <p role="status" className="px-3 py-2 text-meta text-ink-muted">{t('loading')}</p>}
         {catalog?.failed && !loading && <InlineNotice variant="error" className="m-3">{t('loadError')}</InlineNotice>}
         {failedDownload && <InlineNotice variant="error" className="m-3">{t('downloadError', { name: failedDownload })}</InlineNotice>}
+        {ticketStale && (
+          <InlineNotice variant="warning" className="m-3">
+            <span className="inline-flex items-center gap-2">
+              <span>{t('ticketStale', { name: ticketStale.name })}</span>
+              <button type="button" data-testid="files-retry-download"
+                onClick={ticketStale.retry}
+                className="min-h-8 shrink-0 rounded-md border border-edge px-2 text-meta font-medium text-ink focus-visible:ring-2 focus-visible:ring-status-accent">
+                {t('retryDownload')}
+              </button>
+            </span>
+          </InlineNotice>
+        )}
         {startedNotice && <p role="status" className="px-3 py-2 text-meta text-status-success">{startedNotice}</p>}
         {batchError && <InlineNotice variant="error" className="m-3">{batchError}</InlineNotice>}
         {visible.length > 0 ? (

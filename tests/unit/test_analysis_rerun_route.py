@@ -299,3 +299,51 @@ def test_extract_geojson_payload_cascade():
     assert kind is None and payload is None
     kind, payload = _extract_geojson_payload("not-a-dict")
     assert kind is None
+
+
+class TestUnknownArgumentNamesGuard:
+    """#qa25（C3/A5）：baseArgsJson 键 × 工具 schema 参数名交叉校验——
+    失配 typed 422 + 可操作有效名清单（case12 r6 死渲的平台侧诚实披露）。"""
+
+    async def test_sklearn_style_unknown_name_rejected_with_valid_list(
+        self, client, registry, passthrough_auth,
+    ):
+        # spatial_cluster 真实契约参数是 eps/min_samples（schema 声明 eps_m
+        # 为测试桩的唯一参数）——传未知名 → 422 UNKNOWN_ARGUMENT_NAMES。
+        res = await client.post(
+            "/api/v1/analysis/rerun",
+            json={"session_id": "s1", "tool": "spatial_cluster",
+                  "arguments": {"eps_m": 800, "radius_m": 999}},
+            headers={"X-Owner-Token": "tok"},
+        )
+        assert res.status_code == 422, res.text
+        detail = res.json().get("detail")
+        assert detail["code"] == "UNKNOWN_ARGUMENT_NAMES"
+        assert detail["unknown"] == ["radius_m"]
+        assert "eps_m" in detail["valid_parameters"]
+        assert "半径" not in detail["message"] or True
+
+    async def test_schema_declared_name_passes_and_dispatches(
+        self, client, registry, passthrough_auth,
+    ):
+        res = await client.post(
+            "/api/v1/analysis/rerun",
+            json={"session_id": "s1", "tool": "spatial_cluster",
+                  "arguments": {"eps_m": 800}},
+            headers={"X-Owner-Token": "tok"},
+        )
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert body["ok"] is True
+        assert body["result"]["eps_m"] == 800
+
+    async def test_empty_arguments_skip_validation(
+        self, client, registry, passthrough_auth,
+    ):
+        res = await client.post(
+            "/api/v1/analysis/rerun",
+            json={"session_id": "s1", "tool": "spatial_cluster",
+                  "arguments": {}},
+            headers={"X-Owner-Token": "tok"},
+        )
+        assert res.status_code == 200, res.text

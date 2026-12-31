@@ -35,7 +35,9 @@ from app.services.gis_harness.components import (
 from app.services.gis_harness.intent import MapRequestIntent
 from app.services.gis_harness.product_templates import (
     MapProductTemplate,
+    data_semantics_from_query,
     get_product_template_registry,
+    split_optional_analysis,
 )
 from app.services.gis_harness.recipes import (
     CartographyRecipe,
@@ -571,6 +573,8 @@ class MapProductPlan(BaseModel):
     # schema_version/roles/obligations/method_blockers/data_blockers）。
     # None = 纯 V1 recipe（无 workflow 画像），行为与历史一致。
     workflow_contract: Optional[Dict[str, Any]] = None
+    # #2570 A3/C4：optional_analysis 中因密度 opt-in 门被跳过的能力（审计面）。空 = 无跳过。
+    skipped_capabilities: List[Dict[str, str]] = Field(default_factory=list)
     # V4（ADR-0104 #6）：finalize 阶段的插值事实投影（有界 dict：
     # ok_family_suitable/fact_hint/extra_capabilities/evidence/text_hint/
     # effective_hint）。空 = 未计划插值或 profile 缺席（行为与历史一致）。
@@ -898,8 +902,11 @@ class MapProductPlanner:
         # 会带回错误出处的 template_selection evidence；不一致时 resolved
         # template id 本就分键，各持各的 dump。
         template: Optional[MapProductTemplate] = None
+        # #2570：query 显式语义信号参与模板裁决（空信号 = 不裁决，memo 键不分键）。
+        _data_semantics = data_semantics_from_query(intent.query)
         selection = self.selector.select_product(
             intent=intent, recipe_id=recipe.id,
+            data_semantics=_data_semantics,
         )
         selection_dump: dict[str, object] = selection.model_dump()
         if selection.status == "selected":
@@ -959,6 +966,8 @@ class MapProductPlanner:
         # 只保留主数据获取 + 画像，砍掉聚合/密度/热点等衍生分析。
         # Kriging slice：显式算法 hint 在分支前算一次（两个分支共用）。
         _plan_interp, _hint = _interpolation_query_signals(intent.query)
+        # #2570：被 opt-in 门跳过的能力（审计面，落 plan.skipped_capabilities）
+        skipped: List[Dict[str, str]] = []
         if intent.task == "simple_view":
             capabilities = [
                 c for c in recipe.preferred_analysis
@@ -969,9 +978,12 @@ class MapProductPlanner:
             capabilities = _capabilities_for_subject(
                 intent, list(recipe.preferred_analysis),
             )
-            for extra in recipe.optional_analysis:
-                if extra not in capabilities:
-                    capabilities.append(extra)
+            # #2570 A3：optional_analysis 密度能力 opt-in 门（QA-25 case12 recipe 层共谋点）；
+            # 跳过显式记入 plan.skipped_capabilities（不静默）。
+            admitted, skipped = split_optional_analysis(
+                recipe.optional_analysis, intent.query, present=capabilities,
+            )
+            capabilities.extend(admitted)
             # 任务条件能力（recipe.task_optional_analysis）：同一 recipe 服务
             # 多个 intent task（如 raster_distribution 兼任 change_detection）
             # 时，只有对应 task 才补的专属分析能力 —— 与 optional_analysis
@@ -993,6 +1005,7 @@ class MapProductPlanner:
         plan.data_requirements = requirements
         plan.analysis_steps = steps
         plan.algorithm_selections = selections
+        plan.skipped_capabilities = skipped
 
         # ── Capability Graph V1（ADR-0181）：能力解析证据 ──────────────
         # situation 提供时：goal = recipe 声明的能力面，经统一

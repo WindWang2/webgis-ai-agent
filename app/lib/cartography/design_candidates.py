@@ -781,6 +781,51 @@ def generate_design_candidates(
     )
 
 
+
+# ── #2570 产品决策 4：设计方案候选浮层自闭合（finalize 后） ────────────
+# 浮层本体 = spec.layout.components 中 type="design_candidates" 的面板
+# （map_product 组装期落表）。此前 finalize_display 不触达它 —— 候选
+# 浮层跨收口存活（QA-25 case12 五轮实证：收口后浮层仍以旧「当前方案」
+# 面目驻留）。闭合 = 从 layout.components 摘除该面板（layout_set 整表
+# 提交，origin=agent / actor 标注来源）；候选本身是纯函数投影，随时可
+# 由同会话事实重放（tool_map_design_select 的 alternatives_note 语义）。
+DESIGN_CANDIDATES_COMPONENT_TYPE = "design_candidates"
+
+
+async def close_design_candidates_overlay(
+    session_id: str,
+    *,
+    actor: str = "finalize_display",
+    reason: str = "",
+) -> dict:
+    """摘除会话 spec 中的设计候选浮层面板（幂等；无面板 = closed False）。"""
+    from app.services.mapspec_store import mapspec_store
+
+    spec = await mapspec_store.get_mapspec(session_id) or {}
+    components = [
+        c for c in (spec.get("layout") or {}).get("components") or []
+        if isinstance(c, dict)
+    ]
+    kept = [c for c in components
+            if str(c.get("type") or "") != DESIGN_CANDIDATES_COMPONENT_TYPE]
+    if len(kept) == len(components):
+        return {"closed": False, "reason": "overlay_absent"}
+    res = await mapspec_store.layout_set(
+        session_id, components=kept, origin="agent", actor=actor)
+    if not res.get("success"):
+        return {
+            "closed": False,
+            "reason": f"layout_set_failed: {str(res.get('message') or '')[:120]}",
+        }
+    return {
+        "closed": True,
+        "removed": len(components) - len(kept),
+        "reason": reason[:120] or "finalize_display_self_close",
+        "mutation_revision": res.get("mutation_revision"),
+    }
+
+
+
 __all__ = [
     "DESIGN_CANDIDATES_VERSION",
     "MAX_DESIGN_CANDIDATES",
@@ -792,4 +837,6 @@ __all__ = [
     "MapDesignCandidate",
     "DesignCandidateSet",
     "generate_design_candidates",
+    "DESIGN_CANDIDATES_COMPONENT_TYPE",
+    "close_design_candidates_overlay",
 ]

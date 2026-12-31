@@ -269,3 +269,63 @@ describe("vector source-layer passthrough (qa-rep5 Case-22)", () => {
     expect(evidenceSrc).toMatch(/layer\.sourceLayer \?\? 'data'/);
   });
 });
+
+describe("#qa25 C1 materialization 对账", () => {
+  it("全物化成功 → materialization.complete=true 且 missing_layers 空", () => {
+    const { map, spec, hud } = fixture();
+    const observation = collectCartographicRuntimeObservation(
+      map, spec, [hud], "carto-sha256:abc", "", spec,
+    ) as any;
+    const mat = observation.materialization;
+    expect(mat).toBeTruthy();
+    expect(mat.expected_count).toBe(1);
+    expect(mat.complete).toBe(true);
+    expect(mat.missing_layers).toEqual([]);
+  });
+
+  it("期望层缺席 → typed 缺层行（source_missing），complete=false", () => {
+    const { map, spec, hud } = fixture();
+    // 追加一个期望层：其源在 map 上不存在 → source_missing
+    const ghost = {
+      id: "ghost-layer", type: "circle", source: "missing-src",
+    };
+    const spec2 = {
+      ...spec,
+      layers: [...spec.layers, ghost as any],
+      sources: { ...spec.sources },
+    } as MapSpec;
+    const observation = collectCartographicRuntimeObservation(
+      map, spec2, [hud], "carto-sha256:abc", "", spec2,
+    ) as any;
+    const mat = observation.materialization;
+    expect(mat.complete).toBe(false);
+    expect(mat.missing_layers).toHaveLength(1);
+    expect(mat.missing_layers[0].id).toBe("ghost-layer");
+    expect(mat.missing_layers[0].reason).toBe("source_missing");
+    expect(mat.missing_layers[0].source).toBe("missing-src");
+  });
+
+  it("style 未就绪 → 缺层原因 style_not_ready", () => {
+    const { spec, hud } = fixture();
+    const map = { ...fixture().map, isStyleLoaded: () => false, getLayer: () => undefined };
+    const observation = collectCartographicRuntimeObservation(
+      map as any, spec, [hud], "carto-sha256:abc", "", spec,
+    ) as any;
+    const mat = observation.materialization;
+    expect(mat.complete).toBe(false);
+    expect(mat.missing_layers[0].reason).toBe("style_not_ready");
+  });
+
+  it("reconcileError 带 add_layer_failed:<id> → 缺层原因 add_failed", () => {
+    const { map, spec, hud } = fixture();
+    const bad = { id: "bad-layer", type: "circle", source: "ref:geojson-1" };
+    const spec2 = { ...spec, layers: [...spec.layers, bad as any] } as MapSpec;
+    const observation = collectCartographicRuntimeObservation(
+      map, spec2, [hud], "carto-sha256:abc", "add_layer_failed:bad-layer", spec2,
+    ) as any;
+    const mat = observation.materialization;
+    expect(mat.complete).toBe(false);
+    expect(mat.missing_layers[0].id).toBe("bad-layer");
+    expect(mat.missing_layers[0].reason).toBe("add_failed");
+  });
+});

@@ -134,6 +134,25 @@ describe('GeneratedFilesPanel', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+
+  it('#qa25（E2）：票据 409/410 → typed 通知 + 一键重铸（重新铸票下载）', async () => {
+    const { ApiError } = await import('@/lib/api/transport');
+    list.mockResolvedValue([map]);
+    download.mockRejectedValueOnce(new ApiError(409, 'Conflict', { detail: 'ticket version mismatch' }));
+    render(<GeneratedFilesPanel {...panel} />);
+    const button = await screen.findByRole('button', { name: '下载 Zoning.png' });
+    fireEvent.click(button);
+    // typed 通知（role=status 而非 alert）+ 重铸按钮在案
+    const retry = await screen.findByTestId('files-retry-download');
+    expect(retry).toHaveTextContent('重新获取');
+    expect(screen.queryByRole('alert')).toBeNull();
+    // 一键重铸：点击 → 再次下载（重新铸票），通知清除。
+    download.mockResolvedValueOnce('native');
+    fireEvent.click(retry);
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId('files-retry-download')).toBeNull();
+  });
+
   it('shows lifecycle state and hides the download button for pending files', async () => {
     list.mockResolvedValue([{ ...report, status: 'pending', progress: 30 }, map]);
     render(<GeneratedFilesPanel {...panel} />);

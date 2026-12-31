@@ -1,7 +1,7 @@
 'use client';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { MapSpecComponent } from '@/lib/mapspec-compiler/types';
-import { apiFetch } from '@/lib/api/transport';
+import { ApiError, apiFetch } from '@/lib/api/transport';
 import { getMapSpecSessionCursor } from '@/lib/mapspec/session-cursor';
 import { registerComponentRenderer } from './registry';
 import { resolveVariant } from './helpers';
@@ -177,10 +177,24 @@ function ParamSliderPanelView({ component, ctx }: { component: MapSpecComponent;
         setRerun({ status: 'error', message: (resp.error ?? 'unknown').slice(0, 160) });
       }
     } catch (err) {
-      setRerun({
-        status: 'error',
-        message: err instanceof Error ? err.message.slice(0, 160) : 'network error',
-      });
+      // #qa25（C3）：422 UNKNOWN_ARGUMENT_NAMES → 可操作披露（有效参数名
+      // 清单），不再静默无渲染（case12 r6 死渲的平台侧诚实面）。
+      if (err instanceof ApiError && err.status === 422) {
+        const detail = (err.body as { detail?: { code?: string; valid_parameters?: string[]; message?: string } } | undefined)?.detail;
+        if (detail?.code === 'UNKNOWN_ARGUMENT_NAMES') {
+          setRerun({
+            status: 'error',
+            message: `${detail.message ?? '参数名与工具契约不符'}（有效：${(detail.valid_parameters ?? []).slice(0, 8).join('、')}）`,
+          });
+        } else {
+          setRerun({ status: 'error', message: String(detail?.message ?? err.message).slice(0, 160) });
+        }
+      } else {
+        setRerun({
+          status: 'error',
+          message: err instanceof Error ? err.message.slice(0, 160) : 'network error',
+        });
+      }
     } finally {
       inflightRef.current = false;
       const pending = pendingRef.current;

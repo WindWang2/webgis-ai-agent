@@ -35,7 +35,7 @@ import { Camera, Link2, Link2Off, Loader2, X } from 'lucide-react';
 import { useT } from '@/lib/i18n/useT';
 import { registerEscapeHandler } from '@/lib/utils/escape-stack';
 import { useHudStore, type HudState } from '@/lib/store/useHudStore';
-import { composeLiveMapSpec } from '@/lib/mapspec/live-spec';
+import { composeLiveMapSpec, hasUsableHudRefPayload } from '@/lib/mapspec/live-spec';
 import {
   injectResolvedRefSources,
   subscribeRefSources,
@@ -177,7 +177,16 @@ export function FrameProductGrid({
             !!slot &&
             !!fact &&
             !fact.errorCode &&
-            fact.resolvedSpecRevision === liveGenerationRef.current;
+            fact.resolvedSpecRevision === liveGenerationRef.current &&
+            // #2569（B4）：数据代际同判——spec 落定但数据 ref 还在旧代际的
+            // 帧不得按当前版本入库（渲染中的半新像素不冒充当前快照）。
+            (fact.resolvedDataRevision ?? null) ===
+              (slot?.binding?.contentRevision ?? null);
+          if (!cap && settledClean && sid) {
+            // #2569（B3）：快照捕获失败 typed 记账（观察行 stats 可见），
+            // 不静默丢帧。
+            snapshotStoreRef.current!.recordCaptureFailure(current);
+          }
           if (cap && sid && settledClean) {
             const specRev = fact.resolvedSpecRevision;
             const size = { width: cap.width, height: cap.height };
@@ -226,7 +235,14 @@ export function FrameProductGrid({
   const activateFrame = useCallback(
     (frameId: string) => {
       setActiveFrameRuntime(frameId);
-      void advanceLiveSlot(frameId);
+      if (frameId === liveFrameIdRef.current) {
+        // #2569（B4b）：已是活帧的重复激活不再空转（advanceLiveSlot 对
+        // 同帧早退）——直接请求视窗重物化，stale/loading 态经此收敛，
+        // 按钮态随实测事实消解（幂等：重复点击零副作用）。
+        viewportHandleRef.current?.requestReconcile();
+      } else {
+        void advanceLiveSlot(frameId);
+      }
       // active_frame 持久化（A20 刷新恢复；面板同一真相 A02）。superseded
       // 静默（G15 语义 —— 下轮 spec 回灌对齐）。
       void commitFrameProductPatch({ active_frame: frameId }).catch((e) => {
@@ -486,7 +502,14 @@ export function FrameProductGrid({
       undefined,
     );
     const hudOwnedRefs = new Set(
-      layers.filter((l) => typeof l._refId === 'string').map((l) => l._refId as string),
+      // #2569（B2）：与主图同判据——只有 **payload 可用** 的 HUD 挂靠 ref
+      // 才算「已解析」（compose 只合并可用 payload）。此前不过滤：不可用
+      // payload 的 ref 被误判为已挂靠，resolver 既不注缓存也不拉取
+      // （ref-source-resolver owned.has 早退），帧视窗数据源永缺 → 活帧
+      // 仅底图（QA-25 case09 六轮熔断的症状 a 根因）。
+      layers
+        .filter((l) => typeof l._refId === 'string' && hasUsableHudRefPayload(l))
+        .map((l) => l._refId as string),
     );
     const resolved = injectResolvedRefSources(
       spec0,

@@ -39,6 +39,8 @@ export interface FrameViewportHandle {
   capture: () => Promise<FrameSnapshotCapture | null>;
   /** 底层 map（hub 相机接线用；未就绪 null）。 */
   getMap: () => ReturnType<MapRef['getMap']> | null;
+  /** #2569（B4b）：请求重物化（已是活帧的激活点击收敛通路）。 */
+  requestReconcile: () => void;
 }
 
 export interface FrameViewportProps {
@@ -107,6 +109,9 @@ export const FrameViewport = forwardRef<FrameViewportHandle, FrameViewportProps>
     const [mapReady, setMapReady] = useState(false);
     // 最近一次成功 reconcile 的 revision 对照。
     const lastReconciledRef = useRef<{ spec: number; data: number | null } | null>(null);
+    // #2569（B4b）：重物化请求 nonce——已是活帧的激活点击经此触发
+    // reconcile 重跑（advanceLiveSlot 对同帧早退，收敛需要本通路）。
+    const [reconcileNonce, setReconcileNonce] = useState(0);
 
     // ── 实例登记（挂载占预算 / 卸载释放；代际 = registry generation）。──
     useEffect(() => {
@@ -163,6 +168,47 @@ export const FrameViewport = forwardRef<FrameViewportHandle, FrameViewportProps>
       runtimeRef.current
         .reconcileAsync(effectiveSpec)
         .then(() => {
+          // #2569（B5）：resolved 事实改为**实测**——不再把 desired 回填成
+          // resolved（r27/r4 徽标漂移的构造性根源）。三道实测门：
+          // (1) runtime lastError（style/addLayer 失败链）；(2) patch 在途
+          // 不宣 resolved；(3) 期望层 vs getAppliedSpec 物化差集——缺层
+          // typed 披露，帧保持 stale/error 而非假 live。
+          const rt = runtimeRef.current;
+          const rtError = rt?.getLastError() ?? null;
+          if (rtError) {
+            reportFact('materialization_incomplete', `runtime=${rtError}`);
+            return;
+          }
+          if (rt?.isPatchInFlight()) {
+            // 在途 patch：事实暂不落定（下一轮 effect/nonce 会再报）。
+            return;
+          }
+          const expectedIds = new Set(
+            (effectiveSpec.layers ?? []).map((l) => String((l as { id?: unknown }).id ?? '')),
+          );
+          expectedIds.delete('');
+          // 实测真值 = **真实地图样式**，不是 runtime 的 applied 账本：
+          // MapLibre 对非法层（如未知 type）经 style-spec 校验 fire
+          // ErrorEvent 后**静默 return**而非 throw —— runtime 不进 catch、
+          // 账本无失败记录、applied spec 照常推进，但地图上并没有这一层。
+          // 以 getAppliedSpec 为差集基准会把这类层判成已物化（假 live）。
+          const styleLayerIds = new Set(
+            (map.getStyle()?.layers ?? []).map((l) => String(l.id)),
+          );
+          const applied = rt?.getAppliedSpec();
+          const appliedIds = styleLayerIds.size > 0
+            ? styleLayerIds
+            : new Set(
+                (applied?.layers ?? []).map((l) => String((l as { id?: unknown }).id ?? '')),
+              );
+          const missing = [...expectedIds].filter((id) => !appliedIds.has(id));
+          if (missing.length > 0) {
+            reportFact(
+              'materialization_incomplete',
+              `missing_layers=${missing.slice(0, 8).join(',')}`,
+            );
+            return;
+          }
           lastReconciledRef.current = { spec: desiredSpecRevision, data: desiredDataRevision };
           reportFact(null);
         })
@@ -171,7 +217,7 @@ export const FrameViewport = forwardRef<FrameViewportHandle, FrameViewportProps>
           reportFact('reconcile_error', e instanceof Error ? e.message : String(e));
           devOnly.warn('[frame-viewport] reconcile failed:', frameId, e);
         });
-    }, [mapReady, effectiveSpec, desiredSpecRevision, desiredDataRevision, frameId, styleEpoch, rebuildEpoch, reportFact]);
+    }, [mapReady, effectiveSpec, desiredSpecRevision, desiredDataRevision, frameId, styleEpoch, rebuildEpoch, reconcileNonce, reportFact]);
 
     // ── 底图样式身份变化 → 失效 runtime 样式缓存（map-panel 同款时机）。──
     useEffect(() => {
@@ -203,6 +249,7 @@ export const FrameViewport = forwardRef<FrameViewportHandle, FrameViewportProps>
       ref,
       () => ({
         getMap: () => mapRef.current?.getMap() ?? null,
+        requestReconcile: () => setReconcileNonce((n) => n + 1),
         capture: async () => {
           const map = mapRef.current?.getMap();
           if (!map) return null;

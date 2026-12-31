@@ -314,6 +314,43 @@ export function collectCartographicRuntimeObservation(
   return {
     mapspec_fingerprint: mapspecFingerprint,
     layers,
+    // #qa25（C1）：committed spec → maplibre style 逐层物化对账（期望层 vs
+    // map.getLayer 实际物化；typed 缺层原因）。QA-25 case12/case17 双案
+    // 实证「committed spec 层 paint/visibility 全正确但 style 全缺」此前
+    // 只有布尔 layersConverged，不披露缺了哪些层、为何缺。bounded ≤32。
+    materialization: (() => {
+      const desiredIds = (desired.layers ?? [])
+        .map((l) => String((l as { id?: unknown }).id ?? ''))
+        .filter(Boolean);
+      const missingLayers: Array<{ id: string; reason: string; source?: string }> = [];
+      for (const id of desiredIds) {
+        if (map.getLayer?.(id)) continue;
+        let reason = 'unknown';
+        if (reconcileError.includes(`add_layer_failed:${id}`)) reason = 'add_failed';
+        else if (!styleLoaded) reason = 'style_not_ready';
+        else {
+          const layerDef = (desired.layers ?? []).find(
+            (l) => String((l as { id?: unknown }).id ?? '') === id) as { source?: unknown } | undefined;
+          const sid = String(layerDef?.source ?? '');
+          if (sid && !map.getSource?.(sid)) reason = 'source_missing';
+        }
+        missingLayers.push({
+          id, reason,
+          ...(reason === 'source_missing'
+            ? { source: String(((desired.layers ?? []).find(
+                (l) => String((l as { id?: unknown }).id ?? '') === id,
+              ) as { source?: unknown } | undefined)?.source ?? '') }
+            : {}),
+        });
+        if (missingLayers.length >= 32) break;
+      }
+      return {
+        expected_count: desiredIds.length,
+        complete: desiredIds.length > 0 && missingLayers.length === 0,
+        missing_layers: missingLayers,
+        reconcile_error: reconcileError.slice(0, 200),
+      };
+    })(),
     viewport: viewportOf(map),
     style_loaded: styleLoaded,
     reconcile_error: reconcileError.slice(0, 500),

@@ -404,6 +404,33 @@ def _temporal_principal(session_id: str) -> str:
     return f"session:{session_id}"
 
 
+# #qa25（D3）：store.list_jobs 内部帽（last 50）。显式截断标志的裁决基数。
+_TEMPORAL_LIST_CAP = 50
+
+
+def _temporal_total_job_count(store: Any, principal: str, fallback_len: int) -> int:
+    """可读 job 状态精确计数（store 公开导出面：media_root/owner_key/read_json
+    均在 ``temporal_media.store.__all__``）。
+
+    store 自身不输出截断标志（temporal 线边界，ops 文档已知边界注记），
+    本计数即显式探针：``total > cap`` 才 truncated——恰好 50 个 job 不再
+    假阳性（len>=50 启发式的缺陷）。探针失败（fs 异常）→ 退回窗口长度
+    （不因探针故障谎报截断）。
+    """
+    try:
+        root = store.media_root() / store.owner_key(principal)
+        total = 0
+        for state_path in root.glob("*/state.json"):
+            try:
+                store.read_json(state_path)
+            except Exception:  # noqa: BLE001 — 不可读状态与 list_jobs 同口径跳过
+                continue
+            total += 1
+        return total
+    except Exception:  # noqa: BLE001 — 探针失败退窗口长度（诚实保守）
+        return fallback_len
+
+
 def temporal_list_items(session_id: str) -> tuple[list[GeneratedFileItem], bool]:
     """文件系统权威 → (目录行, 命中内部 50-job 帽)。completed → 成员行；
     其余 → 组行。"""
@@ -414,7 +441,12 @@ def temporal_list_items(session_id: str) -> tuple[list[GeneratedFileItem], bool]
         jobs = temporal_store.list_jobs(principal)
     except Exception:  # noqa: BLE001 — store 不可用 = 目录降级，不冒充空
         return [], False
-    capped = len(jobs) >= 50  # store.list_jobs 内部帽（last 50）
+    # #qa25（D3）：显式截断标志（精确计数 > 帽）替代 len>=50 启发式——
+    # 恰好 50 个 job 不再假阳性；经 meta.truncated_sources 如实披露。
+    capped = (
+        _temporal_total_job_count(temporal_store, principal, len(jobs))
+        > _TEMPORAL_LIST_CAP
+    )
     items: list[GeneratedFileItem] = []
     for job in jobs:
         job_id = str(job.get("job_id") or "")

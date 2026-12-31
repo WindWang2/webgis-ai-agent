@@ -39,6 +39,11 @@ corrupt / unavailable / unknown` —— 全部从权威推导：
 - brief：map_brief_releases.status。
 - atlas：durable job `atlas_export` 状态；completed → PDF（既有台账行）+
   manifest 成员（`atlas:{job}` 组内 `alias_of` 声明同物理 PDF）。
+  manifest（stem 含点号，如 `atlas_<job>_<stamp>.manifest.json`）不入
+  `ref:export` 台账（`_EXPORT_NAME_RE` stem 字符族边界），其权威投影面 =
+  `atlas:{job}:manifest` 成员行：目录行铸 legacy URL（owner sidecar 在场）、
+  focused detail 供票据链（≤64MB 全量 sha256 证据）。#qa25 组 D 以全链
+  契约测试闭合此边界（tests/test_generated_files_qa25_closure.py）。
 - temporal：`temporal_media.store` state.json（pending/running→pending；
   cancelled/failed 原样；completed+artifacts→成员 ready；`preview_*` 排除）。
 - batch：durable job `batch_production` 状态；completed → 组行，成员经
@@ -47,6 +52,24 @@ corrupt / unavailable / unknown` —— 全部从权威推导：
 
 **下载资格 = ready 类状态 + 实际字节 + 授权**。取消/失败永不铸币；晚到
 success 不复活（durable jobs 终态收敛既有纪律）。
+
+
+## 9 权威覆盖矩阵（#qa25 组 D / ADR-0365）
+
+| 权威 | File ID kind | 生命周期推导 | 证据等级 | 授权链 |
+|---|---|---|---|---|
+| export 台账（artifact ledger） | `ref:export/<file>` | ledger 状态 + 字节存在性 | stat + ledger sha | owner sidecar（session/user） |
+| export 动作 ACK | `export-action:{id}` | 非成功终态投影 | none（无字节） | 会话归属 |
+| delivery | `delivery:{job}` / `delivery:{job}:{member}` | DurableJob.status + receipt | producer sha（receipt） | 四链归属（job/session/user/token） |
+| report | `report:{id}` | reports.status + path 校验 | stat / 字节缺失→unavailable | 会话/用户归属 |
+| georef | `georef:{artifact}` / `georef:{plan}` | state.json | state checksum + 下载前 sha 复验 | 会话锚（verify_session_owner） |
+| brief | `brief:{id}` / `brief:{id}:facts` | map_brief_releases.status | stat | 会话归属 |
+| atlas | `atlas:{job}` / `atlas:{job}:{member}` | durable job 状态 + artifacts | stat + ≤64MB deep_verify | job 三链归属（creator/session/token） |
+| temporal | `temporal:{job}` / `temporal:{job}:{key}` | store state.json + publish checksum | producer sha（checksum→match） | 会话锚 principal |
+| batch | `batch:{job}` / `batch:{job}:{n}` | durable job + child refs 探测 | child stat / 失败 typed skip | 批次属主（合成会话 token） |
+
+投影纪律：目录不做第二状态机；字节被清 → `unavailable`；过限时
+`truncated_sources` 如实披露（atlas/batch=单源行帽；temporal=显式计数探针）。
 
 ## 物化证据（evidence）
 
@@ -80,7 +103,10 @@ success 不复活（durable jobs 终态收敛既有纪律）。
   child 产物 owner 是合成会话（非当前会话/用户）→ 不铸 legacy URL，
   下载走票据通道（批次属主）。
 - temporal 目录复用 store `list_jobs` 的 last-50 帽（先 glob 再切尾）；
-  截断披露为 `len>=50` 启发式（store 显式标志属 temporal 线，已知边界）。
+  截断披露为**显式标志**：producer 层以 store 公开导出面（media_root/
+  owner_key/read_json）精确计数全部可读 job 状态，`总数 > 50` 才
+  truncated（恰好 50 不再假阳性；#qa25 组 D，ADR-0365）。探针失败退回
+  窗口长度（不因探针故障谎报截断）。
 
 ## 故障排查
 
@@ -89,6 +115,7 @@ success 不复活（durable jobs 终态收敛既有纪律）。
 | 目录里文件 `unavailable` | 权威字节是否被 GC/移动；owner sidecar 是否可读（fail-closed） |
 | 票据兑换 404 | sig/exp/binding/v 是否完整回传；是否跨主体携带身份重放；文件是否在铸票后被删除；owner 是否已 rotate / 会话转登录 |
 | 票据兑换 409（内容已更新） | 生产者已再生同名产物（字节身份变化）→ 重新铸票取当前版；旧票不再有效 |
+| 票据铸造/兑换 409/410（过期或锚漂移） | typed `VERSION_MISMATCH`/过期响应；前端面板给一键重铸（重新铸票，TTL/签名域不变）；重放旧票恒拒绝 |
 | 批量 422/逐项 rejected | 单项授权失败（typed reason）；超 1GiB 单成员 → 建议单文件票据下载；组内失败成员带 skip 原因 |
 | 预览仅下载（content=null） | 未知格式/超预算/pending —— 有意降级，非故障 |
 | 匿名会话不可下载 | 铸票须带 X-Session-Token；兑换用原生导航（无 header）——确认前端走票据分支 |

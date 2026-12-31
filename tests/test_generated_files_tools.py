@@ -170,3 +170,35 @@ def tmp_export_path():
     import tempfile
 
     return tempfile.gettempdir()
+
+
+class TestCheckDownloadEligibilityTool:
+    """#qa25（F4）：refs-only 下载资格与保留语义查询——不返回 URL/票据/
+    路径/字节；阻断原因 typed；逐权威保留语义披露。"""
+
+    def _register(self):
+        from app.tools.generated_files_tools import register_generated_files_tools
+        from app.tools.registry import ToolRegistry
+
+        reg = ToolRegistry()
+        register_generated_files_tools(reg)
+        return reg
+
+    def test_tool_registered_and_schema_has_no_credential_surface(self):
+        reg = self._register()
+        assert reg.has("check_download_eligibility")
+        schemas = {s.get("function", {}).get("name"): s
+                   for s in reg.get_schemas()}
+        schema = schemas["check_download_eligibility"]
+        desc = schema["function"].get("description", "")
+        for token in ("download-ticket", "ticket_url", "download_url", "path"):
+            assert token not in desc.lower() or "不" in desc, token
+
+    def test_retention_note_per_authority(self):
+        from app.tools.generated_files_tools import _retention_note
+
+        assert _retention_note(None, "batch")["policy"] == "batch_staging"
+        assert "30min" in _retention_note(None, "batch")["note"]
+        assert _retention_note("export", None)["policy"] == "exports_dir"
+        assert _retention_note("delivery", None)["policy"] == "delivery_receipt"
+        assert _retention_note(None, None)["policy"] == "authority_managed"

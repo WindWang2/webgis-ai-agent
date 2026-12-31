@@ -217,3 +217,151 @@ def test_deprecated_template_resolves_but_not_selected():
     chosen = reg.find_for_recipe("poi_distribution_overview")
     assert chosen is not None and not chosen.deprecated
     assert chosen.id == "poi_distribution_overview"
+
+
+class TestDataSemanticsCompatibilityMatrix:
+    """#2570 产品决策 1：数据语义 × 主表达兼容矩阵（A2）。
+
+    QA-25 case12 五轮实证：categorical 聚类专题被平台自主 heatmap 主表达
+    淹没。矩阵裁决必须覆盖正例（密度语义 × 密度表达合法）与负例
+    （categorical × 密度表达冲突）。
+    """
+
+    def test_categorical_with_density_conflicts(self):
+        from app.services.gis_harness.product_templates import (
+            data_semantics_conflict,
+        )
+        assert data_semantics_conflict("visual_heatmap", "categorical") == (
+            "categorical_data_with_density_expression:visual_heatmap")
+        assert data_semantics_conflict("hotspot_overlay", "categorical")
+        assert data_semantics_conflict("kde_contours", "categorical")
+
+    def test_categorical_with_cluster_family_compatible(self):
+        from app.services.gis_harness.product_templates import (
+            data_semantics_conflict,
+        )
+        for model in ("point_cluster", "categorical_thematic",
+                      "simple_point_map", "proportional_symbol"):
+            assert data_semantics_conflict(model, "categorical") is None, model
+
+    def test_density_semantics_with_density_expression_compatible(self):
+        """确需密度（用户显式点名密度/热力）时 density 主表达保持合法。"""
+        from app.services.gis_harness.product_templates import (
+            data_semantics_conflict,
+        )
+        assert data_semantics_conflict("visual_heatmap", "continuous_density") is None
+        assert data_semantics_conflict("aggregate_grid", "continuous_density") is None
+
+    def test_unknown_semantics_never_decides(self):
+        from app.services.gis_harness.product_templates import (
+            data_semantics_conflict,
+        )
+        assert data_semantics_conflict("visual_heatmap", "") is None
+        assert data_semantics_conflict("", "categorical") is None
+        assert data_semantics_conflict("visual_heatmap", "some_future") is None
+
+    def test_query_signal_words(self):
+        from app.services.gis_harness.product_templates import (
+            data_semantics_from_query,
+        )
+        assert data_semantics_from_query("大阪便利店 DBSCAN 聚类分析") == "categorical"
+        assert data_semantics_from_query(" POSI 簇分布") == "categorical"
+        assert data_semantics_from_query(" crime 密度热力图") == "continuous_density"
+        assert data_semantics_from_query("成都小学的分布情况") == ""
+        assert data_semantics_from_query("") == ""
+        # 双信号 → categorical 优先（更特异的离散身份语义）
+        assert data_semantics_from_query("聚类与密度对比") == "categorical"
+
+    def test_template_primary_conflict_points_at_density_primary(self):
+        from app.services.gis_harness.product_templates import (
+            get_product_template_registry,
+            template_primary_conflict,
+        )
+        reg = get_product_template_registry()
+        heatmap_tpl = reg.get("poi_distribution_overview")
+        assert template_primary_conflict(heatmap_tpl, "categorical")
+        # 非 density 主表达的模板不冲突
+        point_tpl = reg.get("simple_poi_view")
+        assert template_primary_conflict(point_tpl, "categorical") is None
+
+
+class TestSelectorDataSemanticsGate:
+    """#2570：TemplateSelector 按数据语义硬排除 density 主表达模板，
+    排除进 decision 证据（不是静默跳过）。"""
+
+    def _select(self, query: str, **kwargs):
+        from app.services.gis_harness.intent import resolve_map_request_intent
+        from app.services.gis_harness.template_selector import TemplateSelector
+        intent = resolve_map_request_intent(query)
+        return TemplateSelector().select_product(
+            intent=intent, recipe_id="poi_distribution_overview", **kwargs)
+
+    def test_categorical_query_excludes_heatmap_templates(self):
+        selection = self._select(
+            "大阪便利店 DBSCAN 聚类分析", data_semantics="categorical")
+        # 全部 density 主表达候选被排除 → 不选任何 heatmap 模板
+        if selection.status == "selected":
+            from app.services.gis_harness.product_templates import (
+                get_product_template_registry,
+                template_primary_conflict,
+            )
+            tpl = get_product_template_registry().get(selection.template_id)
+            assert template_primary_conflict(tpl, "categorical") is None
+        excluded = selection.decision.get("excluded_data_semantics") or []
+        excluded_ids = {e["template_id"] for e in excluded}
+        assert "poi_distribution_overview" in excluded_ids
+        assert all(
+            e["reason"].startswith("categorical_data_with_density_expression")
+            for e in excluded)
+
+    def test_density_query_keeps_density_templates(self):
+        selection = self._select(
+            "crime 密度热力图", data_semantics="continuous_density")
+        assert selection.status == "selected"
+        assert selection.template_id == "poi_distribution_overview"
+        assert not (selection.decision.get("excluded_data_semantics") or [])
+
+    def test_empty_semantics_preserves_existing_behavior(self):
+        """空语义信号 = 不裁决（既有行为零变化：subject 亲和仍决定当选）。"""
+        selection = self._select("成都小学的分布情况")
+        assert selection.status == "selected"
+        # 小学 subject 亲和（+40）使教育模板当选 —— 与既有行为一致
+        assert selection.template_id == "education_facility_distribution"
+        assert not (selection.decision.get("excluded_data_semantics") or [])
+
+
+class TestDensityOptInPlannerGate:
+    """#2570 产品决策 2（A3）：optional_analysis 密度能力 opt-in 门 +
+    skipped_capabilities 审计面（C4）。"""
+
+    def _plan(self, query: str):
+        from app.services.gis_harness.intent import resolve_map_request_intent
+        from app.services.gis_harness.planner import MapProductPlanner
+        it = resolve_map_request_intent(query)
+        return MapProductPlanner().plan_from_intent(it)
+
+    def test_display_spec_has_no_density_steps_and_records_skip(self):
+        """展示型分布 spec（未点名密度）不注入 kde/hotspot，且跳过显式审计。"""
+        plan = self._plan("成都小学的分布情况")
+        step_caps = {getattr(s, "capability", "") for s in plan.analysis_steps}
+        assert "kde_density" not in step_caps
+        assert "hotspot" not in step_caps
+        skipped = {s["capability"]: s["reason"] for s in plan.skipped_capabilities}
+        assert skipped.get("kde_density") == "density_analysis_opt_in_not_requested"
+        assert skipped.get("hotspot") == "density_analysis_opt_in_not_requested"
+
+    def test_density_query_still_plans_density_steps(self):
+        """query 显式点名密度 → opt-in 成立，kde/hotspot 照常注入（不回归）。"""
+        plan = self._plan("成都poi密度热力分析")
+        step_caps = {getattr(s, "capability", "") for s in plan.analysis_steps}
+        assert "kde_density" in step_caps
+        assert plan.skipped_capabilities == []
+
+    def test_point_density_recipe_unaffected(self):
+        """密度身份配方（point_density）的 preferred_analysis 不受门约束。"""
+        plan = self._plan(" crime hotspot 哪里最集中")
+        step_caps = {getattr(s, "capability", "") for s in plan.analysis_steps}
+        # preferred_analysis 密度能力照常（若该 recipe 被选中）
+        if plan.recipe_id == "point_density":
+            assert "kde_density" in step_caps
+            assert plan.skipped_capabilities == []

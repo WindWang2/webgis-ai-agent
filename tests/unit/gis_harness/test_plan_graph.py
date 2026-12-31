@@ -106,7 +106,9 @@ def test_artifact_binding_unlocks_downstream():
 
 def test_optional_unavailable_does_not_block_mandatory_graph():
     """optional 节点不可用 → 自身 skipped；不依赖它的 mandatory 节点照常 ready。"""
-    plan = _plan()
+    # #2570 密度 opt-in 门后，kde_density 仅在 query 显式密度语义时入计划；
+    # 本测试需要 kde 作为 optional 锚点 → 用密度语义 query。
+    plan = _plan("成都小学密度分布情况")
     # 手工构造：kde_density 为 optional 且 unavailable（registry 视图模拟）
     for row in plan.data_requirements:
         if row.capability == "kde_density":

@@ -39,6 +39,9 @@ export class FrameSnapshotStore {
   private totalBytes = 0;
   private hits = 0;
   private misses = 0;
+  // #2569（B3）：捕获失败计数（总次数 + 逐帧有界表）。
+  private captureFailures = 0;
+  private captureFailureFrames = new Map<string, number>();
   private readonly maxItems: number;
   private readonly maxBytes: number;
   private listeners = new Set<Listener>();
@@ -110,7 +113,7 @@ export class FrameSnapshotStore {
     this.emit();
   }
 
-  stats(): { count: number; bytes: number; maxItems: number; maxBytes: number; hits: number; misses: number } {
+  stats(): { count: number; bytes: number; maxItems: number; maxBytes: number; hits: number; misses: number; captureFailures: number } {
     return {
       count: this.entries.size,
       bytes: this.totalBytes,
@@ -118,7 +121,28 @@ export class FrameSnapshotStore {
       maxBytes: this.maxBytes,
       hits: this.hits,
       misses: this.misses,
+      captureFailures: this.captureFailures,
     };
+  }
+
+  /**
+   * #2569（B3）：快照捕获失败 typed 记录（capture() 返回 null 时由调用方
+   * 记账——失败帧在观察行 stats.captureFailures 可见，不静默）。
+   * 有界：超过 256 条后并入计数不再增长（观察面不膨胀）。
+   */
+  recordCaptureFailure(frameId: string): void {
+    this.captureFailures += 1;
+    this.captureFailureFrames.set(frameId, (this.captureFailureFrames.get(frameId) ?? 0) + 1);
+    if (this.captureFailureFrames.size > 256) {
+      const oldest = this.captureFailureFrames.keys().next().value;
+      if (oldest !== undefined) this.captureFailureFrames.delete(oldest);
+    }
+    this.emit();
+  }
+
+  /** 单帧累计捕获失败次数（观察面；无记录 = 0）。 */
+  captureFailureCount(frameId: string): number {
+    return this.captureFailureFrames.get(frameId) ?? 0;
   }
 
   subscribe(listener: Listener): () => void {

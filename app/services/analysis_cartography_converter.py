@@ -934,10 +934,19 @@ def convert_analysis_to_mapspec_layer(
                 )
                 # 显式表达 hint → user pin（V4 语义通道：point_cluster /
                 # heatmap 是用户显式选择的表达，计划层尊重不覆盖）。
+                # #2570 产品决策 4（user-wins 边界）：平台自主构图的热图
+                # （algorithm=webgis_map_product）不是用户显式选择——不得
+                # 固化 visual_heatmap 为「当前方案」pin（QA-25 case12 五轮
+                # 实证：产品模板 primary heatmap 经此 pin 冻结设计候选，
+                # 覆盖用户聚类专题且 finalize 后不自闭合）。
+                _product_origin = (
+                    str(analysis_result.get("algorithm") or "")
+                    == "webgis_map_product")
                 _pin = None
                 if cluster_hint_active:
                     _pin = "point_cluster"
-                elif layer_type == "heatmap" and not heatmap_guard_triggered:
+                elif (layer_type == "heatmap" and not heatmap_guard_triggered
+                      and not _product_origin):
                     _pin = "visual_heatmap"
                 _rep_decision = representation_at_scale(
                     geometry=geom_cat,

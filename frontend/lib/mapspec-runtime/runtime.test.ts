@@ -965,3 +965,40 @@ describe("MapSpecRuntime idle 后至抹除哨兵（无 React 触发时的自愈�
     expect(map.getLayer("L1__point")).toBeUndefined();
   });
 });
+
+describe("#qa25 C2 addLayer 逐层失败账本", () => {
+  it("addLayer 失败入账（getLayerAddFailures），成功重挂载即除名", async () => {
+    const map = makeMockMap();
+    const orig = map.addLayer.bind(map);
+    map.addLayer = (def: { id?: string }) => {
+      if (def?.id === "L1__point") throw new Error("style-spec: invalid circle-radius");
+      return orig(def);
+    };
+    const rt = new MapSpecRuntime(map);
+    await rt.reconcileAsync(pointSpec());
+    const failures = rt.getLayerAddFailures();
+    expect(Object.keys(failures)).toContain("L1__point");
+    expect(failures["L1__point"]).toContain("style-spec");
+    expect(rt.getLastError()).toBe("add_layer_failed:L1__point");
+
+    // 恢复 addLayer → 重物化成功 → 账本除名 + lastError 清空
+    map.addLayer = orig;
+    await rt.reconcileAsync(pointSpec());
+    expect(rt.getLayerAddFailures()).toEqual({});
+    expect(rt.getLastError()).toBeNull();
+    rt.dispose();
+  });
+
+  it("style wipe（invalidateStyle）作废旧账本", async () => {
+    const map = makeMockMap();
+    map.addLayer = () => {
+      throw new Error("style-spec: boom");
+    };
+    const rt = new MapSpecRuntime(map);
+    await rt.reconcileAsync(pointSpec());
+    expect(Object.keys(rt.getLayerAddFailures()).length).toBeGreaterThan(0);
+    rt.invalidateStyle();
+    expect(rt.getLayerAddFailures()).toEqual({});
+    rt.dispose();
+  });
+});

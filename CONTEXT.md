@@ -972,3 +972,36 @@ number/数字字符串后恢复（j94 真浏览器实证）。工具面跨用户
 registry 追加 1 行。边界：默认取数白名单不扩大（扩面=运维配置）、
 不做交互式导览编辑器、不改 index.mjs 注册逻辑、无新前端依赖、
 PUBLIC_MUTATING_ALLOWLIST 零新增。
+
+## QA25 product channel user-wins & generated files delivery closure (ADR-0364 / ADR-0365)
+
+本波（2026-12-30 A 线）两组六项平台闭合。**组 A/B/C（ADR-0364）**：
+#2570 产品通道 user-wins 四条产品决策落地——数据语义 × 主表达兼容矩阵
+（categorical 禁密度主表达，模板选择 typed 硬排除）、recipe 密度能力
+opt-in（`kde_density`/`hotspot` 须 query 显式密度语义，跳过落
+`plan.skipped_capabilities` + 迁移 0133 持久审计）、平台构图热图不再固化
+visual_heatmap user pin、设计方案候选浮层 finalize 自闭合 +
+`webgis_map_design_select action="dismiss"` 关闭通路、param_slider 进
+E-7 保留白名单（case12 components=0 缺口修复）；#2569 帧渲染闭环——
+`hudOwnedRefs` 可用性过滤（活帧零数据根因）、resolved 事实实测化
+（物化差集 typed `materialization_incomplete`，r27/r4 漂移根因）、
+settledClean 数据代际比较、已活帧激活 `requestReconcile` 收敛、快照
+捕获失败 typed 记账；横断 spec→style——runtime 逐层失败账本 +
+observation `materialization` 对账块（typed 缺层原因）、rerun 参数名
+× 工具 schema 交叉校验（typed 422 + 有效参数名清单；实测纠正：真实
+契约名是 `eps`/`min_samples`，QA 文档「eps_m/min_pts 铁律」与代码相反）。
+**组 D/E/F（ADR-0365）**：9 权威覆盖矩阵落 ops 文档；atlas manifest
+（点号 stem）成员行投影全链契约测试；temporal 截断显式探针
+（精确计数 > 50，撤 `len>=50` 假阳性）；超 64MiB 证据 None 不升格；
+票据 409 typed + 面板一键重铸（过期保持 404 fail-closed——#2311/J3
+安全姿态）；uvicorn access log sig 脱敏契约测试；svg/html 恒 attachment
++ 兑换头三件套；损坏字节 parse=failed typed；二进制地理格式 typed 仅
+下载；Agent `check_download_eligibility`（refs-only，保留语义披露）。
+迁移 0133（append-only 审计表，SQLite 水位上抬）；旅程 j97–j99 /
+j103–j105（registry 锚点行插入）。测试增量：后端定向 60+（语义矩阵/
+集群抑制 e2e/pin 守卫/密度 opt-in/浮层闭合/组件存活/plan_graph/物化
+对账/票据重铸/sig 脱敏/工具资格/闭包 14 例）+ 前端 30+（帧链/证据对账/
+runtime 账本/popup 交互/面板重铸/滑块 422）；generated-files 全量
+73 passed 零回归；ADR 编号 12 passed。边界：语义信号只认显式措辞与
+typed 块；store.py（temporal）不改；零新 HTTP 端点；零新依赖；过期票
+不引入 410（安全姿态不变）。

@@ -247,6 +247,80 @@ describe('FrameProductGrid', () => {
     );
   });
 
+
+  it('#2569（B4b）：外部 mutation 抬升 revision 后活帧实测收敛追平（幂等点击容忍）', async () => {
+    commitMapSpecDocument(threeFrameSpec() as never, 3);
+    const h = harness();
+    renderGrid(h);
+    act(() => openFrameGrid('fp-t-2020'));
+    await waitFor(() => expect(screen.getAllByTestId('frame-grid-tile')).toHaveLength(3));
+
+    // 外部 mutation 抬升 live generation（r3→r4）：活帧事实短暂落后。
+    // 若 stale 窗口内按钮可见（QA case09 实录形态），连点两次——幂等：
+    // 已是活帧的点击走 requestReconcile 收敛通路，零副作用。
+    act(() => {
+      setMapSpecSessionCursor('s-g25', 4, 'tok');
+      commitMapSpecDocument(threeFrameSpec() as never, 4);
+    });
+    const tile = screen.getByTestId('frame-grid-tiles').querySelector('[data-frame-id="fp-t-2020"]');
+    const btn = tile!.querySelector('[data-testid="frame-grid-activate"]') as HTMLElement | null;
+    if (btn) {
+      await act(async () => {
+        fireEvent.click(btn);
+        fireEvent.click(btn);
+      });
+    }
+    // 收敛结果断言：活帧实测 resolved 追平 desired r4（徽标一致，
+    // 不再回填 desired 的 r27/r4 式漂移）。
+    await waitFor(() => {
+      const badge = tile!.querySelector('[data-testid="frame-grid-revision-badge"]');
+      // 实测收敛：活帧徽标 resolved 追平抬升后的 generation（≥4）——
+      // resolved 由物化实测派生，不再回填 desired（r27/r4 漂移根因）。
+      const m = /spec r(\d+)/.exec(badge?.textContent ?? '');
+      expect(m).not.toBeNull();
+      expect(Number(m![1])).toBeGreaterThanOrEqual(4);
+    });
+    // 点击发生时 active_frame CAS 照常持久化（若按钮瞬态未出现则跳过）。
+    if (btn) {
+      await waitFor(() => expect(mutations.length).toBeGreaterThanOrEqual(1));
+      const body = mutations[mutations.length - 1] as { intent: string; patch: { active_frame: string } };
+      expect(body.intent).toBe('set_frame_product');
+      expect(body.patch.active_frame).toBe('fp-t-2020');
+    }
+  });
+
+  it('#2569（B2）：不可用 payload 的 HUD ref 不再误判为已挂靠——帧视窗调度 ref 拉取', async () => {
+    // committed spec 的数据源是 ref-only（无 inlineData）——帧文档的
+    // 数据只能靠 resolver 拉取。HUD 层带同 ref 但 payload 不可用（旧
+    // 判据误判「已挂靠」→ resolver 跳过 → 活帧仅底图）。
+    const refOnly = {
+      ...threeFrameSpec(),
+      sources: {
+        'src-0': { type: 'geojson', ref: 'ref:c', content_revision: 7 },
+      },
+    } as unknown as MapSpec;
+    commitMapSpecDocument(refOnly as never, 3);
+    // HUD 挂靠同 ref，但 payload 不可用（无 features/tiles/inlineData）
+    useHudStore.setState({
+      mapLoaded: true,
+      layers: [
+        { id: 'hud-1', type: 'circle', _refId: 'ref:c', source: {} },
+      ],
+    } as never);
+    const h = harness();
+    renderGrid(h);
+    act(() => openFrameGrid('fp-t-2020'));
+    await waitFor(() => expect(screen.getAllByTestId('frame-grid-tile')).toHaveLength(3));
+    // 修复后：resolver 必须为 ref:c 调度拉取（fetch log 出现 data URL）。
+    await waitFor(
+      () => expect(fetchLog.some((u) => u.includes('layers/data'))).toBe(true),
+      { onTimeout: (error) => {
+          console.log('FETCH_LOG:', JSON.stringify(fetchLog.slice(0, 20)));
+          return error;
+        } },
+    );
+  });
+
   it('键盘："]" 激活下一幅；Escape 关闭（A25）', async () => {
     commitMapSpecDocument(threeFrameSpec() as never, 3);
     const h = harness();

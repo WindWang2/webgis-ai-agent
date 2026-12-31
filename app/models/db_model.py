@@ -5,7 +5,7 @@ B011 Fix: 使用统一的 Base 单例，避免重复定义冲突
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import (
-    Column, Integer, String, Text, DateTime, Boolean, BigInteger, ForeignKey, Index, UniqueConstraint, JSON, CheckConstraint
+    Column, Integer, String, Text, DateTime, Boolean, BigInteger, ForeignKey, Index, UniqueConstraint, JSON, CheckConstraint, text as sa_text
 )
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -1255,3 +1255,27 @@ __all__ = [
     "ChatUsageRecord", "TurnContextReceiptRow", "SessionSourcePolicyRow",
     "get_init_sql",
 ]
+
+
+class ProductExpressionAudit(Base):
+    """产品表达治理审计（#qa25 组 A / 迁移 0133，append-only）。
+
+    事件：density_opt_in_skipped / cluster_semantics_heatmap_suppressed /
+    design_overlay_closed。审计只增不改；无删除通道（与生成文件交付线
+    「不新增 GC」同纪律）。失败不阻断产品组装（best-effort 写入）。
+    """
+
+    __tablename__ = "product_expression_audit"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True,
+                autoincrement=True)
+    session_id = Column(String(128), nullable=False)
+    event_type = Column(String(64), nullable=False)
+    detail = Column(JSON, nullable=False, server_default=sa_text("'{}'"))
+    created_at = Column(DateTime(timezone=True), nullable=False,
+                        default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (
+        Index("idx_product_expression_audit_session",
+              "session_id", "created_at"),
+    )

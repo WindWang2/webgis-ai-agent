@@ -180,6 +180,40 @@ def _has_point_cluster_window(layer: Dict[str, object]) -> bool:
     )
 
 
+def _has_cluster_semantics(layer: Dict[str, object]) -> bool:
+    """#2570 产品决策 1（user-wins）：聚类专题的语义探测。
+
+    除 representation 窗口（point_cluster 模式）外，认以下两类 typed
+    聚类信号——QA-25 case12 实证：agent 经 spatial_cluster 产出的簇
+    分色层通常不带 representation 窗口，仅窗口判据会漏：
+    - ``style.cluster`` / ``paint.cluster``（converter V4 语义通道写入）；
+    - ``metadata.cluster``（聚类分析结果透传块）。
+    """
+    if _has_point_cluster_window(layer):
+        return True
+    style = layer.get("style")
+    if isinstance(style, dict) and isinstance(style.get("cluster"), dict):
+        return True
+    paint = layer.get("paint")
+    if isinstance(paint, dict) and isinstance(paint.get("cluster"), dict):
+        return True
+    metadata = layer.get("metadata")
+    if isinstance(metadata, dict):
+        meta_cluster = metadata.get("cluster")
+        if isinstance(meta_cluster, dict) or (
+                isinstance(meta_cluster, str) and meta_cluster.strip()):
+            return True
+        algorithm = str(metadata.get("algorithm") or "").lower()
+        if "cluster" in algorithm:
+            return True
+    provenance = layer.get("provenance")
+    if isinstance(provenance, dict):
+        producer = str(provenance.get("producer_tool") or "").lower()
+        if producer == "spatial_cluster":
+            return True
+    return False
+
+
 def _bbox_union(boxes: List[List[float]]) -> Optional[List[float]]:
     """一组 WGS84 bbox 的并；空集 → None。"""
     valid = [
@@ -324,6 +358,45 @@ async def auto_framing_user_enabled(session_id: str) -> bool:
 def _auto_framing_skipped(reason: str) -> Dict[str, object]:
     """自动取景未下发时的披露块（不阻断产品落层）。"""
     return {"issued": False, "executed": False, "reason": reason}
+
+
+
+
+async def _record_expression_audit(
+    session_id: str, *, skipped: list, heatmap_suppressed: bool,
+) -> None:
+    """#qa25（迁移 0133）：表达治理事件 append-only 审计（best-effort）。
+
+    事件：density_opt_in_skipped（A3 密度能力跳过）、
+    cluster_semantics_heatmap_suppressed（A2 聚类语义压制热图）。
+    审计失败不阻断产品组装（调用方吞异常）。"""
+    if not skipped and not heatmap_suppressed:
+        return
+
+    from app.core.async_runner import get_thread_async_engine
+    from app.models.db_model import ProductExpressionAudit
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    factory = async_sessionmaker(bind=get_thread_async_engine(), expire_on_commit=False)
+    rows = []
+    for item in skipped[:16]:
+        rows.append(ProductExpressionAudit(
+            session_id=str(session_id)[:128],
+            event_type="density_opt_in_skipped",
+            detail={"capability": str(item.get("capability", ""))[:64],
+                    "reason": str(item.get("reason", ""))[:64]},
+        ))
+    if heatmap_suppressed:
+        rows.append(ProductExpressionAudit(
+            session_id=str(session_id)[:128],
+            event_type="cluster_semantics_heatmap_suppressed",
+            detail={},
+        ))
+    if not rows:
+        return
+    async with factory() as db:
+        db.add_all(rows)
+        await db.commit()
 
 
 async def webgis_map_product(
@@ -587,10 +660,27 @@ async def webgis_map_product(
         (ly for ly in plan.map_layers if ly.role == "primary" and ly.enabled), None
     )
     has_cluster_plan = any(
-        _has_point_cluster_window(ly)
+        _has_cluster_semantics(ly)
         for ly in spec.get("layers", [])
         if isinstance(ly.get("id"), str) and ly["id"] in committed_layer_ids
     )
+    if not has_cluster_plan:
+        # user-wins 补充裁决：未被产品绑定、但**同数据**（源 ref 命中
+        # primary/overlay 数据）的已收编聚类专题层同样压制 heatmap——
+        # case12 r3 实证：agent 先手工构图（簇分色在 spec），后调产品
+        # 通道，仅绑定集判据漏掉该层。
+        from app.services.gis_harness.scope_ref_guard import layer_source_ref
+
+        _product_refs = {r for r in (primary_ref, *overlay_refs) if r}
+        for ly in spec.get("layers", []):
+            if not isinstance(ly, dict) or not _has_cluster_semantics(ly):
+                continue
+            if not _spec_shown(ly):
+                continue
+            _lyr_ref = layer_source_ref(spec, str(ly.get("id") or ""))
+            if _lyr_ref and _lyr_ref in _product_refs:
+                has_cluster_plan = True
+                break
     need_heatmap = (
         primary_layer is not None
         and primary_layer.layer_type == "heatmap"
@@ -600,6 +690,21 @@ async def webgis_map_product(
             for b in bound_layers
         )
     )
+    # #qa25（A3/C4 审计持久化，迁移 0133）：表达治理事件 best-effort 落库
+    # （密度 opt-in 跳过 + 聚类语义压制热图）。审计失败绝不阻断产品组装。
+    try:
+        await _record_expression_audit(
+            session_id,
+            skipped=getattr(plan, "skipped_capabilities", None) or [],
+            heatmap_suppressed=(
+                primary_layer is not None
+                and primary_layer.layer_type == "heatmap"
+                and has_cluster_plan
+            ),
+        )
+    except Exception:  # noqa: BLE001 — 审计不阻断
+        logger.warning("[webgis_map_product] expression audit write failed",
+                       exc_info=True)
     # #784/#781: 点叠加授权必须以真实点几何为前提 ——
     # - 面 primary_ref 不再复制出第二个常量 fill 层（layer id 却叫
     #   product-*-points、cartography 记 point_overlay 的错标重复层）；
@@ -1135,6 +1240,11 @@ async def webgis_map_product(
             isinstance(_existing, dict)
             and _existing.get("type") in (
                 "chart_panel", "statistics_panel", "elevation_profile",
+                # #2570（A5）：交互重算滑块是 agent 挂的compute 控件，
+                # 产品重组不得吞——case12 终局 components=0（eps/min_pts
+                # 滑块全缺）即此白名单缺口的实证。组合内含同名 id 时以
+                # 新组合为准（下方 not-in-_composed_ids 判据不变）。
+                "param_slider",
             )
             and str(_existing.get("id")) not in _composed_ids
         ):
